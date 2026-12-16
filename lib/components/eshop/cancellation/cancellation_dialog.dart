@@ -16,6 +16,8 @@ import '../views/payment_operation_flow.dart';
 import 'cancellation_api.dart';
 import 'cancellation_strings.dart';
 
+enum _ReviewAction { cancelWithoutPolicy }
+
 typedef _Refund = ({int unit, String caseId, int revision, String amount});
 
 class CancellationDialog extends StatefulWidget {
@@ -61,6 +63,58 @@ class CancellationDialog extends StatefulWidget {
         reviewDraft: reviewDraft,
       ),
     );
+    return _finish(context, order, result);
+  }
+
+  /// Open the review before requesting the order's cancellation terms.
+  ///
+  /// The standard command is only available after the server confirms the
+  /// order has no assigned policy.
+  static Future<bool> reviewOrder(
+    BuildContext context, {
+    required CancellationApi api,
+    required int order,
+    required List<Widget> items,
+    required Future<bool> Function() cancelWithoutPolicy,
+    required bool Function() canContinue,
+    List<int>? ticketIds,
+    String? orderLabel,
+  }) async {
+    final result = await showDialog<Object>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialog) => _LoadCancellationReview(
+        load: () => api.context(order),
+        orderLabel: orderLabel ?? '#$order',
+        fullOrder: ticketIds == null,
+        canContinue: canContinue,
+        buildReview: (context, capabilities) =>
+            capabilities['configured'] == true
+            ? CancellationDialog(
+                api: api,
+                order: order,
+                capabilities: capabilities,
+                ticketIds: ticketIds,
+                orderLabel: orderLabel,
+              )
+            : _standardReview(
+                context,
+                fullOrder: ticketIds == null,
+                items: items,
+              ),
+      ),
+    );
+    if (result == _ReviewAction.cancelWithoutPolicy) {
+      return context.mounted && canContinue() && await cancelWithoutPolicy();
+    }
+    return _finish(context, order, result);
+  }
+
+  static Future<bool> _finish(
+    BuildContext context,
+    int order,
+    Object? result,
+  ) async {
     if (result is! _Refund) return result == true;
     if (!context.mounted) return true;
     final prepare = await showDialog<bool>(
@@ -101,77 +155,179 @@ class CancellationDialog extends StatefulWidget {
     required bool fullOrder,
     required List<Widget> items,
   }) async =>
-      await showDialog<bool>(
+      await showDialog<Object>(
         context: context,
         barrierDismissible: false,
-        builder: (dialog) {
-          String t(String key) => CancellationStrings.text(dialog, key);
-          final theme = Theme.of(dialog);
-          final compact = MediaQuery.sizeOf(dialog).width < 520;
-          return AppAlertDialog(
-            key: const ValueKey('cancellation-without-policy'),
-            title: Text(
-              t(
-                !fullOrder
-                    ? 'selectedPlaces'
-                    : items.length == 1
-                    ? 'wholeCancellation'
-                    : 'wholeOrdersCancellation',
-              ),
-            ),
-            insetPadding: EdgeInsets.symmetric(
-              horizontal: compact ? 8 : 32,
-              vertical: 12,
-            ),
-            onClose: () => Navigator.pop(dialog, false),
-            scrollable: true,
-            content: SizedBox(
-              width: 570,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ...items,
-                  const SizedBox(height: 12),
-                  _cancellationCard(
-                    dialog,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          t('noPolicyTitle'),
-                          style: theme.textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: 6),
-                        Text(t('noPolicyPayment')),
-                        if (fullOrder) ...[
-                          const SizedBox(height: 4),
-                          Text(t('noPolicyEmail')),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialog, false),
-                child: Text(t('cancel')),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(dialog, true),
-                child: Text(
-                  t(fullOrder ? 'cancelSelectedOrders' : 'cancelPlaces'),
-                ),
-              ),
-            ],
-          );
-        },
+        builder: (dialog) =>
+            _standardReview(dialog, fullOrder: fullOrder, items: items),
       ) ==
-      true;
+      _ReviewAction.cancelWithoutPolicy;
 
   @override
   State<CancellationDialog> createState() => _CancellationDialogState();
+}
+
+Widget _reviewFrame(
+  BuildContext context, {
+  Key? key,
+  required String title,
+  required Widget content,
+  required VoidCallback? close,
+  List<Widget>? actions,
+}) => AppAlertDialog(
+  key: key,
+  title: Text(title, textAlign: TextAlign.start),
+  insetPadding: EdgeInsets.symmetric(
+    horizontal: MediaQuery.sizeOf(context).width < 520 ? 8 : 32,
+    vertical: 12,
+  ),
+  onClose: close,
+  dismissible: close != null,
+  scrollable: true,
+  content: SizedBox(width: 570, child: content),
+  actions: actions,
+);
+
+Widget _standardReview(
+  BuildContext context, {
+  required bool fullOrder,
+  required List<Widget> items,
+}) {
+  final theme = Theme.of(context);
+  String t(String key) => CancellationStrings.text(context, key);
+  void close() => Navigator.pop(context, false);
+  return _reviewFrame(
+    context,
+    key: const ValueKey('cancellation-without-policy'),
+    title: t(
+      !fullOrder
+          ? 'selectedPlaces'
+          : items.length == 1
+          ? 'wholeCancellation'
+          : 'wholeOrdersCancellation',
+    ),
+    close: close,
+    content: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ...items,
+        const SizedBox(height: 12),
+        _cancellationCard(
+          context,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(t('noPolicyTitle'), style: theme.textTheme.titleMedium),
+              const SizedBox(height: 6),
+              Text(t('noPolicyPayment')),
+              if (fullOrder) ...[
+                const SizedBox(height: 4),
+                Text(t('noPolicyEmail')),
+              ],
+            ],
+          ),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(onPressed: close, child: Text(t('cancel'))),
+      FilledButton(
+        onPressed: () =>
+            Navigator.pop(context, _ReviewAction.cancelWithoutPolicy),
+        child: Text(t(fullOrder ? 'cancelSelectedOrders' : 'cancelPlaces')),
+      ),
+    ],
+  );
+}
+
+class _LoadCancellationReview extends StatefulWidget {
+  const _LoadCancellationReview({
+    required this.load,
+    required this.orderLabel,
+    required this.fullOrder,
+    required this.canContinue,
+    required this.buildReview,
+  });
+
+  final Future<CancellationData> Function() load;
+  final String orderLabel;
+  final bool fullOrder;
+  final bool Function() canContinue;
+  final Widget Function(BuildContext, CancellationData) buildReview;
+
+  @override
+  State<_LoadCancellationReview> createState() =>
+      _LoadCancellationReviewState();
+}
+
+class _LoadCancellationReviewState extends State<_LoadCancellationReview> {
+  late Future<CancellationData> _request = widget.load();
+
+  @override
+  Widget build(BuildContext context) {
+    String t(String key) => CancellationStrings.text(context, key);
+    void close() => Navigator.pop(context, false);
+
+    return FutureBuilder<CancellationData>(
+      future: _request,
+      builder: (context, snapshot) {
+        final loading = snapshot.connectionState != ConnectionState.done;
+        final unavailable =
+            !widget.canContinue() ||
+            (!loading &&
+                snapshot.hasData &&
+                snapshot.data!['canCancel'] != true);
+        if (!loading && !unavailable && snapshot.hasData) {
+          return widget.buildReview(context, snapshot.data!);
+        }
+        final retry = !loading && !unavailable;
+        return _reviewFrame(
+          context,
+          title: t(widget.fullOrder ? 'wholeCancellation' : 'selectedPlaces'),
+          close: close,
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                widget.orderLabel,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 12),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  t(
+                    unavailable
+                        ? 'reviewUnavailable'
+                        : loading
+                        ? 'loadingOrderTerms'
+                        : 'orderTermsLoadError',
+                  ),
+                ),
+              ),
+              if (loading && !unavailable) ...[
+                const SizedBox(height: 8),
+                const LinearProgressIndicator(),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: close, child: Text(t('cancel'))),
+            if (retry)
+              FilledButton(
+                onPressed: () {
+                  final request = widget.load();
+                  setState(() {
+                    _request = request;
+                  });
+                },
+                child: Text(t('retryOrderTerms')),
+              ),
+          ],
+        );
+      },
+    );
+  }
 }
 
 Widget _cancellationCard(
@@ -1453,16 +1609,15 @@ class _CancellationDialogState extends State<CancellationDialog> {
                 step('−', 'appliedPayment', _money(preview['paid'])),
               if ((preview['returned'] as num? ?? 0) > 0)
                 step('+', 'priorRefunds', _money(preview['returned'])),
-              const Divider(height: 16),
-              if (balance == null)
-                step('=', 'adjustBalance', t('balancePending'), total: true)
-              else
+              if (balance != null) ...[
+                const Divider(height: 16),
                 step(
                   '=',
                   balance == 0 ? 'difference' : _directionKey(preview, balance),
                   _money(balance),
                   total: true,
                 ),
+              ],
             ],
           ),
         ),
@@ -1866,7 +2021,6 @@ class _CancellationDialogState extends State<CancellationDialog> {
         ? 'cancelBooking'
         : 'cancelPlaces';
     final media = MediaQuery.of(context);
-    final compact = media.size.width < 520;
     final inlineActions =
         media.size.height - media.viewInsets.bottom < 420 ||
         media.textScaler.scale(16) > 24;
@@ -1906,74 +2060,66 @@ class _CancellationDialogState extends State<CancellationDialog> {
     ];
     return PopScope(
       canPop: !_busy,
-      child: AppAlertDialog(
-        title: Text(t(scopeTitle), textAlign: TextAlign.start),
-        onClose: close,
-        dismissible: !_busy,
-        insetPadding: EdgeInsets.symmetric(
-          horizontal: compact ? 8 : 32,
-          vertical: 12,
-        ),
-        scrollable: true,
-        content: SizedBox(
-          width: 570,
-          child: Form(
-            key: _form,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
+      child: _reviewFrame(
+        context,
+        title: t(scopeTitle),
+        close: close,
+        content: Form(
+          key: _form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    widget.orderLabel ?? '#${widget.order}',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  if (widget.caseId != null || count != null)
                     Text(
-                      widget.orderLabel ?? '#${widget.order}',
-                      style: Theme.of(context).textTheme.titleMedium,
+                      [
+                        if (widget.caseId != null)
+                          t(full ? 'wholeBooking' : 'selectedPlaces'),
+                        if (count != null)
+                          CancellationStrings.places(context, count),
+                      ].join(' · '),
+                      key: const ValueKey('cancellation-scope'),
                     ),
-                    if (widget.caseId != null || count != null)
-                      Text(
-                        [
-                          if (widget.caseId != null)
-                            t(full ? 'wholeBooking' : 'selectedPlaces'),
-                          if (count != null)
-                            CancellationStrings.places(context, count),
-                        ].join(' · '),
-                        key: const ValueKey('cancellation-scope'),
-                      ),
-                  ],
+                ],
+              ),
+              if (widget.caseId == null) ...[
+                const SizedBox(height: 16),
+                _cancellationFields(
+                  sideBySide:
+                      media.size.width >= 640 &&
+                      media.textScaler.scale(16) <= 21,
                 ),
-                if (widget.caseId == null) ...[
-                  const SizedBox(height: 16),
-                  _cancellationFields(
-                    sideBySide:
-                        media.size.width >= 640 &&
-                        media.textScaler.scale(16) <= 21,
+                const SizedBox(height: 12),
+              ] else
+                const SizedBox(height: 12),
+              if (widget.caseId == null && !full)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(t('partialCancellationScope')),
+                ),
+              if ((_busy || _calculating) && !_checkingFixing)
+                const LinearProgressIndicator(),
+              if (_changedReview && !_stale)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    t('updated'),
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
-                  const SizedBox(height: 12),
-                ] else
-                  const SizedBox(height: 12),
-                if (widget.caseId == null && !full)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Text(t('partialCancellationScope')),
-                  ),
-                if ((_busy || _calculating) && !_checkingFixing)
-                  const LinearProgressIndicator(),
-                if (_changedReview && !_stale)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Text(
-                      t('updated'),
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                _summary(preview),
-                if (preview != null && _canAdjust) _editMoney(preview),
-                if (inlineActions) AppDialogActions(actions: actions),
-              ],
-            ),
+                ),
+              _summary(preview),
+              if (preview != null && _canAdjust) _editMoney(preview),
+              if (inlineActions) AppDialogActions(actions: actions),
+            ],
           ),
         ),
         actions: inlineActions ? null : actions,

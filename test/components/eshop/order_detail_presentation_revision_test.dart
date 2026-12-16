@@ -5,6 +5,7 @@ import 'package:fstapp/components/_shared/async_download_button.dart';
 import 'package:fstapp/components/eshop/models/order_model.dart';
 import 'package:fstapp/components/single_data_grid/single_data_grid_header.dart';
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -15,6 +16,9 @@ import 'package:fstapp/components/eshop/views/inline_order_field.dart';
 import 'package:fstapp/components/eshop/views/order_payment_summary.dart';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/components/eshop/order_detail_controller.dart';
@@ -1118,26 +1122,69 @@ void main() {
     },
   );
 
-  testWidgets(
-    'cancel order is visible for authorized editors and opens existing confirmation',
-    (tester) async {
-      await open(tester, language: 'en', writable: true, canCancel: true);
-      final cancel = find.text('Cancel order');
-      expect(cancel, findsOneWidget);
-      await tester.tap(cancel);
-      await tester.pumpAndSettle();
-      expect(
-        find.textContaining(
-          'After cancellation, the order can no longer be edited.',
+  group('Order cancellation', () {
+    late Completer<void> terms;
+    var requests = 0;
+
+    setUpAll(() async {
+      await Supabase.initialize(
+        url: 'https://cancellation-review.example.invalid',
+        publishableKey: 'fixture',
+        authOptions: const FlutterAuthClientOptions(
+          autoRefreshToken: false,
+          localStorage: EmptyLocalStorage(),
+          detectSessionInUri: false,
         ),
-        findsOneWidget,
+        httpClient: MockClient((request) async {
+          expect(request.url.path, endsWith('/rpc/get_cancellation_context'));
+          expect(jsonDecode(request.body), {'p_order': 42});
+          requests++;
+          if (requests == 1) {
+            await terms.future;
+            return http.Response(
+              '{"message":"Test connection failure"}',
+              400,
+              request: request,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response(
+            '{"configured":false,"canCancel":true}',
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
       );
-      await tester.tap(find.widgetWithText(TextButton, CommonStrings.back));
+    });
+    tearDownAll(() => Supabase.instance.dispose());
+
+    testWidgets('opens the review while order terms are loading', (
+      tester,
+    ) async {
+      terms = Completer<void>();
+      await open(tester, language: 'en', writable: true, canCancel: true);
+      await tester.tap(find.text('Cancel order'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Cancel the entire order'), findsOneWidget);
+      expect(find.text('Loading cancellation terms…'), findsOneWidget);
+      expect(find.text('Confirm cancellation'), findsNothing);
+      terms.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Could not load cancellation terms.'), findsOneWidget);
+      expect(find.text('Confirm cancellation'), findsNothing);
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cancel the entire order'), findsOneWidget);
+      expect(find.text('Confirm cancellation'), findsOneWidget);
+      expect(requests, 2);
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
       await tester.pumpAndSettle();
       expect(find.text('Cancel order'), findsOneWidget);
       expect(tester.takeException(), isNull);
-    },
-  );
+    });
+  });
   testWidgets(
     'overview uses canonical tabs, exposes customer link and keeps hidden note below contact',
     (tester) async {

@@ -22,6 +22,25 @@ class CancellationFlow {
     items: items,
   );
 
+  Future<bool> reviewOrder(
+    BuildContext context,
+    int order, {
+    required List<Widget> items,
+    required Future<bool> Function() cancelWithoutPolicy,
+    required bool Function() canContinue,
+    List<int>? tickets,
+    String? label,
+  }) => CancellationDialog.reviewOrder(
+    context,
+    api: api,
+    order: order,
+    items: items,
+    cancelWithoutPolicy: cancelWithoutPolicy,
+    canContinue: canContinue,
+    ticketIds: tickets,
+    orderLabel: label,
+  );
+
   Future<bool> open(
     BuildContext context,
     int order,

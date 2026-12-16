@@ -197,7 +197,19 @@ class _TicketsTabState extends State<TicketsTab> {
     refreshData();
   }
 
+  bool _reviewingCancellation = false;
+
   Future<void> _stornoTickets(SingleDataGridController singleDataGrid) async {
+    if (_reviewingCancellation) return;
+    _reviewingCancellation = true;
+    try {
+      await _reviewSelectedTickets(singleDataGrid);
+    } finally {
+      _reviewingCancellation = false;
+    }
+  }
+
+  Future<void> _reviewSelectedTickets(SingleDataGridController singleDataGrid) async {
     var selectedTickets = _getCheckedTickets(singleDataGrid);
 
     if (selectedTickets.isEmpty) {
@@ -209,6 +221,33 @@ class _TicketsTabState extends State<TicketsTab> {
     for (final ticket in selectedTickets) {
       final order = ticket.relatedOrder?.id;
       if (order != null) (byOrder[order] ??= []).add(ticket);
+    }
+    if (byOrder.length == 1 && byOrder.values.single.length == selectedTickets.length) {
+      final order = byOrder.entries.single;
+      final ids = order.value.map((ticket) => ticket.id!).toList();
+      final changed = await ExceptionHandler.guard(
+        context,
+        futureFunction: () => flow.reviewOrder(
+          context,
+          order.key,
+          label: order.value.first.relatedOrder?.orderSymbol,
+          tickets: ids,
+          items: _ticketReviewItems(order.value),
+          canContinue: () {
+            if (!mounted) return false;
+            final current = _getCheckedTickets(singleDataGrid)
+                .map((ticket) => ticket.id).toSet();
+            return current.containsAll(ids);
+          },
+          cancelWithoutPolicy: () async {
+            final outcome = await DbTickets.stornoTickets(ids);
+            if (mounted) await showTicketCancellationUpdates(context, outcome);
+            return true;
+          },
+        ),
+      );
+      if (changed == true && mounted) refreshData();
+      return;
     }
     final settings = await ExceptionHandler.guard(context, futureFunction: () async {
       final entries = await Future.wait(byOrder.keys.map((id) async => MapEntry(id, await flow.load(id))));
@@ -232,16 +271,7 @@ class _TicketsTabState extends State<TicketsTab> {
     final confirm = await flow.reviewWithoutPolicy(
       context,
       fullOrder: false,
-      items: [
-        for (final ticket in selectedTickets)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(ticket.ticketSymbol ?? '#${ticket.id}'),
-            subtitle: ticket.relatedOrder?.orderSymbol == null
-                ? null
-                : Text(ticket.relatedOrder!.orderSymbol!),
-          ),
-      ],
+      items: _ticketReviewItems(selectedTickets),
     );
 
     if (confirm && mounted) {
@@ -270,6 +300,17 @@ class _TicketsTabState extends State<TicketsTab> {
       await showTicketCancellationUpdates(context, outcome!);
     }
   }
+
+  List<Widget> _ticketReviewItems(List<TicketModel> tickets) => [
+    for (final ticket in tickets)
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(ticket.ticketSymbol ?? '#${ticket.id}'),
+        subtitle: ticket.relatedOrder?.orderSymbol == null
+            ? null
+            : Text(ticket.relatedOrder!.orderSymbol!),
+      ),
+  ];
 
   List<TicketModel> _getCheckedTickets(
     SingleDataGridController singleDataGrid,

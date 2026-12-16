@@ -1059,20 +1059,60 @@ class _OrdersContentState extends State<OrdersContent> {
     );
   }
 
+  bool _reviewingCancellation = false;
+
   Future<void> cancelOrders(SingleDataGridController singleDataGrid) async {
+    if (_reviewingCancellation) return;
+    _reviewingCancellation = true;
+    try {
+      await _reviewSelectedOrders(singleDataGrid);
+    } finally {
+      _reviewingCancellation = false;
+    }
+  }
+
+  Future<void> _reviewSelectedOrders(SingleDataGridController singleDataGrid) async {
     var selected = _getChecked(singleDataGrid);
     if (selected.isEmpty || selected.any((o) => !o.allows('cancel'))) {
       return;
     }
 
     final flow = CancellationFlow();
+    if (selected.length == 1) {
+      final order = selected.single;
+      final id = order.id!;
+      final changed = await ExceptionHandler.guard(
+        context,
+        futureFunction: () => flow.reviewOrder(
+          context,
+          id,
+          label: order.orderSymbol,
+          items: [
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(order.orderSymbol ?? '#$id'),
+            ),
+          ],
+          canContinue: () => mounted && _getChecked(singleDataGrid).any(
+            (current) => current.id == id && current.allows('cancel'),
+          ),
+          cancelWithoutPolicy: () async {
+            await DbOrders.stornoOrder(id);
+            return true;
+          },
+        ),
+      );
+      if (changed == true && mounted) refreshData();
+      return;
+    }
+
     final settings = await ExceptionHandler.guard(context, futureFunction: () async {
       final settings = await Future.wait(selected.map((order) => flow.load(order.id!)));
       return {for (var index = 0; index < selected.length; index++) selected[index].id!: settings[index]};
     });
     if (!mounted || settings == null) return;
     var changed = false;
-    final legacy = <OrderModel>[];
+    final withoutPolicy = <OrderModel>[];
     for (final order in selected) {
       if (!_getChecked(singleDataGrid).any((visible) => visible.id == order.id)) continue;
       final policy = settings[order.id]!;
@@ -1080,22 +1120,22 @@ class _OrdersContentState extends State<OrdersContent> {
         if (await flow.open(context, order.id!, policy, label: order.orderSymbol)) changed = true;
         if (!mounted) return;
       } else {
-        legacy.add(order);
+        withoutPolicy.add(order);
       }
     }
-    if (legacy.isNotEmpty &&
+    if (withoutPolicy.isNotEmpty &&
         await flow.reviewWithoutPolicy(
           context,
           fullOrder: true,
           items: [
-            for (final order in legacy)
+            for (final order in withoutPolicy)
               ListTile(contentPadding: EdgeInsets.zero, title: Text(order.orderSymbol ?? '#${order.id}')),
           ],
         ) &&
         mounted) {
       final checkedIds = _getChecked(singleDataGrid).map((order) => order.id).toSet();
       final futures = [
-        for (final order in legacy)
+        for (final order in withoutPolicy)
           if (checkedIds.contains(order.id)) () => DbOrders.stornoOrder(order.id!),
       ];
       if (futures.isNotEmpty) {

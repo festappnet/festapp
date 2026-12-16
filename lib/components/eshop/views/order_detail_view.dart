@@ -146,6 +146,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
   }
 
   bool _savingDrafts = false;
+  bool _reviewingCancellation = false;
   String? _draftSaveError;
   int _revision = 0;
   final _placesKey = GlobalKey();
@@ -1028,38 +1029,18 @@ class _OrderDetailViewState extends State<OrderDetailView>
                           TextButton(
                             onPressed: () => ExceptionHandler.guard(
                               context,
-                              futureFunction: () async {
-                                final flow = CancellationFlow();
-                                final settlement = await flow.load(c.orderId);
-                                if (!mounted || c.busy || c.stale) return;
-                                if (settlement['configured'] == true) {
-                                  if (await flow.open(context, c.orderId, settlement, tickets: [ticket['id'] as int])) {
-                                    await _refresh();
-                                  }
-                                  return;
-                                }
-                                final ok = await flow.reviewWithoutPolicy(
-                                  context,
-                                  fullOrder: false,
-                                  items: [
-                                    ListTile(
-                                      contentPadding: EdgeInsets.zero,
-                                      title: Text(ticket['ticket_symbol']?.toString() ?? '#${ticket['id']}'),
-                                      subtitle: d.model.orderSymbol == null ? null : Text(d.model.orderSymbol!),
-                                    ),
-                                  ],
-                                );
-                                if (!ok || !mounted || c.busy || c.stale) return;
-                                c.setBusy(true);
-                                try {
-                                  await DbTickets.stornoTickets([
-                                    ticket['id'] as int,
-                                  ]);
-                                  await _refresh();
-                                } finally {
-                                  c.setBusy(false);
-                                }
-                              },
+                              futureFunction: () => _reviewCancellation(
+                                tickets: [ticket['id'] as int],
+                                items: [
+                                  ListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    title: Text(ticket['ticket_symbol']?.toString() ?? '#${ticket['id']}'),
+                                  ),
+                                ],
+                                cancelWithoutPolicy: () async {
+                                  await DbTickets.stornoTickets([ticket['id'] as int]);
+                                },
+                              ),
                             ),
                             child: Text(
                               OrderDetailStrings.text(
@@ -1163,38 +1144,54 @@ class _OrderDetailViewState extends State<OrderDetailView>
       );
       return;
     }
-    if (c.busy || c.stale || !d.canWrite || !d.model.allows('cancel')) return;
-    final flow = CancellationFlow();
-    final settlement = await flow.load(c.orderId);
-    if (!mounted || c.busy || c.stale) return;
-    if (settlement['configured'] == true) {
-      if (await flow.open(context, c.orderId, settlement, label: d.model.orderSymbol)) await _refresh();
-      return;
-    }
-    final ok = await flow.reviewWithoutPolicy(
-      context,
-      fullOrder: true,
+    final order = c.orderId;
+    await _reviewCancellation(
       items: [
         ListTile(
           contentPadding: EdgeInsets.zero,
-          title: Text(d.model.orderSymbol ?? '#${c.orderId}'),
+          title: Text(d.model.orderSymbol ?? '#$order'),
         ),
       ],
+      cancelWithoutPolicy: () => DbOrders.stornoOrder(order),
     );
-    if (!ok ||
-        !mounted ||
-        c.detail == null ||
-        c.busy ||
-        c.stale ||
-        !d.canWrite ||
-        !d.model.allows('cancel'))
-      return;
-    c.setBusy(true);
+  }
+
+  Future<void> _reviewCancellation({
+    required List<Widget> items,
+    required Future<void> Function() cancelWithoutPolicy,
+    List<int>? tickets,
+  }) async {
+    final detail = c;
+    bool available() {
+      if (!mounted || !identical(c, detail) || !detail.validContext ||
+          detail.busy || detail.stale) return false;
+      final order = detail.detail;
+      return order != null && order.canWrite && order.model.allows('cancel');
+    }
+
+    if (_reviewingCancellation || !available()) return;
+    _reviewingCancellation = true;
     try {
-      await DbOrders.stornoOrder(c.orderId);
-      await _refresh();
+      final changed = await CancellationFlow().reviewOrder(
+        context,
+        detail.orderId,
+        label: detail.detail?.model.orderSymbol,
+        tickets: tickets,
+        items: items,
+        canContinue: available,
+        cancelWithoutPolicy: () async {
+          detail.setBusy(true);
+          try {
+            await cancelWithoutPolicy();
+            return true;
+          } finally {
+            detail.setBusy(false);
+          }
+        },
+      );
+      if (changed && mounted && identical(c, detail)) await _refresh();
     } finally {
-      c.setBusy(false);
+      _reviewingCancellation = false;
     }
   }
 
