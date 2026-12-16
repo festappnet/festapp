@@ -156,6 +156,8 @@ class _CancellationHistoryState extends State<CancellationHistory> {
         : '${t(balance > 0 ? 'customerDue' : 'refund')} ${_money(balance.abs(), currency)}';
     return ExpansionTile(
       key: PageStorageKey(caseId),
+      initiallyExpanded:
+          balance == null && widget.canEdit && data['canAdjust'] == true,
       tilePadding: EdgeInsets.zero,
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
       title: Text(result),
@@ -184,6 +186,8 @@ class _CancellationHistoryState extends State<CancellationHistory> {
                   '${t('proposal')} ${_money(revision['proposal'], currency)}',
                 if (revision['fx'] case final Map fx when fx['rate'] != null)
                   '${t(fx['mode'] == 'manual' ? 'manualFx' : 'rate')} ${fx['units']} EUR = ${_money(fx['rate'], 'CZK')}',
+                if (revision['fx']?['fixingOn'] case final String fixingOn)
+                  '${t('usedFixing')} ${DateFormat.yMd(locale).format(DateTime.parse(fixingOn))}',
                 if (revision['refundDueOn'] case final String date)
                   "${t('refundDueOn')} · ${DateFormat.yMd(locale).format(DateTime.parse(date))}",
                 if (revision['note'] != null) revision['note'].toString(),
@@ -220,7 +224,9 @@ class _CancellationHistoryState extends State<CancellationHistory> {
               if (data['canAdjust'] == true)
                 OutlinedButton(
                   onPressed: () => _open(data, caseId: caseId),
-                  child: Text(t('revise')),
+                  child: Text(
+                    t(balance == null ? 'completeSettlement' : 'revise'),
+                  ),
                 ),
               TextButton(
                 onPressed: _sending

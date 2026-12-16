@@ -249,9 +249,9 @@ extension _Simulation on CancellationPolicyEditorState {
               : '${t(balance.isNegative ? 'modelRefund' : 'modelDue')} · ${_number(balance.abs())} $currency',
         ),
       ],
-      if (data['fx']?['mode'] == 'fallback')
+      if (const {'fallback', 'previous'}.contains(data['fx']?['mode']))
         _row(
-          t('fallback'),
+          t(data['fx']['mode'] == 'previous' ? 'previousFixing' : 'fallback'),
           '${data['fx']['fixingOn']} · ${data['fx']['ageDays']} ${t('dayUnit')}',
         ),
       if (r.fields['simulationOnly'] == true) Text(t('modelHelp')),

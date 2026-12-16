@@ -4275,6 +4275,11 @@
       "authenticated": true,
       "service_role": true
     },
+    "public.store_cancellation_cnb_pending_rate(date,date,integer,numeric,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
     "public.store_cancellation_cnb_rate(date,date,integer,numeric,text)": {
       "anon": false,
       "authenticated": false,

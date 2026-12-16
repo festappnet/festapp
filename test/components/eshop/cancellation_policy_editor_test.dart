@@ -277,6 +277,11 @@ class _LocalSettlement extends CancellationApi {
   Completer<void>? emailGate;
   Completer<void>? fixingGate;
   bool exactFixing = false;
+  bool loadPreviousFixing = false;
+  bool previousFixing = false;
+  bool frozenFixing = false;
+  int fixingRequests = 0;
+  Exception? fixingFailure;
 
   @override
   Future<CancellationData> preview(
@@ -287,17 +292,24 @@ class _LocalSettlement extends CancellationApi {
     previews++;
     final manualRate = num.tryParse(input['manualFxRate']?.toString() ?? '');
     final waitingForFixing =
-        unpublishedFixing && !exactFixing && manualRate == null;
+        unpublishedFixing &&
+        !previousFixing &&
+        !exactFixing &&
+        manualRate == null;
     final pendingResult = requiresReview || waitingForFixing;
-    final proposal = useFallback
-        ? 180 * (manualRate ?? (exactFixing ? 25 : 24.7))
-        : 4500;
+    final feeInCents = useFallback
+        ? (18000 * (manualRate ?? (exactFixing ? 25 : 24.7))).round()
+        : 450000;
+    final proposal = feeInCents % 100 == 0
+        ? feeInCents ~/ 100
+        : feeInCents / 100;
     final fee = num.tryParse(input['fee']?.toString() ?? '') ?? proposal;
     final balance =
         num.tryParse(input['balance']?.toString() ?? '') ??
         (fee - paid + returned);
     return {
       'fingerprint': 'preview-$previews',
+      'fxFrozen': frozenFixing,
       'status': waitingForFixing
           ? 'waiting_rate'
           : requiresReview
@@ -354,6 +366,8 @@ class _LocalSettlement extends CancellationApi {
               ? 'unpublished'
               : exactFixing
               ? 'exact'
+              : previousFixing
+              ? 'previous'
               : 'fallback',
           'requestedOn': '2026-12-15',
           'fixingOn': exactFixing ? '2026-12-15' : '2026-12-14',
@@ -390,10 +404,14 @@ class _LocalSettlement extends CancellationApi {
 
   @override
   Future<void> checkFixing(String date) async {
+    fixingRequests++;
+    if (fixingFailure case final error?) throw error;
     final gate = fixingGate;
     if (gate != null) {
       await gate.future;
       exactFixing = true;
+    } else if (loadPreviousFixing) {
+      previousFixing = true;
     }
   }
 
@@ -438,6 +456,7 @@ Future<void> _openSettlement(
   required double scale,
   List<int>? tickets,
   bool canAdjust = true,
+  String? caseId,
 }) async {
   tester.view.physicalSize = Size(width, 800);
   tester.view.devicePixelRatio = 1;
@@ -462,6 +481,7 @@ Future<void> _openSettlement(
                 'reasons': {'withdrawal': 'bands'},
               },
               ticketIds: tickets,
+              caseId: caseId,
               orderLabel: '8P9H6V2R5P',
             ),
             child: const Text('Open cancellation'),
@@ -919,8 +939,101 @@ void main() {
       tester.getTopLeft(formula).dy,
       lessThan(tester.getTopLeft(conversion).dy),
     );
-    expect(find.text('Cancel and settle later'), findsOneWidget);
+    expect(find.text('Cancel without settlement'), findsOneWidget);
+    final gate = api.fixingGate = Completer<void>();
+    final recheck = _settlement('fx-recheck');
+    await tester.ensureVisible(recheck);
+    await tester.tap(recheck);
+    await tester.pump();
+    gate.completeError(const FunctionException(status: 503));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('The CNB fixing is awaiting publication.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Try again later.'), findsOneWidget);
+    expect(find.textContaining('Could not verify the fixing.'), findsNothing);
+    expect(formula, findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'Previous CNB fixing is applied automatically until publication',
+    (tester) async {
+      final api = _LocalSettlement(useFallback: true, unpublishedFixing: true)
+        ..loadPreviousFixing = true;
+      await _openSettlement(tester, api, width: 900, scale: 1, tickets: [4]);
+      expect(
+        find.textContaining('Until today’s fixing is published'),
+        findsOneWidget,
+      );
+      expect(find.text('180 EUR × 24.7 = 4446 CZK'), findsOneWidget);
+      expect(find.text('Save cancellation draft'), findsNothing);
+      expect(find.text('Cancel without settlement'), findsNothing);
+      expect(find.byType(CheckboxListTile), findsNothing);
+      expect(
+        tester.widget<FilledButton>(_settlement('email-review')).onPressed,
+        isNotNull,
+      );
+      final recheck = _settlement('fx-recheck');
+      await tester.ensureVisible(recheck);
+      final gate = api.fixingGate = Completer<void>();
+      await tester.tap(recheck);
+      await tester.pump();
+      expect(find.text('180 EUR × 24.7 = 4446 CZK'), findsOneWidget);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('180 EUR × 25 = 4500 CZK'), findsOneWidget);
+      expect(
+        find.textContaining('Until today’s fixing is published'),
+        findsNothing,
+      );
+      expect(
+        find.textContaining('The CNB fixing is verified.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('CNB transport failure keeps the last calculated preview', (
+    tester,
+  ) async {
+    final api = _LocalSettlement(useFallback: true)
+      ..previousFixing = true
+      ..fixingFailure = TimeoutException('Test lookup timeout');
+    await _openSettlement(tester, api, width: 900, scale: 1);
+    expect(api.fixingRequests, 1);
+    expect(_settlement('formula'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(_settlement('email-review')).onPressed,
+      isNotNull,
+    );
+    expect(api.emailInputs.single['fingerprint'], 'preview-1');
+  });
+
+  testWidgets('A confirmed settlement shows its saved CNB fixing', (
+    tester,
+  ) async {
+    final api = _LocalSettlement(useFallback: true)
+      ..previousFixing = true
+      ..frozenFixing = true;
+    await _openSettlement(
+      tester,
+      api,
+      width: 900,
+      scale: 1,
+      caseId: 'confirmed',
+    );
+    expect(api.fixingRequests, 0);
+    expect(
+      find.textContaining('fixing saved when the settlement was confirmed'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Until today’s fixing is published'),
+      findsNothing,
+    );
+    expect(_settlement('fx-recheck'), findsNothing);
   });
 
   testWidgets('CNB recheck keeps a partial cancellation preview visible', (
@@ -974,7 +1087,7 @@ void main() {
       expect(_settlement('email-review'), findsNothing);
       await _tap(tester, _settlement('check'));
       final formula = tester.widget<Text>(_settlement('fx-base-0')).data!;
-      expect(formula, '180 EUR × 20.0 = 3600.0 CZK');
+      expect(formula, '180 EUR × 20.0 = 3600 CZK');
       expect(api.emailInputs.last['manualFxRate'], '20.0');
       expect(api.emailInputs.last['fingerprint'], 'preview-3');
       expect(api.emailInputs.length, 2);
@@ -1023,10 +1136,21 @@ void main() {
     tester,
   ) async {
     final api = _LocalSettlement(requiresReview: true);
-    await _openSettlement(tester, api, width: 900, scale: 1);
+    await _openSettlement(tester, api, width: 900, scale: 1, tickets: [4]);
     expect(_settlement('rule'), findsOneWidget);
-    expect(find.text('Cancel and settle later'), findsOneWidget);
-    await _tap(tester, find.text('Save for review'));
+    expect(find.text('Cancel without settlement'), findsOneWidget);
+    expect(
+      find.textContaining('Payments → Open cancellation draft'),
+      findsOneWidget,
+    );
+    await _tap(tester, _settlement('email-review'));
+    expect(
+      find.textContaining('cancels only the selected places'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Payments → Finish settlement'), findsOneWidget);
+    await _tap(tester, find.widgetWithText(TextButton, 'Back'));
+    await _tap(tester, find.text('Save cancellation draft'));
     expect(api.savedReviewFingerprint, 'preview-1');
     expect(api.confirmed, isNull);
   });

@@ -16,7 +16,10 @@ Deno.serve(createRateHandler({authorize: async authorization => {
   if (error || !["cached", "busy", "fetch"].includes(data)) throw new Error("Cannot check fixing cache");
   return data;
 }, storeDate: async (date, fixing) => {
-  const {error} = await supabaseAdmin.rpc("store_cancellation_cnb_rate", {
+  const rpc = fixing.publicationPending
+    ? "store_cancellation_cnb_pending_rate"
+    : "store_cancellation_cnb_rate";
+  const {error} = await supabaseAdmin.rpc(rpc, {
     p_requested: date, p_fixing: fixing.date, p_units: fixing.units, p_rate: fixing.rate, p_source: fixing.source,
   });
   if (error) throw new Error("Cannot store verified fixing");

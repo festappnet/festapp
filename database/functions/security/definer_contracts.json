@@ -3829,6 +3829,10 @@
       "signature": "public.store_cancellation_cnb_rate(date,date,integer,numeric,text)",
       "source": "database/functions/cancellation_settlement/calculation.sql"
     },
+    "3097f53c37c5a4938c738444119adaf003074190651ecb9a7abb18250b484221": {
+      "signature": "public.store_cancellation_cnb_pending_rate(date,date,integer,numeric,text)",
+      "source": "database/functions/cancellation_settlement/cnb_publication.sql"
+    },
     "3e0c21ca802740e3521b87983c32400000b724f765a25fdeeaee9396a7bbdca1": {
       "signature": "public.simulate_cancellation_policy(bigint,jsonb,timestamp with time zone,timestamp with time zone,text,bigint[],jsonb,jsonb,jsonb)",
       "source": "database/functions/cancellation_settlement/calculation.sql"

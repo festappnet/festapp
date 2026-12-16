@@ -3285,7 +3285,8 @@
     },
     {
       "migration": "20261215233000_cancellation_rendered_preview.sql",
-      "active": true,
+      "active": false,
+      "sha256": "de6a8975fee5e40383281bef48059f0146e32acd8e7b96a680dd2776b3734fdb",
       "header": "-- Preview a cancellation email from the same calculation and delivery template as confirmation.",
       "sources": [
         "cancellation_settlement/contracts.sql",
@@ -3316,6 +3317,27 @@
         "cancellation_settlement/instructions.sql": ["public.cancellation_creditor_internal(bigint,text)"],
         "cancellation_settlement/finance.sql": ["public.cancellation_additional_refund_limit_internal(bigint)"],
         "cancellation_settlement/preview.sql": ["public.cancellation_refund_accounts_internal(bigint,uuid,text,jsonb)", "public.cancellation_email_snapshot_internal(jsonb,uuid,text,jsonb)"]
+      }
+    },
+    {
+      "migration": "20261216092000_cancellation_previous_cnb_fixing.sql",
+      "active": true,
+      "header": "-- Use the preceding verified CNB fixing during the daily publication window.",
+      "sources": [
+        "cancellation_settlement/cnb_publication.sql",
+        "cancellation_settlement/calculation.sql",
+        "cancellation_settlement/preview.sql"
+      ],
+      "selectors": {
+        "cancellation_settlement/calculation.sql": [
+          "resolve_cancellation_fx_internal",
+          "calculate_cancellation_internal"
+        ],
+        "cancellation_settlement/preview.sql": [
+          "preview_cancellation_internal",
+          "cancellation_email_snapshot_internal",
+          "get_cancellation_context"
+        ]
       }
     }
   ]

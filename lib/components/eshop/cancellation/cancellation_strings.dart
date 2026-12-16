@@ -384,12 +384,12 @@ abstract final class CancellationStrings {
       'No rate is set for this day.',
     ),
     'reviewReason': (
-      'Zvolený důvod vyžaduje ruční posouzení.',
-      'This reason requires manual review.',
+      'Podmínky pro tento důvod neurčují částku.',
+      'The terms do not set an amount for this reason.',
     ),
     'reviewDay': (
-      'Pro toto období je nastaveno ruční posouzení.',
-      'This period requires manual review.',
+      'Podmínky pro toto období neurčují částku.',
+      'The terms do not set an amount for this period.',
     ),
     'invalidTime': (
       'Čas v tomto pásmu neexistuje nebo nastává dvakrát. Vyberte jiný.',
@@ -400,8 +400,8 @@ abstract final class CancellationStrings {
     'no': ('Ne', 'No'),
     'back': ('Zpět', 'Back'),
     'done': ('Hotovo', 'Done'),
-    'saveReview': ('Uložit k posouzení', 'Save for review'),
-    'resumeReview': ('Otevřít uložené posouzení', 'Resume review'),
+    'saveReview': ('Uložit rozpracované storno', 'Save cancellation draft'),
+    'resumeReview': ('Otevřít rozpracované storno', 'Open cancellation draft'),
     'recordCash': ('Evidovat doloženou hotovost', 'Record documented cash'),
     'receivedDate': ('Okamžik převzetí hotovosti', 'Cash received at'),
     'contractEvidence': (
@@ -678,9 +678,18 @@ abstract final class CancellationStrings {
       'Enter a negative amount for a refund or a positive amount for a payment due.',
     ),
     'deferHelp': (
-      'Uložením k posouzení zůstane objednávka v platnosti. Při stornu se částka dořeší později.',
-      'Saving for review keeps the booking active. If you cancel now, settlement follows later.',
+      'Uložením konceptu zůstane objednávka v platnosti. Pokračovat můžete v detailu objednávky přes Platby → Otevřít rozpracované storno.',
+      'Saving a draft keeps the order active. To continue, open the order and go to Payments → Open cancellation draft.',
     ),
+    'deferEmailHelp': (
+      'Po potvrzení se objednávka stornuje. V jejím detailu potom zvolte Platby → Dokončit vypořádání.',
+      'Confirming cancels the order. To finish settlement, open the order and go to Payments → Finish settlement.',
+    ),
+    'deferPartialEmailHelp': (
+      'Po potvrzení se stornují jen vybraná místa. V detailu objednávky potom zvolte Platby → Dokončit vypořádání.',
+      'Confirming cancels only the selected places. To finish settlement, open the order and go to Payments → Finish settlement.',
+    ),
+    'completeSettlement': ('Dokončit vypořádání', 'Finish settlement'),
     'reviewAllocation': (
       'Zkontrolujte přiřazení plateb a vratek.',
       'Review payment and refund allocations.',
@@ -708,7 +717,7 @@ abstract final class CancellationStrings {
       'This order cannot be cancelled now. Refresh its details and check its status.',
     ),
     'retryOrderTerms': ('Zkusit znovu', 'Try again'),
-    'defer': ('Stornovat, částku doplnit později', 'Cancel and settle later'),
+    'defer': ('Stornovat bez vypořádání', 'Cancel without settlement'),
     'effectiveAt': (
       'Datum a čas účinku storna',
       'Effective cancellation date and time',
@@ -721,7 +730,7 @@ abstract final class CancellationStrings {
     'prepareRefund': ('Připravit vratku', 'Prepare refund'),
     'refund': ('Vrátíme zákazníkovi', 'Refund to customer'),
     'even': ('Vyrovnáno', 'Settled'),
-    'reviewStatus': ('Vyžaduje posouzení', 'Review required'),
+    'reviewStatus': ('Vypořádání není dokončeno', 'Settlement incomplete'),
     'waitingRate': (
       'Čeká na ověřený kurz ČNB',
       'Waiting for a verified CNB fixing',
@@ -735,6 +744,19 @@ abstract final class CancellationStrings {
     'fixingVerified': (
       'Kurz ČNB je ověřený. Výpočet je aktuální.',
       'The CNB fixing is verified. The calculation is current.',
+    ),
+    'previousFixing': ('Předchozí kurz ČNB', 'Previous CNB fixing'),
+    'previousFixingHelp': (
+      'Do zveřejnění dnešního kurzu použijeme poslední ověřený kurz ČNB.',
+      'Until today’s fixing is published, we use the latest verified CNB fixing.',
+    ),
+    'frozenFixingHelp': (
+      'Výpočet používá kurz uložený při potvrzení vypořádání.',
+      'This calculation uses the fixing saved when the settlement was confirmed.',
+    ),
+    'fixingNotPublished': (
+      'ČNB zveřejňuje denní kurz v pracovní dny kolem 14:30. Zkuste ověření později.',
+      'The CNB publishes its daily fixing around 14:30 Prague time on business days. Try again later.',
     ),
     'fixingNotAvailable': (
       'Pro požadované datum zatím nemáme ověřený kurz ČNB.',

@@ -22,20 +22,31 @@ GRANT EXECUTE ON FUNCTION public.store_cancellation_cnb_rate(date,date,integer,n
 CREATE OR REPLACE FUNCTION public.resolve_cancellation_fx_internal(p_day date,p_fallback_days integer,p_now timestamptz)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE rate eshop.cancellation_cnb_rates; mode text:='exact';
- today date:=(p_now AT TIME ZONE 'Europe/Prague')::date;
+ local_now timestamp:=p_now AT TIME ZONE 'Europe/Prague';
+ today date:=local_now::date;
+ awaiting_daily_fixing boolean:=p_day=today AND extract(isodow FROM p_day)<6
+   AND local_now::time<time '14:30';
 BEGIN
  SELECT * INTO rate FROM eshop.cancellation_cnb_rates WHERE requested_on=p_day;
  IF rate.requested_on IS NULL THEN
-  SELECT * INTO rate FROM eshop.cancellation_cnb_rates
-   WHERE fixing_on<=p_day
-   ORDER BY fixing_on DESC,requested_on DESC LIMIT 1;
-  mode:=CASE
-   WHEN p_day>today OR (p_day=today AND extract(isodow FROM p_day)<6
-                       AND (p_now AT TIME ZONE 'Europe/Prague')::time<time '14:30')
-     THEN 'unpublished'
-   WHEN rate.fixing_on IS NULL OR p_fallback_days=0 OR p_day-rate.fixing_on>p_fallback_days
-     THEN 'missing'
-   ELSE 'fallback' END;
+  IF p_day=today AND (awaiting_daily_fixing OR EXISTS(
+   SELECT 1 FROM eshop.cancellation_cnb_fetches f WHERE f.requested_on=p_day
+    AND f.publication_pending_checked_at BETWEEN p_now-interval '10 minutes' AND p_now
+  )) THEN
+   SELECT * INTO rate FROM eshop.cancellation_cnb_rates WHERE requested_on=p_day-1;
+  END IF;
+  IF rate.requested_on IS NOT NULL THEN
+   mode:='previous';
+  ELSE
+   SELECT * INTO rate FROM eshop.cancellation_cnb_rates
+    WHERE fixing_on<=p_day
+    ORDER BY fixing_on DESC,requested_on DESC LIMIT 1;
+   mode:=CASE
+    WHEN p_day>today OR awaiting_daily_fixing THEN 'unpublished'
+    WHEN rate.fixing_on IS NULL OR p_fallback_days=0 OR p_day-rate.fixing_on>p_fallback_days
+      THEN 'missing'
+    ELSE 'fallback' END;
+  END IF;
  END IF;
  RETURN jsonb_build_object('mode',mode,'requestedOn',p_day,'fixingOn',rate.fixing_on,
   'ageDays',p_day-rate.fixing_on,'source',rate.source,'units',rate.units,'rate',rate.rate,
@@ -92,7 +103,11 @@ BEGIN
      'pair','EUR/CZK','rounding','half_away_from_zero_2');
    ELSE
     v_fx:=public.resolve_cancellation_fx_internal(v_fixing_on,0,p_now);
-    IF v_fx->>'mode'='exact' THEN v_fx:=v_fx||'{"mode":"historical"}'::jsonb; END IF;
+    CASE v_fx->>'mode'
+     WHEN 'exact' THEN v_fx:=v_fx||'{"mode":"historical"}'::jsonb;
+     WHEN 'previous' THEN v_fx:=v_fx||'{"mode":"unpublished"}'::jsonb;
+     ELSE NULL;
+    END CASE;
    END IF;
   ELSE
    v_fx:=public.resolve_cancellation_fx_internal(v_day,coalesce((p_rules->>'fallbackDays')::int,0),p_now);
@@ -107,7 +122,7 @@ BEGIN
  )
  SELECT coalesce(jsonb_agg(jsonb_build_object('currency',currency,'gross',gross,'net',net,'discount',gross-net)
   ORDER BY currency),'[]'::jsonb) INTO v_breakdown FROM sums;
- IF v_fx IS NULL OR v_fx->>'mode' IN ('exact','fallback','contract','historical','manual') THEN
+ IF v_fx IS NULL OR v_fx->>'mode' IN ('exact','previous','fallback','contract','historical','manual') THEN
   IF v_fx IS NOT NULL THEN
    SELECT coalesce(jsonb_agg(jsonb_build_object('fromCurrency',j->>'currency',
      'fromAmount',(j->>v_basis)::numeric,'toCurrency',v_currency,

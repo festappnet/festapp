@@ -613,7 +613,19 @@ class _CancellationDialogState extends State<CancellationDialog> {
     });
     Future<CancellationData> load() async {
       if (recheckFixing != null) {
-        await widget.api.checkFixing(recheckFixing);
+        try {
+          await widget.api.checkFixing(recheckFixing);
+        } on FunctionException catch (error) {
+          // The dated endpoint also returns 503 when ČNB still serves the
+          // previous business day. Read the current preview to distinguish
+          // that expected state from an unavailable fixing.
+          if (error.status != 503 ||
+              !const {'unpublished', 'previous'}.contains(oldFixing?['mode'])) {
+            rethrow;
+          }
+          // A read also picks up an exact fixing stored by a concurrent check.
+          // After the publication window the preview can require a fallback.
+        }
         return widget.api.preview(widget.order, input, caseId: widget.caseId);
       }
       final first = await widget.api.preview(
@@ -623,16 +635,21 @@ class _CancellationDialogState extends State<CancellationDialog> {
       );
       final fx = first['fx'] as Map?;
       if (refreshRate &&
+          first['fxFrozen'] != true &&
           fx?['requestedOn'] is String &&
           fx?['mode'] != 'manual' &&
-          fx?['mode'] != 'exact' &&
-          fx?['mode'] != 'unpublished') {
+          fx?['mode'] != 'exact') {
         try {
           await widget.api.checkFixing(fx!['requestedOn'] as String);
-        } on FunctionException {
+          return await widget.api.preview(
+            widget.order,
+            input,
+            caseId: widget.caseId,
+          );
+        } on Exception {
+          // A failed refresh never discards a snapshot the server already returned.
           return first;
         }
-        return widget.api.preview(widget.order, input, caseId: widget.caseId);
       }
       return first;
     }
@@ -679,9 +696,12 @@ class _CancellationDialogState extends State<CancellationDialog> {
         final newFixing = calculated?['fx'] as Map?;
         _fixingFeedback = calculated == null
             ? 'fixingCheckFailed'
-            : newFixing?['mode'] == 'exact'
-            ? 'fixingVerified'
-            : 'fixingNotAvailable';
+            : switch (newFixing?['mode']) {
+                'exact' => 'fixingVerified',
+                'unpublished' => 'fixingNotPublished',
+                'previous' => null,
+                _ => 'fixingNotAvailable',
+              };
         if (calculated != null &&
             const [
               'mode',
@@ -1377,6 +1397,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
     final theme = Theme.of(context);
     final fx = preview['fx'] as Map;
     final mode = fx['mode'];
+    final frozen = preview['fxFrozen'] == true;
     final requestedOn = fx['requestedOn'];
     final usable =
         !const {'unpublished', 'missing'}.contains(mode) && fx['rate'] != null;
@@ -1388,6 +1409,13 @@ class _CancellationDialogState extends State<CancellationDialog> {
         Text(t('settlementExchangeRate'), style: theme.textTheme.titleSmall),
         const SizedBox(height: 4),
         if (!_stale) ...[
+          if (mode == 'previous')
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                t(frozen ? 'frozenFixingHelp' : 'previousFixingHelp'),
+              ),
+            ),
           if (usable) ...[
             ..._conversionRows(preview),
             if (mode != 'manual' && fx['source'] != null)
@@ -1466,8 +1494,14 @@ class _CancellationDialogState extends State<CancellationDialog> {
                 ),
               ),
             if (!_stale &&
+                !frozen &&
                 requestedOn is String &&
-                const {'missing', 'fallback', 'unpublished'}.contains(mode))
+                const {
+                  'missing',
+                  'fallback',
+                  'unpublished',
+                  'previous',
+                }.contains(mode))
               TextButton.icon(
                 key: const ValueKey('cancellation-fx-recheck'),
                 onPressed: _busy
@@ -1669,7 +1703,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
       initiallyExpanded:
           _amountEdited ||
           _surcharge.text.isNotEmpty ||
-          preview['status'] == 'review_allocation',
+          const {'review', 'review_allocation'}.contains(preview['status']),
       childrenPadding: const EdgeInsets.symmetric(vertical: 12),
       tilePadding: EdgeInsets.zero,
       maintainState: true,
@@ -1901,8 +1935,15 @@ class _CancellationDialogState extends State<CancellationDialog> {
       key: const ValueKey('cancellation-email'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (preview['status'] != 'calculated') ...[
-          Text(t('deferHelp'), style: theme.textTheme.bodyMedium),
+        if (widget.caseId == null && preview['status'] != 'calculated') ...[
+          Text(
+            t(
+              preview['full'] == false
+                  ? 'deferPartialEmailHelp'
+                  : 'deferEmailHelp',
+            ),
+            style: theme.textTheme.bodyMedium,
+          ),
           const SizedBox(height: 12),
         ],
         if (message == null)
@@ -2040,6 +2081,12 @@ class _CancellationDialogState extends State<CancellationDialog> {
           onPressed: _busy || _calculating ? null : _calculate,
           child: Text(t('check')),
         )
+      else if (preview['status'] != 'calculated')
+        OutlinedButton(
+          key: const ValueKey('cancellation-email-review'),
+          onPressed: _busy ? null : () => _reviewAndConfirm(confirmLabel),
+          child: Text(t(confirmLabel), textAlign: TextAlign.center),
+        )
       else
         FilledButton(
           key: const ValueKey('cancellation-email-review'),
@@ -2048,9 +2095,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
               : () => _reviewAndConfirm(confirmLabel),
           child: Text(
             t(
-              preview['status'] != 'calculated'
-                  ? confirmLabel
-                  : _emailMessage?['skipped'] == true
+              _emailMessage?['skipped'] == true
                   ? 'reviewCancellation'
                   : 'continueToEmail',
             ),
