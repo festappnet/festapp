@@ -3254,9 +3254,7 @@
     },
     {
       "migration": "20261215220000_cancellation_manual_fx.sql",
-      "active": false,
-      "sha256": "a6f112689ae37fcf25e3b2a45e4227072b064cf1173389ccc563402dc992c648",
-      "checkSources": true,
+      "active": true,
       "header": "-- Persist and explain an operator-selected EUR and CZK settlement rate.",
       "sources": [
         "cancellation_settlement/calculation.sql",
@@ -3273,7 +3271,8 @@
     },
     {
       "migration": "20261215230000_webmail_classification.sql",
-      "active": true,
+      "active": false,
+      "sha256": "221aaabe81181f7e5304948d9e817e455e63b391836eae07f46e78facae8373c",
       "header": "-- Opt-in Cloudflare mail classification with a per-organization USD budget.",
       "sources": ["webmail/classification.sql", "webmail/manage.sql", "webmail/transport.sql"],
       "selectors": {
@@ -3323,9 +3322,7 @@
     },
     {
       "migration": "20261216092000_cancellation_previous_cnb_fixing.sql",
-      "active": false,
-      "sha256": "9a5abc1af1e66340da94a5f0cd46f4cd506a88d4c5ad20e8c0edaa009c822461",
-      "checkSources": true,
+      "active": true,
       "header": "-- Use the preceding verified CNB fixing during the daily publication window.",
       "sources": [
         "cancellation_settlement/cnb_publication.sql",
@@ -3342,6 +3339,15 @@
           "cancellation_email_snapshot_internal",
           "get_cancellation_context"
         ]
+      }
+    },
+    {
+      "migration": "20261216092100_webmail_spam_allowlist.sql",
+      "active": true,
+      "header": "-- Protect authenticated allowlisted mail from automatic filing to Spam.",
+      "sources": ["webmail/transport.sql"],
+      "selectors": {
+        "webmail/transport.sql": ["webmail_receive"]
       }
     },
     {

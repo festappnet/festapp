@@ -189,11 +189,16 @@ test('opt-in image frame has no message data, scripts or other network access', 
 
 test('inference needs an explicit reservation and never blocks normal mail', async (t) => {
   const steps: string[] = [];
+  let state: unknown;
   let allowed: boolean | null = false;
   const env = {
     SUPABASE_URL: 'https://backend.example.org', WEBMAIL_TRANSPORT_TOKEN: 'test-secret',
     MAIL: { async put() {} },
-    AI: { async run() { steps.push('infer'); throw Error('unavailable'); } },
+    AI: { async run(_model: string, input: { state: unknown }) {
+      state = input.state;
+      steps.push('infer');
+      throw Error('unavailable');
+    } },
   } as unknown as Parameters<typeof worker.email>[1];
   t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
     const data = JSON.parse(String(init.body));
@@ -207,9 +212,45 @@ test('inference needs an explicit reservation and never blocks normal mail', asy
     steps.push(data.p_data.classification?.outcome ?? 'normal');
     return Response.json({ id: item, mailboxId: box });
   });
+  const phishing = example.replace('\r\n\r\nText',
+    '\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<a href="https://login.example/private">Verify</a>');
   for (allowed of [false, null, true]) {
-    await worker.email({ from: 'sender@example.com', to: 'hello@example.org', raw: new Response(example).body,
-      rawSize: example.length } as unknown as ForwardableEmailMessage, env);
+    await worker.email({ from: 'sender@example.com', to: 'hello@example.org', raw: new Response(phishing).body,
+      rawSize: phishing.length } as unknown as ForwardableEmailMessage, env);
   }
   assert.deepEqual(steps, ['reserve', 'normal', 'reserve', 'normal', 'reserve', 'infer', 'error']);
+  assert.deepEqual(state, { subject: 'Ahoj', body: 'Verify', senderDomain: 'example.com',
+    linkDomains: 'login.example', linkLabels: 'Verify → login.example' });
+});
+
+test('only an authenticated allowlisted From domain skips the reservation and model', async t => {
+  const steps: string[] = [];
+  const env = {
+    SUPABASE_URL: 'https://backend.example.org', WEBMAIL_TRANSPORT_TOKEN: 'test-secret',
+    WEBMAIL_SPAM_ALLOWLIST_DOMAINS: 'absolventskyvelehrad.cz,festapp.net',
+    MAIL: { async put() {} },
+    AI: { async run() { steps.push('infer'); throw Error('unavailable'); } },
+  } as unknown as Parameters<typeof worker.email>[1];
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    if (url.pathname.endsWith('resolve_recipient')) return Response.json({ mailboxId: box });
+    if (url.pathname.endsWith('reserve_classification')) {
+      steps.push('reserve');
+      return Response.json({ allowed: true });
+    }
+    const data = JSON.parse(String(init.body)).p_data;
+    steps.push(data.spamAllowlisted === true ? 'allowlisted' : data.classification?.outcome ?? 'normal');
+    return Response.json({ id: item, mailboxId: box });
+  });
+  const trace = 'Received: from host by cloudflare-email.net for <hello@example.org>; date\r\n';
+  const pass = 'Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=Festapp.net\r\n';
+  const fail = 'Authentication-Results: mx.cloudflare.net; dmarc=fail header.from=festapp.net\r\n';
+  const mismatched = 'Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=other.example\r\n';
+  for (const [prefix, from] of [[trace + pass, 'Festapp.net'], [trace + fail + pass, 'festapp.net'],
+    [trace + mismatched, 'festapp.net'], [trace + pass, 'sub.festapp.net'],
+    [pass, 'festapp.net'], [trace + pass, 'other.example']]) {
+    const message = prefix + example.replace('sender@example.com', 'sender@' + from);
+    await worker.email({ from: 'bounce@other.example', to: 'hello@example.org',
+      raw: new Response(message).body, rawSize: message.length } as unknown as ForwardableEmailMessage, env);
+  }
+  assert.deepEqual(steps, ['allowlisted', ...Array.from({ length: 5 }, () => ['reserve', 'infer', 'error']).flat()]);
 });

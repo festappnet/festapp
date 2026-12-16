@@ -34,6 +34,11 @@ if (new Set(domains).size !== domains.length || !domains.every(domain => dnsName
   console.error('Use unique exact lowercase inbound email domains.');
   process.exit(1);
 }
+const allowlist = (config.vars.WEBMAIL_SPAM_ALLOWLIST_DOMAINS ?? '').split(',').map(domain => domain.trim()).filter(Boolean);
+if (new Set(allowlist).size !== allowlist.length || !allowlist.every(domain => dnsName.test(domain))) {
+  console.error('Use unique exact lowercase sender domains in the Webmail spam allowlist.');
+  process.exit(1);
+}
 if (domains.length) {
   const producer = config.queues?.producers?.find(queue => queue.binding === 'INBOUND_SIGNAL');
   const raw = config.r2_buckets?.find(bucket => bucket.binding === 'INBOUND_RAW');

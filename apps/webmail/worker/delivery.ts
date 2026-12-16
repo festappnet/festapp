@@ -1,5 +1,14 @@
 import type { Check, Delivery } from '../src/delivery';
 
+export function spamAllowlisted(raw: ArrayBuffer, recipient: string, from: string, config = '') {
+  const at = from.lastIndexOf('@');
+  if (at < 1) return false;
+  const domain = from.slice(at + 1).toLowerCase();
+  if (!config.split(',').some(entry => entry.trim() === domain)) return false;
+  const { dmarc } = authentication(raw.slice(0, 64 * 1024), recipient);
+  return dmarc?.status === 'pass' && dmarc.domain === domain;
+}
+
 // Only called for an original with a server-side SMTP receipt. Keep physical
 // field order: Cloudflare prepends its result. Later fields can be sender input.
 // https://developers.cloudflare.com/workers/runtime-apis/handlers/email/#authentication-results

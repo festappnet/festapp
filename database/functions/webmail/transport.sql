@@ -63,6 +63,7 @@ DECLARE box uuid; b mail.webmail_boxes; new_id uuid:=gen_random_uuid(); parent u
  tags text[]:='{}'; content_data jsonb; reply mail.webmail_items; sender text; incoming_from text:=lower(p_data->>'from');
  delivery text:=p_data->>'deliveryId'; raw_hash text:=p_data->>'rawHash'; receipt mail.webmail_inbound_receipts;
  delivery_result jsonb; silent_recovery boolean:=coalesce(p_data->'recoverySilent'='true',false);
+ spam_allowlisted boolean:=coalesce(p_data->'spamAllowlisted'='true'::jsonb,false);
 BEGIN
  PERFORM public.require_service_role();
  IF p_data ? 'deliveryId' THEN
@@ -120,7 +121,7 @@ BEGIN
  IF p_data ? 'classification' THEN
   BEGIN
    IF public.webmail_settle_classification_internal(b.organization,box,fingerprint,p_data->'classification')
-    THEN destination:='spam'; END IF;
+    AND NOT spam_allowlisted THEN destination:='spam'; END IF;
   EXCEPTION WHEN OTHERS THEN
    destination:='inbox';
   END;
@@ -128,7 +129,8 @@ BEGIN
  FOR rule IN SELECT value FROM jsonb_array_elements(b.rules) LOOP
   IF rule->>'field' IN ('from','subject') AND length(rule->>'contains')>0 AND
    strpos(lower(p_data->>(rule->>'field')),lower(rule->>'contains'))>0 THEN
-   IF rule->>'folder'=ANY(b.folders||ARRAY['inbox','archive','trash','spam']) THEN destination:=rule->>'folder'; END IF;
+   IF rule->>'folder'=ANY(b.folders||ARRAY['inbox','archive','trash','spam'])
+    AND NOT (spam_allowlisted AND rule->>'folder'='spam') THEN destination:=rule->>'folder'; END IF;
    IF rule->>'label'=ANY(b.labels) THEN tags:=array_append(tags,rule->>'label'); END IF;
   END IF;
  END LOOP;
