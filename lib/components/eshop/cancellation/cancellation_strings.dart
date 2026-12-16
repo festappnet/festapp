@@ -402,7 +402,15 @@ abstract final class CancellationStrings {
     'done': ('Hotovo', 'Done'),
     'saveReview': ('Uložit rozpracované storno', 'Save cancellation draft'),
     'resumeReview': ('Otevřít rozpracované storno', 'Open cancellation draft'),
-    'recordCash': ('Evidovat doloženou hotovost', 'Record documented cash'),
+    'recordCash': (
+      'Hotovost mimo evidenci objednávky',
+      'Cash outside the order records',
+    ),
+    'cashReceiptHelp': (
+      'Zadejte jen přijatou hotovost, která dosud není v platbách objednávky. Jinak se platba započítá dvakrát.',
+      'Only enter cash received that is missing from the order payments. Otherwise the payment will be counted twice.',
+    ),
+    'cashReceived': ('Přijatá částka', 'Cash amount received'),
     'receivedDate': ('Okamžik převzetí hotovosti', 'Cash received at'),
     'contractEvidence': (
       'Doplnit smluvní podklady',

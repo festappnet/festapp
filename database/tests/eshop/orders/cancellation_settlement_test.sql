@@ -308,6 +308,13 @@ BEGIN
    'Doložená verze podmínek',p->>'confirmation');
  ASSERT result->>'applied'='2' AND result->>'needsReview'='1',result::text;
  ASSERT public.get_cancellation_context(legacy_orders[1])->>'configured'='true';
+ ASSERT public.get_cancellation_context(legacy_orders[1])->>'contractEvidenceNeeded'='false';
+ ASSERT public.get_cancellation_context(legacy_orders[2])->>'contractEvidenceNeeded'='true';
+ ASSERT public.get_cancellation_context(legacy_orders[4])->>'contractEvidenceNeeded'='false';
+ PERFORM public.record_cancellation_contract_addendum(legacy_orders[2],0,start_at,
+   jsonb_build_array(jsonb_build_object('ticket',(public.get_cancellation_context(legacy_orders[2])#>>'{contractTickets,0,id}')::bigint,
+     'gross',1000,'net',1000,'currency','CZK','discounts','[]'::jsonb)),'Potvrzení sjednané ceny');
+ ASSERT public.get_cancellation_context(legacy_orders[2])->>'contractEvidenceNeeded'='false';
  p:=public.preview_cancellation_policy_backfill(un,profile::uuid,2,backfill_from);
  ASSERT p->>'eligible'='0' AND p->>'skipped'='3',p::text;
  p:=public.preview_cancellation_policy_backfill(un,unit_profile,1,backfill_from);

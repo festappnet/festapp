@@ -14,6 +14,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../views/payment_operation_flow.dart';
 import 'cancellation_api.dart';
+import 'cancellation_receipt_dialog.dart';
 import 'cancellation_strings.dart';
 
 enum _ReviewAction { cancelWithoutPolicy }
@@ -1815,6 +1816,25 @@ class _CancellationDialogState extends State<CancellationDialog> {
     );
   }
 
+  Future<void> _recordCash() async {
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) =>
+          CancellationReceiptDialog(api: widget.api, order: widget.order),
+    );
+    if (!mounted || saved != true) return;
+    // A new movement invalidates the signed balance and allocation approval.
+    _allocationConfirmed = false;
+    _frozenInput = null;
+    if (_editingBalance || (_adjust == 'balance' && _amountEdited)) {
+      _resetAmount(_preview!);
+      return;
+    }
+    _edit();
+    await _calculate();
+  }
+
   Widget _editMoney(CancellationData preview) {
     final currency = preview['currency'] as String;
     final movements = (preview['allocationCandidates'] as List? ?? [])
@@ -1834,6 +1854,13 @@ class _CancellationDialogState extends State<CancellationDialog> {
       tilePadding: EdgeInsets.zero,
       maintainState: true,
       children: [
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(
+            onPressed: _busy || _calculating || _editingFx ? null : _recordCash,
+            child: Text(t('recordCash')),
+          ),
+        ),
         if (allocate) ...[
           Align(
             alignment: AlignmentDirectional.centerStart,

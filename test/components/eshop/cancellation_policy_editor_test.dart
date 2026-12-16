@@ -275,6 +275,26 @@ class _LocalSettlement extends CancellationApi {
 
   String? savedReviewFingerprint;
   String? fingerprint;
+  final cashReceipts = <num>[];
+
+  @override
+  Future<int> recordCashReceipt(
+    int order,
+    String command,
+    String currency,
+    String amount,
+    DateTime receivedAt,
+    String evidence,
+  ) async {
+    expect(order, 7848);
+    expect(command, isNotEmpty);
+    expect(currency, 'CZK');
+    expect(amount, '250');
+    expect(evidence, 'Receipt 24');
+    cashReceipts.add(num.parse(amount));
+    return 24;
+  }
+
   int previews = 0;
   Completer<void>? emailGate;
   Completer<void>? fixingGate;
@@ -308,7 +328,7 @@ class _LocalSettlement extends CancellationApi {
     final fee = num.tryParse(input['fee']?.toString() ?? '') ?? proposal;
     final balance =
         num.tryParse(input['balance']?.toString() ?? '') ??
-        (fee - paid + returned);
+        (fee - paid - cashReceipts.fold<num>(0, (a, b) => a + b) + returned);
     return {
       'fingerprint': 'preview-$previews',
       'fxFrozen': frozenFixing,
@@ -803,6 +823,32 @@ void main() {
     },
   );
 
+  testWidgets(
+    'cash outside the order is recorded only from adjustments and refreshes the preview',
+    (tester) async {
+      final api = _LocalSettlement();
+      await _openSettlement(tester, api, width: 900, scale: 1);
+      const action = 'Cash outside the order records';
+      expect(find.text(action), findsNothing);
+      await _tap(tester, find.text('Adjust settlement'));
+      expect(find.textContaining('counted twice'), findsNothing);
+      await _tap(tester, find.text(action));
+      expect(find.textContaining('counted twice'), findsOneWidget);
+      await _field(tester, 'Cash amount received', '250');
+      await _field(tester, 'Evidence reference', 'Receipt 24');
+      await _tap(tester, find.text('Save evidence'));
+      expect(api.cashReceipts, [250]);
+      expect(
+        tester.widget<TextFormField>(_settlement('amount')).controller!.text,
+        '4250',
+      );
+      expect(api.previews, 2);
+      expect(find.textContaining('counted twice'), findsNothing);
+      await _confirmSettlement(tester);
+      expect(api.fingerprint, 'preview-2');
+    },
+  );
+
   testWidgets('read-only cancellation has no inline amount action', (
     tester,
   ) async {
@@ -815,6 +861,7 @@ void main() {
     );
     expect(_settlement('edit-balance'), findsNothing);
     expect(_settlement('adjust'), findsNothing);
+    expect(find.text('Cash outside the order records'), findsNothing);
     expect(_settlement('email-review'), findsOneWidget);
   });
 

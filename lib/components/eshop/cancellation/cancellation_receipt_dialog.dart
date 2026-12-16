@@ -92,12 +92,14 @@ class _CancellationReceiptDialogState extends State<CancellationReceiptDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Text(t('cashReceiptHelp')),
+          const SizedBox(height: 16),
           Row(
             children: [
               Expanded(
                 child: TextFormField(
                   enabled: !_busy,
-                  decoration: InputDecoration(labelText: t('value')),
+                  decoration: InputDecoration(labelText: t('cashReceived')),
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),

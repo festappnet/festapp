@@ -11,7 +11,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'cancellation_api.dart';
 import 'cancellation_dialog.dart';
 import 'cancellation_contract_editor.dart';
-import 'cancellation_receipt_dialog.dart';
 import 'cancellation_strings.dart';
 
 class CancellationHistory extends StatefulWidget {
@@ -88,18 +87,6 @@ class _CancellationHistoryState extends State<CancellationHistory> {
     if (!mounted || changed != true) return;
     setState(() => _load = _api.context(widget.order));
     widget.onChanged();
-  }
-
-  Future<void> _recordCash() async {
-    final changed = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => CancellationReceiptDialog(api: _api, order: widget.order),
-    );
-    if (mounted && changed == true) {
-      setState(() => _load = _api.context(widget.order));
-      widget.onChanged();
-    }
   }
 
   Future<void> _recordEvidence(CancellationData data) async {
@@ -348,23 +335,12 @@ class _CancellationHistoryState extends State<CancellationHistory> {
         children: [
           if (widget.canEdit &&
               data['canAdjust'] == true &&
-              (data['configured'] == true || cases.isNotEmpty) &&
-              (data['contractTickets'] as List).isNotEmpty)
+              data['contractEvidenceNeeded'] == true)
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: TextButton(
                 onPressed: () => _recordEvidence(data),
                 child: Text(t('contractEvidence')),
-              ),
-            ),
-          if (widget.canEdit &&
-              data['canAdjust'] == true &&
-              (data['configured'] == true || cases.isNotEmpty))
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton(
-                onPressed: _recordCash,
-                child: Text(t('recordCash')),
               ),
             ),
           if (widget.canEdit && data['reviewDraft'] is Map)

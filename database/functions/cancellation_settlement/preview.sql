@@ -406,6 +406,12 @@ BEGIN
  SELECT jsonb_build_object('configured',p.id IS NOT NULL,'canCancel',public.can_write_orders(o.occasion),
    'canAdjust',public.can_adjust_cancellation_settlement(p_order),'reasons',coalesce(p.rules->'reasons','{}'),
    'reasonLabels',coalesce(p.rules->'reasonLabels','{}'),
+   'contractEvidenceNeeded',coalesce(ct.incomplete,true)
+     AND (p.id IS NOT NULL OR EXISTS(SELECT 1 FROM eshop.cancellation_cases c WHERE c.order_id=o.id))
+     AND NOT EXISTS(SELECT 1 FROM eshop.cancellation_contract_addenda a WHERE a.order_id=o.id)
+     AND o.state NOT IN ('waitlisted','stock','preparing_payment')
+     AND cardinality(public.cancellation_active_tickets_internal(o.id))>0
+     AND public.can_adjust_cancellation_settlement(o.id),
    'contractVersion',coalesce((SELECT max(version) FROM eshop.cancellation_contract_addenda WHERE order_id=o.id),0),
    'startsAt',coalesce((SELECT a.starts_at FROM eshop.cancellation_contract_addenda a WHERE a.order_id=o.id
     ORDER BY a.version DESC LIMIT 1),ct.starts_at,(SELECT oc.start_time FROM public.occasions oc WHERE oc.id=o.occasion)),
