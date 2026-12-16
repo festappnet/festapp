@@ -8,6 +8,8 @@ import 'package:fstapp/data_services/auth_service.dart';
 import 'package:fstapp/services/utilities_all.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:fstapp/services/account_mfa_settings_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'mcp_connection_service.dart';
@@ -92,10 +94,11 @@ class _McpConnectionPageState extends State<McpConnectionPage> {
   Future<Map<String, dynamic>> call(
     String operation, {
     Map<String, String>? mfa,
+    Map<String, String>? passkey,
   }) =>
       (widget.requester ??
       (request, operation, access) =>
-          McpConnectionService.request(request, operation, access, mfa: mfa))(
+          McpConnectionService.request(request, operation, access, mfa: mfa, passkey: passkey))(
         widget.request!,
         operation,
         operation == 'approve'
@@ -152,23 +155,23 @@ class _McpConnectionPageState extends State<McpConnectionPage> {
       _failed = false;
     });
     try {
-      if (widget.requester == null) {
-        final auth = Supabase.instance.client.auth;
-        if (auth.currentUser?.factors?.any(
-              (f) => f.status == FactorStatus.verified,
-            ) ==
-            true) {
-          final assurance = auth.mfa.getAuthenticatorAssuranceLevel();
-          if (assurance.currentLevel != AuthenticatorAssuranceLevels.aal2) {
-            final factor = _totpFactor;
-            if (factor == null) throw StateError('MFA authenticator required');
-            final code = await _mfaCode('mfaLoginHint');
-            if (code == null || !mounted) return;
-            await auth.mfa.challengeAndVerify(factorId: factor.id, code: code);
-          }
+      Map<String, dynamic> details;
+      try {
+        details = await call('details');
+      } on FunctionException catch (error) {
+        final reason = error.details is Map ? (error.details as Map)['error'] : null;
+        if (!mounted) return;
+        if (reason == 'passkey_required' || reason == 'passkey_enrollment_required') {
+          await _login();
+          return;
         }
+        final factor = _totpFactor;
+        if (reason != 'mfa_required' || factor == null) rethrow;
+        final code = await _mfaCode('mfaLoginHint');
+        if (code == null || !mounted) return;
+        await Supabase.instance.client.auth.mfa.challengeAndVerify(factorId: factor.id, code: code);
+        details = await call('details');
       }
-      final details = await call('details');
       final requested = details['requestedPermissions'] as List? ?? [];
       final labels = details['requestedPermissionLabels'] as Map? ?? {};
       if (requested.any((scope) => labels[scope] is! String)) {
@@ -205,8 +208,30 @@ class _McpConnectionPageState extends State<McpConnectionPage> {
       _busy = true;
       _failed = false;
     });
+    String? passkeyLease;
     try {
-      final result = await call(operation, mfa: mfa);
+      var result = await call(operation, mfa: mfa);
+      final proof = result['passkeyApproval'];
+      if (operation == 'approve' && proof is Map) {
+        passkeyLease = proof['lease'] as String;
+        final session = Supabase.instance.client.auth.currentSession;
+        if (!mounted || !kIsWeb || session == null || !AccountMfaSettingsService.supportsChannel) {
+          throw StateError('Passkey approval unavailable');
+        }
+        final service = AccountMfaSettingsService.open();
+        try {
+          final code = await service.provePasskeySignIn(
+            codeChallenge: proof['challenge'] as String,
+            isActive: () => mounted, replacingSession: session,
+          );
+          result = await call('approve', mfa: mfa, passkey: {
+            'lease': passkeyLease, 'code': code, 'platform': 'flutter-web',
+          });
+          passkeyLease = null;
+        } finally {
+          service.dispose();
+        }
+      }
       final uri = McpConnectionService.resumeUri(result['resumeUrl']);
       if (callback != null) {
         callback.navigate(uri);
@@ -219,6 +244,13 @@ class _McpConnectionPageState extends State<McpConnectionPage> {
         throw StateError('Navigation failed');
       }
     } catch (_) {
+      if (passkeyLease != null) {
+        try {
+          await call('abandonPasskey', passkey: {'lease': passkeyLease});
+        } catch (_) {
+          // A completed or expired lease can no longer be abandoned.
+        }
+      }
       if (!dispatched) callback?.close();
       if (mounted) {
         setState(() {

@@ -3349,6 +3349,40 @@
       "selectors": {
         "webmail/transport.sql": ["webmail_receive"]
       }
+    },
+    {
+      "migration": "20261216110000_assigned_passkey_requirements.sql",
+      "active": true,
+      "header": "-- Require a passkey on new sessions of explicitly selected accounts.",
+      "sources": [
+        "user_permissions/account_passkey_assignments.sql",
+        "user_permissions/session_assurance.sql",
+        "user_permissions/account_mfa_registration_handoff.sql",
+        "user_permissions/account_mfa_factor_removal.sql",
+        "user_permissions/account_passkey_registration.sql",
+        "users/existing_user_session.sql"
+      ],
+      "selectors": {
+        "user_permissions/session_assurance.sql": [
+          "get_account_assurance_v1",
+          "get_passkey_registration_actor_v1",
+          "enforce_account_assurance_request_v1"
+        ],
+        "user_permissions/account_mfa_registration_handoff.sql": [
+          "issue_mfa_registration_handoff_v1"
+        ],
+        "user_permissions/account_mfa_factor_removal.sql": [
+          "begin_account_passkey_removal_v1"
+        ],
+        "users/existing_user_session.sql": [
+          "resolve_existing_user_session_v1"
+        ]
+      },
+      "privilegeSelectors": {
+        "user_permissions/session_assurance.sql": [
+          "public.get_passkey_registration_actor_v1(bigint)"
+        ]
+      }
     }
   ]
 }

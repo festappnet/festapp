@@ -41,6 +41,7 @@ class PendingAccountVerification {
     this.canReplaceFactor = false,
     this.securityKeys = const [],
     this.passkeyRequired = false,
+    this.passkeyEnrollmentRequired = false,
   });
 
   final Session _session;
@@ -50,6 +51,7 @@ class PendingAccountVerification {
   final bool canReplaceFactor;
   final List<Factor> securityKeys;
   final bool passkeyRequired;
+  final bool passkeyEnrollmentRequired;
 }
 
 class AccountVerificationRequired implements Exception {
@@ -337,12 +339,13 @@ class AuthService {
     final organization = AppConfig.organization;
     final decision = await _accountDecision(session, organization);
     if (decision == 'allowed') return null;
-    if (decision == 'passkey_required') {
+    if (decision == 'passkey_required' || decision == 'passkey_enrollment_required') {
       return PendingAccountVerification._(
         session,
         organization,
         const [],
-        passkeyRequired: true,
+        passkeyRequired: decision == 'passkey_required',
+        passkeyEnrollmentRequired: decision == 'passkey_enrollment_required',
       );
     }
     if (decision == 'account_recovery') {
@@ -381,6 +384,38 @@ class AuthService {
       List.unmodifiable(totp),
       securityKeys: List.unmodifiable(securityKeys),
     );
+  }
+
+  static Future<void> enrollRequiredPasskey(
+    PendingAccountVerification verification, {
+    required bool Function() isActive,
+  }) async {
+    requireCurrentVerification(verification);
+    if (!verification.passkeyEnrollmentRequired) {
+      throw const AuthException('invalid_session');
+    }
+    final service = AccountMfaSettingsService.open();
+    try {
+      try {
+        await service.enrollPasskey(
+          pendingEnrollment: verification._session, isActive: isActive,
+        );
+      } catch (_) {
+        requireCurrentVerification(verification);
+        final current = await _verificationFor(verification._session);
+        if (current?.passkeyRequired == true) {
+          throw AccountVerificationRequired(current!);
+        }
+        rethrow;
+      }
+      requireCurrentVerification(verification);
+      throw AccountVerificationRequired(PendingAccountVerification._(
+        verification._session, verification._organization, const [],
+        passkeyRequired: true,
+      ));
+    } finally {
+      service.dispose();
+    }
   }
 
   static Future<void> verifyRequiredPasskey(

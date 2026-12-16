@@ -10,9 +10,12 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import {createHmac} from 'node:crypto';
 
 const origin = new URL(process.argv[2]);
-if (!['http:', 'https:'].includes(origin.protocol) || !['127.0.0.1', 'localhost'].includes(origin.hostname) ||
-    origin.pathname !== '/' || origin.search || origin.hash || origin.username || origin.password) {
-  throw new Error('A disposable localhost origin is required');
+const tenantFixture = process.argv[3] === '--tenant-fixture' &&
+  ['https://vstupenky.online', 'https://app.absolventskyvelehrad.cz'].includes(origin.origin);
+if ((!tenantFixture && (!['http:', 'https:'].includes(origin.protocol) ||
+    !['127.0.0.1', 'localhost'].includes(origin.hostname))) || origin.pathname !== '/' ||
+    origin.search || origin.hash || origin.username || origin.password) {
+  throw new Error('An isolated fixture origin is required');
 }
 const require = createRequire(new URL('../../../web_client/package.json', import.meta.url));
 const {chromium} = require('playwright');
@@ -42,7 +45,8 @@ async function qualifyWebClient(page, input) {
   const chunks = output[0].output.filter(item => item.type === 'chunk');
   if (chunks.length !== 1) throw new Error('Expected one web account fixture module');
   const entry = '/__festapp_auth_fixture';
-  await page.route('**/*', async route => {
+  const checks = { assurance: 0 };
+  const proxy = async route => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.origin !== origin.origin) return route.abort();
@@ -51,6 +55,7 @@ async function qualifyWebClient(page, input) {
     if (url.pathname === entry + '.js') return route.fulfill({contentType: 'application/javascript', body: chunks[0].code});
     const upstream = url.pathname.startsWith('/auth/v1/') ? auth : url.pathname.startsWith('/rest/v1/') ? rest : null;
     if (!upstream) return route.abort();
+    if (url.pathname === '/rest/v1/rpc/get_account_assurance_v1') checks.assurance++;
     const requestBody = request.postDataBuffer();
     const headers = {...request.headers(), host: new URL(upstream).host};
     // The loopback harness presents both APIs on the fixture page's origin.
@@ -65,19 +70,91 @@ async function qualifyWebClient(page, input) {
     const forwarded = Object.fromEntries([...response.headers].filter(([key]) =>
       !['content-encoding', 'content-length', 'transfer-encoding'].includes(key)));
     return route.fulfill({status: response.status, headers: forwarded, body: Buffer.from(await response.arrayBuffer())});
-  });
+  };
+  await page.route('**/*', proxy);
   await page.goto(origin.origin + entry);
-  const entryPoint = input.settingsCredentials ? 'mountFestappAccountSecurity'
+  const entryPoint = input.assignedPasskeys ? 'mountFestappAssignedPasskeys'
+    : input.settingsCredentials ? 'mountFestappAccountSecurity'
     : input.recoveryCredentials ? 'mountFestappRecovery'
     : input.heldSession ? 'qualifyFestappGuestCheckout' : 'qualifyFestappPasskey';
   await page.waitForFunction(name => typeof window[name] === 'function', entryPoint);
   try {
     const result = await page.evaluate(({entryPoint, input}) => window[entryPoint](input), {entryPoint, input});
+    if (input.assignedPasskeys) {
+      try {
+        return await qualifyAssignedPasskeys(page, input, checks);
+      } catch (error) {
+        const relevant = String(error.message).split('\n').map(line => line.trim())
+          .find(line => line.startsWith('- waiting for'));
+        throw new Error([String(error.message).split('\n')[0], relevant].filter(Boolean).join(' | '));
+      }
+    }
     if (input.recoveryCredentials) return await qualifyAccountRecovery(page, input.recoveryCode);
     return input.settingsCredentials ? await qualifyAccountSecurity(page) : result;
   } finally {
-    await page.unroute('**/*');
+    await page.unroute('**/*', proxy);
   }
+}
+
+async function qualifyAssignedPasskeys(page, input, checks) {
+  const ordinary = await page.evaluate(() => window.beginAssignedPasskeyFixture('ordinary'));
+  if (ordinary !== 'allowed') throw new Error('The ordinary account was interrupted');
+  async function measure() {
+    const before = checks.assurance;
+    if (await page.evaluate(() => window.resumeAssignedPasskeyFixture()) !== 'allowed') {
+      throw new Error('An established session became restricted');
+    }
+    const start = checks.assurance - before;
+    const beforeRefresh = checks.assurance;
+    await page.evaluate(() => window.refreshAssignedPasskeyFixture());
+    return {start, refresh: checks.assurance - beforeRefresh};
+  }
+  const ordinaryCounts = await measure();
+  if (ordinaryCounts.start !== 1 || ordinaryCounts.refresh !== 0) {
+    throw new Error('Ordinary sessions must use their one existing startup inquiry and no refresh inquiry');
+  }
+  if (await page.evaluate(() => window.beginAssignedPasskeyFixture('existingSession')) !== 'allowed') {
+    throw new Error('The pre-assignment session became restricted');
+  }
+  const previousCounts = await measure();
+  if (await page.evaluate(() => window.beginAssignedPasskeyFixture('assigned')) !== 'enrollment') {
+    throw new Error('A selected account without a key did not see enrollment');
+  }
+
+  // A full reload restores the same limited session through the existing startup check.
+  await page.reload();
+  await page.waitForFunction(() => typeof window.mountFestappAssignedPasskeys === 'function');
+  await page.evaluate(input => window.mountFestappAssignedPasskeys(input), input);
+  if (await page.evaluate(() => window.resumeAssignedPasskeyFixture()) !== 'enrollment') {
+    throw new Error('Reload lost the unfinished enrollment');
+  }
+  await page.evaluate(() => window.showAssignedPasskeyFixture());
+  const enrollment = page.getByRole('heading', {name: 'Create a passkey'});
+  await enrollment.waitFor({state: 'visible'});
+  await page.getByRole('button', {name: 'Sign out', exact: true}).click();
+  await page.waitForFunction(async () => !await window.assignedPasskeySession());
+  await page.locator('login-modal').waitFor({state: 'detached'});
+  await page.evaluate(() => window.beginAssignedPasskeyFixture('assigned'));
+  await page.evaluate(() => window.showAssignedPasskeyFixture());
+  await page.getByRole('button', {name: 'Create passkey', exact: true}).click();
+  const approval = page.getByRole('button', {name: 'Verify with a passkey', exact: true});
+  await page.getByRole('heading', {name: 'Verify your account'}).waitFor({state: 'visible'});
+  if (await page.evaluate(() => window.resumeAssignedPasskeyFixture()) !== 'verify') {
+    throw new Error('Creating a key granted access without a new passkey proof');
+  }
+  await approval.click();
+  await page.waitForFunction(() => window.assignedPasskeySignedIn === true);
+  await page.locator('login-modal').waitFor({state: 'detached'});
+  if (await page.evaluate(() => window.beginAssignedPasskeyFixture('assigned')) !== 'verify') {
+    throw new Error('A new password session must still verify the existing key');
+  }
+  await page.evaluate(() => window.showAssignedPasskeyFixture());
+  await approval.click();
+  await page.waitForFunction(() => window.assignedPasskeySignedIn === true);
+  await page.evaluate(() => window.checkAssignedPasskeyChannels());
+  return {organization: input.organization,
+    startupExtraChecks: previousCounts.start - ordinaryCounts.start,
+    refreshExtraChecks: previousCounts.refresh - ordinaryCounts.refresh};
 }
 
 async function qualifyAccountRecovery(page, recoveryCode) {
@@ -179,6 +256,7 @@ try {
     }});
     // For the HTTPS fixture Chromium signs a real secure origin. Serve the
     // empty page within this context without provisioning a local TLS trust root.
+    if (tenantFixture) await page.route('**/*', route => route.abort());
     if (origin.protocol === 'https:') {
       await page.route(origin.href, route => route.fulfill({contentType: 'text/html', body: '<!doctype html>'}));
     }

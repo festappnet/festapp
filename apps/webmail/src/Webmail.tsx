@@ -11,7 +11,7 @@ import { MailboxSettings } from './MailboxSettings';
 import { blankDraft, connect, importedDraft, isEditableDraft, MailApi, MissingMailMessage, replyDraft, replyRecipients, type Attachment, type Connection, type Context, type LoginOrganization, type Mailbox, type Message } from './api';
 import { clearRecoveries, Composer, readDraftRecovery, recoveries } from './Composer';
 import { takeGoogleCallback, type GoogleCallback } from './googleSignIn';
-import { Login, PasskeyVerification, Verification } from './Login';
+import { Login, PasskeyEnrollment, PasskeyVerification, Verification } from './Login';
 import { asDataUrl, copyMailMarkup, messagePreview, textMarkup } from './markup';
 import { MailIcon } from './MailIcon';
 import { initials, MessageHeader, ReaderToolbar, ReplyActions, senderDetails, senderLabel } from './ReaderActions';
@@ -1090,6 +1090,7 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
 
   if (session === undefined) return <SessionStatus message={m.verifying()} />;
   if (!session) return <Login connection={connection} callback={callbackUsed.current ? null : callback} />;
+  if (assurance === 'passkey_enrollment_required') return <PasskeyEnrollment connection={connection} email={session.user.email ?? ''} signOut={signOut} />;
   if (assurance === 'passkey_required') return <PasskeyVerification connection={connection} userId={session.user.id} email={session.user.email ?? ''} signOut={signOut} />;
   if (assurance === 'mfa_required' || assurance === 'proof_required') return <Verification connection={connection} signOut={signOut} />;
   if (!assurance) return <SessionStatus message={m.verifying()} />;

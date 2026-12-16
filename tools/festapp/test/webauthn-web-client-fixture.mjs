@@ -94,3 +94,72 @@ window.qualifyFestappGuestCheckout = async input => {
     }
     return {guestCheckoutWithHeldSession: true, paidCustomerLinkWithHeldSession: true};
 };
+
+window.mountFestappAssignedPasskeys = async input => {
+    configure(input);
+    LocalizationService.currentLocale = 'en';
+    LocalizationService.translations = english;
+    const {LoginModal} = await import('../../../web_client/src/components/users/login_modal.js');
+    const client = SupabaseService.getClient();
+    const mode = pending => pending?.passkeyEnrollmentRequired ? 'enrollment' : pending?.passkeyRequired ? 'verify' : 'allowed';
+    window.assignedPasskeySession = async () => Boolean((await client.auth.getSession()).data.session);
+    window.beginAssignedPasskeyFixture = async kind => {
+        if (kind === 'existingSession') {
+            const installed = await client.auth.setSession(input.existingSession);
+            if (installed.error) throw new Error('Could not restore pre-assignment session');
+            return window.resumeAssignedPasskeyFixture();
+        }
+        const {email, password} = kind === 'ordinary' ? input.ordinary : input.assigned;
+        const login = await AuthService.login(email, password);
+        return mode(login.verification);
+    };
+    window.resumeAssignedPasskeyFixture = async () => mode(await AuthService.resumeVerification());
+    window.refreshAssignedPasskeyFixture = async () => {
+        if ((await client.auth.refreshSession()).error) throw new Error('Browser token refresh failed');
+    };
+    window.checkAssignedPasskeyChannels = async () => {
+        const origin = window.location.origin;
+        async function useChannel(clientId, organization, redirectUri) {
+            const {codeVerifier, codeChallenge} = await PasskeyService.pkce();
+            const {challenge_id, options} = await PasskeyService.request('festapp/passkey/sign-in/options', {
+                clientId, organization, redirectUri, codeChallenge,
+            });
+            const credential = await PasskeyService.assertion(options);
+            const {callback} = await PasskeyService.request('festapp/passkey/sign-in/verify', {
+                challengeId: challenge_id, credential,
+            });
+            const returned = new URL(callback);
+            const code = returned.searchParams.get('passkey_code');
+            returned.search = '';
+            if (!code || returned.href !== redirectUri) throw new Error('Invalid passkey channel return');
+            return PasskeyService.request('festapp/passkey/sign-in/exchange', {
+                clientId, organization, code, codeVerifier,
+            });
+        }
+        const flutter = await useChannel(`${input.organization}:flutter-web:${origin}`,
+            input.organization, origin + '/app/google-auth');
+        if (flutter.userId !== input.assigned.user || flutter.organization !== input.organization) {
+            throw new Error('Flutter web did not receive a scoped passkey session');
+        }
+        try {
+            await useChannel(input.sharedRpClient, input.foreignOrganization, origin + '/google-auth');
+        } catch (error) {
+            if (error.message === 'passkey_verification_failed') return;
+            throw error;
+        }
+        throw new Error('A valid passkey signature for the shared RP crossed organizations');
+    };
+    window.showAssignedPasskeyFixture = async () => {
+        const verification = await AuthService.resumeVerification();
+        if (!verification) throw new Error('No verification to resume');
+        window.assignedPasskeySignedIn = false;
+        const modal = new LoginModal();
+        modal._finishSignIn = () => {
+            modal._passkeyPrompt = null;
+            modal.modal.close();
+            window.assignedPasskeySignedIn = true;
+        };
+        document.body.append(modal);
+        modal._showVerification(verification);
+    };
+};

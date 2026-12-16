@@ -52,7 +52,7 @@ func (store *channelStore) webAuthnRegistration(w http.ResponseWriter, r *http.R
 	if verify && !requireWebAuthnCredential(w, input.Credential, true, origin) {
 		return
 	}
-	actor := store.registrationActor(w, r, nil, input.Recovery)
+	actor := store.registrationActor(w, r, nil, input.Recovery, "")
 	if actor == nil {
 		return
 	}

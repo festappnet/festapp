@@ -42,6 +42,7 @@ export class AuthService {
             return { session, recovery: true, organization, canReplace: actor.data?.decision === 'allowed' };
         }
         if (data === 'passkey_required') return { session, passkeyRequired: true, organization };
+        if (data === 'passkey_enrollment_required') return { session, passkeyEnrollmentRequired: true, organization };
         if (data !== 'mfa_required' && data !== 'proof_required') throw new Error('invalid_session');
         const factors = await client.auth.mfa.listFactors();
         if (factors.error) throw new Error('assurance_unavailable');
@@ -70,7 +71,7 @@ export class AuthService {
         if (!/^\d{6}$/.test(code) || !verification.factors.some(factor => factor.id === factorId)) throw new Error('invalid_mfa_code');
         const { data, error } = await client.auth.mfa.challengeAndVerify({ factorId, code });
         if (error) throw new Error('invalid_mfa_code');
-        await this._finishVerification(client, verification, data);
+        return this._finishVerification(client, verification, data);
     }
 
     static async verifyWebAuthn(verification, factorId, signal) {
@@ -94,14 +95,18 @@ export class AuthService {
             access_token: upgraded.access_token, refresh_token: upgraded.refresh_token,
         });
         if (error) throw error;
-        await this._finishVerification(client, verification, upgraded);
+        return this._finishVerification(client, verification, upgraded);
     }
 
     static async _finishVerification(client, verification, data) {
         const { data: installed } = await client.auth.getSession();
         if (installed.session?.access_token !== data?.access_token ||
-            installed.session?.user?.id !== verification.session.user.id ||
-            await this._verificationFor(client, installed.session)) {
+            installed.session?.user?.id !== verification.session.user.id) {
+            throw new Error('invalid_session');
+        }
+        const pending = await this._verificationFor(client, installed.session);
+        if (pending) {
+            if (pending.passkeyEnrollmentRequired || pending.passkeyRequired) return pending;
             throw new Error('invalid_session');
         }
         await this._onLoginSuccess();
@@ -245,6 +250,44 @@ export class AuthService {
         return data; // Returns { code: 200, email: "..." } or error code
     }
 
+    static async enrollRequiredPasskey(verification, signal) {
+        const client = SupabaseService.getClient();
+        const checkSession = async () => {
+            signal.throwIfAborted();
+            if (!verification.passkeyEnrollmentRequired || verification.organization !== AppConfig.organization ||
+                !await this._matchesSession(client, verification.session)) throw new Error('invalid_session');
+        };
+        await checkSession();
+        const settings = { signal, token: verification.session.access_token };
+        try {
+            const receipt = await PasskeyService.registrationReceipt('passkey', settings);
+            const { options, challenge_id } = await PasskeyService.request(
+                'festapp/passkey/registration/options', { receipt }, settings,
+            );
+            await checkSession();
+            const credential = await PasskeyService.creation({
+                ...options,
+                user: {
+                    ...options.user,
+                    name: PasskeyService.accountLabel(options.user.name, verification.organization),
+                    displayName: PasskeyService.accountLabel(options.user.displayName, verification.organization),
+                },
+            }, signal);
+            await checkSession();
+            await PasskeyService.request('festapp/passkey/registration/verify', {
+                receipt, challengeId: challenge_id, credential,
+            }, settings);
+        } catch (error) {
+            await checkSession();
+            // The account may have acquired its first key in another session.
+            const current = await this._verificationFor(client, verification.session);
+            if (current?.passkeyRequired) return current;
+            throw error;
+        }
+        await checkSession();
+        return { ...verification, passkeyEnrollmentRequired: false, passkeyRequired: true };
+    }
+
     static async loginWithPasskey(signal, verification) {
         const client = SupabaseService.getClient();
         const requireExpectedSession = async () => {
@@ -279,7 +322,8 @@ export class AuthService {
                 if (allowVerification) return {
                     verification: { ...verification, passkeyUser: result.passkeyUser, organization: result.organization },
                 };
-                throw new Error(verification.passkeyRequired ? 'passkey_required' : 'mfa_required');
+                throw new Error(verification.passkeyRequired ? 'passkey_required'
+                    : verification.passkeyEnrollmentRequired ? 'passkey_enrollment_required' : 'mfa_required');
             }
             const profile = await client.from('user_info').select('id').eq('id', result.userId).eq('organization', AppConfig.organization).maybeSingle();
             if (profile.error || !profile.data) throw new Error('account_identity_inconsistent');

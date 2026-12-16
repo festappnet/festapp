@@ -121,9 +121,10 @@ export class GoogleAuthService {
             return await this._accept(result);
         } catch (error) {
             signal?.throwIfAborted();
-            if (error.message !== 'passkey_required' || this._pending !== pending) throw error;
+            if (!['passkey_required', 'passkey_enrollment_required'].includes(error.message) || this._pending !== pending) throw error;
             this._pending = null;
-            return { status: 'needs_passkey', returnPath: pending.returnPath };
+            return { status: error.message === 'passkey_required' ? 'needs_passkey' : 'needs_passkey_enrollment',
+                returnPath: pending.returnPath };
         }
     }
     static async _accept(result) {

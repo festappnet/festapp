@@ -132,6 +132,7 @@ services:
       DENO_DIR: /var/cache/deno
       DENO_TLS_CA_STORE: system,mozilla
       FESTAPP_MCP_TENANTS_JSON: ${FESTAPP_MCP_TENANTS_JSON:-[]}
+      FESTAPP_MCP_PASSKEY_AUTH_ORIGIN: ${SUPABASE_PUBLIC_URL:-}
       FESTAPP_TRUSTED_IP_HEADER: X-Festapp-Client-IP
       GOOGLE_AUTH_TRUSTED_IP_HEADER: X-Festapp-Client-IP
       FESTAPP_ALLOWED_WEB_ORIGINS: ${FESTAPP_ALLOWED_WEB_ORIGINS:-https://festapp-rehearsal.invalid}

@@ -21,7 +21,7 @@ func (store *channelStore) removeMFAFactor(w http.ResponseWriter, r *http.Reques
 		authError(w, http.StatusBadRequest, "invalid_mfa_factor")
 		return
 	}
-	actor := store.registrationActor(w, r, nil, false)
+	actor := store.registrationActor(w, r, nil, false, "")
 	if actor == nil {
 		return
 	}
