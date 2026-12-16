@@ -23,6 +23,7 @@ class CancellationPolicyEditor extends StatefulWidget {
     this.form,
     this.api,
     this.onOpenForm,
+    this.onOpenOrganizer,
     this.onBackfillChanged,
   }) : assert(unit != null || occasion != null),
        assert(form == null || occasion != null);
@@ -34,6 +35,7 @@ class CancellationPolicyEditor extends StatefulWidget {
   /// A hosting dialog can provide the backfill title and shrink to the task.
   final ValueChanged<bool>? onBackfillChanged;
   final Future<void> Function(CancellationData form)? onOpenForm;
+  final Future<void> Function(int unit)? onOpenOrganizer;
   @override
   CancellationPolicyEditorState createState() =>
       CancellationPolicyEditorState();

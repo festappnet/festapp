@@ -85,6 +85,10 @@ abstract final class CancellationStrings {
       'Pořadatel zatím nemá výchozí storno podmínky.',
       'The organizer has not set a default cancellation policy.',
     ),
+    'openOrganizerSettings': (
+      'Nastavit výchozí storno podmínky pořadatele',
+      'Set the organizer’s default cancellation policy',
+    ),
     'inheritEvent': ('Převzít z akce', 'Use event settings'),
     'ownEvent': ('Vlastní podmínky akce', 'Custom event policy'),
     'ownForm': ('Vlastní podmínky formuláře', 'Custom form policy'),
