@@ -421,6 +421,13 @@ abstract final class CancellationStrings {
       'Enter the agreed prices and original discount shares for each person and currency.',
     ),
     'evidence': ('Doklad nebo popis podkladu', 'Evidence reference'),
+    'contractDocument': ('Smluvní podklad', 'Contract document'),
+    'contractDocumentTerms': ('Podmínky objednávky', 'Order terms'),
+    'contractDocumentBackfill': (
+      'Doklad ke zpětnému přiřazení',
+      'Evidence for assigned terms',
+    ),
+    'contractDocumentOpen': ('Otevřít podklad', 'Open document'),
     'ordinaryDiscount': ('Přiznaná cenová sleva', 'Granted price discount'),
     'codeDiscount': ('Přiznaná sleva z kódu', 'Granted code discount'),
     'discountSource': (

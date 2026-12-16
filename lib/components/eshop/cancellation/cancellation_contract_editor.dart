@@ -2,6 +2,7 @@ import 'package:fstapp/services/exception_handler.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'cancellation_api.dart';
 import 'cancellation_strings.dart';
@@ -56,7 +57,11 @@ class _CancellationContractEditorState
       .toList();
   late DateTime _startsAt = DateTime.parse(widget.data['startsAt'] as String)
       .toLocal();
-  String _evidence = '';
+  late final _documents = (widget.data['contractDocuments'] as List)
+      .cast<Map>();
+  late String? _source = _documents.length == 1
+      ? _documents.single['source'] as String
+      : null;
   String? _error;
   bool _busy = false;
 
@@ -110,7 +115,7 @@ class _CancellationContractEditorState
         widget.data['contractVersion'] as int,
         _startsAt,
         _lines.map((line) => line.toJson()).toList(),
-        _evidence.trim(),
+        _source!,
       ),
     );
     if (!mounted) return;
@@ -121,15 +126,21 @@ class _CancellationContractEditorState
     }
   }
 
-  Widget _amount(String label, ValueChanged<num> change) => TextFormField(
+  Widget _amount(
+    String label,
+    ValueChanged<num> change, {
+    bool isRequired = false,
+  }) => TextFormField(
     enabled: !_busy,
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
     decoration: InputDecoration(labelText: t(label)),
-    validator: (value) =>
-        (value ?? '').trim().isNotEmpty &&
-            !RegExp(r'^\d{1,9}([,.]\d{1,2})?$').hasMatch(value!.trim())
-        ? t('number')
-        : null,
+    validator: (value) {
+      final amount = (value ?? '').trim();
+      if (amount.isEmpty) return isRequired ? t('required') : null;
+      return RegExp(r'^\d{1,9}([,.]\d{1,2})?$').hasMatch(amount)
+          ? null
+          : t('number');
+    },
     onChanged: (value) => setState(
       () => change(num.tryParse(value.trim().replaceAll(',', '.')) ?? 0),
     ),
@@ -181,7 +192,7 @@ class _CancellationContractEditorState
             ? null
             : (value) => setState(() => line.currency = value!),
       ),
-      _amount('gross', (value) => line.gross = value),
+      _amount('gross', (value) => line.gross = value, isRequired: true),
       _amount('ordinaryDiscount', (value) => line.discount = value),
       if (line.discount > 0)
         TextFormField(
@@ -207,6 +218,62 @@ class _CancellationContractEditorState
     ],
   );
 
+  String _documentLabel(Map document) => t(
+    document['source'] == 'terms'
+        ? 'contractDocumentTerms'
+        : 'contractDocumentBackfill',
+  );
+
+  Widget _documentPicker() {
+    final document = _source == null
+        ? null
+        : _documents.firstWhere((entry) => entry['source'] == _source);
+    final reference = document?['reference'] as String?;
+    final uri = reference == null ? null : Uri.tryParse(reference);
+    final date = DateTime.tryParse(document?['effectiveAt'] as String? ?? '');
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_documents.length > 1)
+          DropdownButtonFormField<String>(
+            initialValue: _source,
+            isExpanded: true,
+            decoration: InputDecoration(labelText: t('contractDocument')),
+            items: [
+              for (final entry in _documents)
+                DropdownMenuItem(
+                  value: entry['source'] as String,
+                  child: Text(_documentLabel(entry)),
+                ),
+            ],
+            onChanged: _busy
+                ? null
+                : (value) => setState(() => _source = value),
+            validator: (value) => value == null ? t('required') : null,
+          ),
+        if (document != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            '${document['name']} · v${document['version']}',
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          if (date != null) Text(DateFormat.yMd(locale).format(date.toLocal())),
+          if (uri != null && uri.scheme == 'https' && uri.host.isNotEmpty)
+            TextButton.icon(
+              onPressed: _busy
+                  ? null
+                  : () => launchUrl(uri, mode: LaunchMode.externalApplication),
+              icon: const Icon(Icons.open_in_new),
+              label: Text(t('contractDocumentOpen')),
+            )
+          else if (reference != null)
+            SelectableText(reference),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) => AppAlertDialog(
     title: Text(t('contractEvidence')),
@@ -221,6 +288,8 @@ class _CancellationContractEditorState
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            _documentPicker(),
+            const SizedBox(height: 20),
             Text(t('contractHelp')),
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -232,14 +301,6 @@ class _CancellationContractEditorState
               ),
               trailing: const Icon(Icons.calendar_today_outlined),
               onTap: _busy ? null : _pickTime,
-            ),
-            TextFormField(
-              enabled: !_busy,
-              maxLength: 2000,
-              decoration: InputDecoration(labelText: t('evidence')),
-              onChanged: (value) => _evidence = value,
-              validator: (value) =>
-                  (value ?? '').trim().isEmpty ? t('required') : null,
             ),
             ..._lines.map(_line),
             TextButton.icon(
@@ -264,7 +325,7 @@ class _CancellationContractEditorState
     ),
     actions: [
       FilledButton(
-        onPressed: _busy ? null : _save,
+        onPressed: _busy || _source == null ? null : _save,
         child: Text(t('saveEvidence')),
       ),
     ],

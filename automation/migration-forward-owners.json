@@ -3356,6 +3356,7 @@
       "header": "-- Keep one verified Fakturoid payment request per confirmed cancellation revision.",
       "sources": [
         "cancellation_settlement/fakturoid.sql",
+        "cancellation_settlement/contract_documents.sql",
         "cancellation_settlement/instructions.sql",
         "cancellation_settlement/preview.sql",
         "cancellation_settlement/commands.sql"

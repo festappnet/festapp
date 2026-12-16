@@ -335,7 +335,8 @@ class _CancellationHistoryState extends State<CancellationHistory> {
         children: [
           if (widget.canEdit &&
               data['canAdjust'] == true &&
-              data['contractEvidenceNeeded'] == true)
+              data['contractEvidenceNeeded'] == true &&
+              (data['contractDocuments'] as List?)?.isNotEmpty == true)
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: TextButton(

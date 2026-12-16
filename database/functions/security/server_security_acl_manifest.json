@@ -4340,6 +4340,11 @@
       "authenticated": true,
       "service_role": false
     },
+    "public.record_cancellation_contract_document(bigint,integer,timestamp with time zone,jsonb,text)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
     "public.record_cancellation_external_receipt(bigint,uuid,text,numeric,timestamp with time zone,text,bigint)": {
       "anon": false,
       "authenticated": true,
@@ -4494,6 +4499,7 @@
     "database/functions/webmail/transport.sql",
     "database/functions/webmail/workspace.sql",
     "database/functions/cancellation_settlement/commands.sql",
+    "database/functions/cancellation_settlement/contract_documents.sql",
     "database/functions/cancellation_settlement/contracts.sql",
     "database/functions/cancellation_settlement/preview.sql",
     "database/functions/cancellation_settlement/calculation.sql",

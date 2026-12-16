@@ -399,14 +399,18 @@ END $$;
 
 CREATE OR REPLACE FUNCTION public.get_cancellation_context(p_order bigint)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE o eshop.orders; result jsonb;
+DECLARE o eshop.orders; result jsonb; documents jsonb;
 BEGIN
  SELECT * INTO o FROM eshop.orders WHERE id=p_order;
  IF auth.uid() IS NULL OR o.id IS NULL OR public.can_read_orders(o.occasion) IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
+ documents:=CASE WHEN public.can_adjust_cancellation_settlement(o.id)
+   THEN public.cancellation_contract_documents_internal(o.id) ELSE '[]' END;
  SELECT jsonb_build_object('configured',p.id IS NOT NULL,'canCancel',public.can_write_orders(o.occasion),
    'canAdjust',public.can_adjust_cancellation_settlement(p_order),'reasons',coalesce(p.rules->'reasons','{}'),
    'reasonLabels',coalesce(p.rules->'reasonLabels','{}'),
+   'contractDocuments',documents,
    'contractEvidenceNeeded',coalesce(ct.incomplete,true)
+     AND documents<>'[]'::jsonb
      AND (p.id IS NOT NULL OR EXISTS(SELECT 1 FROM eshop.cancellation_cases c WHERE c.order_id=o.id))
      AND NOT EXISTS(SELECT 1 FROM eshop.cancellation_contract_addenda a WHERE a.order_id=o.id)
      AND o.state NOT IN ('waitlisted','stock','preparing_payment')

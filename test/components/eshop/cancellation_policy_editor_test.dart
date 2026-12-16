@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/components/email_templates/email_preview_html.dart';
 import 'package:fstapp/components/eshop/cancellation/cancellation_api.dart';
+import 'package:fstapp/components/eshop/cancellation/cancellation_contract_editor.dart';
 import 'package:fstapp/components/eshop/cancellation/cancellation_dialog.dart';
 import 'package:fstapp/components/eshop/cancellation/cancellation_policy_editor.dart';
 import 'package:fstapp/components/eshop/cancellation/cancellation_policy_model.dart';
@@ -32,6 +33,19 @@ class _LocalPolicies extends CancellationApi {
   bool staleBackfill = false, emptyBackfill = false;
   Completer<void>? previewGate;
   int applied = 0;
+  String? appliedDocument;
+
+  @override
+  Future<int> recordContract(
+    int order,
+    int version,
+    DateTime firstService,
+    List<CancellationData> lines,
+    String document,
+  ) async {
+    appliedDocument = document;
+    return version + 1;
+  }
 
   @override
   Future<CancellationData> previewBackfill(
@@ -595,6 +609,50 @@ void main() {
         },
       ],
     };
+
+  testWidgets(
+    'contract evidence selects a recorded document and requires a price',
+    (tester) async {
+      final api = _LocalPolicies();
+      final version = {
+        'name': 'Winter trip',
+        'version': 3,
+        'effectiveAt': '2026-09-01T10:00:00Z',
+      };
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CancellationContractEditor(
+              api: api,
+              order: 123,
+              data: {
+                'startsAt': '2026-12-29T10:00:00Z',
+                'contractVersion': 0,
+                'contractTickets': [
+                  {'id': 42, 'label': 'Ticket 42'},
+                ],
+                'contractDocuments': [
+                  {...version, 'source': 'terms', 'reference': 'Edition 2026'},
+                  {...version, 'source': 'backfill', 'reference': 'Contract A'},
+                ],
+              },
+            ),
+          ),
+        ),
+      );
+      final save = find.widgetWithText(FilledButton, 'Save evidence');
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      await _tap(tester, find.text('Contract document'));
+      await _tap(tester, find.text('Evidence for assigned terms'));
+      expect(find.text('Winter trip · v3'), findsOneWidget);
+      expect(find.text('Contract A'), findsOneWidget);
+      await _tap(tester, save);
+      expect(api.appliedDocument, isNull);
+      await _field(tester, 'Gross price', '1000');
+      await _tap(tester, save);
+      expect(api.appliedDocument, 'backfill');
+    },
+  );
 
   testWidgets('a confirmed refund opens payment preparation separately', (
     tester,

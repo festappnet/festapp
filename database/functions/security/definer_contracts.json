@@ -3877,6 +3877,10 @@
       "signature": "public.record_cancellation_contract_addendum(bigint,integer,timestamp with time zone,jsonb,text)",
       "source": "database/functions/cancellation_settlement/contracts.sql"
     },
+    "682ecc037989527108b1f0a960b33687409833b3d58c66db8a2885ec662bf437": {
+      "signature": "public.record_cancellation_contract_document(bigint,integer,timestamp with time zone,jsonb,text)",
+      "source": "database/functions/cancellation_settlement/contract_documents.sql"
+    },
     "6393913cc209ef50669d19aa5ea4dec8d220985c31462a3595907e8bfb0174e0": {
       "signature": "public.record_cancellation_external_receipt(bigint,uuid,text,numeric,timestamp with time zone,text,bigint)",
       "source": "database/functions/cancellation_settlement/contracts.sql"

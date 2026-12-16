@@ -310,10 +310,17 @@ BEGIN
  ASSERT public.get_cancellation_context(legacy_orders[1])->>'configured'='true';
  ASSERT public.get_cancellation_context(legacy_orders[1])->>'contractEvidenceNeeded'='false';
  ASSERT public.get_cancellation_context(legacy_orders[2])->>'contractEvidenceNeeded'='true';
+ ASSERT public.get_cancellation_context(legacy_orders[2])->'contractDocuments' @>
+   '[{"source":"backfill","reference":"Doložená verze podmínek","version":2}]'::jsonb;
  ASSERT public.get_cancellation_context(legacy_orders[4])->>'contractEvidenceNeeded'='false';
- PERFORM public.record_cancellation_contract_addendum(legacy_orders[2],0,start_at,
+ ASSERT public.get_cancellation_context(legacy_orders[4])->'contractDocuments'='[]'::jsonb;
+ BEGIN
+  PERFORM public.record_cancellation_contract_document(legacy_orders[2],0,start_at,'[]','missing');
+  RAISE EXCEPTION 'accepted an unavailable contract document';
+ EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='CANCELLATION_CONTRACT_DOCUMENT_UNAVAILABLE'; END;
+ PERFORM public.record_cancellation_contract_document(legacy_orders[2],0,start_at,
    jsonb_build_array(jsonb_build_object('ticket',(public.get_cancellation_context(legacy_orders[2])#>>'{contractTickets,0,id}')::bigint,
-     'gross',1000,'net',1000,'currency','CZK','discounts','[]'::jsonb)),'Potvrzení sjednané ceny');
+     'gross',1000,'net',1000,'currency','CZK','discounts','[]'::jsonb)),'backfill');
  ASSERT public.get_cancellation_context(legacy_orders[2])->>'contractEvidenceNeeded'='false';
  p:=public.preview_cancellation_policy_backfill(un,profile::uuid,2,backfill_from);
  ASSERT p->>'eligible'='0' AND p->>'skipped'='3',p::text;
