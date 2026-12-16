@@ -419,6 +419,19 @@ BEGIN
   ASSERT p->>'confirmation' IS NOT NULL AND p#>>'{assignments,0,after,source}'='occasion';
   p:=public.publish_cancellation_policy(un,10,now(),form_rules||jsonb_build_object('assignmentConfirmation',p->>'confirmation'));
   ASSERT p->>'mode'='inherit' AND p#>>'{current,scope}'='disabled';
+  ASSERT p#>>'{organizer,source}'='unit';
+  BEGIN
+   PERFORM public.preview_cancellation_policy_publication(un,now(),event_rules||'{"scope":"inherit","inheritFrom":"unit"}');
+   RAISE EXCEPTION 'event accepted form-only organizer inheritance';
+  EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='CANCELLATION_RULES_INVALID'; END;
+
+  form_rules:=form_rules||'{"inheritFrom":"unit"}';
+  p:=public.preview_cancellation_policy_publication(un,now(),form_rules);
+  ASSERT p#>>'{assignments,0,before,scope}'='disabled' AND p#>>'{assignments,0,after,source}'='unit';
+  p:=public.publish_cancellation_policy(un,11,now(),form_rules);
+  ASSERT p->>'mode'='inherit' AND p#>>'{effectiveRules,inheritFrom}'='unit';
+  ASSERT p#>>'{current,source}'='unit' AND p#>>'{inherited,scope}'='disabled';
+  ASSERT public.get_cancellation_policy_context(un,oc,new_form)#>>'{current,scope}'='disabled';
   RESET ROLE;
   ASSERT (public.resolve_cancellation_policy_internal(un,form_id,now()+interval '4 days')).version=1;
   PERFORM public.capture_cancellation_contract_internal(new_order,now()+interval '4 days');

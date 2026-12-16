@@ -30,6 +30,10 @@ BEGIN
      OR p_rules->>'scope'='unit' OR jsonb_array_length(p_rules->'formIds')>1
      OR (p_rules->>'scope'='occasion' AND jsonb_array_length(p_rules->'formIds')<>0)))
    OR (p_rules->>'scope'='forms' AND jsonb_array_length(p_rules->'formIds')=0)
+   OR (p_rules ? 'inheritFrom' AND (
+     p_rules->>'inheritFrom' IS DISTINCT FROM 'unit'
+     OR p_rules->>'scope' IS DISTINCT FROM 'inherit'
+     OR NOT p_rules ? 'occasionId' OR jsonb_array_length(p_rules->'formIds')<>1))
    OR EXISTS(SELECT 1 FROM jsonb_array_elements(p_rules->'formIds') f WHERE f::text !~ '^[1-9][0-9]{0,17}$')
  THEN RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_RULES_INVALID'; END IF;
 
@@ -84,7 +88,7 @@ RETURNS text LANGUAGE sql IMMUTABLE STRICT SECURITY INVOKER SET search_path=publ
 $$;
 
 -- Select the latest effective revision per profile, then the winner per level.
--- Inherit masks older assignments at that level only. Disabled stops the search.
+-- Inherit normally falls through to the next level. Direct organizer inheritance skips the occasion.
 CREATE OR REPLACE FUNCTION public.cancellation_assignment_at_internal(
  p_unit bigint,p_occasion bigint,p_form bigint,p_at timestamptz,p_candidate eshop.cancellation_policies
 ) RETURNS eshop.cancellation_policies LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
@@ -104,7 +108,13 @@ CREATE OR REPLACE FUNCTION public.cancellation_assignment_at_internal(
  ), winners AS (
   SELECT DISTINCT ON (priority) * FROM levels ORDER BY priority,(policy).version DESC
  )
- SELECT (policy).* FROM winners WHERE (policy).rules->>'scope'<>'inherit' ORDER BY priority DESC LIMIT 1;
+ SELECT (policy).* FROM winners
+ WHERE (policy).rules->>'scope'<>'inherit'
+ AND (priority<>2 OR NOT EXISTS (
+   SELECT 1 FROM winners form_policy WHERE form_policy.priority=3
+   AND (form_policy.policy).rules @> '{"scope":"inherit","inheritFrom":"unit"}'
+ ))
+ ORDER BY priority DESC LIMIT 1;
 $$;
 
 CREATE OR REPLACE FUNCTION public.resolve_cancellation_assignment_internal(
@@ -210,7 +220,7 @@ END $$;
 CREATE OR REPLACE FUNCTION public.get_cancellation_policy_context(
  p_unit bigint,p_occasion bigint,p_form bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE owner_unit bigint; profile uuid; editor jsonb; transitions jsonb;
+DECLARE owner_unit bigint; profile uuid; editor jsonb; transitions jsonb; organizer eshop.cancellation_policies;
 BEGIN
  SELECT oc.unit INTO owner_unit FROM public.occasions oc WHERE oc.id=p_occasion;
  IF auth.uid() IS NULL OR owner_unit IS NULL OR (p_unit IS NOT NULL AND owner_unit<>p_unit)
@@ -230,6 +240,11 @@ BEGIN
  )
  SELECT jsonb_agg(state||jsonb_build_object('effectiveAt',instant) ORDER BY instant)
  INTO transitions FROM changes WHERE instant>now() AND state IS DISTINCT FROM prior;
+ IF p_form IS NOT NULL THEN
+  organizer:=public.cancellation_assignment_at_internal(owner_unit,NULL,NULL,now(),NULL);
+  editor:=editor||jsonb_build_object('organizer',public.cancellation_assignment_summary_internal(organizer),
+    'organizerRules',organizer.rules-'formIds');
+ END IF;
  RETURN editor||public.cancellation_context_at_internal(owner_unit,p_occasion,p_form,now())
   ||jsonb_build_object('unit',owner_unit,'transitions',coalesce(transitions,'[]'));
 END $$;
