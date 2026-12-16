@@ -1,6 +1,5 @@
 import type { LoginOrganization } from './api';
 import { mobileFestapp, postToMobile } from './mobileFestapp';
-import { readMailColorMode, type MailColorMode } from './theme';
 
 const REQUEST = 'festapp-mail:token-request';
 const RESPONSE = 'festapp-mail:token';
@@ -27,7 +26,7 @@ function tokenIdentity(token: string) {
   return null;
 }
 
-export function festappSession(organizations: LoginOrganization[], organization: number, setColorMode: (mode: MailColorMode) => void,
+export function festappSession(organizations: LoginOrganization[], organization: number,
   setOfflineImages: (enabled: boolean) => void) {
   const app = organizations.find((entry) => entry.id === organization);
   const mobile = mobileFestapp();
@@ -42,7 +41,7 @@ export function festappSession(organizations: LoginOrganization[], organization:
     pending = new Promise<string>((resolve, reject) => {
       const nonce = crypto.randomUUID();
       const timer = window.setTimeout(() => finish(), 6000);
-      function finish(token?: string, colorMode?: MailColorMode, offlineImages?: unknown) {
+      function finish(token?: string, offlineImages?: unknown) {
         window.clearTimeout(timer);
         window.removeEventListener('message', receive);
         window.removeEventListener('festapp-mail:mobile-token', receiveMobile);
@@ -51,15 +50,14 @@ export function festappSession(organizations: LoginOrganization[], organization:
         else if (!nextIdentity || (identity && identity !== nextIdentity)) reject(new FestappSessionDenied());
         else {
           identity = nextIdentity;
-          if (colorMode) setColorMode(colorMode);
           if (mobile && typeof offlineImages === 'boolean') setOfflineImages(offlineImages);
           resolve(token);
         }
       }
-      function accept(data: { nonce?: unknown; accessToken?: unknown; colorMode?: unknown; offlineImages?: unknown } | null) {
+      function accept(data: { nonce?: unknown; accessToken?: unknown; offlineImages?: unknown } | null) {
         if (data?.nonce !== nonce) return;
         const token = data.accessToken;
-        finish(typeof token === 'string' && token.length <= 8192 ? token : undefined, readMailColorMode(data.colorMode), data.offlineImages);
+        finish(typeof token === 'string' && token.length <= 8192 ? token : undefined, data.offlineImages);
       }
       function receive(event: MessageEvent) {
         if (event.origin === origin && event.source === opener && event.data?.type === RESPONSE) accept(event.data);
