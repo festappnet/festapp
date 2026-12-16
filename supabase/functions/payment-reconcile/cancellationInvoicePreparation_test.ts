@@ -5,10 +5,16 @@ import { routeReconciliation } from "./routeReconciliation.ts";
 import { assertEquals } from "jsr:@std/assert@1";
 import { reconcileCancellationInvoice } from "./cancellationInvoicePreparation.ts";
 
-function fixture(mode = "replace_unpaid", amount = 100) {
+function fixture(
+  mode = "replace_unpaid",
+  amount = 100,
+  occasionTitle = "Silvestrovská pouť",
+) {
   const calls: string[] = [];
+  const invoiceLabels: string[] = [];
   const job = {
     order: 11,
+    occasionTitle,
     serviceId: 7,
     mode,
     checkoutCommand: "original-order",
@@ -30,6 +36,7 @@ function fixture(mode = "replace_unpaid", amount = 100) {
   let replacement = false;
   let unknownCreate = false;
   let latePayment = false;
+  let buyerNameMismatch = false;
   const gateway: Parameters<typeof reconcileCancellationInvoice>[1] = {
     lookUpCancellationOriginal() {
       calls.push("read original");
@@ -40,11 +47,19 @@ function fixture(mode = "replace_unpaid", amount = 100) {
       originalState = "cancelled";
       return Promise.resolve();
     },
-    lookUpCancellationReplacement() {
+    async lookUpCancellationReplacement(_, authorizeRepair) {
       calls.push("read replacement");
-      return Promise.resolve(replacement ? { id: 91 } : null);
+      if (replacement && buyerNameMismatch) {
+        if (!await authorizeRepair?.(91)) {
+          throw new Error("Name repair not authorized");
+        }
+        calls.push("repair buyer API");
+        buyerNameMismatch = false;
+      }
+      return replacement ? { id: 91 } : null;
     },
-    createCancellationReplacement() {
+    createCancellationReplacement({ label }) {
+      invoiceLabels.push(label);
       calls.push("create API");
       replacement = true;
       return unknownCreate
@@ -82,8 +97,10 @@ function fixture(mode = "replace_unpaid", amount = 100) {
   return {
     run: () => reconcileCancellationInvoice(rpc, gateway),
     calls,
+    invoiceLabels,
     late: () => latePayment = true,
     loseCreateResponse: () => unknownCreate = true,
+    mismatchBuyerName: () => buyerNameMismatch = true,
     linked: () => originalState = "accounting",
   };
 }
@@ -91,6 +108,7 @@ function fixture(mode = "replace_unpaid", amount = 100) {
 Deno.test("verified original is retired before publishing the replacement", async () => {
   const f = fixture();
   assertEquals(await f.run(), { state: "progress" });
+  assertEquals(f.invoiceLabels, ["Storno poplatek - Silvestrovská pouť"]);
   assertEquals(f.calls, [
     "read original",
     "cancel",
@@ -105,6 +123,25 @@ Deno.test("verified original is retired before publishing the replacement", asyn
   ]);
 });
 
+Deno.test("the invoice line respects Fakturoid's full label limit", async () => {
+  const prefix = "Storno poplatek - ";
+  const fittingTitle = "a".repeat(2000 - prefix.length);
+  const fitting = fixture("replace_unpaid", 100, fittingTitle);
+  await fitting.run();
+  assertEquals(fitting.invoiceLabels, [prefix + fittingTitle]);
+
+  const shortened = fixture("replace_unpaid", 100, fittingTitle + " pokračuje");
+  await shortened.run();
+  assertEquals(shortened.invoiceLabels, [
+    prefix + fittingTitle.slice(0, -1) + "…",
+  ]);
+
+  const base = fittingTitle.slice(0, -2);
+  const combined = fixture("replace_unpaid", 100, base + "e\u0301 pokračuje");
+  await combined.run();
+  assertEquals(combined.invoiceLabels, [prefix + base + "…"]);
+});
+
 Deno.test("a lost create response is recovered once by reading the same document", async () => {
   const f = fixture();
   f.loseCreateResponse();
@@ -114,6 +151,23 @@ Deno.test("a lost create response is recovered once by reading the same document
   assertEquals(f.calls.filter((call) => call === "create API").length, 1);
   assertEquals(f.calls.filter((call) => call === "cancel API").length, 1);
   assertEquals(f.calls.at(-1), "ready");
+});
+
+Deno.test("a lost create response with a buyer name mismatch still releases the email", async () => {
+  const f = fixture();
+  f.loseCreateResponse();
+  f.mismatchBuyerName();
+  assertEquals(await f.run(), { state: "progress" });
+  assertEquals(f.calls.at(-1), "retry");
+  assertEquals(await f.run(), { state: "progress" });
+  assertEquals(f.calls.slice(-5), [
+    "read replacement",
+    "repair_buyer_name",
+    "repair buyer API",
+    "read original",
+    "ready",
+  ]);
+  assertEquals(f.calls.filter((call) => call === "create API").length, 1);
 });
 
 Deno.test("a late payment or accounting document prevents provider writes", async () => {

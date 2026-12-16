@@ -10,6 +10,10 @@ Propojení umožňuje při přípravě objednávky vstupenek vytvořit ve Faktur
 proformu. Doklad dostane variabilní symbol objednávky. Existující napojení
 pracuje s nastavením pořadatele, které může ovlivnit více jeho akcí.
 
+Pokud Festapp vystaví zálohovku na storno poplatek, uvede v položce také
+název akce. Na dokladu například uvidíte „Storno poplatek - Silvestrovská pouť“.
+Při překročení limitu 2 000 znaků pro celý řádek Festapp název akce zkrátí.
+
 ## Co si předem ujasnit
 
 - Jaký účet Fakturoidu a který pořadatel budou propojeni.
