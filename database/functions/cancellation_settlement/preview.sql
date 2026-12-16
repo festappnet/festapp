@@ -113,7 +113,7 @@ DECLARE o eshop.orders; oc public.occasions; policy eshop.cancellation_policies;
  rules jsonb; lines jsonb; amounts jsonb; money jsonb; pending jsonb; surcharge jsonb;
  allocations jsonb:=coalesce(p_input->'allocations','{}'); v_result jsonb; v_note text;
  adjusted numeric; fee numeric; balance numeric; v_currency text; v_collection_currency text; account eshop.bank_accounts; reason text; v_status text; invoice_review boolean;
- manual_fx jsonb; manual_rate text;
+ manual_fx jsonb; frozen_fx jsonb; manual_rate text;
  v_effective_day date; v_due_on date; v_refund_due_override date;
 BEGIN
  SELECT * INTO STRICT o FROM eshop.orders WHERE id=p_order;
@@ -215,12 +215,14 @@ BEGIN
     AND jsonb_typeof(h.data->'tickets')='array' ORDER BY h.created_at,h.id LIMIT 1
   ),o.data),oc.features);
  END IF;
+ frozen_fx:=CASE WHEN prior.confirmed_fee IS NOT NULL
+   AND p_input->'recalculate' IS DISTINCT FROM 'true'::jsonb
+  THEN nullif(prior.calculation->'fx','null'::jsonb) END;
  v_result:=public.calculate_cancellation_internal(rules,
   coalesce(CASE WHEN prior.confirmed_fee IS NOT NULL AND p_input->'recalculate' IS DISTINCT FROM 'true'
    THEN (prior.calculation->>'startsAt')::timestamptz END,addendum.starts_at,contract.starts_at,oc.start_time),
   effective,reason,chosen,lines,amounts,surcharge,now(),
-  coalesce(manual_fx,CASE WHEN prior.confirmed_fee IS NOT NULL AND p_input->'recalculate' IS DISTINCT FROM 'true'
-   THEN prior.calculation->'fx' END));
+  coalesce(manual_fx,frozen_fx));
  IF manual_fx IS NOT NULL AND v_result->'fx'='null'::jsonb THEN
   RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_RATE_NOT_NEEDED'; END IF;
  v_status:=v_result->>'status';
@@ -291,6 +293,7 @@ BEGIN
  END IF;
  RETURN v_result||jsonb_build_object(
   'showBreakdown',coalesce(rules->'showBreakdown','false'::jsonb),
+  'fxFrozen',manual_fx IS NULL AND frozen_fx IS NOT NULL,
   'dueOn',v_due_on,'effectiveDay',v_effective_day,'refundDueOnOverride',v_refund_due_override,
   'status',v_status,'enabled',policy.id IS NOT NULL,'collectionCurrency',v_collection_currency,
   'collectionAmount',CASE WHEN balance>0 THEN nullif(round(public.cancellation_fx_internal(balance,v_currency,v_collection_currency,
@@ -325,7 +328,8 @@ CREATE OR REPLACE FUNCTION public.cancellation_email_snapshot_internal(
   'band',p_calculation->'band','days',p_calculation->'days','calculatedFee',p_calculation->'fee',
   'surchargeTotal',p_calculation->'surchargeTotal','calculationBasisAmount',p_calculation->'calculationBasisAmount',
   'fx',CASE WHEN p_calculation#>>'{fx,rate}' IS NOT NULL THEN jsonb_build_object(
-    'rate',p_calculation#>'{fx,rate}','units',p_calculation#>'{fx,units}','mode',p_calculation#>'{fx,mode}') END,
+    'rate',p_calculation#>'{fx,rate}','units',p_calculation#>'{fx,units}','mode',p_calculation#>'{fx,mode}',
+    'fixingOn',p_calculation#>'{fx,fixingOn}') END,
   'fxConversions',p_calculation->'fxConversions',
   'onSiteCharges',p_calculation->'onSiteCharges',
   'refundRouting',CASE WHEN (p_calculation->>'confirmedBalance')::numeric<0 THEN
@@ -404,7 +408,8 @@ BEGIN
          'currency',r.calculation->'currency','fee',r.confirmed_fee,'balance',r.confirmed_balance,
          'refundDueOn',CASE WHEN r.confirmed_balance<0 THEN r.calculation->'dueOn' END,
          'fx',CASE WHEN r.calculation#>>'{fx,rate}' IS NOT NULL THEN jsonb_build_object(
-           'rate',r.calculation#>'{fx,rate}','units',r.calculation#>'{fx,units}','mode',r.calculation#>'{fx,mode}') END,
+           'rate',r.calculation#>'{fx,rate}','units',r.calculation#>'{fx,units}','mode',r.calculation#>'{fx,mode}',
+           'fixingOn',r.calculation#>'{fx,fixingOn}') END,
          'payment',i.details) ORDER BY r.revision)
        FROM eshop.cancellation_revisions r LEFT JOIN eshop.cancellation_payment_instructions i
          ON i.case_id=r.case_id AND i.revision=r.revision WHERE r.case_id=c.id))

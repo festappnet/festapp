@@ -3325,14 +3325,18 @@
       "header": "-- Use the preceding verified CNB fixing during the daily publication window.",
       "sources": [
         "cancellation_settlement/cnb_publication.sql",
-        "cancellation_settlement/calculation.sql"
+        "cancellation_settlement/calculation.sql",
+        "cancellation_settlement/preview.sql"
       ],
       "selectors": {
         "cancellation_settlement/calculation.sql": [
-          "store_cancellation_cnb_rate",
           "resolve_cancellation_fx_internal",
-          "calculate_cancellation_internal",
-          "claim_cancellation_cnb_date"
+          "calculate_cancellation_internal"
+        ],
+        "cancellation_settlement/preview.sql": [
+          "preview_cancellation_internal",
+          "cancellation_email_snapshot_internal",
+          "get_cancellation_context"
         ]
       }
     }

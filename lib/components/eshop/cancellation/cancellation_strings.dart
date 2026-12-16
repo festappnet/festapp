@@ -741,6 +741,10 @@ abstract final class CancellationStrings {
       'Do zveřejnění dnešního kurzu použijeme poslední ověřený kurz ČNB.',
       'Until today’s fixing is published, we use the latest verified CNB fixing.',
     ),
+    'frozenFixingHelp': (
+      'Výpočet používá kurz uložený při potvrzení vypořádání.',
+      'This calculation uses the fixing saved when the settlement was confirmed.',
+    ),
     'fixingNotPublished': (
       'ČNB zveřejňuje denní kurz v pracovní dny kolem 14:30. Zkuste ověření později.',
       'The CNB publishes its daily fixing around 14:30 Prague time on business days. Try again later.',

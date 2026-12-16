@@ -360,9 +360,10 @@ BEGIN
  ASSERT public.resolve_cancellation_fx_internal('2026-04-13',0,'2026-04-13 12:00+02')->>'fixingOn'='2026-04-10';
  ASSERT public.resolve_cancellation_fx_internal('2026-04-13',3,'2026-04-13 17:00+02')->>'mode'='fallback';
  ASSERT public.resolve_cancellation_fx_internal('2026-04-14',3,'2026-04-14 17:00+02')->>'mode'='missing';
- INSERT INTO eshop.cancellation_cnb_rates
-  (requested_on,fixing_on,units,rate,source,publication_pending,verified_at)
- VALUES('2026-04-13','2026-04-10',1,25,'CNB_API',true,'2026-04-13 14:35+02');
+ INSERT INTO eshop.cancellation_cnb_fetches
+  (requested_on,attempted_at,publication_pending_checked_at)
+ VALUES('2026-04-13','2026-04-13 14:35+02','2026-04-13 14:35+02');
+ ASSERT NOT EXISTS(SELECT 1 FROM eshop.cancellation_cnb_rates WHERE requested_on='2026-04-13');
  ASSERT public.resolve_cancellation_fx_internal('2026-04-13',0,'2026-04-13 14:40+02')->>'mode'='previous';
  ASSERT public.resolve_cancellation_fx_internal('2026-04-13',0,'2026-04-13 14:46+02')->>'mode'='missing';
  ASSERT public.resolve_cancellation_fx_internal('2026-04-13',3,'2026-04-13 14:46+02')->>'mode'='fallback';
@@ -398,13 +399,22 @@ DO $$
 DECLARE day date:=(clock_timestamp() AT TIME ZONE 'Europe/Prague')::date;
 BEGIN
  PERFORM set_config('request.jwt.claim.role','service_role',true);
- DELETE FROM eshop.cancellation_cnb_rates WHERE requested_on=day;
+ DELETE FROM eshop.cancellation_cnb_rates WHERE requested_on IN (day-1,day);
+ DELETE FROM eshop.cancellation_cnb_fetches WHERE requested_on=day;
  PERFORM public.store_cancellation_cnb_pending_rate(day,day-1,1,24.7,'CNB_API');
- ASSERT (SELECT publication_pending AND fixing_on=day-1
-   FROM eshop.cancellation_cnb_rates WHERE requested_on=day);
+ ASSERT NOT EXISTS(SELECT 1 FROM eshop.cancellation_cnb_rates WHERE requested_on=day);
+ ASSERT (SELECT fixing_on=day-1 AND rate=24.7
+   FROM eshop.cancellation_cnb_rates WHERE requested_on=day-1);
+ ASSERT (SELECT publication_pending_checked_at IS NOT NULL
+   FROM eshop.cancellation_cnb_fetches WHERE requested_on=day);
+ ASSERT public.claim_cancellation_cnb_date(day)='busy';
+ UPDATE eshop.cancellation_cnb_fetches SET attempted_at=clock_timestamp()-interval '3 minutes'
+  WHERE requested_on=day;
+ ASSERT public.claim_cancellation_cnb_date(day)='fetch';
  PERFORM public.store_cancellation_cnb_rate(day,day,1,25,'CNB_API');
  PERFORM public.store_cancellation_cnb_pending_rate(day,day-1,1,24.7,'CNB_API');
- ASSERT (SELECT NOT publication_pending AND fixing_on=day AND rate=25
+ ASSERT (SELECT fixing_on=day AND rate=25
    FROM eshop.cancellation_cnb_rates WHERE requested_on=day);
  ASSERT public.claim_cancellation_cnb_date(day)='cached';
+ ASSERT public.resolve_cancellation_fx_internal(day,0,clock_timestamp())->>'mode'='exact';
 END $$;

@@ -12,13 +12,9 @@ BEGIN
  IF p_requested>(clock_timestamp() AT TIME ZONE 'Europe/Prague')::date
    OR p_requested-p_fixing NOT BETWEEN 0 AND 7 THEN
   RAISE invalid_parameter_value USING MESSAGE='CANCELLATION_FIXING_INVALID'; END IF;
- INSERT INTO eshop.cancellation_cnb_rates AS saved
-  (requested_on,fixing_on,units,rate,source)
+ INSERT INTO eshop.cancellation_cnb_rates(requested_on,fixing_on,units,rate,source)
  VALUES(p_requested,p_fixing,p_units,p_rate,p_source)
- ON CONFLICT(requested_on) DO UPDATE SET
-  fixing_on=excluded.fixing_on,units=excluded.units,rate=excluded.rate,
-  source=excluded.source,verified_at=excluded.verified_at,publication_pending=false
- WHERE saved.publication_pending;
+ ON CONFLICT(requested_on) DO NOTHING;
 END $$;
 REVOKE ALL ON FUNCTION public.store_cancellation_cnb_rate(date,date,integer,numeric,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.store_cancellation_cnb_rate(date,date,integer,numeric,text) TO service_role;
@@ -32,15 +28,12 @@ DECLARE rate eshop.cancellation_cnb_rates; mode text:='exact';
    AND local_now::time<time '14:30';
 BEGIN
  SELECT * INTO rate FROM eshop.cancellation_cnb_rates WHERE requested_on=p_day;
- IF rate.publication_pending AND p_day=today
-   AND (awaiting_daily_fixing OR rate.verified_at BETWEEN p_now-interval '10 minutes' AND p_now) THEN
-  mode:='previous';
- ELSIF rate.requested_on IS NULL OR rate.publication_pending THEN
-  IF awaiting_daily_fixing THEN
-   SELECT * INTO rate FROM eshop.cancellation_cnb_rates
-    WHERE requested_on=p_day-1 AND NOT publication_pending;
-  ELSE
-   rate:=NULL;
+ IF rate.requested_on IS NULL THEN
+  IF p_day=today AND (awaiting_daily_fixing OR EXISTS(
+   SELECT 1 FROM eshop.cancellation_cnb_fetches f WHERE f.requested_on=p_day
+    AND f.publication_pending_checked_at BETWEEN p_now-interval '10 minutes' AND p_now
+  )) THEN
+   SELECT * INTO rate FROM eshop.cancellation_cnb_rates WHERE requested_on=p_day-1;
   END IF;
   IF rate.requested_on IS NOT NULL THEN
    mode:='previous';
@@ -210,9 +203,9 @@ BEGIN
  IF p_day NOT BETWEEN date '1999-01-01' AND (v_now AT TIME ZONE 'Europe/Prague')::date THEN
   RAISE invalid_parameter_value;
  END IF;
- IF EXISTS(SELECT 1 FROM eshop.cancellation_cnb_rates WHERE requested_on=p_day AND NOT publication_pending) THEN RETURN 'cached'; END IF;
+ IF EXISTS(SELECT 1 FROM eshop.cancellation_cnb_rates WHERE requested_on=p_day) THEN RETURN 'cached'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended('cancellation_cnb_fetch',0));
- IF EXISTS(SELECT 1 FROM eshop.cancellation_cnb_rates WHERE requested_on=p_day AND NOT publication_pending) THEN RETURN 'cached'; END IF;
+ IF EXISTS(SELECT 1 FROM eshop.cancellation_cnb_rates WHERE requested_on=p_day) THEN RETURN 'cached'; END IF;
  IF (SELECT count(*) FROM eshop.cancellation_cnb_fetches WHERE attempted_at>=v_now-interval '1 minute')>=12 THEN
   RETURN 'busy';
  END IF;

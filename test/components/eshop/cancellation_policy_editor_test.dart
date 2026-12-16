@@ -279,6 +279,9 @@ class _LocalSettlement extends CancellationApi {
   bool exactFixing = false;
   bool loadPreviousFixing = false;
   bool previousFixing = false;
+  bool frozenFixing = false;
+  int fixingRequests = 0;
+  Exception? fixingFailure;
 
   @override
   Future<CancellationData> preview(
@@ -306,6 +309,7 @@ class _LocalSettlement extends CancellationApi {
         (fee - paid + returned);
     return {
       'fingerprint': 'preview-$previews',
+      'fxFrozen': frozenFixing,
       'status': waitingForFixing
           ? 'waiting_rate'
           : requiresReview
@@ -400,6 +404,8 @@ class _LocalSettlement extends CancellationApi {
 
   @override
   Future<void> checkFixing(String date) async {
+    fixingRequests++;
+    if (fixingFailure case final error?) throw error;
     final gate = fixingGate;
     if (gate != null) {
       await gate.future;
@@ -450,6 +456,7 @@ Future<void> _openSettlement(
   required double scale,
   List<int>? tickets,
   bool canAdjust = true,
+  String? caseId,
 }) async {
   tester.view.physicalSize = Size(width, 800);
   tester.view.devicePixelRatio = 1;
@@ -474,6 +481,7 @@ Future<void> _openSettlement(
                 'reasons': {'withdrawal': 'bands'},
               },
               ticketIds: tickets,
+              caseId: caseId,
               orderLabel: '8P9H6V2R5P',
             ),
             child: const Text('Open cancellation'),
@@ -984,6 +992,47 @@ void main() {
       );
     },
   );
+
+  testWidgets('CNB transport failure keeps the last calculated preview', (
+    tester,
+  ) async {
+    final api = _LocalSettlement(useFallback: true)
+      ..previousFixing = true
+      ..fixingFailure = TimeoutException('Test lookup timeout');
+    await _openSettlement(tester, api, width: 900, scale: 1);
+    expect(api.fixingRequests, 1);
+    expect(_settlement('formula'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(_settlement('email-review')).onPressed,
+      isNotNull,
+    );
+    expect(api.emailInputs.single['fingerprint'], 'preview-1');
+  });
+
+  testWidgets('A confirmed settlement shows its saved CNB fixing', (
+    tester,
+  ) async {
+    final api = _LocalSettlement(useFallback: true)
+      ..previousFixing = true
+      ..frozenFixing = true;
+    await _openSettlement(
+      tester,
+      api,
+      width: 900,
+      scale: 1,
+      caseId: 'confirmed',
+    );
+    expect(api.fixingRequests, 0);
+    expect(
+      find.textContaining('fixing saved when the settlement was confirmed'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Until today’s fixing is published'),
+      findsNothing,
+    );
+    expect(_settlement('fx-recheck'), findsNothing);
+  });
 
   testWidgets('CNB recheck keeps a partial cancellation preview visible', (
     tester,

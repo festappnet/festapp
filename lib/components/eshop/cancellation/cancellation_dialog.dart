@@ -635,15 +635,21 @@ class _CancellationDialogState extends State<CancellationDialog> {
       );
       final fx = first['fx'] as Map?;
       if (refreshRate &&
+          first['fxFrozen'] != true &&
           fx?['requestedOn'] is String &&
           fx?['mode'] != 'manual' &&
           fx?['mode'] != 'exact') {
         try {
           await widget.api.checkFixing(fx!['requestedOn'] as String);
-        } on FunctionException {
+          return await widget.api.preview(
+            widget.order,
+            input,
+            caseId: widget.caseId,
+          );
+        } on Exception {
+          // A failed refresh never discards a snapshot the server already returned.
           return first;
         }
-        return widget.api.preview(widget.order, input, caseId: widget.caseId);
       }
       return first;
     }
@@ -1391,6 +1397,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
     final theme = Theme.of(context);
     final fx = preview['fx'] as Map;
     final mode = fx['mode'];
+    final frozen = preview['fxFrozen'] == true;
     final requestedOn = fx['requestedOn'];
     final usable =
         !const {'unpublished', 'missing'}.contains(mode) && fx['rate'] != null;
@@ -1405,7 +1412,9 @@ class _CancellationDialogState extends State<CancellationDialog> {
           if (mode == 'previous')
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Text(t('previousFixingHelp')),
+              child: Text(
+                t(frozen ? 'frozenFixingHelp' : 'previousFixingHelp'),
+              ),
             ),
           if (usable) ...[
             ..._conversionRows(preview),
@@ -1485,6 +1494,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
                 ),
               ),
             if (!_stale &&
+                !frozen &&
                 requestedOn is String &&
                 const {
                   'missing',
