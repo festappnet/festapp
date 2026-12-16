@@ -4,8 +4,8 @@ CREATE TABLE eshop.cancellation_invoice_preparations (
  revision int NOT NULL,
  mode text NOT NULL CHECK (mode IN ('replace_unpaid','collect_after_accounting')),
  checkout_command uuid,
- service_id bigint,
- account_scope text,
+ service_id bigint NOT NULL,
+ account_scope text NOT NULL,
  accounting_confirmed_by uuid,
  accounting_confirmed_at timestamptz,
  original_id bigint,
@@ -39,7 +39,8 @@ $$;
 CREATE OR REPLACE FUNCTION public.cancellation_fakturoid_scope_internal(p_data jsonb)
 RETURNS text LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=public,extensions AS $$
  SELECT encode(extensions.digest(jsonb_build_array(p_data->>'slug',p_data->>'subject_id')::text,'sha256'),'hex')
- WHERE nullif(p_data->>'slug','') IS NOT NULL AND p_data->>'subject_id' ~ '^[1-9][0-9]*$'
+ WHERE p_data->'cancellation_collection_enabled'='true'::jsonb
+   AND nullif(p_data->>'slug','') IS NOT NULL AND p_data->>'subject_id' ~ '^[1-9][0-9]*$'
 $$;
 
 CREATE OR REPLACE FUNCTION public.cancellation_invoice_has_new_payment_internal(p_order bigint)
@@ -192,12 +193,6 @@ BEGIN
  SELECT i.details INTO instruction FROM eshop.cancellation_payment_instructions i WHERE i.case_id=p_case AND i.revision=p_revision;
  IF instruction IS NULL THEN instruction:=public.issue_cancellation_payment_internal(p_case,p_revision); END IF;
  IF instruction IS NULL THEN RAISE EXCEPTION 'CANCELLATION_INVOICE_NO_ACCOUNT' USING ERRCODE='PT409'; END IF;
- IF job.service_id IS NULL THEN
-  UPDATE eshop.cancellation_invoice_preparations SET state='ready' WHERE case_id=p_case AND revision=p_revision;
-  PERFORM public.enqueue_cancellation_settlement_internal(p_case,p_revision);
-  PERFORM public.wake_email_worker();
-  RETURN '{"state":"ready"}';
- END IF;
  RETURN '{"state":"pending"}';
 END $$;
 

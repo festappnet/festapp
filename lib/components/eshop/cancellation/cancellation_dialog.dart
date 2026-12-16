@@ -1378,7 +1378,13 @@ class _CancellationDialogState extends State<CancellationDialog> {
                       _directionKey(preview, balance) == 'invoiceReviewDue')
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
-                      child: Text(t('invoiceReview')),
+                      child: Text(
+                        t(
+                          preview['invoiceWaitsForAccounting'] == true
+                              ? 'invoiceReview'
+                              : 'legacyInvoiceReview',
+                        ),
+                      ),
                     ),
                 ],
               ],

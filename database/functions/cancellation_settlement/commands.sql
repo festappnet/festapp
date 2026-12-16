@@ -146,7 +146,7 @@ BEGIN
    (preview->>'confirmedFee')::numeric,(preview->>'confirmedBalance')::numeric,preview->>'note',
    coalesce(p_input->'acceptFallback'='true',false));
  instruction:=public.issue_cancellation_payment_internal(v_case_id,v_revision);
- IF preview->>'invoiceCheckout' IS NOT NULL OR (preview->'invoiceReview'='true' AND (preview->>'confirmedBalance')::numeric>0) THEN
+ IF preview->>'invoiceCheckout' IS NOT NULL OR (preview->>'invoiceScope' IS NOT NULL AND (preview->>'confirmedBalance')::numeric>0) THEN
   IF preview->>'invoiceCheckout' IS NOT NULL AND (preview->>'confirmedBalance')::numeric>0 AND instruction IS NULL THEN
    RAISE serialization_failure USING MESSAGE='CANCELLATION_PREVIEW_CHANGED';
   END IF;

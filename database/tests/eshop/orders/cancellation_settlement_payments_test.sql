@@ -273,7 +273,7 @@ BEGIN
  SELECT unit INTO STRICT v_unit FROM public.occasions WHERE id=(fixture->>'occasion')::bigint;
  UPDATE public.occasions SET start_time=now()+interval '8 days' WHERE id=(fixture->>'occasion')::bigint;
  UPDATE eshop.bank_accounts SET account_number=public.canonical_payment_reference_account_internal(v_bank::text||'/2010') WHERE id=v_bank;
- INSERT INTO eshop.external_services(unit,type,data) VALUES(v_unit,'FAKTUROID','{"slug":"fixture","subject_id":1}');
+ INSERT INTO eshop.external_services(unit,type,data) VALUES(v_unit,'FAKTUROID','{"slug":"fixture","subject_id":1,"cancellation_collection_enabled":true}');
  UPDATE eshop.orders SET data=data||'{"fakturoid_invoice_id":"test-invoice"}'::jsonb WHERE id=v_order;
  PERFORM pg_temp.payment_pair(fixture,200);
  PERFORM public.publish_cancellation_policy(v_unit,0,now(),

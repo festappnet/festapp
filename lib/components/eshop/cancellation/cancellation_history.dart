@@ -241,7 +241,7 @@ class _CancellationHistoryState extends State<CancellationHistory> {
         else if (invoiceState == null &&
             last['invoiceReview'] == true &&
             (balance ?? 0) > 0)
-          Text(t('invoiceReview')),
+          Text(t('legacyInvoiceReview')),
         for (final revision in revisions.reversed)
           ListTile(
             contentPadding: EdgeInsets.zero,

@@ -900,6 +900,10 @@ abstract final class CancellationStrings {
       'Doplatek k vyřízení v účetnictví',
       'Balance to collect through invoicing',
     ),
+    'legacyInvoiceReview': (
+      'Zkontrolujte původní doklad v účetnictví a platební údaje pošlete zákazníkovi odtud.',
+      'Check the original invoice and send the customer payment instructions from your invoicing system.',
+    ),
     'invoiceReview': (
       'Vyřešte původní doklad v účetnictví. Pak v historii storna zvolte „Doklad je vyřešený“. Festapp zákazníkovi pošle e-mail s částkou a platebními pokyny.',
       'Handle the original document in your invoicing system, then select “Original document is settled” in the cancellation history. Festapp will email the customer the amount and payment instructions.',

@@ -299,7 +299,7 @@ BEGIN
    invoice_checkout:=public.cancellation_invoice_checkout_internal(p_order);
   END IF;
  END IF;
- IF balance>0 THEN
+ IF balance>0 AND (NOT invoice_review OR invoice_scope IS NOT NULL) THEN
   account:=public.cancellation_receiving_account_internal(p_order,v_collection_currency);
   IF invoice_checkout IS NOT NULL AND (account.id IS NULL OR NOT public.is_valid_iban(account.account_number)
     OR v_due_on<(now() AT TIME ZONE coalesce(rules->>'timezone','Europe/Prague'))::date) THEN
@@ -388,7 +388,7 @@ BEGIN
  END IF;
  RETURN (v_preview-ARRAY['contractLines','movementFacts','invoiceCheckout','invoiceService','invoiceScope'])||jsonb_build_object(
   'prepareInvoice',v_preview->>'invoiceCheckout' IS NOT NULL,
-  'invoiceWaitsForAccounting',v_preview->'invoiceReview'='true' AND v_preview->>'invoiceCheckout' IS NULL
+  'invoiceWaitsForAccounting',v_preview->>'invoiceScope' IS NOT NULL AND v_preview->>'invoiceCheckout' IS NULL
     AND (v_preview->>'confirmedBalance')::numeric>0,
   'emailSnapshot',public.cancellation_email_snapshot_internal(v_preview,p_case,o.currency_code,v_payment),
   'emailRecipient',public.normalize_order_email_contact(o.data->>'email'),

@@ -7,8 +7,8 @@ CREATE TABLE eshop.cancellation_invoice_preparations (
  revision int NOT NULL,
  mode text NOT NULL CHECK (mode IN ('replace_unpaid','collect_after_accounting')),
  checkout_command uuid,
- service_id bigint,
- account_scope text,
+ service_id bigint NOT NULL,
+ account_scope text NOT NULL,
  accounting_confirmed_by uuid,
  accounting_confirmed_at timestamptz,
  original_id bigint,
@@ -42,7 +42,8 @@ $$;
 CREATE OR REPLACE FUNCTION public.cancellation_fakturoid_scope_internal(p_data jsonb)
 RETURNS text LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=public,extensions AS $$
  SELECT encode(extensions.digest(jsonb_build_array(p_data->>'slug',p_data->>'subject_id')::text,'sha256'),'hex')
- WHERE nullif(p_data->>'slug','') IS NOT NULL AND p_data->>'subject_id' ~ '^[1-9][0-9]*$'
+ WHERE p_data->'cancellation_collection_enabled'='true'::jsonb
+   AND nullif(p_data->>'slug','') IS NOT NULL AND p_data->>'subject_id' ~ '^[1-9][0-9]*$'
 $$;
 
 CREATE OR REPLACE FUNCTION public.cancellation_invoice_has_new_payment_internal(p_order bigint)
@@ -195,12 +196,6 @@ BEGIN
  SELECT i.details INTO instruction FROM eshop.cancellation_payment_instructions i WHERE i.case_id=p_case AND i.revision=p_revision;
  IF instruction IS NULL THEN instruction:=public.issue_cancellation_payment_internal(p_case,p_revision); END IF;
  IF instruction IS NULL THEN RAISE EXCEPTION 'CANCELLATION_INVOICE_NO_ACCOUNT' USING ERRCODE='PT409'; END IF;
- IF job.service_id IS NULL THEN
-  UPDATE eshop.cancellation_invoice_preparations SET state='ready' WHERE case_id=p_case AND revision=p_revision;
-  PERFORM public.enqueue_cancellation_settlement_internal(p_case,p_revision);
-  PERFORM public.wake_email_worker();
-  RETURN '{"state":"ready"}';
- END IF;
  RETURN '{"state":"pending"}';
 END $$;
 
@@ -454,7 +449,7 @@ BEGIN
    invoice_checkout:=public.cancellation_invoice_checkout_internal(p_order);
   END IF;
  END IF;
- IF balance>0 THEN
+ IF balance>0 AND (NOT invoice_review OR invoice_scope IS NOT NULL) THEN
   account:=public.cancellation_receiving_account_internal(p_order,v_collection_currency);
   IF invoice_checkout IS NOT NULL AND (account.id IS NULL OR NOT public.is_valid_iban(account.account_number)
     OR v_due_on<(now() AT TIME ZONE coalesce(rules->>'timezone','Europe/Prague'))::date) THEN
@@ -539,7 +534,7 @@ BEGIN
  END IF;
  RETURN (v_preview-ARRAY['contractLines','movementFacts','invoiceCheckout','invoiceService','invoiceScope'])||jsonb_build_object(
   'prepareInvoice',v_preview->>'invoiceCheckout' IS NOT NULL,
-  'invoiceWaitsForAccounting',v_preview->'invoiceReview'='true' AND v_preview->>'invoiceCheckout' IS NULL
+  'invoiceWaitsForAccounting',v_preview->>'invoiceScope' IS NOT NULL AND v_preview->>'invoiceCheckout' IS NULL
     AND (v_preview->>'confirmedBalance')::numeric>0,
   'emailSnapshot',public.cancellation_email_snapshot_internal(v_preview,p_case,o.currency_code,v_payment),
   'emailRecipient',public.normalize_order_email_contact(o.data->>'email'),
@@ -731,7 +726,7 @@ BEGIN
    (preview->>'confirmedFee')::numeric,(preview->>'confirmedBalance')::numeric,preview->>'note',
    coalesce(p_input->'acceptFallback'='true',false));
  instruction:=public.issue_cancellation_payment_internal(v_case_id,v_revision);
- IF preview->>'invoiceCheckout' IS NOT NULL OR (preview->'invoiceReview'='true' AND (preview->>'confirmedBalance')::numeric>0) THEN
+ IF preview->>'invoiceCheckout' IS NOT NULL OR (preview->>'invoiceScope' IS NOT NULL AND (preview->>'confirmedBalance')::numeric>0) THEN
   IF preview->>'invoiceCheckout' IS NOT NULL AND (preview->>'confirmedBalance')::numeric>0 AND instruction IS NULL THEN
    RAISE serialization_failure USING MESSAGE='CANCELLATION_PREVIEW_CHANGED';
   END IF;

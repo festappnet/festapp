@@ -90,8 +90,11 @@ BEGIN
          FROM eshop.cancellation_revisions WHERE command_id=v_command);
 
  -- A full unpaid Fakturoid cancellation waits for verified retirement before customer delivery.
- INSERT INTO eshop.external_services(unit,type,data) VALUES(un,'FAKTUROID','{"slug":"fixture","subject_id":1}');
- FOR fixture_index IN 1..3 LOOP
+ INSERT INTO eshop.external_services(unit,type,data) VALUES(un,'FAKTUROID','{"slug":"fixture","subject_id":1,"cancellation_collection_enabled":true}');
+ FOR fixture_index IN 1..4 LOOP
+  IF fixture_index=4 THEN
+   UPDATE eshop.external_services SET data=data-'cancellation_collection_enabled' WHERE unit=un AND type='FAKTUROID';
+  END IF;
   checkout:=gen_random_uuid();
   case_id:=gen_random_uuid();
   INSERT INTO eshop.payment_info(amount,payment_method,currency_code,variable_symbol)
@@ -101,17 +104,23 @@ BEGIN
     '{"email":"invoice-test@example.invalid"}',invoice_payment) RETURNING id INTO invoice_order;
   INSERT INTO eshop.cancellation_contracts(order_id,policy_id,starts_at,lines,evidence)
    SELECT invoice_order,id,start_at,'[]','fixture' FROM eshop.cancellation_policies WHERE unit_id=un;
-  IF fixture_index<>3 THEN
+  IF fixture_index<3 THEN
    INSERT INTO public.email_messages(target_time,code,organization,occasion,unit,order_id,message_kind,dedupe_key,input_hash,recipient,data)
    VALUES(now(),'TICKET_ORDER_CONFIRMATION',org,oc,un,invoice_order,'order_confirmation',
     checkout::text,checkout::text,'invoice-test@example.invalid',jsonb_build_object('command_id',checkout));
   END IF;
   PERFORM set_config('request.jwt.claim.role','authenticated',true);
   SET LOCAL ROLE authenticated;
-  input:=jsonb_build_object('reason','withdrawal','effectiveAt',now(),'fee',CASE WHEN fixture_index=3 THEN 50 ELSE 0 END);
+  input:=jsonb_build_object('reason','withdrawal','effectiveAt',now(),'fee',CASE WHEN fixture_index>=3 THEN 50 ELSE 0 END);
   p:=public.preview_cancellation_settlement(invoice_order,input);
-  ASSERT (p->>'prepareInvoice')::boolean=(fixture_index<>3),p::text;
+  ASSERT (p->>'prepareInvoice')::boolean=(fixture_index<3),p::text;
   result:=public.confirm_cancellation_settlement(invoice_order,input,p->>'fingerprint',case_id);
+  IF fixture_index=4 THEN
+   ASSERT p->>'invoiceWaitsForAccounting'='false' AND result#>>'{email,message_id}' IS NOT NULL,result::text;
+   RESET ROLE;
+   ASSERT NOT EXISTS(SELECT 1 FROM eshop.cancellation_invoice_preparations i WHERE i.case_id=(result->>'caseId')::uuid);
+   CONTINUE;
+  END IF;
   ASSERT result#>>'{email,reason}'='invoice_preparation',result::text;
   ASSERT (public.confirm_cancellation_settlement(invoice_order,input,p->>'fingerprint',case_id)->>'replayed')::boolean;
   RESET ROLE;
