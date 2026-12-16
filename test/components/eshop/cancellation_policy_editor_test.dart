@@ -493,6 +493,32 @@ class _LocalSettlement extends CancellationApi {
   }
 }
 
+class _OnSiteSettlement extends _LocalSettlement {
+  @override
+  Future<CancellationData> preview(
+    int order,
+    CancellationData input, {
+    String? caseId,
+  }) async => {
+    ...await super.preview(order, input, caseId: caseId),
+    'basis': 'gross',
+    'currency': 'EUR',
+    'prices': [
+      {'currency': 'EUR', 'gross': 94, 'net': 90, 'discount': 4},
+    ],
+    'onSiteCharges': [
+      {'currency': 'EUR', 'amount': 85, 'convertedAmount': 85},
+    ],
+    'calculationBasisAmount': 179,
+    'fee': 179,
+    'confirmedFee': 179,
+    'balance': 179,
+    'confirmedBalance': 179,
+    'collectionAmount': 179,
+    'collectionCurrency': 'EUR',
+  };
+}
+
 Finder _settlement(String name) => find.byKey(ValueKey('cancellation-$name'));
 
 Future<void> _confirmSettlement(WidgetTester tester) async {
@@ -752,6 +778,24 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('cancellation shows the price and on-site fee basis together', (
+    tester,
+  ) async {
+    await _openSettlement(tester, _OnSiteSettlement(), width: 900, scale: 1);
+    Finder inBreakdown(String value) => find.descendant(
+      of: _settlement('breakdown'),
+      matching: find.text(value),
+    );
+
+    expect(inBreakdown('Price before discounts'), findsOneWidget);
+    expect(inBreakdown('94 EUR'), findsOneWidget);
+    expect(inBreakdown('On-site amount in the fee basis'), findsOneWidget);
+    expect(inBreakdown('85 EUR'), findsOneWidget);
+    expect(inBreakdown('Percentage basis'), findsOneWidget);
+    expect(inBreakdown('100% × 179 EUR'), findsOneWidget);
+    expect(inBreakdown('90 EUR'), findsNothing);
+  });
 
   testWidgets(
     'inline cancellation uses only the last signed amount and email at large text',
