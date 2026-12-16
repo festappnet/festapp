@@ -682,6 +682,7 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
       "user_permissions/account_mfa_registration_handoff.sql":["public.account_mfa_registration_handoffs"],
       "user_permissions/account_mfa_factor_removal.sql":["public.account_mfa_factor_removals"],
       "user_permissions/account_passkey_required.sql":["public.account_passkey_requirements"],
+      "user_permissions/account_passkey_assignments.sql":["public.account_passkey_assignments","public.account_passkey_assignment_audit"],
       "user_permissions/account_passkey_sign_in.sql":["public.account_passkey_sign_in_attempts"],
       "user_permissions/account_mfa_recovery.sql":["public.account_mfa_recovery_approvals","public.account_mfa_recovery_completions"],
       "user_permissions/account_private_image_grants.sql":["public.account_private_image_grants"],
