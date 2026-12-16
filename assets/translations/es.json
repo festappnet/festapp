@@ -1060,7 +1060,7 @@
     "saveRecoveryExpired": "El resultado del guardado anterior ya no está disponible. Recarga el formulario y comprueba los valores guardados."
   },
   "FeatureOrders": {
-    "deleteCancellationInvoicesNotice": "Al eliminar el pedido también se eliminan la solicitud de pago de la cancelación y sus documentos impagados en Fakturoid.",
+    "deleteCancellationInvoicesNotice": "Marca esta opción para eliminar el pedido, la solicitud de pago de la cancelación y sus documentos impagados.",
     "deleteOrderNotice": "El pedido se eliminará definitivamente y el cliente dejará de verlo. Para conservar el registro, cancela el pedido.",
     "deleteFakturoidInvoice": "Eliminar también la factura en Fakturoid",
     "deleteFakturoidInvoiceHelp": "Se aplica a los pedidos conectados con Fakturoid. Si no se puede eliminar la factura, el pedido se conserva.",

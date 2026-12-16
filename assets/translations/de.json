@@ -1418,7 +1418,7 @@
     "surname": "Nachname"
   },
   "FeatureOrders": {
-    "deleteCancellationInvoicesNotice": "Mit der Bestellung werden auch die Zahlungsaufforderung zur Stornierung und die zugehörigen unbezahlten Fakturoid-Belege gelöscht.",
+    "deleteCancellationInvoicesNotice": "Aktivieren Sie diese Option, um die Bestellung, die Zahlungsaufforderung zur Stornierung und die zugehörigen unbezahlten Belege zu löschen.",
     "deleteOrderNotice": "Die Bestellung wird dauerhaft gelöscht und ist für den Kunden nicht mehr sichtbar. Um den Eintrag zu behalten, stornieren Sie die Bestellung.",
     "deleteFakturoidInvoice": "Auch die Rechnung in Fakturoid löschen",
     "deleteFakturoidInvoiceHelp": "Gilt für Bestellungen mit Fakturoid-Anbindung. Schlägt das Löschen der Rechnung fehl, bleibt die Bestellung erhalten.",

@@ -1645,7 +1645,7 @@
     "surname": "Priezvisko"
   },
   "FeatureOrders": {
-    "deleteCancellationInvoicesNotice": "Spolu s objednávkou sa vymaže platobná výzva k stornu a príslušné neuhradené doklady vo Fakturoidu.",
+    "deleteCancellationInvoicesNotice": "Ak chcete objednávku vymazať, zaškrtnite túto možnosť. Vymaže sa aj platobná výzva k stornu a príslušné neuhradené doklady.",
     "deleteOrderNotice": "Objednávka bude natrvalo vymazaná a zákazník ju už neuvidí. Ak chcete záznam zachovať, zvoľte storno.",
     "deleteFakturoidInvoice": "Vymazať aj faktúru vo Fakturoidu",
     "deleteFakturoidInvoiceHelp": "Platí pre objednávky s pripojeným Fakturoidom. Ak vymazanie dokladu zlyhá, objednávka zostane zachovaná.",

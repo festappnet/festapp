@@ -1126,7 +1126,7 @@
   "FeatureOrders": {
     "ticketEmailRetryAt": "You can try sending again at {date}.",
     "ticketEmailsQueued": "Queued for sending: {count}",
-    "deleteCancellationInvoicesNotice": "Deleting the order also removes the cancellation payment request and its unpaid Fakturoid documents.",
+    "deleteCancellationInvoicesNotice": "Select this option to delete this order, its cancellation payment request and its related unpaid documents.",
     "deleteOrderNotice": "The order will be permanently deleted and the customer will no longer see it. To keep the record, cancel the order instead.",
     "deleteFakturoidInvoice": "Also delete the invoice in Fakturoid",
     "deleteFakturoidInvoiceHelp": "Applies to orders connected to Fakturoid. If invoice deletion fails, the order is kept.",
