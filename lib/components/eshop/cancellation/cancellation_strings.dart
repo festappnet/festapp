@@ -81,6 +81,10 @@ abstract final class CancellationStrings {
       'Inherited rates and exceptions',
     ),
     'inheritUnit': ('Převzít od pořadatele', 'Use organizer settings'),
+    'organizerRulesMissing': (
+      'Pořadatel zatím nemá výchozí storno podmínky.',
+      'The organizer has not set a default cancellation policy.',
+    ),
     'inheritEvent': ('Převzít z akce', 'Use event settings'),
     'ownEvent': ('Vlastní podmínky akce', 'Custom event policy'),
     'ownForm': ('Vlastní podmínky formuláře', 'Custom form policy'),
@@ -250,7 +254,7 @@ abstract final class CancellationStrings {
       'Aktuální přiřazení nelze ověřit.',
       'Current assignment unavailable.',
     ),
-    'nowUsing': ('Nyní platí', 'Currently using'),
+    'nowUsing': ('Pro nové objednávky', 'For new orders'),
     'changes': ('Změny podmínek', 'Policy changes'),
     'unchanged': ('Pravidla zůstávají stejná.', 'The rules are unchanged.'),
     'reviewPublish': ('Zkontrolovat a publikovat', 'Review and publish'),
@@ -691,10 +695,13 @@ abstract final class CancellationStrings {
       'Pro vratku zadejte zápornou částku, pro doplatek kladnou.',
       'Enter a negative amount for a refund or a positive amount for a payment due.',
     ),
-    'deferHelp': (
-      'Uložením konceptu zůstane objednávka v platnosti. Pokračovat můžete v detailu objednávky přes Platby → Otevřít rozpracované storno.',
-      'Saving a draft keeps the order active. To continue, open the order and go to Payments → Open cancellation draft.',
+    'enterAmount': ('Zadat částku', 'Enter amount'),
+    'assignPayments': ('Přiřadit platby', 'Allocate payments'),
+    'draftAvailable': (
+      'Pro toto storno máte uložený koncept. Objednávka je stále v platnosti.',
+      'This cancellation has a saved draft. The order is still active.',
     ),
+    'startNewReview': ('Začít znovu', 'Start over'),
     'deferEmailHelp': (
       'Po potvrzení se objednávka stornuje. V jejím detailu potom zvolte Platby → Dokončit vypořádání.',
       'Confirming cancels the order. To finish settlement, open the order and go to Payments → Finish settlement.',

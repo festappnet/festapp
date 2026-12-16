@@ -92,6 +92,8 @@ extension _PolicyContext on CancellationPolicyEditorState {
 
   List<Widget> _contextStatus() {
     final current = _data!['current'] as Map?;
+    final organizerRulesMissing =
+        current == null && _contextMode(_effective!) == 'inheritOrganizer';
     final since = DateTime.tryParse('${current?['effectiveAt']}');
     final zone = _effective!.zone;
     final rows = <Widget>[
@@ -100,7 +102,10 @@ extension _PolicyContext on CancellationPolicyEditorState {
         child: _row(
           t('nowUsing'),
           [
-            _resolved(current),
+            if (organizerRulesMissing)
+              t('organizerRulesMissing')
+            else
+              _resolved(current),
             if (since != null) '${t('since')} ${_dateLabel(since, zone)}',
           ].join('\n'),
           emphasize: true,
@@ -151,7 +156,10 @@ extension _PolicyContext on CancellationPolicyEditorState {
                   title: Text(t(_contextChoiceKey(option))),
                   subtitle: Text(switch (option) {
                     'inherit' => _resolved(_data!['inherited']),
-                    'inheritOrganizer' => _resolved(_data!['organizer']),
+                    'inheritOrganizer' =>
+                      _data!['organizer'] == null
+                          ? t('organizerRulesMissing')
+                          : _resolved(_data!['organizer']),
                     'own' => t(
                       widget.form == null ? 'ownEventHelp' : 'ownFormHelp',
                     ),
