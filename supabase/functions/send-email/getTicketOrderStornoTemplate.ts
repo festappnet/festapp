@@ -1,4 +1,4 @@
-import { generateQrCode } from "../_shared/qrCodePayment.ts";
+import { generateQrCode, previewPaymentQr } from "../_shared/qrCodePayment.ts";
 import {
   cancellationOrderTemplateValues,
   cancellationPayment,
@@ -10,6 +10,7 @@ import { resolveEmailLanguage } from "../_shared/emailCommunication.ts";
 import { supabaseAdmin } from "../_shared/supabaseUtil.ts";
 import { formatCurrency } from "../_shared/utilities.ts";
 import { getBaseOrderData } from "./shared.ts";
+import { fakturoidGateway, type FakturoidAttachment } from "../send-ticket-order/fakturoid.ts";
 
 export async function getTicketOrderStornoTemplate(
   reqData: any,
@@ -40,9 +41,26 @@ export async function getTicketOrderStornoTemplate(
 
   let paymentQrPng: Uint8Array | undefined;
   const payment = cancellationPayment(settlement);
-  if (payment && !preview) {
+  const attachments: FakturoidAttachment[] = [];
+  const invoice = reqData.data.cancellationInvoice;
+  if (!preview && invoice) {
+    if (!payment || !settlement || typeof invoice.commandId !== "string") {
+      throw new Error("CANCELLATION_INVOICE_PAYMENT_MISSING");
+    }
+    const { data: services, error } = await supabaseAdmin.rpc("get_external_services", { p_order_id: orderId });
+    const service = services?.find((item: { id: number; type: string }) =>
+      item.id === invoice.serviceId && item.type === "FAKTUROID");
+    if (error || !service) throw new Error("CANCELLATION_INVOICE_CONFIG_UNAVAILABLE");
+    attachments.push(await fakturoidGateway.getCancellationEmailAttachment({
+      config: { ...service.data, subject_id: Number(service.data.subject_id) },
+      documentId: invoice.id,
+      commandId: invoice.commandId,
+      payment: { ...payment, dueOn: settlement.dueOn },
+    }));
+  }
+  if (payment) {
     try {
-      paymentQrPng = await generateQrCode({
+      const paymentInfo = {
         amount: payment.amount,
         currency_code: payment.currency,
         account_number: payment.account,
@@ -51,13 +69,18 @@ export async function getTicketOrderStornoTemplate(
         creditor_reference: payment.creditorReference,
         payment_method: "bank",
         collectionAction: { purpose: "collect_payment", method: "bank", allowed: true },
-      }, order.data, occasion.title, lang);
-    } catch {
-      // The confirmed bank details are available as text even if QR generation fails.
+      };
+      paymentQrPng = preview
+        ? (await previewPaymentQr(paymentInfo, lang, occasion.title, tone))?.png
+        : await generateQrCode(paymentInfo, order.data, occasion.title, lang);
+    } catch (error) {
+      // Preserve the text details for delivery. Preview should report a
+      // rendering error rather than silently hide a QR that the email uses.
+      if (preview) throw error;
     }
   }
   return {
-    hasOverview: order.form != null, subs, sender: occasion.title, receiver: order.data.email, reply_to, paymentQrPng, tone,
+    hasOverview: order.form != null, subs, sender: occasion.title, receiver: order.data.email, reply_to, paymentQrPng, attachments, tone, formData: form_data, lang,
     cancellationNotice: settlement
       ? subs.cancellationSettlement || subs.orderCommunication
       : undefined,

@@ -3386,7 +3386,9 @@
     },
     {
       "migration": "20261216113000_cancellation_fakturoid_collection.sql",
-      "active": true,
+      "active": false,
+      "checkSources": true,
+      "sha256": "178fcc040bb7cd4c3867b9f27cc67dd5b02099f0046846bc95477534a4811d55",
       "header": "-- Keep one verified Fakturoid payment request per confirmed cancellation revision.",
       "sources": [
         "cancellation_settlement/fakturoid.sql",
@@ -3409,6 +3411,15 @@
           "enqueue_cancellation_settlement_internal",
           "confirm_cancellation_settlement"
         ]
+      }
+    },
+    {
+      "migration": "20261216133000_cancellation_invoice_email_attachment.sql",
+      "active": true,
+      "header": "-- Bind the issued Fakturoid PDF to its confirmed cancellation notice.",
+      "sources": ["cancellation_settlement/commands.sql"],
+      "selectors": {
+        "cancellation_settlement/commands.sql": ["enqueue_cancellation_settlement_internal"]
       }
     }
   ]

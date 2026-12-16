@@ -7,7 +7,7 @@ Deno.test("actual send-email handler preserves automatic identity, explicit rese
   let handler: ((request:Request)=>Promise<Response>) | undefined;
   const queued: Record<string,unknown>[]=[];
   let editor=true, state="accepted";
-  let scenario = "pay", wrapperAvailable = true;
+  let scenario = "pay", wrapperAvailable = true, inlineQr = true;
   const unexpected: string[] = [];
   const json=(data:unknown)=>Response.json(data);
   globalThis.fetch=async(input,init)=>{
@@ -21,7 +21,7 @@ Deno.test("actual send-email handler preserves automatic identity, explicit rese
       assertEquals(new Headers(init?.headers).get("authorization"),"Bearer fixture");
       if (scenario==="unavailable") return json({fingerprint:"current"});
       assertEquals(args,{p_order:42,p_input:{reason:"withdrawal"},p_case:null});
-      return json({fingerprint:"current",emailSender:"organizer@example.invalid",
+      return json({fingerprint:"current",invoiceWaitsForAccounting:scenario==="pay",emailSender:"organizer@example.invalid",
         emailRecipient:scenario==="missing"?null:"buyer@example.invalid",
         emailSnapshot:{revision:1,full:true,ticketCount:1,balance:scenario==="zero"?0:500,
           fee:scenario==="zero"?0:500,paid:0,returned:0,pending:0,directionBlocked:false,
@@ -37,6 +37,7 @@ Deno.test("actual send-email handler preserves automatic identity, explicit rese
     }
     if(url.pathname.endsWith("/get_order_details_for_email")) return json({code:200,data:{
       occasion:{id:12,organization:1,unit:2,title:"Podzimní ples"},
+      form_data:{show_payment_qr_in_email:inlineQr},
       order:{form:1,order_symbol:"A123",data:{email:"buyer@example.invalid"}}}});
     if(url.pathname.endsWith("/is_demo_occasion")) return json(false);
     if(url.pathname.endsWith("/enqueue_order_email")){queued.push(args);return json({message_id:"fixture-message"});}
@@ -75,14 +76,28 @@ Deno.test("actual send-email handler preserves automatic identity, explicit rese
       assertStringIncludes(message.wrapper,"https://img.festapp.net/images/klub.webp");
       for(const value of ["Text pořadatele","Patička","https://preview.invalid/order"]) assertStringIncludes(message.html,value);
       assertEquals(message.pendingReference,scenario==="pay");
+      assertEquals(message.pendingInvoice,scenario==="pay");
       for(const value of ["20 EUR","CZ65 0800","29. 12. 2026","Přidělíme při potvrzení storna"]) {
         assertEquals(message.html.replace(/<[^>]+>/g,"").includes(value),scenario==="pay",value);
       }
       assertEquals(message.html.includes("Platební údaje obdržíte společně s dokladem"),scenario==="invoice");
       assertEquals(message.html.includes("Vyúčtování storna"),scenario!=="zero");
-      assertEquals(/12345|cid:|#pay=|undefined/.test(message.html),false);
+      assertEquals(/12345|#pay=|undefined/.test(message.html),false);
+      if (scenario === "pay") {
+        assertEquals(message.inlineImages.length, 1);
+        assertStringIncludes(message.html, `src="cid:${message.inlineImages[0].contentId}"`);
+        assertStringIncludes(message.inlineImages[0].content, "iVBORw0KGgo");
+      } else {
+        assertEquals(message.inlineImages, []);
+      }
       assertEquals(message.attachments,undefined);
     }
+    scenario="pay";
+    inlineQr=false;
+    const attachmentPreview=await (await handler(preview())).json();
+    assertEquals(attachmentPreview.inlineImages, []);
+    assertStringIncludes(attachmentPreview.html, "Platební QR kód najdete v příloze.");
+    inlineQr=true;
     scenario="zero";
     wrapperAvailable=false;
     const fallback=await (await handler(preview())).json();

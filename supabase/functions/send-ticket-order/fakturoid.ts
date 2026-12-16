@@ -406,10 +406,11 @@ export function createFakturoidGateway(fetcher: typeof fetch = fetch) {
     commandId: string,
     symbol: string | number,
     currency: string,
+    authenticatedHeaders?: Record<string, string>,
   ) {
     requireEvidence(commandId?.trim() && /^\d{1,10}$/.test(String(symbol)) &&
       ["CZK", "EUR"].includes(currency));
-    const { headers } = await access(config);
+    const headers = authenticatedHeaders ?? (await access(config)).headers;
     const match = await findInvoice(config, commandId, headers);
     if (match === undefined) return null;
     requireEvidence(Number.isSafeInteger(match?.id) && match.id > 0);
@@ -466,6 +467,36 @@ export function createFakturoidGateway(fetcher: typeof fetch = fetch) {
     return { id };
   }
 
+  async function getCancellationEmailAttachment(
+    { config, commandId, payment, documentId }: CancellationReplacement & { documentId: number },
+  ): Promise<FakturoidAttachment> {
+    requireEvidence(Number.isSafeInteger(documentId) && documentId > 0);
+    const { headers } = await access(config);
+    const found = await cancellationDocument(config, commandId, payment.variableSymbol, payment.currency, headers);
+    const doc = found?.doc;
+    requireEvidence(found?.id === documentId && found.state === "unpaid" && doc?.qr_payment === false &&
+      doc.due_on === payment.dueOn && checkedAmount(doc.total) === checkedAmount(payment.amount) &&
+      typeof doc.iban === "string" && doc.iban.replace(/\s/g, "").toUpperCase() ===
+        payment.account.replace(/\s/g, "").toUpperCase());
+    const pdfUrl = `https://app.fakturoid.cz/api/v3/accounts/${config.slug}/invoices/${documentId}/download.pdf`;
+    const download = () => request(pdfUrl, { headers, redirect: "error" });
+    let response = await download();
+    if (response.status === 204) {
+      await new Promise((resolve) => setTimeout(resolve, 1250));
+      response = await download();
+    }
+    // The email queue handles a longer wait without issuing another document.
+    if (response.status !== 200 || !response.headers.get("content-type")?.startsWith("application/pdf")) {
+      throw new Error("FAKTUROID_INVOICE_PDF_NOT_READY");
+    }
+    return {
+      filename: `proforma-storno-${documentId}.pdf`,
+      content: new Uint8Array(await response.arrayBuffer()),
+      contentType: "application/pdf",
+      encoding: "binary",
+    };
+  }
+
   // Caller durably marks dispatch first and always reconciles by custom_id,
   // even when the response is lost. Never retry a write inside the gateway.
   async function createCancellationReplacement(
@@ -502,7 +533,7 @@ export function createFakturoidGateway(fetcher: typeof fetch = fetch) {
   return {
     preparePayment, getEmailAttachment, deleteInvoice,
     lookUpCancellationOriginal, cancelCancellationOriginal,
-    lookUpCancellationReplacement, createCancellationReplacement,
+    lookUpCancellationReplacement, createCancellationReplacement, getCancellationEmailAttachment,
   };
 }
 

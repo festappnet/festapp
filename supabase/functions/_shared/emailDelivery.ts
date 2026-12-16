@@ -243,9 +243,10 @@ export function renderResolvedEmail(
         contentId ? `cid:${contentId}` : undefined,
         resolveCommunicationTone(input.paymentQr.tone) === "informal",
       ),
-      paymentDetails: ["paymentDetails", "balanceReasoning"].map((key) =>
-        String(paymentValues[key] ?? "")
-      ),
+      paymentDetails: [
+        ...["paymentDetails", "balanceReasoning"].map((key) => String(paymentValues[key] ?? "")),
+        input.cancellationNotice ?? "",
+      ],
     });
     if (contentId) {
       prepared.attachments.push({ ...download, disposition: "INLINE", contentId });
