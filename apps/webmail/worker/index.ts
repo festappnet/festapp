@@ -1,12 +1,13 @@
 import { classifySpam, excerpt, type DecisionsAi } from './classification';
 import { digest, imageContentType, inlineType, MAX_MAIL_BYTES, MAX_UPLOAD_BYTES, parseInbound, tidyFilename, UUID } from './mail';
-import { authentication } from './delivery';
+import { authentication, spamAllowlisted } from './delivery';
 import { inbound, legacyRecipient, usesDurableInbound, type Envelope, type InboundBindings, type Receipt, type ReceiveResult } from './inbound';
 import { readMailPalette } from '../src/theme';
 
 type Env = InboundBindings & {
   AI?: DecisionsAi;
   WEBMAIL_DURABLE_INBOUND_DOMAINS?: string;
+  WEBMAIL_SPAM_ALLOWLIST_DOMAINS?: string;
   WEBMAIL_INBOUND_OPERATIONS_TOKEN?: string;
   ASSETS: Fetcher;
   MAIL: R2Bucket;
@@ -149,8 +150,9 @@ async function materialize(env: Env, mailboxId: string, raw: ArrayBuffer, sender
     await put(key, content, attachment.type, hash);
     refs.push({ ...attachment, id, key });
   }
+  const bypassSpam = spamAllowlisted(raw, recipient, mail.from, env.WEBMAIL_SPAM_ALLOWLIST_DOMAINS);
   let classification;
-  if (env.AI && !recoverySilent) {
+  if (env.AI && !recoverySilent && !bypassSpam) {
     const state = excerpt(mail);
     if (state.subject || state.body) {
       // Reserve before disclosure. No retries on uncertain provider outcomes.
@@ -162,7 +164,7 @@ async function materialize(env: Env, mailboxId: string, raw: ArrayBuffer, sender
   }
   try {
     return await serviceRpc<ReceiveResult>(env, 'webmail_receive', {
-      p_data: { ...mail, classification, mailboxId, rawKey, rawSize: raw.byteLength, attachments: refs,
+      p_data: { ...mail, classification, ...(bypassSpam && { spamAllowlisted: true }), mailboxId, rawKey, rawSize: raw.byteLength, attachments: refs,
         ...(envelope && { deliveryId: envelope.id, rawHash: envelope.rawHash, recoverySilent }) },
     });
   } catch (error) {

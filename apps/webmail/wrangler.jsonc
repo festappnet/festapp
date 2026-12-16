@@ -11,7 +11,8 @@
   "ai": { "binding": "AI" },
   "vars": {
     "SUPABASE_URL": "https://api.festapp.net",
-    "WEBMAIL_DURABLE_INBOUND_DOMAINS": "absolventskyvelehrad.cz"
+    "WEBMAIL_DURABLE_INBOUND_DOMAINS": "absolventskyvelehrad.cz",
+    "WEBMAIL_SPAM_ALLOWLIST_DOMAINS": "absolventskyvelehrad.cz,festapp.net"
   },
   "assets": {
     "binding": "ASSETS",

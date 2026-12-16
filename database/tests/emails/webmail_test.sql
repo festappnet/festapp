@@ -117,6 +117,15 @@ BEGIN
    PERFORM public.webmail('update',params||jsonb_build_object('ids',jsonb_build_array(msg->>'id'),'folder','inbox'));
    IF NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE id=(msg->>'id')::uuid AND folder='inbox')
     THEN RAISE EXCEPTION 'spam cannot be restored'; END IF;
+   PERFORM public.webmail('settings',params||'{"labels":["work"],"rules":[{"field":"subject","contains":"reply","folder":"spam","label":"work"}]}');
+   msg:=public.webmail_receive(inbound||jsonb_build_object('digest',repeat('c',64),'messageId','<allowed@example.invalid>',
+    'rawKey','mail/'||box||'/incoming/'||repeat('c',64)||'/'||gen_random_uuid()||'/original.eml','spamAllowlisted',true));
+   IF NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE id=(msg->>'id')::uuid AND folder='inbox' AND 'work'=ANY(labels))
+    THEN RAISE EXCEPTION 'allowlisted mail was filed as spam or lost its label'; END IF;
+   msg:=public.webmail_receive(inbound||jsonb_build_object('digest',repeat('d',64),'messageId','<other@example.invalid>',
+    'rawKey','mail/'||box||'/incoming/'||repeat('d',64)||'/'||gen_random_uuid()||'/original.eml'));
+   IF NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE id=(msg->>'id')::uuid AND folder='spam')
+    THEN RAISE EXCEPTION 'existing spam rule was ignored for regular mail'; END IF;
    FOR n IN 1..10 LOOP
     IF public.webmail_reserve_classification(box,address,lpad(n::text,64,'0'))<>'{"allowed":true}'::jsonb
      THEN RAISE EXCEPTION 'premature exhaustion'; END IF;
