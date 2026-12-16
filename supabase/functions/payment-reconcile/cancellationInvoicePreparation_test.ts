@@ -1,3 +1,7 @@
+import { strict as assert } from "node:assert";
+import { AuthError } from "../_shared/authError.ts";
+import { PaymentRegistry } from "../_shared/payments/registry.ts";
+import { routeReconciliation } from "./routeReconciliation.ts";
 import { assertEquals } from "jsr:@std/assert@1";
 import { reconcileCancellationInvoice } from "./cancellationInvoicePreparation.ts";
 
@@ -142,4 +146,82 @@ Deno.test("zero balance retires the proforma; accounting approval creates only t
     "read replacement",
     "ready",
   ]);
+});
+
+Deno.test("scoped invoice wake authenticates first and never runs providers or refunds", async () => {
+  const calls: string[] = [];
+  const registry = new PaymentRegistry([["other", () => {
+    calls.push("provider");
+    throw new Error("unexpected");
+  }]]);
+  const run = (scope: unknown, authorized: boolean, state: string) =>
+    routeReconciliation(
+      new Request("https://test/reconcile", {
+        method: "POST",
+        body: JSON.stringify({ scope, requestSecret: "proof" }),
+      }),
+      registry,
+      async (input) => {
+        calls.push("auth");
+        assert.equal(input.requestSecret, "proof");
+        if (!authorized) throw new AuthError("Denied", 403);
+      },
+      async () => {
+        calls.push("refund");
+        throw new Error("unexpected");
+      },
+      async () => {
+        calls.push("invoice");
+        if (state === "failure") throw new Error("private provider failure");
+        return { state };
+      },
+    );
+  for (
+    const [scope, authorized, state, status] of [
+      ["cancellation_invoices", false, "idle", 403],
+      ["typo", true, "idle", 400],
+      [null, true, "idle", 400],
+      ["cancellation_invoices", true, "idle", 200],
+      ["cancellation_invoices", true, "failure", 503],
+    ] as const
+  ) {
+    calls.length = 0;
+    const response = await run(scope, authorized, state);
+    assert.equal(response.status, status);
+    const executed = authorized && scope === "cancellation_invoices";
+    assert.deepEqual(calls, executed ? ["auth", "invoice"] : ["auth"]);
+    if (executed) {
+      assert.deepEqual(await response.json(), {
+        results: [{
+          provider: "cancellation_invoices",
+          results: [{ state: status === 503 ? "uncertain" : state }],
+        }],
+      });
+    }
+  }
+});
+
+Deno.test("unscoped machine recovery remains generic and oversized bodies never start work", async () => {
+  const calls: string[] = [];
+  const registry = new PaymentRegistry([]);
+  const run = (body: string) =>
+    routeReconciliation(
+      new Request("https://test/reconcile", { method: "POST", body }),
+      registry,
+      async (input) => {
+        assert.equal(input.requestSecret, "proof");
+        calls.push("auth");
+      },
+      undefined,
+      async () => {
+        calls.push("invoice");
+        return { state: "idle" };
+      },
+    );
+  assert.equal((await run(" ".repeat(1025))).status, 503);
+  assert.deepEqual(calls, []);
+  const response = await run('{"requestSecret":"proof"}');
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { results: [] });
+  assert.deepEqual(calls, ["auth"]);
 });
