@@ -156,6 +156,8 @@ class _CancellationHistoryState extends State<CancellationHistory> {
         : '${t(balance > 0 ? 'customerDue' : 'refund')} ${_money(balance.abs(), currency)}';
     return ExpansionTile(
       key: PageStorageKey(caseId),
+      initiallyExpanded:
+          balance == null && widget.canEdit && data['canAdjust'] == true,
       tilePadding: EdgeInsets.zero,
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
       title: Text(result),
@@ -222,7 +224,9 @@ class _CancellationHistoryState extends State<CancellationHistory> {
               if (data['canAdjust'] == true)
                 OutlinedButton(
                   onPressed: () => _open(data, caseId: caseId),
-                  child: Text(t('revise')),
+                  child: Text(
+                    t(balance == null ? 'completeSettlement' : 'revise'),
+                  ),
                 ),
               TextButton(
                 onPressed: _sending

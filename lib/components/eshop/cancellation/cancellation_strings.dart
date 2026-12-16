@@ -678,17 +678,18 @@ abstract final class CancellationStrings {
       'Enter a negative amount for a refund or a positive amount for a payment due.',
     ),
     'deferHelp': (
-      'Uložením rozpracovaného storna zůstane objednávka v platnosti.',
-      'Saving a draft keeps the order active.',
+      'Uložením konceptu zůstane objednávka v platnosti. Pokračovat můžete v detailu objednávky přes Platby → Otevřít rozpracované storno.',
+      'Saving a draft keeps the order active. To continue, open the order and go to Payments → Open cancellation draft.',
     ),
     'deferEmailHelp': (
-      'Po potvrzení se objednávka stornuje. Vypořádání dokončíte v detailu objednávky.',
-      'Confirming cancels the order. You can finish settlement from the order details.',
+      'Po potvrzení se objednávka stornuje. V jejím detailu potom zvolte Platby → Dokončit vypořádání.',
+      'Confirming cancels the order. To finish settlement, open the order and go to Payments → Finish settlement.',
     ),
     'deferPartialEmailHelp': (
-      'Po potvrzení se stornují jen vybraná místa. Vypořádání dokončíte v detailu objednávky.',
-      'Confirming cancels only the selected places. You can finish settlement from the order details.',
+      'Po potvrzení se stornují jen vybraná místa. V detailu objednávky potom zvolte Platby → Dokončit vypořádání.',
+      'Confirming cancels only the selected places. To finish settlement, open the order and go to Payments → Finish settlement.',
     ),
+    'completeSettlement': ('Dokončit vypořádání', 'Finish settlement'),
     'reviewAllocation': (
       'Zkontrolujte přiřazení plateb a vratek.',
       'Review payment and refund allocations.',

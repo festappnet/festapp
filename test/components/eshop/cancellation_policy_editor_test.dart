@@ -1136,9 +1136,20 @@ void main() {
     tester,
   ) async {
     final api = _LocalSettlement(requiresReview: true);
-    await _openSettlement(tester, api, width: 900, scale: 1);
+    await _openSettlement(tester, api, width: 900, scale: 1, tickets: [4]);
     expect(_settlement('rule'), findsOneWidget);
     expect(find.text('Cancel without settlement'), findsOneWidget);
+    expect(
+      find.textContaining('Payments → Open cancellation draft'),
+      findsOneWidget,
+    );
+    await _tap(tester, _settlement('email-review'));
+    expect(
+      find.textContaining('cancels only the selected places'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Payments → Finish settlement'), findsOneWidget);
+    await _tap(tester, find.widgetWithText(TextButton, 'Back'));
     await _tap(tester, find.text('Save cancellation draft'));
     expect(api.savedReviewFingerprint, 'preview-1');
     expect(api.confirmed, isNull);
