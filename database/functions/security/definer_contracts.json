@@ -507,6 +507,22 @@
     "ffee32988b916feb2144ff71f42089ce4808d00233ccb0b8fbcf108de8bc2140"
   ],
   "declared": {
+    "98946777d0f7a455b2b3739166d6f971c9d65c8acb2551a96dd0a5db7f2e982a": {
+      "signature": "public.request_cancellation_invoice_reconciliation(text)",
+      "source": "database/functions/cancellation_settlement/fakturoid.sql"
+    },
+    "863e615184ab83c5cae74f8cda8f8f14aaf91bd14d7a2347b5cc6dc9b81c0816": {
+      "signature": "public.claim_cancellation_invoice_preparation()",
+      "source": "database/functions/cancellation_settlement/fakturoid.sql"
+    },
+    "da685f5fbc07c2a12d193b16e685d2afb2af202ddda690d9918313363c1ccaf0": {
+      "signature": "public.advance_cancellation_invoice_preparation(uuid,integer,uuid,text,bigint)",
+      "source": "database/functions/cancellation_settlement/fakturoid.sql"
+    },
+    "785cad94dfc4432626f21de01a21dcbc24663c1fad4174fd389819e0d151614b": {
+      "signature": "public.confirm_cancellation_invoice_accounting(bigint,uuid,integer)",
+      "source": "database/functions/cancellation_settlement/fakturoid.sql"
+    },
     "604e255f71904ed240b5df9c0d3b5bd3b722d479b5f5a3b880d3a517b90a209c": {
       "signature": "public.record_organizer_order_sender_attempt(uuid,uuid,text,text)",
       "source": "database/functions/organizer_email/order_delivery.sql"
@@ -3860,6 +3876,10 @@
     "68f57f43588a3b42448a94c3052ee21343db92efca549c325258d52fba23f453": {
       "signature": "public.record_cancellation_contract_addendum(bigint,integer,timestamp with time zone,jsonb,text)",
       "source": "database/functions/cancellation_settlement/contracts.sql"
+    },
+    "682ecc037989527108b1f0a960b33687409833b3d58c66db8a2885ec662bf437": {
+      "signature": "public.record_cancellation_contract_document(bigint,integer,timestamp with time zone,jsonb,text)",
+      "source": "database/functions/cancellation_settlement/contract_documents.sql"
     },
     "6393913cc209ef50669d19aa5ea4dec8d220985c31462a3595907e8bfb0174e0": {
       "signature": "public.record_cancellation_external_receipt(bigint,uuid,text,numeric,timestamp with time zone,text,bigint)",

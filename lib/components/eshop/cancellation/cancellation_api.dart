@@ -204,15 +204,15 @@ class CancellationApi {
     int version,
     DateTime firstService,
     List<CancellationData> lines,
-    String evidence,
+    String document,
   ) async => await _client.rpc<int>(
-    'record_cancellation_contract_addendum',
+    'record_cancellation_contract_document',
     params: {
       'p_order': order,
       'p_expected_version': version,
       'p_starts_at': firstService.toUtc().toIso8601String(),
       'p_lines': lines,
-      'p_evidence': evidence,
+      'p_document': document,
     },
   );
 
@@ -249,6 +249,16 @@ class CancellationApi {
       'p_evidence': evidence,
     },
   );
+
+  Future<CancellationData> confirmInvoiceAccounting(
+    int order,
+    String caseId,
+    int revision,
+  ) => _read('confirm_cancellation_invoice_accounting', {
+    'p_order': order,
+    'p_case': caseId,
+    'p_revision': revision,
+  });
 
   Future<void> resend(
     int order,

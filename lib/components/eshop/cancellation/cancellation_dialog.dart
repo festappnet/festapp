@@ -14,6 +14,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../views/payment_operation_flow.dart';
 import 'cancellation_api.dart';
+import 'cancellation_receipt_dialog.dart';
 import 'cancellation_strings.dart';
 
 enum _ReviewAction { cancelWithoutPolicy }
@@ -430,7 +431,9 @@ class _CancellationDialogState extends State<CancellationDialog> {
   String _directionKey(CancellationData data, num balance) {
     if (balance == 0) return 'even';
     if (data['directionBlocked'] == true) return 'blockedDue';
-    if (balance > 0 && data['invoiceReview'] == true) {
+    if (balance > 0 &&
+        data['invoiceReview'] == true &&
+        data['prepareInvoice'] != true) {
       return 'invoiceReviewDue';
     }
     return balance > 0 ? 'customerDue' : 'refund';
@@ -789,7 +792,10 @@ class _CancellationDialogState extends State<CancellationDialog> {
     if (!mounted) return;
     if (confirmed != null) {
       final email = confirmed['email'];
-      if (email is Map && email['reason'] == 'no_recipient') {
+      if (email is Map && email['reason'] == 'invoice_preparation') {
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(t('invoicePreparing'))));
+      } else if (email is Map && email['reason'] == 'no_recipient') {
         final message = t(
           confirmed['payment'] is Map
               ? 'emailNoRecipientSharePayment'
@@ -1358,11 +1364,28 @@ class _CancellationDialogState extends State<CancellationDialog> {
                         key: const ValueKey('cancellation-rule'),
                       ),
                     ),
-                  if (balance != null &&
+                  if (preview['prepareInvoice'] == true)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        t(
+                          balance == 0
+                              ? 'invoiceCancelOld'
+                              : 'invoiceReplaceOld',
+                        ),
+                      ),
+                    )
+                  else if (balance != null &&
                       _directionKey(preview, balance) == 'invoiceReviewDue')
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
-                      child: Text(t('invoiceReview')),
+                      child: Text(
+                        t(
+                          preview['invoiceWaitsForAccounting'] == true
+                              ? 'invoiceReview'
+                              : 'legacyInvoiceReview',
+                        ),
+                      ),
                     ),
                 ],
               ],
@@ -1793,6 +1816,25 @@ class _CancellationDialogState extends State<CancellationDialog> {
     );
   }
 
+  Future<void> _recordCash() async {
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) =>
+          CancellationReceiptDialog(api: widget.api, order: widget.order),
+    );
+    if (!mounted || saved != true) return;
+    // A new movement invalidates the signed balance and allocation approval.
+    _allocationConfirmed = false;
+    _frozenInput = null;
+    if (_editingBalance || (_adjust == 'balance' && _amountEdited)) {
+      _resetAmount(_preview!);
+      return;
+    }
+    _edit();
+    await _calculate();
+  }
+
   Widget _editMoney(CancellationData preview) {
     final currency = preview['currency'] as String;
     final movements = (preview['allocationCandidates'] as List? ?? [])
@@ -1812,6 +1854,13 @@ class _CancellationDialogState extends State<CancellationDialog> {
       tilePadding: EdgeInsets.zero,
       maintainState: true,
       children: [
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(
+            onPressed: _busy || _calculating || _editingFx ? null : _recordCash,
+            child: Text(t('recordCash')),
+          ),
+        ),
         if (allocate) ...[
           Align(
             alignment: AlignmentDirectional.centerStart,
@@ -2020,7 +2069,13 @@ class _CancellationDialogState extends State<CancellationDialog> {
             FilledButton(
               key: const ValueKey('cancellation-confirm'),
               onPressed: () => Navigator.pop(dialog, true),
-              child: Text(t(hasRecipient ? 'confirmSendEmail' : confirmLabel)),
+              child: Text(
+                t(
+                  hasRecipient && preview['invoiceWaitsForAccounting'] != true
+                      ? 'confirmSendEmail'
+                      : confirmLabel,
+                ),
+              ),
             ),
         ],
       ),
@@ -2039,6 +2094,11 @@ class _CancellationDialogState extends State<CancellationDialog> {
       key: const ValueKey('cancellation-email'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (preview['invoiceWaitsForAccounting'] == true)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(t('invoiceReview')),
+          ),
         if (widget.caseId == null && preview['status'] != 'calculated') ...[
           Text(
             t(

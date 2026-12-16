@@ -3383,6 +3383,33 @@
           "public.get_passkey_registration_actor_v1(bigint)"
         ]
       }
+    },
+    {
+      "migration": "20261216113000_cancellation_fakturoid_collection.sql",
+      "active": true,
+      "header": "-- Keep one verified Fakturoid payment request per confirmed cancellation revision.",
+      "sources": [
+        "cancellation_settlement/fakturoid.sql",
+        "cancellation_settlement/contract_documents.sql",
+        "cancellation_settlement/instructions.sql",
+        "cancellation_settlement/preview.sql",
+        "cancellation_settlement/commands.sql"
+      ],
+      "selectors": {
+        "cancellation_settlement/instructions.sql": [
+          "issue_cancellation_payment_internal"
+        ],
+        "cancellation_settlement/preview.sql": [
+          "preview_cancellation_internal",
+          "cancellation_email_snapshot_internal",
+          "preview_cancellation_settlement",
+          "get_cancellation_context"
+        ],
+        "cancellation_settlement/commands.sql": [
+          "enqueue_cancellation_settlement_internal",
+          "confirm_cancellation_settlement"
+        ]
+      }
     }
   ]
 }

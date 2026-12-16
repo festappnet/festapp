@@ -114,7 +114,7 @@ DECLARE o eshop.orders; oc public.occasions; policy eshop.cancellation_policies;
  allocations jsonb:=coalesce(p_input->'allocations','{}'); v_result jsonb; v_note text;
  adjusted numeric; fee numeric; balance numeric; v_currency text; v_collection_currency text; account eshop.bank_accounts; reason text; v_status text; invoice_review boolean;
  manual_fx jsonb; frozen_fx jsonb; manual_rate text;
- v_effective_day date; v_due_on date; v_refund_due_override date;
+ v_effective_day date; v_due_on date; v_refund_due_override date; invoice_checkout uuid; invoice_service bigint; invoice_scope text;
 BEGIN
  SELECT * INTO STRICT o FROM eshop.orders WHERE id=p_order;
  SELECT * INTO STRICT oc FROM public.occasions WHERE id=o.occasion;
@@ -288,8 +288,24 @@ BEGIN
  invoice_review:=coalesce(o.data ?| ARRAY['fakturoid_invoice_id','invoice_id'],false)
   OR EXISTS(SELECT 1 FROM eshop.external_services WHERE unit=oc.unit AND type='FAKTUROID')
   OR EXISTS(SELECT 1 FROM eshop.replacement_invoice_preparations WHERE order_id=o.id);
- IF balance>0 AND NOT invoice_review THEN
+ IF invoice_review AND balance>=0 THEN
+  SELECT min(id), min(public.cancellation_fakturoid_scope_internal(data))
+    INTO invoice_service,invoice_scope FROM eshop.external_services
+    WHERE unit=oc.unit AND type='FAKTUROID' HAVING count(*)=1;
+  IF invoice_scope IS NOT NULL AND p_case IS NULL AND v_auto
+   AND NOT public.cancellation_invoice_has_new_payment_internal(p_order)
+   AND NOT EXISTS(SELECT 1 FROM eshop.replacement_invoice_preparations WHERE order_id=o.id AND state NOT IN ('failed','cancelled'))
+  THEN
+   invoice_checkout:=public.cancellation_invoice_checkout_internal(p_order);
+  END IF;
+ END IF;
+ IF balance>0 AND (NOT invoice_review OR invoice_scope IS NOT NULL) THEN
   account:=public.cancellation_receiving_account_internal(p_order,v_collection_currency);
+  IF invoice_checkout IS NOT NULL AND (account.id IS NULL OR NOT public.is_valid_iban(account.account_number)
+    OR v_due_on<(now() AT TIME ZONE coalesce(rules->>'timezone','Europe/Prague'))::date) THEN
+   invoice_checkout:=NULL;
+   account:=NULL;
+  END IF;
  END IF;
  RETURN v_result||jsonb_build_object(
   'showBreakdown',coalesce(rules->'showBreakdown','false'::jsonb),
@@ -300,7 +316,9 @@ BEGIN
     coalesce((v_result#>>'{fx,rate}')::numeric/(v_result#>>'{fx,units}')::numeric,1)),2),0) END,
   'originalPrice',coalesce((prior.calculation->>'originalPrice')::numeric,o.price),
   'collectionCreditor',CASE WHEN account.id IS NOT NULL THEN public.cancellation_creditor_internal(o.occasion,account.creditor_name) END,
-  'invoiceReview',invoice_review,'collectionAccount',account.account_number,'collectionAccountId',account.id,'policyId',policy.id,'policyVersion',policy.version,
+  'invoiceReview',invoice_review,'invoiceCheckout',invoice_checkout,
+  'invoiceService',CASE WHEN invoice_scope IS NOT NULL THEN invoice_service END,
+  'invoiceScope',invoice_scope,'collectionAccount',account.account_number,'collectionAccountId',account.id,'policyId',policy.id,'policyVersion',policy.version,
   'order',p_order,'orderState',o.state,'orderVersion',o.email_payment_version,'case',p_case,
   'revision',coalesce(prior.revision,0)+1,'ticketIds',chosen,'full',v_full,'reason',reason,
   'reasons',coalesce(rules->'reasons','{}'),'effectiveAt',effective,
@@ -341,7 +359,10 @@ CREATE OR REPLACE FUNCTION public.cancellation_email_snapshot_internal(
     'destinationEnding',right(p_calculation#>>'{refundRouting,destination}',4),
     'originalEndings',coalesce((SELECT jsonb_agg(right(account,4) ORDER BY account)
      FROM jsonb_array_elements_text(coalesce(p_calculation#>'{refundRouting,originalAccounts}','[]')) account),'[]')) END,
-  'showBreakdown',p_calculation->'showBreakdown','invoiceReview',p_calculation->'invoiceReview',
+  'showBreakdown',p_calculation->'showBreakdown','invoiceReview',
+  CASE WHEN p_payment IS NOT NULL THEN false
+       ELSE (p_calculation->>'invoiceReview')::boolean END,
+  'invoiceReplaced',p_calculation->>'invoiceCheckout' IS NOT NULL AND p_payment IS NOT NULL,
   'dueOn',p_calculation->>'dueOn','payment',p_payment,'collectionAmount',p_calculation->'collectionAmount',
   'collectionCurrency',p_calculation->'collectionCurrency','directionBlocked',p_calculation->'directionBlocked',
   'pending',p_calculation->'pending','originalPrice',p_calculation->'originalPrice','originalCurrency',p_currency);
@@ -360,12 +381,15 @@ BEGIN
  SELECT * INTO STRICT oc FROM public.occasions WHERE id=o.occasion;
  -- A draft never allocates a payment, reference or QR. The allocator runs only at confirmation.
  IF (v_preview->>'collectionAmount')::numeric>0 AND v_preview->>'collectionAccount' IS NOT NULL
-    AND v_preview->'directionBlocked'='false' AND v_preview->'invoiceReview'='false'
+    AND v_preview->'directionBlocked'='false'
     AND (v_preview->>'collectionCurrency'<>'EUR' OR length(v_preview->>'collectionCreditor') BETWEEN 1 AND 70) THEN
   v_payment:=jsonb_build_object('amount',v_preview->'collectionAmount','currency',v_preview->'collectionCurrency',
    'dueOn',v_preview->'dueOn','account',v_preview->'collectionAccount','creditor',v_preview->'collectionCreditor');
  END IF;
- RETURN (v_preview-ARRAY['contractLines','movementFacts'])||jsonb_build_object(
+ RETURN (v_preview-ARRAY['contractLines','movementFacts','invoiceCheckout','invoiceService','invoiceScope'])||jsonb_build_object(
+  'prepareInvoice',v_preview->>'invoiceCheckout' IS NOT NULL,
+  'invoiceWaitsForAccounting',v_preview->>'invoiceScope' IS NOT NULL AND v_preview->>'invoiceCheckout' IS NULL
+    AND (v_preview->>'confirmedBalance')::numeric>0,
   'emailSnapshot',public.cancellation_email_snapshot_internal(v_preview,p_case,o.currency_code,v_payment),
   'emailRecipient',public.normalize_order_email_contact(o.data->>'email'),
   'emailSender',CASE WHEN NOT public.is_demo_occasion(oc.id) THEN public.organizer_order_sender_internal(oc.unit,oc.organization)->>'address' END,
@@ -375,13 +399,23 @@ END $$;
 
 CREATE OR REPLACE FUNCTION public.get_cancellation_context(p_order bigint)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE o eshop.orders; result jsonb;
+DECLARE o eshop.orders; result jsonb; documents jsonb;
 BEGIN
  SELECT * INTO o FROM eshop.orders WHERE id=p_order;
  IF auth.uid() IS NULL OR o.id IS NULL OR public.can_read_orders(o.occasion) IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
+ documents:=CASE WHEN public.can_adjust_cancellation_settlement(o.id)
+   THEN public.cancellation_contract_documents_internal(o.id) ELSE '[]' END;
  SELECT jsonb_build_object('configured',p.id IS NOT NULL,'canCancel',public.can_write_orders(o.occasion),
    'canAdjust',public.can_adjust_cancellation_settlement(p_order),'reasons',coalesce(p.rules->'reasons','{}'),
    'reasonLabels',coalesce(p.rules->'reasonLabels','{}'),
+   'contractDocuments',documents,
+   'contractEvidenceNeeded',coalesce(ct.incomplete,true)
+     AND documents<>'[]'::jsonb
+     AND (p.id IS NOT NULL OR EXISTS(SELECT 1 FROM eshop.cancellation_cases c WHERE c.order_id=o.id))
+     AND NOT EXISTS(SELECT 1 FROM eshop.cancellation_contract_addenda a WHERE a.order_id=o.id)
+     AND o.state NOT IN ('waitlisted','stock','preparing_payment')
+     AND cardinality(public.cancellation_active_tickets_internal(o.id))>0
+     AND public.can_adjust_cancellation_settlement(o.id),
    'contractVersion',coalesce((SELECT max(version) FROM eshop.cancellation_contract_addenda WHERE order_id=o.id),0),
    'startsAt',coalesce((SELECT a.starts_at FROM eshop.cancellation_contract_addenda a WHERE a.order_id=o.id
     ORDER BY a.version DESC LIMIT 1),ct.starts_at,(SELECT oc.start_time FROM public.occasions oc WHERE oc.id=o.occasion)),
@@ -410,9 +444,16 @@ BEGIN
          'fx',CASE WHEN r.calculation#>>'{fx,rate}' IS NOT NULL THEN jsonb_build_object(
            'rate',r.calculation#>'{fx,rate}','units',r.calculation#>'{fx,units}','mode',r.calculation#>'{fx,mode}',
            'fixingOn',r.calculation#>'{fx,fixingOn}') END,
-         'payment',i.details) ORDER BY r.revision)
+         'invoiceReview',r.calculation->'invoiceReview',
+         'invoiceState',doc.state,'invoiceReason',doc.reason,
+         'invoiceDocument',doc.replacement_id,
+         'invoiceCanConfirm',doc.state IN ('accounting','attention') AND NOT doc.create_dispatched AND r.confirmed_balance>0,
+         'invoiceCanRevise',doc.state IS DISTINCT FROM 'pending' AND NOT coalesce(doc.create_dispatched,false),
+         'payment',CASE WHEN doc.state IS NULL OR doc.state='ready' THEN i.details END) ORDER BY r.revision)
        FROM eshop.cancellation_revisions r LEFT JOIN eshop.cancellation_payment_instructions i
-         ON i.case_id=r.case_id AND i.revision=r.revision WHERE r.case_id=c.id))
+         ON i.case_id=r.case_id AND i.revision=r.revision
+       LEFT JOIN eshop.cancellation_invoice_preparations doc ON doc.case_id=r.case_id AND doc.revision=r.revision
+       WHERE r.case_id=c.id))
      ORDER BY c.recorded_at,c.id)
     FROM eshop.cancellation_cases c WHERE c.order_id=o.id
    ),'[]'))

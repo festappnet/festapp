@@ -402,7 +402,15 @@ abstract final class CancellationStrings {
     'done': ('Hotovo', 'Done'),
     'saveReview': ('Uložit rozpracované storno', 'Save cancellation draft'),
     'resumeReview': ('Otevřít rozpracované storno', 'Open cancellation draft'),
-    'recordCash': ('Evidovat doloženou hotovost', 'Record documented cash'),
+    'recordCash': (
+      'Hotovost mimo evidenci objednávky',
+      'Cash outside the order records',
+    ),
+    'cashReceiptHelp': (
+      'Zadejte jen přijatou hotovost, která dosud není v platbách objednávky. Jinak se platba započítá dvakrát.',
+      'Only enter cash received that is missing from the order payments. Otherwise the payment will be counted twice.',
+    ),
+    'cashReceived': ('Přijatá částka', 'Cash amount received'),
     'receivedDate': ('Okamžik převzetí hotovosti', 'Cash received at'),
     'contractEvidence': (
       'Doplnit smluvní podklady',
@@ -413,6 +421,13 @@ abstract final class CancellationStrings {
       'Enter the agreed prices and original discount shares for each person and currency.',
     ),
     'evidence': ('Doklad nebo popis podkladu', 'Evidence reference'),
+    'contractDocument': ('Smluvní podklad', 'Contract document'),
+    'contractDocumentTerms': ('Podmínky objednávky', 'Order terms'),
+    'contractDocumentBackfill': (
+      'Doklad ke zpětnému přiřazení',
+      'Evidence for assigned terms',
+    ),
+    'contractDocumentOpen': ('Otevřít podklad', 'Open document'),
     'ordinaryDiscount': ('Přiznaná cenová sleva', 'Granted price discount'),
     'codeDiscount': ('Přiznaná sleva z kódu', 'Granted code discount'),
     'discountSource': (
@@ -851,13 +866,62 @@ abstract final class CancellationStrings {
       'U objednávky chybí e-mailová adresa. Platební údaje z historie storna předejte zákazníkovi ručně.',
       'The order has no email address. Share the payment details from the cancellation history with the customer.',
     ),
+    'invoiceCancelOld': (
+      'Festapp ověří a stornuje původní neuhrazenou zálohovku. Potom odešle potvrzení storna.',
+      'Festapp will verify and cancel the original unpaid proforma before sending the cancellation email.',
+    ),
+    'invoiceReplaceOld': (
+      'Festapp ověří původní zálohovku a nahradí ji novou platební výzvou. E-mail odešle, jakmile bude nový QR kód připravený.',
+      'Festapp will verify the original proforma and replace it with a new payment request. The email will be sent when the new QR code is ready.',
+    ),
+    'invoicePreparing': (
+      'Storno je potvrzené. Připravujeme doklad ve Fakturoidu. Stav najdete v historii storna.',
+      'Cancellation confirmed. We are preparing the Fakturoid document. See the cancellation history for progress.',
+    ),
+    'invoicePrepared': ('Nový doklad ve Fakturoidu', 'New Fakturoid document'),
+    'invoiceLatePayment': (
+      'Mezitím přišla platba. Ověřte úhradu u původního dokladu ve Fakturoidu a vypořádání upravte podle ní.',
+      'A payment arrived. Check the original document in Fakturoid and reconcile the settlement against that payment.',
+    ),
+    'invoiceHasAccounting': (
+      'Původní doklad má úhradu nebo navazující doklad. Zpracujte vypořádání ve Fakturoidu a platební údaje pošlete odtud.',
+      'The original document has a payment or a related document. Complete the settlement in Fakturoid and send any payment instructions from there.',
+    ),
+    'invoiceCreationRejected': (
+      'Fakturoid zamítl vystavení výzvy. Ověřte připojení Fakturoidu a nastavení účtu, potom přípravu spusťte znovu.',
+      'Fakturoid rejected the payment request. Check the Fakturoid connection and bank account setup, then prepare it again.',
+    ),
+    'invoiceReplacementUncertain': (
+      'Fakturoid nepotvrdil nový doklad. V účetnictví ověřte, zda už výzva vznikla, a pokračujte s tímto dokladem.',
+      'Fakturoid did not confirm the new document. Check whether it already exists and continue with that document in your invoicing system.',
+    ),
+    'invoiceNeedsCheck': (
+      'Původní doklad se nepodařilo bezpečně ověřit. Najděte ho ve Fakturoidu a dokončete vypořádání v účetnictví.',
+      'We could not verify the original document. Find it in Fakturoid and finish the settlement in your invoicing system.',
+    ),
+    'invoiceAccountingDone': (
+      'Doklad je vyřešený',
+      'Original document is settled',
+    ),
+    'invoicePreparePayment': (
+      'Připravit platební výzvu',
+      'Prepare payment request',
+    ),
+    'invoiceAccountingConfirm': (
+      'Potvrďte, že původní doklad je v účetnictví vyřešený. Festapp připraví novou platební výzvu na zbývající doplatek a pošle ji zákazníkovi.',
+      'Confirm that the original document has been handled in your invoicing system. Festapp will prepare a payment request for the remaining amount and email it to the customer.',
+    ),
     'invoiceReviewDue': (
       'Doplatek k vyřízení v účetnictví',
       'Balance to collect through invoicing',
     ),
+    'legacyInvoiceReview': (
+      'Zkontrolujte původní doklad v účetnictví a platební údaje pošlete zákazníkovi odtud.',
+      'Check the original invoice and send the customer payment instructions from your invoicing system.',
+    ),
     'invoiceReview': (
-      'Storno e-mail uvede výši doplatku a požádá zákazníka, aby zatím neplatil. Zkontrolujte původní doklad v účetnictví a pak zákazníkovi pošlete platební pokyny z účetnictví.',
-      'The cancellation email shows the amount and asks the customer to wait before paying. Check the original invoice in your invoicing system, then send the customer payment instructions from there.',
+      'Vyřešte původní doklad v účetnictví. Pak v historii storna zvolte „Doklad je vyřešený“. Festapp zákazníkovi pošle e-mail s částkou a platebními pokyny.',
+      'Handle the original document in your invoicing system, then select “Original document is settled” in the cancellation history. Festapp will email the customer the amount and payment instructions.',
     ),
     'paymentReference': (
       'Platební referenci přidělíme při potvrzení storna. QR kód se v náhledu nezobrazuje.',

@@ -1,3 +1,17 @@
-import { paymentReconcileHandler } from "../_shared/payments/reconcileHandler.ts";
-import { paymentRegistry, paymentRefundRpc } from "../_shared/payments/runtime.ts";
-Deno.serve(request => paymentReconcileHandler(request, paymentRegistry, undefined, paymentRefundRpc));
+import { routeReconciliation } from "./routeReconciliation.ts";
+import {
+  paymentRefundRpc,
+  paymentRegistry,
+} from "../_shared/payments/runtime.ts";
+import { reconcileCancellationInvoice } from "./cancellationInvoicePreparation.ts";
+import { fakturoidGateway } from "../send-ticket-order/fakturoid.ts";
+
+Deno.serve((request) =>
+  routeReconciliation(
+    request,
+    paymentRegistry,
+    undefined,
+    paymentRefundRpc,
+    () => reconcileCancellationInvoice(paymentRefundRpc, fakturoidGateway),
+  )
+);

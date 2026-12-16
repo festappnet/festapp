@@ -1,3 +1,23 @@
+DO $$
+DECLARE signature text:='public.request_cancellation_invoice_reconciliation(text)';
+BEGIN
+ ASSERT NOT has_function_privilege('anon',signature,'EXECUTE');
+ ASSERT NOT has_function_privilege('authenticated',signature,'EXECUTE');
+ ASSERT has_function_privilege('service_role',signature,'EXECUTE');
+ PERFORM set_config('request.jwt.claim.role','authenticated',true);
+ BEGIN
+  PERFORM public.request_cancellation_invoice_reconciliation('https://example.invalid');
+  RAISE EXCEPTION 'A user JWT must not wake the invoice worker';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('request.jwt.claim.role','service_role',true);
+ BEGIN
+  PERFORM public.request_cancellation_invoice_reconciliation('https://example.invalid/path');
+  RAISE EXCEPTION 'Expected an HTTPS origin without a path';
+ EXCEPTION WHEN raise_exception THEN ASSERT SQLERRM='PAYMENT_RECOVERY_ORIGIN_INVALID'; END;
+ ASSERT NOT public.request_cancellation_invoice_reconciliation('https://example.invalid');
+ PERFORM set_config('request.jwt.claim.role','',true);
+END $$;
+
 UPDATE public.email_capacity SET paused=true,worker_url=NULL;
 DO $$
 DECLARE actor uuid; other_actor uuid; org bigint; other_org bigint; un bigint; sibling_unit bigint; other_unit bigint; oc bigint;
@@ -6,6 +26,7 @@ DECLARE actor uuid; other_actor uuid; org bigint; other_org bigint; un bigint; s
  p jsonb; result jsonb; input jsonb; start_at timestamptz;
  backfill_from date; backfill_order bigint; backfill_ticket bigint; backfill_product bigint;
  legacy_orders bigint[]:='{}'; fixture_index int; booking_time timestamptz; unit_profile uuid;
+ invoice_order bigint; invoice_payment bigint; checkout uuid; case_id uuid; job jsonb;
 BEGIN
  PERFORM public.create_user_for_test('settlement-manager','settlement-manager@example.invalid');
  actor:=public.get_user_id('settlement-manager');
@@ -87,6 +108,67 @@ BEGIN
  ASSERT (SELECT (data#>>'{cancellationSettlement,balance}')::numeric=50 FROM public.email_messages WHERE order_id=ord);
  ASSERT (SELECT note IS NULL AND (calculation->>'balance')::numeric=0 AND confirmed_fee=50
          FROM eshop.cancellation_revisions WHERE command_id=v_command);
+
+ -- A full unpaid Fakturoid cancellation waits for verified retirement before customer delivery.
+ INSERT INTO eshop.external_services(unit,type,data) VALUES(un,'FAKTUROID','{"slug":"fixture","subject_id":1,"cancellation_collection_enabled":true}');
+ FOR fixture_index IN 1..4 LOOP
+  IF fixture_index=4 THEN
+   UPDATE eshop.external_services SET data=data-'cancellation_collection_enabled' WHERE unit=un AND type='FAKTUROID';
+  END IF;
+  checkout:=gen_random_uuid();
+  case_id:=gen_random_uuid();
+  INSERT INTO eshop.payment_info(amount,payment_method,currency_code,variable_symbol)
+   VALUES(1000,'bank','CZK',70000+fixture_index) RETURNING id INTO invoice_payment;
+  INSERT INTO eshop.orders(order_sequence,order_symbol,occasion,state,price,currency_code,data,payment_info)
+   VALUES(public.next_order_sequence(oc),public.generate_order_symbol(),oc,'ordered',1000,'CZK',
+    '{"email":"invoice-test@example.invalid"}',invoice_payment) RETURNING id INTO invoice_order;
+  INSERT INTO eshop.cancellation_contracts(order_id,policy_id,starts_at,lines,evidence)
+   SELECT invoice_order,id,start_at,'[]','fixture' FROM eshop.cancellation_policies WHERE unit_id=un;
+  IF fixture_index<3 THEN
+   INSERT INTO public.email_messages(target_time,code,organization,occasion,unit,order_id,message_kind,dedupe_key,input_hash,recipient,data)
+   VALUES(now(),'TICKET_ORDER_CONFIRMATION',org,oc,un,invoice_order,'order_confirmation',
+    checkout::text,checkout::text,'invoice-test@example.invalid',jsonb_build_object('command_id',checkout));
+  END IF;
+  PERFORM set_config('request.jwt.claim.role','authenticated',true);
+  SET LOCAL ROLE authenticated;
+  input:=jsonb_build_object('reason','withdrawal','effectiveAt',now(),'fee',CASE WHEN fixture_index>=3 THEN 50 ELSE 0 END);
+  p:=public.preview_cancellation_settlement(invoice_order,input);
+  ASSERT (p->>'prepareInvoice')::boolean=(fixture_index<3),p::text;
+  result:=public.confirm_cancellation_settlement(invoice_order,input,p->>'fingerprint',case_id);
+  IF fixture_index=4 THEN
+   ASSERT p->>'invoiceWaitsForAccounting'='false' AND result#>>'{email,message_id}' IS NOT NULL,result::text;
+   RESET ROLE;
+   ASSERT NOT EXISTS(SELECT 1 FROM eshop.cancellation_invoice_preparations i WHERE i.case_id=(result->>'caseId')::uuid);
+   CONTINUE;
+  END IF;
+  ASSERT result#>>'{email,reason}'='invoice_preparation',result::text;
+  ASSERT (public.confirm_cancellation_settlement(invoice_order,input,p->>'fingerprint',case_id)->>'replayed')::boolean;
+  RESET ROLE;
+  ASSERT NOT EXISTS(SELECT 1 FROM public.email_messages WHERE order_id=invoice_order AND message_kind='order_storno');
+  PERFORM set_config('request.jwt.claim.role','service_role',true);
+  job:=public.claim_cancellation_invoice_preparation();
+  -- Either the only preparation is leased or it waits for accounting.
+  ASSERT NOT public.request_cancellation_invoice_reconciliation('https://example.invalid');
+  IF fixture_index=3 THEN
+   ASSERT job IS NULL,'Accounting confirmation must precede provider work';
+  ELSE
+   ASSERT job->>'caseId'=case_id::text AND job->>'checkoutCommand'=checkout::text,job::text;
+   ASSERT public.claim_cancellation_invoice_preparation() IS NULL;
+   ASSERT NOT public.advance_cancellation_invoice_preparation(case_id,1,gen_random_uuid(),'cancel',20);
+   IF fixture_index=2 THEN UPDATE eshop.payment_info SET paid=100 WHERE id=invoice_payment; END IF;
+   ASSERT public.advance_cancellation_invoice_preparation(case_id,1,(job->>'token')::uuid,'cancel',20)=(fixture_index=1);
+   IF fixture_index=1 THEN
+    ASSERT NOT public.advance_cancellation_invoice_preparation(case_id,1,(job->>'token')::uuid,'cancel',20);
+    ASSERT public.advance_cancellation_invoice_preparation(case_id,1,(job->>'token')::uuid,'ready');
+    ASSERT (SELECT count(*)=1 FROM public.email_messages WHERE order_id=invoice_order AND message_kind='order_storno');
+   ELSE
+    ASSERT NOT EXISTS(SELECT 1 FROM public.email_messages WHERE order_id=invoice_order AND message_kind='order_storno');
+    ASSERT EXISTS(SELECT 1 FROM eshop.cancellation_invoice_preparations i WHERE i.case_id=(job->>'caseId')::uuid AND i.reason='payment_received');
+   END IF;
+  END IF;
+ END LOOP;
+ DELETE FROM eshop.external_services WHERE unit=un AND type='FAKTUROID';
+ PERFORM set_config('request.jwt.claim.role','authenticated',true);
 
  -- Published, draft and scheduled profiles have independent identities.
  INSERT INTO public.forms(occasion,title,link) VALUES(oc,'Registrace',gen_random_uuid()::text)
@@ -226,6 +308,20 @@ BEGIN
    'Doložená verze podmínek',p->>'confirmation');
  ASSERT result->>'applied'='2' AND result->>'needsReview'='1',result::text;
  ASSERT public.get_cancellation_context(legacy_orders[1])->>'configured'='true';
+ ASSERT public.get_cancellation_context(legacy_orders[1])->>'contractEvidenceNeeded'='false';
+ ASSERT public.get_cancellation_context(legacy_orders[2])->>'contractEvidenceNeeded'='true';
+ ASSERT public.get_cancellation_context(legacy_orders[2])->'contractDocuments' @>
+   '[{"source":"backfill","reference":"Doložená verze podmínek","version":2}]'::jsonb;
+ ASSERT public.get_cancellation_context(legacy_orders[4])->>'contractEvidenceNeeded'='false';
+ ASSERT public.get_cancellation_context(legacy_orders[4])->'contractDocuments'='[]'::jsonb;
+ BEGIN
+  PERFORM public.record_cancellation_contract_document(legacy_orders[2],0,start_at,'[]','missing');
+  RAISE EXCEPTION 'accepted an unavailable contract document';
+ EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='CANCELLATION_CONTRACT_DOCUMENT_UNAVAILABLE'; END;
+ PERFORM public.record_cancellation_contract_document(legacy_orders[2],0,start_at,
+   jsonb_build_array(jsonb_build_object('ticket',(public.get_cancellation_context(legacy_orders[2])#>>'{contractTickets,0,id}')::bigint,
+     'gross',1000,'net',1000,'currency','CZK','discounts','[]'::jsonb)),'backfill');
+ ASSERT public.get_cancellation_context(legacy_orders[2])->>'contractEvidenceNeeded'='false';
  p:=public.preview_cancellation_policy_backfill(un,profile::uuid,2,backfill_from);
  ASSERT p->>'eligible'='0' AND p->>'skipped'='3',p::text;
  p:=public.preview_cancellation_policy_backfill(un,unit_profile,1,backfill_from);

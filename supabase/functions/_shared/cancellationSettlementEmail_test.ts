@@ -118,7 +118,11 @@ Deno.test("fixed fee and pending refund do not invite a second payment", () => {
     assertEquals(block.includes("Please pay"), false);
     assertEquals(block.includes("RF72TEST"), false);
   }
-  assertStringIncludes(cancellationSettlementEmail({...snapshot, invoiceReview: true}, "cs"), "zálohovou fakturu");
+  const accounting = cancellationSettlementEmail({...snapshot, invoiceReview: true}, "cs");
+  assertStringIncludes(accounting, "Platební údaje obdržíte společně s dokladem");
+  assertEquals(accounting.includes("Zatím nic neplaťte"), false);
+  assertStringIncludes(cancellationSettlementEmail({...snapshot, invoiceReplaced:true}, "cs"),
+    "Původní platební výzva byla stornována. Použijte nové údaje níže.");
   assertStringIncludes(cancellationSettlementEmail({...snapshot, payment: null}, "cs"), "Zatím nic neplaťte");
 });
 

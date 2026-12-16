@@ -45,6 +45,26 @@
     "with_check": "true"
   },
   "entrypoints": {
+    "public.request_cancellation_invoice_reconciliation(text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.claim_cancellation_invoice_preparation()": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.advance_cancellation_invoice_preparation(uuid,integer,uuid,text,bigint)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.confirm_cancellation_invoice_accounting(bigint,uuid,integer)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
     "public.record_organizer_order_sender_attempt(uuid,uuid,text,text)": {
       "anon": false,
       "authenticated": false,
@@ -4320,6 +4340,11 @@
       "authenticated": true,
       "service_role": false
     },
+    "public.record_cancellation_contract_document(bigint,integer,timestamp with time zone,jsonb,text)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
     "public.record_cancellation_external_receipt(bigint,uuid,text,numeric,timestamp with time zone,text,bigint)": {
       "anon": false,
       "authenticated": true,
@@ -4393,6 +4418,7 @@
   "application_client_truncate": false,
   "application_definer_search_path_required": true,
   "reviewed_definer_sources": [
+    "database/functions/cancellation_settlement/fakturoid.sql",
     "database/functions/newsletter/navigation.sql",
     "database/functions/organizer_email/order_delivery.sql",
     "database/functions/organizer_email/settings.sql",
@@ -4483,6 +4509,7 @@
     "database/functions/webmail/transport.sql",
     "database/functions/webmail/workspace.sql",
     "database/functions/cancellation_settlement/commands.sql",
+    "database/functions/cancellation_settlement/contract_documents.sql",
     "database/functions/cancellation_settlement/contracts.sql",
     "database/functions/cancellation_settlement/preview.sql",
     "database/functions/cancellation_settlement/calculation.sql",

@@ -18,6 +18,7 @@ export type CancellationEmailSnapshot = {
   pending: number | null;
   directionBlocked: boolean;
   invoiceReview?: boolean;
+  invoiceReplaced?: boolean;
   currency: string;
   collectionAmount?: number;
   collectionCurrency?: string;
@@ -259,8 +260,8 @@ export function cancellationSettlementEmail(
   if (balance === 0) return summary + styledParagraph(cs ? "Vše je vyrovnáno." : "There is no balance due.");
   if (data.invoiceReview) {
     return summary + styledParagraph(cs
-      ? `Pořadatel musí nejprve zkontrolovat zálohovou fakturu. ${wait}`
-      : "The organizer needs to review the advance invoice first. Please do not pay yet.");
+      ? "Platební údaje obdržíte společně s dokladem od pořadatele."
+      : "The organizer will send the payment details with the billing document.");
   }
   const payment = cancellationPayment(data);
   if (!payment) {
@@ -272,7 +273,12 @@ export function cancellationSettlementEmail(
   const request = cs
     ? `Prosím, ${tone === "formal" ? "uhraďte" : "uhraď"} částku uvedenou níže${due ? " do " + bold(due) : ""}.`
     : `Please pay the amount shown below${due ? " by " + bold(due) : ""}.`;
-  return summary + styledParagraph(request) + verticalSpacer("16px") + generatePaymentDetails({
+  const instructions = data.invoiceReplaced
+    ? styledParagraph(cs
+      ? "Původní platební výzva byla stornována. Použijte nové údaje níže."
+      : "The original payment request was cancelled. Use the new details below.")
+    : "";
+  return summary + instructions + styledParagraph(request) + verticalSpacer("16px") + generatePaymentDetails({
     accountNumber: payment.account, creditor: payment.creditor,
     variableSymbol: preview
       ? (cs ? "Přidělíme při potvrzení storna" : "Assigned when cancellation is confirmed")

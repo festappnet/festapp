@@ -21,16 +21,23 @@ END $$;
 CREATE OR REPLACE FUNCTION public.enqueue_cancellation_settlement_internal(p_case uuid,p_revision int,p_resend uuid DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE c eshop.cancellation_cases; r eshop.cancellation_revisions; o eshop.orders; oc public.occasions;
- v_payment jsonb; v_snapshot jsonb; v_recipient text;
+ v_payment jsonb; v_snapshot jsonb; v_recipient text; invoice_mode text; invoice_state text;
 BEGIN
  SELECT * INTO STRICT c FROM eshop.cancellation_cases WHERE id=p_case;
  SELECT * INTO STRICT r FROM eshop.cancellation_revisions WHERE case_id=p_case AND revision=p_revision;
  SELECT * INTO STRICT o FROM eshop.orders WHERE id=c.order_id;
  SELECT * INTO STRICT oc FROM public.occasions WHERE id=o.occasion;
+ SELECT mode,state INTO invoice_mode,invoice_state FROM eshop.cancellation_invoice_preparations
+ WHERE case_id=p_case AND revision=p_revision;
+ IF invoice_state<>'ready' THEN
+  RETURN jsonb_build_object('state','blocked','reason','invoice_preparation','invoiceState',invoice_state);
+ END IF;
  SELECT details INTO v_payment FROM eshop.cancellation_payment_instructions WHERE case_id=p_case AND revision=p_revision;
  v_recipient:=public.normalize_order_email_contact(o.data->>'email');
  IF v_recipient IS NULL OR position('@' in v_recipient)=0 THEN RETURN '{"state":"skipped","reason":"no_recipient"}'; END IF;
- v_snapshot:=public.cancellation_email_snapshot_internal(r.calculation,p_case,o.currency_code,v_payment);
+ v_snapshot:=public.cancellation_email_snapshot_internal(
+  CASE WHEN invoice_mode='replace_unpaid' THEN r.calculation ELSE r.calculation-'invoiceCheckout' END,
+  p_case,o.currency_code,v_payment);
  RETURN public.enqueue_email('order_storno',jsonb_build_object('organization',oc.organization,'occasion',oc.id,'unit',oc.unit),
   v_recipient,jsonb_build_object('order_id',o.id,'cancellationSettlement',v_snapshot),
   'settlement:'||p_case||':'||p_revision||coalesce(':resend:'||p_resend,''),'TICKET_ORDER_STORNO',
@@ -60,6 +67,12 @@ BEGIN
  END IF;
 
  SELECT * INTO STRICT o FROM eshop.orders WHERE id=p_order;
+ IF p_case IS NOT NULL AND EXISTS(
+  SELECT 1 FROM eshop.cancellation_invoice_preparations doc
+  WHERE doc.case_id=p_case AND (doc.state='pending' OR doc.create_dispatched)
+ ) THEN
+  RAISE EXCEPTION 'CANCELLATION_INVOICE_ACCOUNTING_REQUIRED' USING ERRCODE='PT409';
+ END IF;
  preview:=public.preview_cancellation_internal(p_order,p_input,p_case);
  IF encode(extensions.digest(preview::text,'sha256'),'hex') IS DISTINCT FROM p_fingerprint THEN
   RAISE serialization_failure USING MESSAGE='CANCELLATION_PREVIEW_CHANGED';
@@ -133,6 +146,18 @@ BEGIN
    (preview->>'confirmedFee')::numeric,(preview->>'confirmedBalance')::numeric,preview->>'note',
    coalesce(p_input->'acceptFallback'='true',false));
  instruction:=public.issue_cancellation_payment_internal(v_case_id,v_revision);
+ IF preview->>'invoiceCheckout' IS NOT NULL OR (preview->>'invoiceScope' IS NOT NULL AND (preview->>'confirmedBalance')::numeric>0) THEN
+  IF preview->>'invoiceCheckout' IS NOT NULL AND (preview->>'confirmedBalance')::numeric>0 AND instruction IS NULL THEN
+   RAISE serialization_failure USING MESSAGE='CANCELLATION_PREVIEW_CHANGED';
+  END IF;
+  INSERT INTO eshop.cancellation_invoice_preparations(case_id,revision,mode,checkout_command,service_id,account_scope,state)
+  VALUES(v_case_id,v_revision,
+    CASE WHEN preview->>'invoiceCheckout' IS NOT NULL THEN 'replace_unpaid' ELSE 'collect_after_accounting' END,
+    (preview->>'invoiceCheckout')::uuid,(preview->>'invoiceService')::bigint,preview->>'invoiceScope',
+    CASE WHEN preview->>'invoiceCheckout' IS NOT NULL THEN 'pending' ELSE 'accounting' END);
+  -- The reserved bank reference becomes customer-visible after provider verification.
+  instruction:=NULL;
+ END IF;
   UPDATE public.notification_center_events e SET status='resolved'
  FROM public.occasions oc WHERE oc.id=o.occasion AND e.organization=oc.organization AND e.occasion=oc.id
   AND e.kind='payment_problem' AND e.data->>'cancellationCase'=v_case_id::text AND e.status<>'resolved';

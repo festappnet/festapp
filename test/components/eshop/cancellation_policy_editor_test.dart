@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/components/email_templates/email_preview_html.dart';
 import 'package:fstapp/components/eshop/cancellation/cancellation_api.dart';
+import 'package:fstapp/components/eshop/cancellation/cancellation_contract_editor.dart';
 import 'package:fstapp/components/eshop/cancellation/cancellation_dialog.dart';
 import 'package:fstapp/components/eshop/cancellation/cancellation_policy_editor.dart';
 import 'package:fstapp/components/eshop/cancellation/cancellation_policy_model.dart';
@@ -32,6 +33,19 @@ class _LocalPolicies extends CancellationApi {
   bool staleBackfill = false, emptyBackfill = false;
   Completer<void>? previewGate;
   int applied = 0;
+  String? appliedDocument;
+
+  @override
+  Future<int> recordContract(
+    int order,
+    int version,
+    DateTime firstService,
+    List<CancellationData> lines,
+    String document,
+  ) async {
+    appliedDocument = document;
+    return version + 1;
+  }
 
   @override
   Future<CancellationData> previewBackfill(
@@ -275,6 +289,26 @@ class _LocalSettlement extends CancellationApi {
 
   String? savedReviewFingerprint;
   String? fingerprint;
+  final cashReceipts = <num>[];
+
+  @override
+  Future<int> recordCashReceipt(
+    int order,
+    String command,
+    String currency,
+    String amount,
+    DateTime receivedAt,
+    String evidence,
+  ) async {
+    expect(order, 7848);
+    expect(command, isNotEmpty);
+    expect(currency, 'CZK');
+    expect(amount, '250');
+    expect(evidence, 'Receipt 24');
+    cashReceipts.add(num.parse(amount));
+    return 24;
+  }
+
   int previews = 0;
   Completer<void>? emailGate;
   Completer<void>? fixingGate;
@@ -308,11 +342,12 @@ class _LocalSettlement extends CancellationApi {
     final fee = num.tryParse(input['fee']?.toString() ?? '') ?? proposal;
     final balance =
         num.tryParse(input['balance']?.toString() ?? '') ??
-        (fee - paid + returned);
+        (fee - paid - cashReceipts.fold<num>(0, (a, b) => a + b) + returned);
     return {
       'fingerprint': 'preview-$previews',
       'fxFrozen': frozenFixing,
       'invoiceReview': invoiceReview,
+      'invoiceWaitsForAccounting': invoiceReview && balance > 0,
       'status': waitingForFixing
           ? 'waiting_rate'
           : requiresReview
@@ -575,6 +610,50 @@ void main() {
       ],
     };
 
+  testWidgets(
+    'contract evidence selects a recorded document and requires a price',
+    (tester) async {
+      final api = _LocalPolicies();
+      final version = {
+        'name': 'Winter trip',
+        'version': 3,
+        'effectiveAt': '2026-09-01T10:00:00Z',
+      };
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CancellationContractEditor(
+              api: api,
+              order: 123,
+              data: {
+                'startsAt': '2026-12-29T10:00:00Z',
+                'contractVersion': 0,
+                'contractTickets': [
+                  {'id': 42, 'label': 'Ticket 42'},
+                ],
+                'contractDocuments': [
+                  {...version, 'source': 'terms', 'reference': 'Edition 2026'},
+                  {...version, 'source': 'backfill', 'reference': 'Contract A'},
+                ],
+              },
+            ),
+          ),
+        ),
+      );
+      final save = find.widgetWithText(FilledButton, 'Save evidence');
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      await _tap(tester, find.text('Contract document'));
+      await _tap(tester, find.text('Evidence for assigned terms'));
+      expect(find.text('Winter trip · v3'), findsOneWidget);
+      expect(find.text('Contract A'), findsOneWidget);
+      await _tap(tester, save);
+      expect(api.appliedDocument, isNull);
+      await _field(tester, 'Price before discounts', '1000');
+      await _tap(tester, save);
+      expect(api.appliedDocument, 'backfill');
+    },
+  );
+
   testWidgets('a confirmed refund opens payment preparation separately', (
     tester,
   ) async {
@@ -715,9 +794,16 @@ void main() {
     await _openSettlement(tester, api, width: 360, scale: 1.5);
     expect(find.text('Balance to collect through invoicing'), findsWidgets);
     expect(
-      find.textContaining('asks the customer to wait before paying'),
+      find.textContaining(
+        'email the customer the amount and payment instructions',
+      ),
       findsOneWidget,
     );
+
+    await _tap(tester, _settlement('email-review'));
+    expect(find.text('Confirm and send email'), findsNothing);
+    expect(find.text('Cancel order'), findsOneWidget);
+    await _tap(tester, find.text('Back'));
 
     await _tap(tester, _settlement('edit-balance'));
     await _tap(tester, _settlement('flip-balance'));
@@ -725,7 +811,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Refund to customer'), findsWidgets);
     expect(
-      find.textContaining('asks the customer to wait before paying'),
+      find.textContaining(
+        'email the customer the amount and payment instructions',
+      ),
       findsNothing,
     );
     expect(tester.takeException(), isNull);
@@ -793,6 +881,32 @@ void main() {
     },
   );
 
+  testWidgets(
+    'cash outside the order is recorded only from adjustments and refreshes the preview',
+    (tester) async {
+      final api = _LocalSettlement();
+      await _openSettlement(tester, api, width: 900, scale: 1);
+      const action = 'Cash outside the order records';
+      expect(find.text(action), findsNothing);
+      await _tap(tester, find.text('Adjust settlement'));
+      expect(find.textContaining('counted twice'), findsNothing);
+      await _tap(tester, find.text(action));
+      expect(find.textContaining('counted twice'), findsOneWidget);
+      await _field(tester, 'Cash amount received', '250');
+      await _field(tester, 'Evidence reference', 'Receipt 24');
+      await _tap(tester, find.text('Save evidence'));
+      expect(api.cashReceipts, [250]);
+      expect(
+        tester.widget<TextFormField>(_settlement('amount')).controller!.text,
+        '4250',
+      );
+      expect(api.previews, 2);
+      expect(find.textContaining('counted twice'), findsNothing);
+      await _confirmSettlement(tester);
+      expect(api.fingerprint, 'preview-2');
+    },
+  );
+
   testWidgets('read-only cancellation has no inline amount action', (
     tester,
   ) async {
@@ -805,6 +919,7 @@ void main() {
     );
     expect(_settlement('edit-balance'), findsNothing);
     expect(_settlement('adjust'), findsNothing);
+    expect(find.text('Cash outside the order records'), findsNothing);
     expect(_settlement('email-review'), findsOneWidget);
   });
 

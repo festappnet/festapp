@@ -645,6 +645,8 @@
       ],
       "behaviorTests": [
         "supabase/functions/_shared/payments/reconcileHandler_test.ts",
+        "supabase/functions/payment-reconcile/cancellationInvoicePreparation_test.ts",
+        "supabase/functions/send-ticket-order/fakturoidCancellation_test.ts",
         "supabase/functions/_shared/payments/reconcile_test.ts",
         "supabase/functions/_shared/barion/adapter_test.ts"
       ],
