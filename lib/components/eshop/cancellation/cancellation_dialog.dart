@@ -358,6 +358,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
   final _amount = TextEditingController();
   final _inlineBalance = TextEditingController();
   bool _editingBalance = false;
+  String? _unroundedBalance;
   Timer? _debounce;
   int _previewRevision = 0;
   bool _calculating = false;
@@ -365,6 +366,8 @@ class _CancellationDialogState extends State<CancellationDialog> {
   String? _fixingFeedback;
   final _manualFxRate = TextEditingController();
   bool _editingFx = false;
+  String? _appliedFxRate;
+  String? _fxError;
   final _note = TextEditingController();
   final _allocationEvidence = TextEditingController();
   final _surcharge = TextEditingController();
@@ -462,8 +465,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
       _amount.text = input[_adjust]?.toString() ?? '';
       _amountEdited = _amount.text.isNotEmpty;
       if (_canAdjust && input['manualFxRate'] != null) {
-        _manualFxRate.text = input['manualFxRate'].toString();
-        _editingFx = true;
+        _appliedFxRate = input['manualFxRate'].toString();
       }
       _note.text = input['note']?.toString() ?? '';
       if (input['surcharges'] case final List charges when charges.isNotEmpty) {
@@ -543,7 +545,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
       ) ??
       '';
 
-  CancellationData _input() {
+  CancellationData _input(String? manualFxRate) {
     final allocated = <String, String>{
       for (final entry in _allocationInputs.entries)
         if ((num.tryParse(_wire(entry.value)) ?? 0) > 0)
@@ -562,7 +564,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
         'refundDueOn': _refundDueOn?.toIso8601String().split('T').first,
       if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
       if (_recalculate) 'recalculate': true,
-      if (_canAdjust && _editingFx) 'manualFxRate': _wire(_manualFxRate),
+      if (_canAdjust && manualFxRate != null) 'manualFxRate': manualFxRate,
       if (_surcharge.text.trim().isNotEmpty)
         'surcharges': [
           {
@@ -578,14 +580,14 @@ class _CancellationDialogState extends State<CancellationDialog> {
     bool refreshRate = true,
     bool automatic = false,
     String? recheckFixing,
+    ({String? rate})? fxChange,
   }) async {
     if (_busy || _calculating) return;
     _debounce?.cancel();
     final invalid = _form.currentState?.validateGranularly();
     if (invalid != null && invalid.isNotEmpty) {
       final field = invalid.first;
-      if (field.widget.key != const ValueKey('cancellation-fx-rate') &&
-          field.widget.key != const ValueKey('cancellation-inline-balance')) {
+      if (field.widget.key != const ValueKey('cancellation-inline-balance')) {
         _adjustments.expand();
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -597,7 +599,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
     }
     final inlineFixing = recheckFixing != null;
     final oldFixing = _preview?['fx'] as Map?;
-    final input = _input();
+    final input = _input(fxChange == null ? _appliedFxRate : fxChange.rate);
     final revision = ++_previewRevision;
     bool current() => mounted && revision == _previewRevision;
     setState(() {
@@ -605,7 +607,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
       _busy = !automatic;
       _checkingFixing = inlineFixing;
       _fixingFeedback = null;
-      if (!inlineFixing) {
+      if (!inlineFixing && fxChange == null) {
         _stale = true;
         _previewFailed = false;
         _acceptFallback = false;
@@ -691,7 +693,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
       _calculating = false;
       _busy = false;
       _checkingFixing = false;
-      _previewFailed = !inlineFixing && calculated == null;
+      _previewFailed = !inlineFixing && fxChange == null && calculated == null;
       if (inlineFixing) {
         final newFixing = calculated?['fx'] as Map?;
         _fixingFeedback = calculated == null
@@ -721,9 +723,11 @@ class _CancellationDialogState extends State<CancellationDialog> {
         _command = null;
         _frozenInput = input;
         if (!_amountEdited) _prefillAmount(calculated);
-        if (calculated['fx'] == null) {
-          _manualFxRate.clear();
+        if (fxChange != null || calculated['fx'] == null) {
+          _appliedFxRate = calculated['fx'] == null ? null : fxChange?.rate;
           _editingFx = false;
+          _fxError = null;
+          _acceptFallback = false;
         }
         if (_surcharge.text.isEmpty) {
           _surchargeCurrency = calculated['currency'] as String;
@@ -734,7 +738,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
 
   Future<void> _saveReview() async {
     final preview = _preview;
-    if (_busy || _stale || preview == null) return;
+    if (_busy || _stale || _editingFx || preview == null) return;
     setState(() => _busy = true);
     final saved = await ExceptionHandler.guardVoid(
       context,
@@ -754,7 +758,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
 
   Future<void> _confirm() async {
     final preview = _preview;
-    if (_busy || _stale || preview == null) return;
+    if (_busy || _stale || _editingFx || preview == null) return;
     final request = {
       ..._frozenInput!,
       if (preview['status'] != 'calculated') 'defer': true,
@@ -1128,7 +1132,14 @@ class _CancellationDialogState extends State<CancellationDialog> {
                     extentOffset: text.length,
                   ),
                 );
-                setState(() => _editingBalance = true);
+                setState(() {
+                  if (_unroundedBalance != null &&
+                      preview['confirmedBalance'] !=
+                          num.tryParse(_wire(_amount))) {
+                    _unroundedBalance = null;
+                  }
+                  _editingBalance = true;
+                });
               },
         iconAlignment: IconAlignment.end,
         icon: const Icon(Icons.edit_outlined),
@@ -1139,6 +1150,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
 
   void _resetAmount(CancellationData preview) {
     _editingBalance = false;
+    _unroundedBalance = null;
     _amountEdited = false;
     _prefillAmount(preview);
     _edit();
@@ -1148,10 +1160,45 @@ class _CancellationDialogState extends State<CancellationDialog> {
     });
   }
 
+  void _updateBalance(String value, {bool typed = false}) {
+    if (typed) {
+      _unroundedBalance = null;
+    } else {
+      _inlineBalance.value = TextEditingValue(
+        text: value,
+        selection: TextSelection.collapsed(offset: value.length),
+      );
+    }
+    _adjust = 'balance';
+    _amountEdited = true;
+    _amount.text = value;
+    _edit();
+    if (value.isNotEmpty && _price(value, signed: true) == null) {
+      _debounce = Timer(
+        const Duration(milliseconds: 400),
+        () => _calculate(refreshRate: false, automatic: true),
+      );
+    }
+  }
+
+  String _flipBalanceSign(String value) =>
+      value.startsWith('-') ? value.substring(1) : '-$value';
+
   Widget _balanceEditor(CancellationData preview) {
     String? validate(String? value) => (value ?? '').trim().isEmpty
         ? t('required')
         : _price(value, signed: true);
+    final raw = _inlineBalance.text.trim();
+    final amount = validate(raw) == null
+        ? num.tryParse(_wire(_inlineBalance))
+        : null;
+    final whole = amount?.round();
+    final rounded = whole?.toString();
+    final canRound =
+        rounded != null &&
+        amount != whole &&
+        _price(rounded, signed: true) == null;
+    final isRefund = raw.startsWith('-');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1171,24 +1218,11 @@ class _CancellationDialogState extends State<CancellationDialog> {
             labelText: t('adjustBalance'),
             suffixText: preview['currency'] as String,
             border: const OutlineInputBorder(),
-            helperText: t('amountHelp'),
-            helperMaxLines: 8,
             errorMaxLines: 5,
           ),
           autovalidateMode: AutovalidateMode.onUserInteraction,
           validator: validate,
-          onChanged: (value) {
-            _adjust = 'balance';
-            _amountEdited = true;
-            _amount.text = value;
-            _edit();
-            if (validate(value) == null) {
-              _debounce = Timer(
-                const Duration(milliseconds: 400),
-                () => _calculate(refreshRate: false, automatic: true),
-              );
-            }
-          },
+          onChanged: (value) => _updateBalance(value, typed: true),
           onFieldSubmitted: (_) {
             if (_stale) {
               _calculate(refreshRate: false, automatic: true);
@@ -1196,6 +1230,38 @@ class _CancellationDialogState extends State<CancellationDialog> {
               setState(() => _editingBalance = false);
             }
           },
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            TextButton(
+              key: const ValueKey('cancellation-flip-balance'),
+              onPressed: _busy || amount == null
+                  ? null
+                  : () {
+                      if (_unroundedBalance case final value?) {
+                        _unroundedBalance = _flipBalanceSign(value);
+                      }
+                      _updateBalance(_flipBalanceSign(raw));
+                    },
+              child: Text(t(isRefund ? 'switchToPayment' : 'switchToRefund')),
+            ),
+            if (canRound || _unroundedBalance != null)
+              FilterChip(
+                key: const ValueKey('cancellation-round-balance'),
+                label: Text(t('roundBalance')),
+                selected: _unroundedBalance != null,
+                onSelected: _busy
+                    ? null
+                    : (selected) {
+                        final value = selected ? rounded! : _unroundedBalance!;
+                        _unroundedBalance = selected ? raw : null;
+                        _updateBalance(value);
+                      },
+              ),
+          ],
         ),
         Wrap(
           alignment: WrapAlignment.end,
@@ -1292,7 +1358,8 @@ class _CancellationDialogState extends State<CancellationDialog> {
                         key: const ValueKey('cancellation-rule'),
                       ),
                     ),
-                  if (preview['invoiceReview'] == true)
+                  if (balance != null &&
+                      _directionKey(preview, balance) == 'invoiceReviewDue')
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
                       child: Text(t('invoiceReview')),
@@ -1349,10 +1416,15 @@ class _CancellationDialogState extends State<CancellationDialog> {
     }
 
     return [
-      _label(
-        mode == 'manual' ? 'manualFx' : 'rate',
-        '$units EUR = ${_money(fx['rate'], 'CZK')}',
-      ),
+      _label(switch (mode) {
+        'manual' => 'manualFx',
+        'exact' => 'dailyFixing',
+        'previous' => 'previousFixing',
+        'fallback' => 'fallbackFixing',
+        'historical' => 'historicalFixing',
+        'contract' => 'contractFixing',
+        _ => 'rate',
+      }, '$units EUR = ${_money(fx['rate'], 'CZK')}'),
       if (conversions.isNotEmpty) ...[
         Text(t('convertedBasis')),
         for (final (index, row) in conversions.indexed)
@@ -1393,6 +1465,15 @@ class _CancellationDialogState extends State<CancellationDialog> {
     ];
   }
 
+  Future<void> _applyFx() async {
+    final error = _validateFx(_manualFxRate.text);
+    if (error != null) {
+      setState(() => _fxError = error);
+      return;
+    }
+    await _calculate(fxChange: (rate: _wire(_manualFxRate)));
+  }
+
   Widget _exchangeRate(CancellationData preview) {
     final theme = Theme.of(context);
     final fx = preview['fx'] as Map;
@@ -1416,11 +1497,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
                 t(frozen ? 'frozenFixingHelp' : 'previousFixingHelp'),
               ),
             ),
-          if (usable) ...[
-            ..._conversionRows(preview),
-            if (mode != 'manual' && fx['source'] != null)
-              Text(fx['source'].toString()),
-          ],
+          if (usable) ..._conversionRows(preview),
           if (mode != 'manual' && fx['requestedOn'] != null)
             _label('requestedFixing', _date(fx['requestedOn'])),
           if (usable && fx['fixingOn'] != null) ...[
@@ -1449,42 +1526,64 @@ class _CancellationDialogState extends State<CancellationDialog> {
             key: const ValueKey('cancellation-fx-rate'),
             controller: _manualFxRate,
             enabled: !_busy,
+            autofocus: true,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            textInputAction: TextInputAction.done,
             decoration: InputDecoration(
               labelText: t('fixedRate'),
               border: const OutlineInputBorder(),
+              errorText: _fxError,
               errorMaxLines: 6,
             ),
-            validator: _validateFx,
-            onChanged: (_) => _edit(),
+            onChanged: (_) {
+              if (_fxError != null) setState(() => _fxError = null);
+            },
+            onFieldSubmitted: (_) => _applyFx(),
           ),
           const SizedBox(height: 4),
           Text(t('manualFxHint'), style: theme.textTheme.bodyMedium),
         ],
         Wrap(
           spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             if (_canAdjust && !_editingFx)
-              OutlinedButton(
+              TextButton.icon(
                 key: const ValueKey('cancellation-fx-edit'),
-                onPressed: _busy
+                onPressed: _busy || _calculating
                     ? null
                     : () {
-                        _editingFx = true;
-                        _edit();
+                        _manualFxRate.text = _editableAmount(
+                          usable ? fx['rate'] : null,
+                        );
+                        setState(() => _editingFx = true);
                       },
-                child: Text(t('editFx')),
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: Text(t('editFx')),
               ),
-            if (_canAdjust && _editingFx)
+            if (_canAdjust && _editingFx) ...[
+              FilledButton.tonal(
+                key: const ValueKey('cancellation-fx-apply'),
+                onPressed: _busy || _calculating ? null : _applyFx,
+                child: Text(t('applyFx')),
+              ),
+              TextButton(
+                key: const ValueKey('cancellation-fx-discard'),
+                onPressed: _busy
+                    ? null
+                    : () => setState(() {
+                        _editingFx = false;
+                        _fxError = null;
+                      }),
+                child: Text(t('discardFx')),
+              ),
+            ],
+            if (_canAdjust && !_editingFx && _appliedFxRate != null)
               TextButton(
                 key: const ValueKey('cancellation-fx-reset'),
-                onPressed: _busy
+                onPressed: _busy || _calculating
                     ? null
-                    : () {
-                        _manualFxRate.clear();
-                        _editingFx = false;
-                        _edit();
-                      },
+                    : () => _calculate(fxChange: (rate: null)),
                 child: Text(
                   t(
                     widget.caseId != null && !_recalculate
@@ -1494,6 +1593,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
                 ),
               ),
             if (!_stale &&
+                !_editingFx &&
                 !frozen &&
                 requestedOn is String &&
                 const {
@@ -1502,9 +1602,10 @@ class _CancellationDialogState extends State<CancellationDialog> {
                   'unpublished',
                   'previous',
                 }.contains(mode))
-              TextButton.icon(
+              IconButton(
                 key: const ValueKey('cancellation-fx-recheck'),
-                onPressed: _busy
+                tooltip: t('tryRate'),
+                onPressed: _busy || _calculating
                     ? null
                     : () => _calculate(recheckFixing: requestedOn),
                 icon: _checkingFixing
@@ -1513,10 +1614,13 @@ class _CancellationDialogState extends State<CancellationDialog> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.refresh, size: 18),
-                label: Text(t(_checkingFixing ? 'checkingFixing' : 'tryRate')),
               ),
+            if (_checkingFixing)
+              Semantics(liveRegion: true, child: Text(t('checkingFixing'))),
           ],
         ),
+        if (_busy && _editingFx)
+          Semantics(liveRegion: true, child: Text(t('calculating'))),
         if (_fixingFeedback case final feedback?)
           Semantics(
             liveRegion: true,
@@ -1891,7 +1995,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
 
   Future<void> _reviewAndConfirm(String confirmLabel) async {
     final preview = _preview;
-    if (_busy || _stale || preview == null) return;
+    if (_busy || _stale || _editingFx || preview == null) return;
     final message = _emailMessage;
     final hasRecipient = message != null && message['skipped'] != true;
     final outcome = await showDialog<bool>(
@@ -2072,25 +2176,27 @@ class _CancellationDialogState extends State<CancellationDialog> {
           preview != null &&
           preview['status'] != 'calculated')
         TextButton(
-          onPressed: _busy ? null : _saveReview,
+          onPressed: _busy || _editingFx ? null : _saveReview,
           child: Text(t('saveReview')),
         ),
       if (_stale || preview == null)
         FilledButton(
           key: const ValueKey('cancellation-check'),
-          onPressed: _busy || _calculating ? null : _calculate,
+          onPressed: _busy || _calculating || _editingFx ? null : _calculate,
           child: Text(t('check')),
         )
       else if (preview['status'] != 'calculated')
         OutlinedButton(
           key: const ValueKey('cancellation-email-review'),
-          onPressed: _busy ? null : () => _reviewAndConfirm(confirmLabel),
+          onPressed: _busy || _editingFx
+              ? null
+              : () => _reviewAndConfirm(confirmLabel),
           child: Text(t(confirmLabel), textAlign: TextAlign.center),
         )
       else
         FilledButton(
           key: const ValueKey('cancellation-email-review'),
-          onPressed: _busy || (fallback && !_acceptFallback)
+          onPressed: _busy || _editingFx || (fallback && !_acceptFallback)
               ? null
               : () => _reviewAndConfirm(confirmLabel),
           child: Text(

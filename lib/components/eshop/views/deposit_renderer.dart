@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/components/eshop/models/order_model.dart';
+import 'package:fstapp/components/eshop/orders_strings.dart';
+import 'package:fstapp/services/utilities_all.dart';
 import 'package:trina_grid/trina_grid.dart';
 
 /// Read-only renderer for ORDER_PRICE cell.
@@ -38,24 +40,33 @@ class OrderPriceDepositRenderer extends StatelessWidget {
           ),
           if (hasDeposit) ...[
             const SizedBox(width: 6),
-            Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 6.0, vertical: 2.0),
-              decoration: BoxDecoration(
-                color: colorScheme.primary.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(
-                  color: colorScheme.primary.withValues(alpha: 0.3),
-                  width: 0.5,
+            Tooltip(
+              message: '${OrdersStrings.gridDeposit}: ${Utilities.formatPrice(
+                context,
+                depositAmount,
+                currencyCode: order.paymentInfoModel?.currencyCode ??
+                    order.currencyCode,
+                decimalDigits: OrderModel.decimalDigitsForAmount(depositAmount),
+              )}',
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6.0, vertical: 2.0),
+                decoration: BoxDecoration(
+                  color: colorScheme.primary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(
+                    color: colorScheme.primary.withValues(alpha: 0.3),
+                    width: 0.5,
+                  ),
                 ),
-              ),
-              child: Text(
-                _formatDeposit(depositAmount),
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 1.0,
-                  fontWeight: FontWeight.w500,
-                  color: colorScheme.primary,
+                child: Text(
+                  _formatDeposit(depositAmount),
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.0,
+                    fontWeight: FontWeight.w500,
+                    color: colorScheme.primary,
+                  ),
                 ),
               ),
             ),

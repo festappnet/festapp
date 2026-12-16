@@ -672,6 +672,9 @@ abstract final class CancellationStrings {
     'adjustField': ('Co chcete upravit?', 'What would you like to adjust?'),
     'editBalance': ('Upravit výslednou částku', 'Edit final amount'),
     'adjustBalance': ('Výsledná částka', 'Final amount'),
+    'switchToPayment': ('Změnit na doplatek (+)', 'Switch to payment due (+)'),
+    'switchToRefund': ('Změnit na vratku (−)', 'Switch to refund (−)'),
+    'roundBalance': ('Zaokrouhlit na celé', 'Round to whole units'),
     'settlementExchangeRate': ('Přepočet měny', 'Currency conversion'),
     'amountHelp': (
       'Pro vratku zadejte zápornou částku, pro doplatek kladnou.',
@@ -739,12 +742,19 @@ abstract final class CancellationStrings {
       'Čekáme na zveřejnění kurzu ČNB.',
       'The CNB fixing is awaiting publication.',
     ),
-    'tryRate': ('Znovu ověřit kurz ČNB', 'Check the CNB fixing again'),
+    'tryRate': ('Ověřit kurz ČNB', 'Check CNB rate'),
     'checkingFixing': ('Ověřuji kurz ČNB…', 'Checking the CNB fixing…'),
     'fixingVerified': (
       'Kurz ČNB je ověřený. Výpočet je aktuální.',
       'The CNB fixing is verified. The calculation is current.',
     ),
+    'dailyFixing': ('Denní kurz ČNB', 'Daily CNB rate'),
+    'fallbackFixing': ('Náhradní kurz ČNB', 'Fallback CNB rate'),
+    'historicalFixing': (
+      'Kurz ČNB k danému datu',
+      'CNB rate for the selected date',
+    ),
+    'contractFixing': ('Smluvní kurz', 'Contract rate'),
     'previousFixing': ('Předchozí kurz ČNB', 'Previous CNB fixing'),
     'previousFixingHelp': (
       'Do zveřejnění dnešního kurzu použijeme poslední ověřený kurz ČNB.',
@@ -779,6 +789,8 @@ abstract final class CancellationStrings {
     'convertedBasis': ('Přepočet základu poplatku', 'Fee basis conversion'),
     'convertedPayment': ('Přepočet doplatku', 'Payment conversion'),
     'editFx': ('Upravit kurz', 'Edit exchange rate'),
+    'applyFx': ('Přepočítat s tímto kurzem', 'Apply rate and recalculate'),
+    'discardFx': ('Zahodit úpravu kurzu', 'Discard rate edit'),
     'resetFx': ('Použít kurz podle podmínek', 'Use policy rate'),
     'resetFrozenFx': ('Použít původní kurz', 'Use original rate'),
     'manualFxHint': (
@@ -840,12 +852,12 @@ abstract final class CancellationStrings {
       'The order has no email address. Share the payment details from the cancellation history with the customer.',
     ),
     'invoiceReviewDue': (
-      'Doplatek po kontrole dokladu',
-      'Balance due after invoice review',
+      'Doplatek k vyřízení v účetnictví',
+      'Balance to collect through invoicing',
     ),
     'invoiceReview': (
-      'Festapp nevystaví novou platební výzvu. Zkontrolujte původní doklad v účetnictví.',
-      'Festapp will not issue a new payment request. Review the original invoice in your invoicing system.',
+      'Storno e-mail uvede výši doplatku a požádá zákazníka, aby zatím neplatil. Zkontrolujte původní doklad v účetnictví a pak zákazníkovi pošlete platební pokyny z účetnictví.',
+      'The cancellation email shows the amount and asks the customer to wait before paying. Check the original invoice in your invoicing system, then send the customer payment instructions from there.',
     ),
     'paymentReference': (
       'Platební referenci přidělíme při potvrzení storna. QR kód se v náhledu nezobrazuje.',
