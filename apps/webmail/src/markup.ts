@@ -1,4 +1,6 @@
 import DOMPurify from 'dompurify';
+import { decodeHTMLStrict } from 'entities/decode';
+import { webmailPreviewText } from '../../../supabase/functions/_shared/webmailPreviewText';
 import type { Attachment } from './api';
 import { readerImage } from './readerImages';
 import { filterReaderStyle, hasReaderPalette, readerMedia, readerStylesheet, type ReaderScheme } from './readerStyles';
@@ -40,27 +42,29 @@ function inertBody(html: string) {
   return inertMail(html).querySelector('body') ?? document.createElement('body');
 }
 
-export function messagePreview(text?: string | null, html?: string | null) {
-  let preview = oneLine(text ?? '');
-  if (!preview && html) {
-    const fragment = DOMPurify.sanitize(inertBody(html), {
-      ...allow, ADD_TAGS: previewBreaks, ALLOWED_ATTR: ['hidden', 'aria-hidden', 'style'],
-      ADD_FORBID_CONTENTS: ['noscript', 'template'], RETURN_DOM_FRAGMENT: true,
-    });
-    if (!fragment) return '';
-    for (const element of fragment.querySelectorAll('[hidden], [aria-hidden="true" i], [style]')) {
-      const style = element.getAttribute('style') ?? '';
-      if (element.matches('[hidden], [aria-hidden="true" i]') ||
-        /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden|mso-hide\s*:\s*all)\s*(?:!\s*important\s*)?(?:;|$)/i.test(style)) {
-        element.remove();
-      }
+function htmlPreviewText(html: string) {
+  if (!html) return '';
+  const fragment = DOMPurify.sanitize(inertBody(html), {
+    ...allow, ADD_TAGS: previewBreaks, ALLOWED_ATTR: ['hidden', 'aria-hidden', 'style'],
+    ADD_FORBID_CONTENTS: ['noscript', 'template'], RETURN_DOM_FRAGMENT: true,
+  });
+  if (!fragment) return '';
+  for (const element of fragment.querySelectorAll('[hidden], [aria-hidden="true" i], [style]')) {
+    const style = element.getAttribute('style') ?? '';
+    if (element.matches('[hidden], [aria-hidden="true" i]') ||
+      /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden|mso-hide\s*:\s*all)\s*(?:!\s*important\s*)?(?:;|$)/i.test(style)) {
+      element.remove();
     }
-    for (const element of fragment.querySelectorAll(previewBreaks.join(','))) {
-      element.before(' ');
-      element.after(' ');
-    }
-    preview = oneLine(fragment.textContent ?? '');
   }
+  for (const element of fragment.querySelectorAll(previewBreaks.join(','))) {
+    element.before(' ');
+    element.after(' ');
+  }
+  return fragment.textContent ?? '';
+}
+
+export function messagePreview(text?: string | null, html?: string | null) {
+  const preview = oneLine(webmailPreviewText(text, decodeHTMLStrict, () => htmlPreviewText(html ?? '')));
   // CSS can shorten it further if the subject leaves less space.
   return preview.slice(0, 100).replace(/[\ud800-\udbff]$/, '').trimEnd();
 }

@@ -112,6 +112,7 @@
             "lib/components/organization/views/organization_webmail_settings.dart",
             "automation/project.conf",
             "supabase/functions/webmail-transport/**",
+            "supabase/functions/_shared/webmailPreviewText.ts",
             "web_client/scripts/test_festapp_webmail.mjs",
             "web/organizers-media/layout-scout.jpg",
             "web_client/package.json",
