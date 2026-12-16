@@ -11,6 +11,8 @@ DECLARE
     form_key uuid;
     latest_history_id bigint;
     v_reply_to_email TEXT;
+    v_checkout record;
+    v_fakturoid_completed boolean;
 BEGIN
     -- Retrieve the order, occasion, payment info, and bank account as separate objects
     SELECT jsonb_build_object(
@@ -46,6 +48,47 @@ BEGIN
     IF result_data IS NULL THEN
         RETURN jsonb_build_object('code', 404, 'message', 'Order not found.');
     END IF;
+
+    -- Email resends have a new command ID. Provider documents and pay links
+    -- belong to the immutable checkout command for this particular order.
+    SELECT m.data->>'command_id' AS command_id,
+           m.data->>'systemOrderDelivery'='checkout' AS canonical,
+           m.data ? 'fakturoid_pending' AS invoice_pending_recorded
+      INTO v_checkout
+      FROM public.email_messages m
+      JOIN public.occasions c ON c.id=m.occasion AND c.organization=m.organization
+      WHERE m.order_id=p_order_id AND c.id=(result_data#>>'{occasion,id}')::bigint
+        AND m.message_kind='order_confirmation'
+        AND m.data->>'command_id' ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+        AND (m.data->>'systemOrderDelivery'='checkout' OR EXISTS (
+          SELECT 1 FROM public.client_mutation_receipts r
+          WHERE r.command_id=CASE WHEN m.data->>'command_id' ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+                                  THEN (m.data->>'command_id')::uuid END AND r.occasion=m.occasion
+            AND r.command_name IN ('inventory.order.create','inventory.order.replace','inventory.waitlist.accept')
+            AND (
+              (r.response#>>'{data,order,id}'=m.order_id::text AND r.response->>'status'='applied')
+              OR EXISTS (
+                SELECT 1 FROM public.client_commit_items i
+                WHERE i.commit_id=r.commit_id AND i.entity_type='order'
+                  AND i.entity_id=m.order_id::text AND i.operation='insert'
+              )
+            )
+        ))
+      ORDER BY (m.data->>'systemOrderDelivery'='checkout') DESC NULLS LAST, m.id
+      LIMIT 1;
+    v_fakturoid_completed := CASE
+      WHEN v_checkout.canonical IS TRUE THEN NOT v_checkout.invoice_pending_recorded
+      ELSE EXISTS (
+        SELECT 1 FROM public.client_commits c
+        JOIN public.client_commit_items i USING (commit_id)
+        WHERE c.occasion=(result_data#>>'{occasion,id}')::bigint AND c.source='fakturoid.order.complete'
+          AND i.entity_type='order' AND i.entity_id=p_order_id::text
+      )
+    END;
+    result_data := result_data || jsonb_build_object(
+      'checkout_command_id', v_checkout.command_id,
+      'requires_fakturoid_invoice', v_fakturoid_completed
+    );
 
     -- Call the function you provided to get the email
     SELECT get_reply_to_email_for_order(p_order_id) INTO v_reply_to_email;

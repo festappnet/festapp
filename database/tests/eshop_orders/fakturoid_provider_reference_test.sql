@@ -34,10 +34,10 @@ BEGIN
    IF currency='EUR' THEN
     UPDATE eshop.payment_info SET creditor_reference=public.generate_creditor_reference(provisional) WHERE id=payment;
    END IF;
-   INSERT INTO email_messages(target_time,code,data,organization,occasion,unit,message_kind,dedupe_key,input_hash)
+   INSERT INTO email_messages(target_time,code,data,organization,occasion,unit,message_kind,dedupe_key,input_hash,order_id)
     VALUES('infinity','TICKET_ORDER_CONFIRMATION',jsonb_build_object('command_id',cmd,
-     'fakturoid_pending',true,'ticket_order',jsonb_build_object('order',jsonb_build_object('id',oid,
-       'payment_info',jsonb_build_object('variable_symbol',provisional)))),org,oc,un,'order_confirmation',cmd::text,repeat('b',64)) RETURNING id INTO q;
+     'systemOrderDelivery','checkout','fakturoid_pending',true,'ticket_order',jsonb_build_object('order',jsonb_build_object('id',oid,
+       'payment_info',jsonb_build_object('variable_symbol',provisional)))),org,oc,un,'order_confirmation',cmd::text,repeat('b',64),oid) RETURNING id INTO q;
    PERFORM assert_jsonb_contains(public.customer_order_payment_internal(oid),
     '{"status":"preparing","instructionsAvailable":false,"reference":null,"qrPayment":null,"publicAccount":null}',
     'pending Fakturoid preparation exposes no payable reference, account or QR');
@@ -76,6 +76,12 @@ BEGIN
    END IF;
 
    PERFORM assert_true((SELECT target_time<>'infinity'::timestamptz AND NOT data ? 'fakturoid_pending' FROM email_messages WHERE id=q),'email released after adoption');
+   INSERT INTO email_messages(target_time,code,data,organization,occasion,unit,message_kind,dedupe_key,input_hash,order_id)
+    VALUES('infinity','TICKET_ORDER_CONFIRMATION',jsonb_build_object('command_id',gen_random_uuid()),
+     org,oc,un,'order_confirmation','repair:'||cmd,repeat('b',64),oid);
+   PERFORM assert_jsonb_contains(public.get_order_details_for_email(oid)->'data',
+     jsonb_build_object('checkout_command_id',cmd,'requires_fakturoid_invoice',true),
+     'confirmation repairs retain the original completed Fakturoid checkout');
    SELECT count(*) INTO old_count FROM eshop.payment_reference_reservations WHERE original_payment_info_id=payment;
    PERFORM assert_eq(public.complete_fakturoid_ticket_order_v1(oid,cmd,symbol),symbol,'completion replay is stable');
    PERFORM assert_eq((SELECT count(*) FROM eshop.payment_reference_reservations WHERE original_payment_info_id=payment),old_count,'replay creates no additional reservations');
@@ -85,4 +91,13 @@ BEGIN
    END IF;
   END LOOP;
  END LOOP;
+ oid:=public.allocate_ticket_order_identity_internal(f);
+ UPDATE eshop.orders SET data=jsonb_build_object('email','buyer@example.invalid') WHERE id=oid;
+ cmd:=gen_random_uuid();
+ PERFORM public.enqueue_ticket_order_confirmation_v1(cmd,oc,
+   jsonb_build_object('order',jsonb_build_object('id',oid,'payment_info',jsonb_build_object('amount',100))),
+   'cs');
+ PERFORM assert_jsonb_contains(public.get_order_details_for_email(oid)->'data',
+   jsonb_build_object('checkout_command_id',cmd,'requires_fakturoid_invoice',false),
+   'checkout without Fakturoid supplies the source command without requiring an invoice');
 END $$;

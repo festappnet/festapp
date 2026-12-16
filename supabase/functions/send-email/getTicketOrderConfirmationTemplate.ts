@@ -83,7 +83,10 @@ export async function getTicketOrderConfirmationTemplate(task: any) {
   if (paymentRegistry.hasHosted(paymentInfo.payment_method)) {
     const binding=requireHostedPayment(paymentRegistry.resolve(paymentInfo.payment_method));
     if (!binding.order) throw new Error("payment_email_not_configured");
-    const source=await binding.order.readSource(order.id,task.data.command_id);
+    const source = await binding.order.readSource(
+      order.id,
+      currentDetails.data.checkout_command_id ?? task.data.command_id,
+    );
     const sourcePayment=(source as {payment?:{status?:string}})?.payment;
     const payable=paymentInfo.collectionAction?.allowed === true && ["open","preparing"].includes(sourcePayment?.status ?? "");
     const secrets=payable ? await binding.openSource(source) : undefined;
@@ -140,12 +143,18 @@ export async function getTicketOrderConfirmationTemplate(task: any) {
     { p_order_id: order.id },
   );
   if (error) throw error;
+  const invoiceRequired = currentDetails.data.requires_fakturoid_invoice;
   const fakturoid = externalServices?.find((service: any) =>
     service.type === "FAKTUROID"
   );
-  let includePaymentQr = !fakturoid;
+  const invoiceCommand = currentDetails.data.checkout_command_id;
+  if (typeof invoiceRequired !== "boolean" ||
+      (invoiceRequired && (!fakturoid || !invoiceCommand))) {
+    throw new Error("FAKTUROID_CHECKOUT_SOURCE_UNAVAILABLE");
+  }
+  let includePaymentQr = true;
   let invoiceAttachment: FakturoidAttachment | undefined;
-  if (fakturoid) {
+  if (invoiceRequired && fakturoid) {
     const invoice = await fakturoidGateway.getEmailAttachment({
       config: {
         client_id: fakturoid.data.client_id,
@@ -155,7 +164,7 @@ export async function getTicketOrderConfirmationTemplate(task: any) {
         note: fakturoid.data.note,
       },
       order,
-      commandId: String(task.data.command_id),
+      commandId: invoiceCommand,
     });
     invoiceAttachment = invoice.attachment;
     // Already issued PDFs with a Fakturoid QR keep their original instructions on resend.

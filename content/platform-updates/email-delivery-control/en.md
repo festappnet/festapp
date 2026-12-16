@@ -47,6 +47,8 @@ This includes individual attempt events and tracking information. Not every stat
 
 ### Delivery and problems
 
+The notification center distinguishes preparation failures in Festapp, failed or unconfirmed sends, and delivery failures after the email provider accepted the message. If the provider rejected the message or could not render it, the notification identifies the provider as the source of the failure.
+
 | State | Meaning and next action |
 | --- | --- |
 | **Delivered to recipient mail server** | Confirm the address; ask the customer to check spam and other folders. |
@@ -85,6 +87,8 @@ Select the red envelope beside the **order status**. The delivery dialog opens. 
 2. Save only (**Pouze uložit**) changes the contact without sending. The original delivery issue remains unresolved.
 3. Choose the offered save-and-send tickets (**Uložit a odeslat vstupenky**) or confirmation (**Uložit a odeslat potvrzení**) action. Without an address change, the button offers send tickets or send confirmation.
 4. If prompted, select the message under delivery details (**Podrobnosti doručení**).
+
+When resending a confirmation, Festapp uses the order's payment details. If checkout created a Fakturoid pro forma invoice and the order is still awaiting a bank transfer, Festapp uses the original invoice.
 
 Unpaid orders offer a confirmation; paid orders offer tickets. Cancelled orders do not offer another send.
 
