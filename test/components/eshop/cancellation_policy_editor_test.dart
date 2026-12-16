@@ -648,7 +648,7 @@ void main() {
       expect(find.text('Contract A'), findsOneWidget);
       await _tap(tester, save);
       expect(api.appliedDocument, isNull);
-      await _field(tester, 'Gross price', '1000');
+      await _field(tester, 'Price before discounts', '1000');
       await _tap(tester, save);
       expect(api.appliedDocument, 'backfill');
     },
