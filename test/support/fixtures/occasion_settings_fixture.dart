@@ -5,6 +5,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:fstapp/app_router.dart';
 import 'package:fstapp/app_router.gr.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:fstapp/components/features/feature.dart';
 import 'package:fstapp/components/features/feature_constants.dart';
 import 'package:fstapp/components/features/form_feature.dart';
 import 'package:fstapp/components/features/ticket_feature.dart';
@@ -29,6 +30,8 @@ import 'occasion_settings_ticket_data.dart';
 class OccasionSettingsFixture {
   int saves = 0, refreshes = 0, ticketSaves = 0, uploads = 0;
   List<Map<String, dynamic>> featureChanges = [];
+  final toggles = <Map<String, dynamic>>[];
+  bool failToggle = false;
   OccasionModel saved = OccasionModel(
     id: 991,
     unit: 97,
@@ -101,6 +104,18 @@ class OccasionSettingsFixture {
         jsonDecode(jsonEncode({...occasion.toJson(), 'features': stored.values.toList()})),
       );
       saves++;
+    },
+    saveFeature: (id, version, change) async {
+      if (id != saved.id || version != saved.aggregateVersion) {
+        throw StateError('Stale occasion version');
+      }
+      toggles.add(change);
+      if (failToggle) throw StateError('Feature save failed');
+      final code = change['code'];
+      final previous = saved.features.where((f) => f.code == code).firstOrNull;
+      saved.features.removeWhere((feature) => feature.code == code);
+      saved.features.add(Feature.fromJson({...?previous?.toJson(), ...change}));
+      return ++saved.aggregateVersion;
     },
     refreshSaved: (context, previous, next) async {
       refreshes++;

@@ -39,7 +39,6 @@ class OccasionFeaturesController {
     }
   }
 
-  void saveFeature(String code) => _forms[code]?.$2.currentState?.save();
   List<OccasionFeatureErrors> validateGranularly() {
     final errors = <OccasionFeatureErrors>[];
     for (final entry in _forms.entries) {

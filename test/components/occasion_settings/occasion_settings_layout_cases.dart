@@ -5,6 +5,8 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/components/_shared/editor_action_bar.dart';
+import 'package:fstapp/components/_shared/common_strings.dart';
+import 'package:fstapp/components/occasion_settings/occasion_settings_strings.dart';
 import 'package:fstapp/components/features/deposit_feature.dart';
 import 'package:fstapp/components/features/feature_constants.dart';
 import 'package:fstapp/components/features/form_feature.dart';
@@ -111,7 +113,7 @@ void main() {
 
   testWidgetsWithEnvironment(
     () => environment,
-    'viewing a disabled editor preserves the draft and a toggle can be saved and reverted',
+    'confirmed feature toggles save immediately and preserve other drafts',
     (tester) async {
       final rights = RightsContextFixture();
       addTearDown(rights.dispose);
@@ -132,10 +134,13 @@ void main() {
       EditorActionBar actionBar() =>
           tester.widget<EditorActionBar>(find.byType(EditorActionBar));
       Future<void> open(String code) async {
-        await router.navigate(rootRouteForPath(router, '$target?feature=$code'));
+        await router.navigate(
+          rootRouteForPath(router, '$target?feature=$code'),
+        );
         await tester.pumpAndSettle();
         expect(find.byType(AppDialog), findsOneWidget);
       }
+
       Future<void> close() async {
         tester.widget<AppDialog>(find.byType(AppDialog)).onClose!();
         await tester.pumpAndSettle();
@@ -144,28 +149,67 @@ void main() {
       await open('map');
       await close();
       expect(actionBar().hasChanges, isFalse);
-      for (final enabled in [true, false]) {
-        await open('global_search');
-        final toggle = find.descendant(
-          of: find.byType(AppDialog),
-          matching: find.byType(SwitchListTile),
-        );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, OccasionSettingsStrings.title),
+        'Rozepsaný název akce',
+      );
+      await tester.pumpAndSettle();
+      expect(actionBar().hasChanges, isTrue);
+      await open('global_search');
+      final toggle = find.descendant(
+        of: find.byType(AppDialog),
+        matching: find.byType(SwitchListTile),
+      );
+      Future<void> request(bool enabled) async {
         tester.widget<SwitchListTile>(toggle).onChanged!(enabled);
         await tester.pumpAndSettle();
-        await close();
-        expect(actionBar().hasChanges, isTrue);
-        await actionBar().onSave();
+      }
+
+      await request(true);
+      await tester.tap(find.widgetWithText(TextButton, CommonStrings.cancel));
+      await tester.pumpAndSettle();
+      expect(fixture.toggles, isEmpty);
+      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+
+      fixture.failToggle = true;
+      await request(true);
+      await tester.tap(find.widgetWithText(FilledButton, CommonStrings.enable));
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+      fixture.failToggle = false;
+      fixture.toggles.clear();
+
+      for (final enabled in [true, false]) {
+        await request(enabled);
+        await tester.tap(
+          find.widgetWithText(
+            FilledButton,
+            enabled ? CommonStrings.enable : CommonStrings.disable,
+          ),
+        );
         await tester.pumpAndSettle();
-        expect(actionBar().hasChanges, isFalse);
-        expect(fixture.featureChanges, [
-          {'code': 'global_search', 'is_enabled': enabled},
-        ]);
+        expect(tester.widget<SwitchListTile>(toggle).value, enabled);
+        expect(fixture.toggles.last, {
+          'code': 'global_search',
+          'is_enabled': enabled,
+        });
         expect(
-          fixture.saved.features.singleWhere((f) => f.code == 'global_search').isEnabled,
+          fixture.saved.features
+              .singleWhere((f) => f.code == 'global_search')
+              .isEnabled,
           enabled,
         );
+        expect(fixture.saved.title, 'Společenský ples U Lípy');
+        expect(actionBar().hasChanges, isTrue);
       }
-      expect(fixture.saves, 2);
+      await close();
+      expect(fixture.toggles, hasLength(2));
+      expect(fixture.saves, 0);
+      await actionBar().onSave();
+      await tester.pumpAndSettle();
+      expect(fixture.featureChanges, isEmpty);
+      expect(fixture.saved.title, 'Rozepsaný název akce');
+      expect(actionBar().hasChanges, isFalse);
     },
   );
 

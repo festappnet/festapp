@@ -2158,6 +2158,8 @@
     "preview": "Event preview",
     "previewLoadFailed": "Could not load the card preview.",
     "configure": "Configure",
+    "confirmEnableFeature": "Enable “{}” for this event?",
+    "confirmDisableFeature": "Disable “{}” for this event?",
     "enabled": "Enabled",
     "appearanceVisibility": "Appearance and visibility",
     "eventDetails": "Event details",

@@ -13,6 +13,11 @@ class OccasionSettingsStrings {
       'OccasionSettings.cardPriceLabelHelp'.tr();
   static String get configure => 'OccasionSettings.configure'.tr();
   static String get featureEnabled => 'OccasionSettings.featureEnabled'.tr();
+  static String confirmFeatureToggle(String title, {required bool enabled}) =>
+      (enabled
+              ? 'OccasionSettings.confirmEnableFeature'
+              : 'OccasionSettings.confirmDisableFeature')
+          .tr(args: [title]);
   static String get enabled => 'OccasionSettings.enabled'.tr();
   static String get disabled => 'OccasionSettings.disabled'.tr();
   static String get validationSummary =>

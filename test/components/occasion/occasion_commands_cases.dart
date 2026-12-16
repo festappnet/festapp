@@ -180,6 +180,37 @@ void main() {
     },
   );
 
+  test('feature toggle sends only the feature patch and revision', () async {
+    final change = {'code': 'songbook', 'is_enabled': true};
+    final commands = SupabaseOccasionCommands.withTransport(
+      ClientCommandTransport((name, params) async {
+        expect(name, 'save_occasion_client_sync_v1');
+        expect(params['p_expected_version'], 7);
+        expect(params['p_config'], {
+          'id': 7,
+          'feature_changes': [change],
+        });
+        return {
+          ...commandResponseFixture(params['p_command_id']),
+          'status': 'applied',
+          'code': 200,
+          'data': {
+            'occasion': {
+              'id': 7,
+              'is_open': false,
+              'is_hidden': false,
+              'is_promoted': false,
+              'aggregate_version': 8,
+            },
+          },
+          'sync': {'replacements': <Object>[]},
+        };
+      }),
+    );
+    final saved = await commands.saveFeature(7, 7, change);
+    expect(saved.aggregateVersion, 8);
+  });
+
   test('occasion save carries version', () async {
     late String functionName;
     late Map<String, dynamic> parameters;
