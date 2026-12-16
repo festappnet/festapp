@@ -32,11 +32,36 @@ test('provider errors, bad distributions, missing usage and timeouts fail open',
     assert.equal((await classifySpam(ai, state, 10)).outcome, 'error');
   }
 });
-test('bounded plain text excludes attachment data, HTML attributes and routing metadata', () => {
+test('bounded plain text includes only the sender domain from routing metadata', () => {
   const message = { text: '', subject: 'x'.repeat(250), html: '<style>css</style><b id="id">text</b><script>hidden</script>',
     attachments: [{ name: 'private' }], from: 'private@example.com' };
-  assert.deepEqual(excerpt(message), { subject: 'x'.repeat(200), body: 'text' });
+  assert.deepEqual(excerpt(message), { subject: 'x'.repeat(200), body: 'text', senderDomain: 'example.com' });
   assert.equal(excerpt({ ...message, text: 'a'.repeat(4000) }).body.length, 2000);
+});
+
+test('HTML button destinations reach Clef as hostnames even with a plain alternative', () => {
+  const subject = 'Ověřte svůj účet';
+  const html = '<img src="https://tracking.example/test">' +
+    '<!-- <a href="https://hidden.example">hidden</a> -->' +
+    '<div title=\'<a href="https://attribute.example">\'>' +
+    '<a data-href="https://decoy.example" href="https://BrandCheck.example/verify?token=private">Ověřit nyní</a>' +
+    '<a href="https&#58;//brandcheck.example/other">Ověřit</a></div>';
+  assert.deepEqual(excerpt({ subject, text: 'Ověřit nyní', html, from: 'private@sender.example' }), {
+    subject, body: 'Ověřit nyní', senderDomain: 'sender.example', linkDomains: 'brandcheck.example',
+    linkLabels: 'Ověřit nyní → brandcheck.example\nOvěřit → brandcheck.example',
+  });
+  assert.equal(excerpt({ subject, text: '', html }).linkDomains, 'brandcheck.example');
+});
+
+test('link evidence excludes quoted destinations and caps the number of hosts', () => {
+  const subject = 'Fwd: Pozor';
+  const html = '<p>Je to podvod? <a href="//details.example/info">Kontext</a></p>' +
+    '<blockquote><a href="https://quoted.example/verify">Ověřit</a></blockquote>';
+  assert.equal(excerpt({ subject, text: '', html }).linkDomains, 'details.example');
+  assert.equal(excerpt({ subject, text: '', html }).linkLabels, 'Kontext → details.example');
+  assert.equal(excerpt({ subject, text: 'Je to podvod?\n> https://quoted.example/verify', html }).linkDomains, undefined);
+  const text = Array.from({ length: 10 }, (_, i) => `https://host${i}.example/private`).join(' ');
+  assert.equal(excerpt({ subject, text, html: '' }).linkDomains.split(' ').length, 8);
 });
 
 test('metering survives rejected answers and wrapped Cloudflare receipts', async () => {
