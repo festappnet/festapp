@@ -3471,6 +3471,15 @@
           "webmail_purge_batch"
         ]
       }
+    },
+    {
+      "migration": "20261216182000_cancellation_model_only_context.sql",
+      "active": true,
+      "header": "-- Expose the booked policy mode without changing settlement previews or fingerprints.",
+      "sources": ["cancellation_settlement/preview.sql"],
+      "selectors": {
+        "cancellation_settlement/preview.sql": ["get_cancellation_context"]
+      }
     }
   ]
 }

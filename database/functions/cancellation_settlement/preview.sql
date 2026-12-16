@@ -406,7 +406,9 @@ BEGIN
  documents:=CASE WHEN public.can_adjust_cancellation_settlement(o.id)
    THEN public.cancellation_contract_documents_internal(o.id) ELSE '[]' END;
  SELECT jsonb_build_object('configured',p.id IS NOT NULL,'canCancel',public.can_write_orders(o.occasion),
-   'canAdjust',public.can_adjust_cancellation_settlement(p_order),'reasons',coalesce(p.rules->'reasons','{}'),
+   'canAdjust',public.can_adjust_cancellation_settlement(p_order),
+   'simulationOnly',p.rules->'simulationOnly' IS NOT DISTINCT FROM 'true'::jsonb,
+   'reasons',coalesce(p.rules->'reasons','{}'),
    'reasonLabels',coalesce(p.rules->'reasonLabels','{}'),
    'contractDocuments',documents,
    'contractEvidenceNeeded',coalesce(ct.incomplete,true)

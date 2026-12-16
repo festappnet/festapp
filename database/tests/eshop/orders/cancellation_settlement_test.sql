@@ -91,7 +91,22 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub',actor::text,true);
  INSERT INTO eshop.cancellation_contracts(order_id,policy_id,starts_at,lines,evidence)
  SELECT ord,id,start_at,'[]','fixture' FROM eshop.cancellation_policies WHERE unit_id=un;
+
+ -- The mode comes from the order's booked policy, and model-only previews
+ -- may display a calculation even when a staff member supplies an override.
+ UPDATE eshop.cancellation_policies cp SET rules=cp.rules || '{"simulationOnly":true}'::jsonb
+ WHERE id=(SELECT ct.policy_id FROM eshop.cancellation_contracts ct WHERE ct.order_id=ord);
  SET LOCAL ROLE authenticated;
+ ASSERT public.get_cancellation_context(ord)->'simulationOnly'='true'::jsonb;
+ input:=jsonb_build_object('reason','withdrawal','effectiveAt',now(),'fee',50);
+ p:=public.preview_cancellation_settlement(ord,input);
+ ASSERT p->>'status'='review' AND p->'confirmedFee'='null'::jsonb,p::text;
+
+ RESET ROLE;
+ UPDATE eshop.cancellation_policies cp SET rules=cp.rules-'simulationOnly'
+ WHERE id=(SELECT ct.policy_id FROM eshop.cancellation_contracts ct WHERE ct.order_id=ord);
+ SET LOCAL ROLE authenticated;
+ ASSERT public.get_cancellation_context(ord)->'simulationOnly'='false'::jsonb;
  BEGIN
   PERFORM public.storno_order_client_sync_v1(ord,gen_random_uuid());
   RAISE EXCEPTION 'legacy cancellation bypassed the settlement';
