@@ -25,6 +25,9 @@ INSERT INTO public.occasion_users(occasion,"user",is_manager,is_editor,is_editor
 VALUES(780,'00000000-0000-0000-0000-000000000780',true,true,true,true);
 INSERT INTO eshop.bank_accounts(id,title,account_number,type,supported_currencies)
 VALUES(7800,'Cancelled account','1234/5678','FIO',ARRAY['CZK']);
+INSERT INTO eshop.unit_bank_accounts(unit,bank_account,priority) VALUES(780,7800,1);
+INSERT INTO eshop.bank_account_users(bank_account,"user",is_admin)
+VALUES(7800,auth.uid(),true);
 INSERT INTO eshop.product_types(id,occasion,title) VALUES(7800,780,'Ticket');
 INSERT INTO eshop.products(id,occasion,product_type,title,price,currency_code)
 VALUES(78001,780,7800,'Ticket',450,'CZK');
@@ -54,7 +57,6 @@ BEGIN
  FOREACH statement IN ARRAY ARRAY[
   format('SELECT public.update_ticket_products_internal_v1(%s,''[{"id":78001,"price":450}]'')',tid),
   format('SELECT public.update_ticket_products_client_sync_v1(%s,''[{"id":78001,"price":450}]'',gen_random_uuid())',tid),
-  format('SELECT public.update_order_note_hidden(%s,''changed'')',oid),
   format('SELECT public.update_ticket_note_hidden(%s,''changed'')',tid),
   format('SELECT public.update_order_responses(%s,''{}'')',oid),
   format('SELECT public.update_order_and_tickets_to_sent(%s,ARRAY[%s]::bigint[])',oid,tid),
@@ -103,6 +105,29 @@ BEGIN
  PERFORM assert_eq((SELECT to_jsonb(t) FROM eshop.tickets t WHERE id=tid),before_ticket,'history deletion preserves complete cancelled ticket');
  PERFORM assert_eq((SELECT to_jsonb(p) FROM eshop.payment_info p WHERE id=pi),before_payment,'history deletion preserves complete payment');
  PERFORM assert_eq((SELECT count(*)::int FROM public.email_messages WHERE order_id=oid),0,'history deletion queues no email');
+ -- The detail exposes the hidden note as the only editable order field after cancellation.
+ result:=public.get_order_admin_detail(oid,780);
+ PERFORM assert_eq(result#>'{data,order,allowedActions}','["view","note"]'::jsonb,'cancelled detail offers the note action');
+ PERFORM assert_true((result#>>'{data,capabilities,write}')::boolean,'order editor can write');
+ result:=public.update_order_note_hidden(oid,'cancelled note');
+ PERFORM assert_eq(result->>'code','200','cancelled order note can be edited');
+ result:=public.get_order_admin_detail(oid,780);
+ PERFORM assert_eq(result#>>'{data,order,note_hidden}','cancelled note','detail reads the saved note');
+ PERFORM assert_eq((SELECT to_jsonb(o)-'note_hidden'-'updated_at' FROM eshop.orders o WHERE id=oid),
+   before_order-'note_hidden'-'updated_at','note edit preserves the rest of the cancelled order');
+
+ UPDATE public.unit_users SET is_manager=false WHERE unit=780 AND "user"=auth.uid();
+ UPDATE public.occasion_users SET is_manager=false,is_editor=false,is_editor_order=false
+ WHERE occasion=780 AND "user"=auth.uid();
+ result:=public.get_order_admin_detail(oid,780);
+ PERFORM assert_eq(result->>'code','200','order viewer can still open the detail');
+ PERFORM assert_false((result#>>'{data,capabilities,write}')::boolean,'viewer cannot edit from the detail');
+ result:=public.update_order_note_hidden(oid,'rejected note');
+ PERFORM assert_eq(result->>'code','403','viewer cannot write the hidden note');
+ PERFORM assert_eq((SELECT note_hidden FROM eshop.orders WHERE id=oid),'cancelled note','rejected edit preserves the note');
+ UPDATE public.unit_users SET is_manager=true WHERE unit=780 AND "user"=auth.uid();
+ UPDATE public.occasion_users SET is_manager=true,is_editor=true,is_editor_order=true
+ WHERE occasion=780 AND "user"=auth.uid();
  -- Independently guard the parent even if an inconsistent ticket still says used/sent.
  UPDATE eshop.tickets SET state='used' WHERE id=tid;
  PERFORM pg_temp.assert_cancelled_rejected(format('SELECT public.update_ticket_to_unused_ws(%s)',tid));

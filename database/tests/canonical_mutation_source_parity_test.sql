@@ -1482,8 +1482,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_order_action_summary_internal(text,boolean,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='3ab9722f2d12755b023287df1a66e3b2'),'current SQL source parity: public.get_order_action_summary_internal(text,boolean,bigint)');
 -- supabase/migrations/20261212201700_order_contribution_edit.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_order_admin_detail(bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='33186fbd829eb1af81b2c73a35d2c8f3'),'current SQL source parity: public.get_order_admin_detail(bigint,bigint)');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_order_allowed_actions_internal_v1(bigint,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='e275b79d14fdedd0d87cda75d4a757d0'),'current SQL source parity: public.get_order_allowed_actions_internal_v1(bigint,jsonb)');
+-- supabase/migrations/20261216192000_cancelled_order_hidden_note.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_order_allowed_actions_internal_v1(bigint,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='ad7f103ba184c6fe3e3901b98a5de846'),'current SQL source parity: public.get_order_allowed_actions_internal_v1(bigint,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_order_catalog_counts_internal(bigint[],bigint[])') AND md5(btrim(prosrc,E' \n\r\t'))='98b49073aefa6599d43361821da06e9e'),'current SQL source parity: public.get_order_catalog_counts_internal(bigint[],bigint[])');
 -- supabase/migrations/20261216191000_delete_local_cancellation_history_with_order.sql
@@ -2890,8 +2890,8 @@ DO $$ BEGIN
  PERFORM assert_true(to_regprocedure('public.update_order_data_to_sent(bigint)') IS NULL,'retired SQL identity remains absent: public.update_order_data_to_sent(bigint)');
 -- supabase/migrations/20261212130000_form_contribution.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.update_order_detail_responses_domain_internal(bigint,bigint,jsonb,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='ccf21f74bb2f09298f1efcbddf6eb638'),'current SQL source parity: public.update_order_detail_responses_domain_internal(bigint,bigint,jsonb,jsonb)');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.update_order_note_hidden(bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='c29366f7fcd88ab8f2c377a2cfa92205'),'current SQL source parity: public.update_order_note_hidden(bigint,text)');
+-- supabase/migrations/20261216192000_cancelled_order_hidden_note.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.update_order_note_hidden(bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='c70b08af1d76501e9df46adc9d397b2c'),'current SQL source parity: public.update_order_note_hidden(bigint,text)');
 -- supabase/migrations/20261204150000_product_buyer_fields.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.update_order_product_buyer_answers_client_sync_v1(bigint,bigint,bigint,text,jsonb,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='2ac3c43f9869887d537e2a1af895e2ff'),'current SQL source parity: public.update_order_product_buyer_answers_client_sync_v1(bigint,bigint,bigint,text,jsonb,uuid)');
 -- supabase/migrations/20261204150000_product_buyer_fields.sql
