@@ -372,7 +372,7 @@ class _LocalSettlement extends CancellationApi {
           'requestedOn': '2026-12-15',
           'fixingOn': exactFixing ? '2026-12-15' : '2026-12-14',
           'ageDays': exactFixing ? 0 : 1,
-          'source': 'ČNB',
+          'source': 'CNB_API',
           'units': 1,
           'rate': exactFixing ? 25 : 24.7,
         },
@@ -704,6 +704,33 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('inline cancellation reverses rounding and changes direction', (
+    tester,
+  ) async {
+    final api = _LocalSettlement(paid: 0.05);
+    await _openSettlement(tester, api, width: 360, scale: 1.5);
+    await _tap(tester, _settlement('edit-balance'));
+    final round = _settlement('round-balance');
+    final flip = _settlement('flip-balance');
+
+    await _tap(tester, flip);
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pumpAndSettle();
+    expect(api.emailInputs.last['balance'], '-4499.95');
+    await _tap(tester, round);
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pumpAndSettle();
+    expect(api.emailInputs.last['balance'], '-4500');
+    expect(tester.widget<FilterChip>(round).selected, isTrue);
+    await _tap(tester, round);
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pumpAndSettle();
+    expect(api.emailInputs.last['balance'], '-4499.95');
+    await _confirmSettlement(tester);
+    expect(api.confirmed?['balance'], '-4499.95');
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'inline cancellation restores the policy and keeps a fee until editing',
@@ -1079,15 +1106,37 @@ void main() {
     (tester) async {
       final api = _LocalSettlement(useFallback: true);
       await _openSettlement(tester, api, width: 360, scale: 1.5);
+      final formula = _settlement('fx-base-0');
+      final original = tester.widget<Text>(formula).data;
+      expect(find.text('Fallback CNB rate'), findsOneWidget);
+      expect(find.text('CNB_API'), findsNothing);
       await _tap(tester, _settlement('fx-edit'));
       final input = _settlement('fx-rate');
+      expect(tester.widget<TextFormField>(input).controller!.text, '24.7');
       await tester.ensureVisible(input);
       await tester.enterText(input, '20,0');
+      expect(tester.widget<Text>(formula).data, original);
+      expect(api.previews, 2);
+      await _tap(tester, _settlement('fx-discard'));
+      expect(tester.widget<Text>(formula).data, original);
+      expect(api.previews, 2);
+
+      await _tap(tester, _settlement('fx-edit'));
+      await tester.enterText(input, '20,0');
+      final gate = api.emailGate = Completer<void>();
+      final apply = _settlement('fx-apply');
+      await tester.ensureVisible(apply);
+      await tester.tap(apply);
+      await tester.pump();
+      expect(tester.widget<Text>(formula).data, original);
+      expect(
+        tester.widget<FilledButton>(_settlement('email-review')).onPressed,
+        isNull,
+      );
+      gate.complete();
       await tester.pumpAndSettle();
-      expect(_settlement('email-review'), findsNothing);
-      await _tap(tester, _settlement('check'));
-      final formula = tester.widget<Text>(_settlement('fx-base-0')).data!;
-      expect(formula, '180 EUR × 20.0 = 3600 CZK');
+      expect(input, findsNothing);
+      expect(tester.widget<Text>(formula).data, '180 EUR × 20.0 = 3600 CZK');
       expect(api.emailInputs.last['manualFxRate'], '20.0');
       expect(api.emailInputs.last['fingerprint'], 'preview-3');
       expect(api.emailInputs.length, 2);

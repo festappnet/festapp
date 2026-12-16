@@ -373,7 +373,18 @@ class OrderModel extends ITrinaRowModel {
 
   @override
   TrinaRow toTrinaRow(BuildContext context) {
-    final paid = paymentInfoModel?.paid ?? 0.0;
+    final payment = paymentInfoModel;
+    final paid = payment?.paid ?? 0.0;
+    var balanceDeadline = '';
+    if (payment != null &&
+        isActive &&
+        (payment.depositAmount ?? 0) > 0 &&
+        (payment.amount ?? price ?? 0) > payment.net) {
+      final deadline = payment.depositDeadline;
+      balanceDeadline = deadline == null
+          ? OrdersStrings.gridDepositOnSiteLabel
+          : DateFormat('yyyy-MM-dd').format(deadline);
+    }
     return TrinaRow(cells: {
       EshopColumnIds.ORDER_WAITLIST:
           TrinaCell(value: waitlistSummary?.label ?? ''),
@@ -413,15 +424,8 @@ class OrderModel extends ITrinaRowModel {
             ? DateFormat('yyyy-MM-dd').format(paymentInfoModel!.deadline!)
             : "",
       ),
-      EshopColumnIds.PAYMENT_INFO_DEPOSIT_DEADLINE: TrinaCell(
-        value: paymentInfoModel?.depositDeadline != null
-            ? DateFormat('yyyy-MM-dd')
-                .format(paymentInfoModel!.depositDeadline!)
-            : (paymentInfoModel?.depositAmount != null &&
-                    paymentInfoModel!.depositAmount! > 0
-                ? OrdersStrings.gridDepositOnSiteLabel
-                : ""),
-      ),
+      EshopColumnIds.PAYMENT_INFO_DEPOSIT_DEADLINE:
+          TrinaCell(value: balanceDeadline),
       EshopColumnIds.ORDER_CREATED_AT: TrinaCell(
           value: createdAt != null
               ? DateFormat('yyyy-MM-dd').format(createdAt!)

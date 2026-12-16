@@ -120,6 +120,37 @@ void main() {
     ));
   });
 
+  testWidgets('grid shows the balance deadline only while money is owed',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      builder: DependencyMaterialBridge.builder,
+      home: Builder(builder: (context) {
+        final payment = PaymentInfoModel(amount: 4500, depositAmount: 2000);
+        final order = OrderModel(state: OrderModel.orderedState, price: 4500,
+            paymentInfoModel: payment);
+
+        Object? balanceDeadline() => order.toTrinaRow(context)
+            .cells[EshopColumnIds.PAYMENT_INFO_DEPOSIT_DEADLINE]!.value;
+
+        expect(balanceDeadline(), 'OrderGridColumns.depositOnSiteLabel');
+        order.state = OrderModel.sentState;
+        payment.paid = 2000;
+        expect(balanceDeadline(), 'OrderGridColumns.depositOnSiteLabel');
+        payment.depositDeadline = DateTime(2026, 12, 29);
+        expect(balanceDeadline(), '2026-12-29');
+        payment.paid = 4500;
+        expect(balanceDeadline(), '');
+        payment.depositDeadline = null;
+        expect(balanceDeadline(), '');
+        payment.returned = 200;
+        expect(balanceDeadline(), 'OrderGridColumns.depositOnSiteLabel');
+        order.state = OrderModel.stornoState;
+        expect(balanceDeadline(), '');
+        return const SizedBox.shrink();
+      }),
+    ));
+  });
+
   test('deletion identifies customer and keeps the edited note', () {
     final order = OrderModel.fromPlutoJson({
       EshopColumnIds.ORDER_ID: 6500,

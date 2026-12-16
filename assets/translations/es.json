@@ -937,7 +937,7 @@
     "deposit": "Anticipo",
     "depositOnSite": "resto en el lugar del evento",
     "depositInfo": "anticipo",
-    "depositDeadline": "Pago restante hasta",
+    "depositDeadline": "Plazo del pago restante",
     "depositPaymentDeadline": "Anticipo hasta",
     "depositOnSiteLabel": "En el evento",
     "paymentReference": "Referencia de pago",
