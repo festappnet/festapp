@@ -153,6 +153,50 @@ void main() {
     expect(deposit.values['paymentAction'], isNot(contains('300')));
     expect(deposit.paymentQrSample?['amount'], 500);
   });
+  test('storno samples bind catalog prices and keep the detailed card opt-in', () {
+    final data = jsonDecode(
+      File('assets/email_templates/preview_examples.json').readAsStringSync(),
+    );
+    for (final single in [false, true]) {
+      final samples = EmailPreviewExamples.fromJson(
+        data,
+        context: EmailPreviewContext(
+          ticketsEnabled: !single,
+          products: const [
+            EmailPreviewProduct(title: 'A & <B>', typeTitle: 'Kurz', price: 12.5, currency: 'EUR'),
+            EmailPreviewProduct(title: 'Host', typeTitle: 'Kurz', price: 8, currency: 'EUR'),
+          ],
+        ),
+      ).scenariosFor('TICKET_ORDER_STORNO', includeSettlementSamples: true)
+          .where((s) => s.isCancellationSettlement && s.tone == 'formal');
+      expect(samples.first.scenario, 'settlement-confirmation');
+      for (final sample in samples) {
+        const token = '{{cancellationSettlement}}';
+        final detail = sample.composeHtml('<!-- $token -->$token$token');
+        final compact = sample.composeHtml('<p>Text</p><!-- $token -->');
+        final title = sample.locale == 'cs' ? 'Vyúčtování storna' : 'Cancellation summary';
+        expect(compact, isNot(contains(title)));
+        expect(compact, isNot(contains('preview_')));
+        if (sample.scenario == 'settlement-confirmation') {
+          expect(detail, isNot(contains(title)));
+          expect(detail, contains(sample.values['orderCommunication']));
+          continue;
+        }
+        final total = sample.locale == 'cs'
+            ? (single ? '12,5 EUR' : '20,5 EUR')
+            : (single ? '12.5 EUR' : '20.5 EUR');
+        expect(detail, contains('A &amp; &lt;B&gt;'));
+        expect(detail.contains('Host'), !single);
+        expect(detail, contains(total));
+        expect(detail, isNot(contains('CZK')));
+        expect(detail, isNot(contains('preview_')));
+        expect(detail.split(title), hasLength(2));
+        if (sample.scenario != 'settlement-even') {
+          expect(compact, contains(total));
+        }
+      }
+    }
+  });
   for (final blueprintEnabled in [false, true]) {
     test(
       'application examples respect blueprint multiplicity $blueprintEnabled with and without a catalog',

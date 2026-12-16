@@ -659,15 +659,18 @@ void main() {
           )
           .toList();
       expect(scenarios.map((scenario) => scenario.scenario), [
+        'settlement-confirmation',
         'settlement-collection',
         'settlement-refund',
         'settlement-even',
-        'settlement-confirmation',
       ]);
-      final defaultBlock = scenarios.first.values[token]!;
-      expect(scenarios.first.composeHtml(draft), contains(defaultBlock));
+      expect(scenarios.first.values[token], isEmpty);
+      final collection = scenarios[1];
+      final defaultBlock = collection.values[token]!;
+      expect(collection.composeHtml(draft), isNot(contains(defaultBlock)));
+      expect(collection.composeHtml(draft), contains('800 CZK'));
       expect(
-        scenarios.first.composeHtml(body.html).split(defaultBlock),
+        collection.composeHtml(body.html).split(defaultBlock),
         hasLength(2),
       );
 

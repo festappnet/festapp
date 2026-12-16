@@ -36,6 +36,9 @@ export async function authoringPreviewResponse(input: any, authorization: string
       to: "preview@example.invalid", from: senderAddress, context: resolved.context,
       templateCode: input.code, substitutions: values,
       requiredLinks: sample.requiredLinks,
+      cancellationNotice: "cancellationFallback" in sample
+        ? sample.cancellationFallback || values.orderCommunication
+        : undefined,
     }, async () => resolved);
     return reply({entityType:input.entityType, entityId:input.entityId, code:input.code,
       scenario:input.scenario, locale:input.locale, tone:input.tone,

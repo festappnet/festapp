@@ -161,6 +161,21 @@ export function cancellationSettlementEmail(
   data: CancellationEmailSnapshot, language: string, tone: Tone = "formal",
   preview = false,
 ): string {
+  return renderCancellationSettlement(data, language, tone, preview, data.band != null);
+}
+
+/** Preserve the customer's balance and next steps when the template omits the detailed block. */
+export function cancellationSettlementFallback(
+  data: CancellationEmailSnapshot, language: string, tone: Tone = "formal",
+  preview = false,
+): string {
+  return renderCancellationSettlement(data, language, tone, preview, false);
+}
+
+function renderCancellationSettlement(
+  data: CancellationEmailSnapshot, language: string, tone: Tone,
+  preview: boolean, detailed: boolean,
+): string {
   const { balance, currency, fee, paid, returned, pending } = data;
   if (balance == null || !hasFinancialNotice(data)) return "";
   const cs = language === "cs";
@@ -242,11 +257,13 @@ export function cancellationSettlementEmail(
   const reviewRefund = (pending ?? 0) > -balance;
   const refund = balance < 0 && !data.directionBlocked && !reviewRefund
     ? verticalSpacer("20px") + refundDetails(data, cs, due, money) : "";
-  const card = orderChangeCard(cs ? "Vyúčtování storna" : "Cancellation summary",
-    (rule ? `<p>${escapeEmailHtml(rule)}</p>` : "") +
-    sections.join("") +
-    `<div style="text-align: right; padding-top: 16px; margin-top: 8px; border-top: 1px solid #e2e8f0; font-size: 18px; font-weight: bold;">${label}: ${bold(escapeEmailHtml(money(Math.abs(balance))))}</div>` + refund);
-  const summary = styledParagraph(escapeEmailHtml(cancellationScope(data, language))) + card;
+  const total = `${label}: ${bold(escapeEmailHtml(money(Math.abs(balance))))}`;
+  const breakdown = detailed
+    ? orderChangeCard(cs ? "Vyúčtování storna" : "Cancellation summary",
+      (rule ? `<p>${escapeEmailHtml(rule)}</p>` : "") + sections.join("") +
+      `<div style="text-align: right; padding-top: 16px; margin-top: 8px; border-top: 1px solid #e2e8f0; font-size: 18px; font-weight: bold;">${total}</div>` + refund)
+    : (balance !== 0 || data.directionBlocked ? styledParagraph(total) : "") + refund;
+  const summary = styledParagraph(escapeEmailHtml(cancellationScope(data, language))) + breakdown;
   const wait = tone === "formal" ? "Zatím nic neplaťte." : "Zatím nic neplať.";
   if (data.directionBlocked) {
     return summary + styledParagraph(cs ? `Předchozí vratku ještě zpracováváme. ${wait}` : "A previous refund is still pending. Please do not pay yet.");

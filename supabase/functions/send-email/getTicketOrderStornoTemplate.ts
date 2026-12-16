@@ -3,6 +3,7 @@ import {
   cancellationOrderTemplateValues,
   cancellationPayment,
   cancellationSettlementEmail,
+  cancellationSettlementFallback,
   type CancellationEmailSnapshot,
 } from "../_shared/cancellationSettlementEmail.ts";
 import { resolveCommunicationTone } from "../_shared/communicationTone.ts";
@@ -82,7 +83,7 @@ export async function getTicketOrderStornoTemplate(
   return {
     hasOverview: order.form != null, subs, sender: occasion.title, receiver: order.data.email, reply_to, paymentQrPng, attachments, tone, formData: form_data, lang,
     cancellationNotice: settlement
-      ? subs.cancellationSettlement || subs.orderCommunication
+      ? cancellationSettlementFallback(settlement, lang, tone, preview) || subs.orderCommunication
       : undefined,
     context: { occasion: occasion.id, unit: occasion.unit, organization: occasion.organization },
   };

@@ -26,9 +26,11 @@ export function substituteEmailSubject(
 export function substituteEmailHtml(
   html: string,
   substitutions: Record<string, unknown>,
+  singleUseCode?: string,
 ) {
   const values = substitutions;
   let out = "", offset = 0, inTag = false, quote = "", rawElement = "";
+  let singleUseRendered = false;
   while (offset < html.length) {
     if (!inTag && html.startsWith("<!--", offset)) {
       const end = html.indexOf("-->", offset + 4);
@@ -58,9 +60,12 @@ export function substituteEmailHtml(
           Object.hasOwn(values, code) &&
           (!inTag || (quote && definition?.html !== true))
         ) {
-          const value = String(values[code] ?? "");
-          // Uncatalogued internal producer values retain their existing wire contract.
-          out += definition?.html === false ? escapeEmailHtml(value) : value;
+          if (code !== singleUseCode || !singleUseRendered) {
+            const value = String(values[code] ?? "");
+            // Uncatalogued internal producer values retain their existing wire contract.
+            out += definition?.html === false ? escapeEmailHtml(value) : value;
+            if (code === singleUseCode) singleUseRendered = true;
+          }
         } else out += match[0];
         offset += match[0].length;
         continue;

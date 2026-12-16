@@ -1,29 +1,45 @@
 import { assertStringIncludes, assertEquals } from "jsr:@std/assert@1";
-import { cancellationOrderTemplateValues, cancellationPayment, cancellationSettlementEmail, type CancellationEmailSnapshot } from "./cancellationSettlementEmail.ts";
+import { cancellationOrderTemplateValues, cancellationPayment, cancellationSettlementEmail, cancellationSettlementFallback, type CancellationEmailSnapshot } from "./cancellationSettlementEmail.ts";
 import { renderResolvedEmail } from "./emailDelivery.ts";
 
 const snapshot: CancellationEmailSnapshot = {
   revision: 2, full: false, ticketCount: 1, balance: 4250, pending: 0, directionBlocked: false,
   currency: "CZK", dueOn: "2026-12-29", originalPrice: 8750, originalCurrency: "CZK",
+  band: { method: "fixed", value: 4250, currency: "CZK", per: "order" },
   payment: {amount: 170, currency: "EUR", account: "CZ6508000000192000145399",
     creditor: "<Example>", variableSymbol: 2045, creditorReference: "RF72TEST"},
 };
 
-Deno.test("current settlement and payment currency come from one snapshot in custom templates", () => {
+Deno.test("custom cancellation templates opt into the detailed block and retain payment instructions", () => {
   const details = cancellationSettlementEmail(snapshot, "en");
-  for (const html of ["<p>Cancelled {{amount}}</p>", "<p>Cancelled {{amount}}</p>{{cancellationSettlement}}",
-    "{{cancellationSettlement}}<p>Cancelled {{amount}}</p>{{cancellationSettlement}}"]) {
+  const notice = cancellationSettlementFallback(snapshot, "en");
+  for (const [html, detailed] of [
+    ["<p>Cancelled {{amount}}</p>", false],
+    ["<p>Cancelled {{amount}}</p><!-- {{cancellationSettlement}} -->", false],
+    ["<p>Cancelled {{amount}}</p>{{cancellationSettlement}}", true],
+    ["<!-- {{cancellationSettlement}} -->{{cancellationSettlement}}<p>Cancelled {{amount}}</p>{{cancellationSettlement}}", true],
+  ] as const) {
     const prepared = renderResolvedEmail({
       to: "buyer@example.invalid", templateCode: "TICKET_ORDER_STORNO",
-      substitutions: {amount: "8750 CZK", cancellationSettlement: details}, cancellationNotice: details,
+      substitutions: {amount: "8750 CZK", cancellationSettlement: details}, cancellationNotice: notice,
     }, {template: {id: 1, subject: "Cancellation", html}});
     assertStringIncludes(prepared.html, "170 EUR");
     assertStringIncludes(prepared.html, "RF72TEST");
     assertStringIncludes(prepared.html, "&lt;Example&gt;");
     assertStringIncludes(prepared.html, "8750 CZK");
+    assertEquals(prepared.html.split("Cancellation summary").length, detailed ? 2 : 1);
     assertEquals(prepared.html.split("170 EUR").length, 2);
     assertEquals(prepared.html.includes("<Example>"), false);
   }
+});
+
+Deno.test("a cancellation without terms uses a short notice even where a detailed block is authored", () => {
+  const data = {...snapshot, band: null};
+  const details = cancellationSettlementEmail(data, "en");
+  assertEquals(details, cancellationSettlementFallback(data, "en"));
+  assertEquals(details.includes("Cancellation summary"), false);
+  assertStringIncludes(details, 'Amount due: <strong style="white-space: nowrap;">4250 CZK</strong>');
+  assertStringIncludes(details, "RF72TEST");
 });
 
 Deno.test("manual exchange rate shows both conversion directions", () => {
