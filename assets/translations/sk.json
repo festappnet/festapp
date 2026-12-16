@@ -701,6 +701,8 @@
     "placeName": "Miesto konania",
     "placeNameHelp": "Nepovinné. Názov sály alebo adresa. Na vstupenke sa zobrazí po pridaní do šablóny.",
     "configure": "Nastaviť",
+    "confirmEnableFeature": "Chcete pre toto podujatie zapnúť funkciu „{}“?",
+    "confirmDisableFeature": "Chcete pre toto podujatie vypnúť funkciu „{}“?",
     "enabled": "Zapnuté",
     "disabled": "Vypnuté",
     "featureEnabled": "Funkcia je zapnutá",

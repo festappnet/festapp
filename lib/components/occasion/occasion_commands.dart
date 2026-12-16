@@ -10,6 +10,11 @@ abstract interface class OccasionCommands {
     OccasionModel occasion,
     List<Map<String, dynamic>> featureChanges,
   );
+  Future<OccasionModel> saveFeature(
+    int occasionId,
+    int expectedVersion,
+    Map<String, dynamic> change,
+  );
   Future<OccasionModel> saveTicketLayout(
     int occasionId,
     int expectedVersion,
@@ -94,11 +99,33 @@ class SupabaseOccasionCommands implements OccasionCommands {
         'The v1 occasion command updates an existing occasion',
       );
     }
+    return _saveConfig(
+      id,
+      occasion.aggregateVersion,
+      occasion.toSettingsSaveJson(featureChanges),
+    );
+  }
+
+  @override
+  Future<OccasionModel> saveFeature(
+    int occasionId,
+    int expectedVersion,
+    Map<String, dynamic> change,
+  ) => _saveConfig(occasionId, expectedVersion, {
+    'id': occasionId,
+    'feature_changes': [change],
+  });
+
+  Future<OccasionModel> _saveConfig(
+    int id,
+    int expectedVersion,
+    Map<String, dynamic> config,
+  ) async {
     final response = ClientCommandResponse.from(
       await _transport.invoke('save_occasion_client_sync_v1', {
         'p_occasion': id,
-        'p_expected_version': occasion.aggregateVersion,
-        'p_config': occasion.toSettingsSaveJson(featureChanges),
+        'p_expected_version': expectedVersion,
+        'p_config': config,
       }),
     );
     if (response.status == 'conflict') {

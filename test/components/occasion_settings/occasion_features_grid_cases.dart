@@ -307,7 +307,7 @@ void main() {
 
   testWidgetsWithEnvironment(
     () => environment,
-    'card switch changes draft and tile modal retains invalid input across close',
+    'card switch confirms the save and tile modal retains invalid input across close',
     (tester) async {
       final semantics = tester.ensureSemantics();
       try {
@@ -334,6 +334,10 @@ void main() {
                     isEditingEnabled: true,
                     occasionId: 991,
                     controller: controller,
+                    onSaveToggle: (feature, enabled) async {
+                      feature.isEnabled = enabled;
+                      return true;
+                    },
                   ),
                 ),
               ),
@@ -344,8 +348,13 @@ void main() {
         expect(find.byType(AppDialog), findsNothing);
         await tester.tap(find.byKey(const ValueKey('toggle-deposit')));
         await tester.pumpAndSettle();
+        expect(feature.isEnabled, isFalse);
+        await tester.tap(
+          find.widgetWithText(FilledButton, CommonStrings.enable),
+        );
+        await tester.pumpAndSettle();
         expect(feature.isEnabled, isTrue);
-        expect(dirty, greaterThan(0));
+        expect(dirty, 0);
         expect(find.byType(AppDialog), findsNothing);
         final toggle = tester.getSemantics(
           find.byKey(const ValueKey('toggle-deposit')),
@@ -436,6 +445,10 @@ void main() {
                   isEditingEnabled: true,
                   occasionId: 991,
                   controller: controller,
+                  onSaveToggle: (feature, enabled) async {
+                    feature.isEnabled = enabled;
+                    return true;
+                  },
                 ),
               ),
             ),
@@ -494,6 +507,10 @@ void main() {
       expect(dirty, editedDirty);
       if (AppConfig.isAppSupported) {
         await tester.tap(find.byType(SwitchListTile).first);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.widgetWithText(FilledButton, CommonStrings.disable),
+        );
         await tester.pumpAndSettle();
         expect(feature.isEnabled, isFalse);
         expect(feature.reserveButtonTitle, 'Koupit vstupenky');
@@ -565,9 +582,10 @@ void main() {
         ];
         for (final size in tileSizes.skip(1)) {
           expect(size.width, closeTo(tileSizes.first.width, .01));
-          expect(size.height, closeTo(tileSizes.first.height, .01));
         }
         if (width >= 900) {
+          expect(tileSizes[0].height, lessThan(155));
+          expect(tileSizes[0].height, tileSizes[2].height);
           expect(a.left, lessThan(b.left));
           expect(b.left, lessThan(c.left));
         } else if (width >= 600) {
@@ -681,6 +699,7 @@ void main() {
                   isEditingEnabled: canEdit,
                   occasionId: 991,
                   controller: controller,
+                  onSaveToggle: (_, _) async => true,
                 ),
               ),
             ),

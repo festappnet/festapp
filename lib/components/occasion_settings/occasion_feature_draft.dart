@@ -39,6 +39,18 @@ class OccasionFeatureDraft {
           previous[FeatureConstants.metaIsEnabled];
   }
 
+  Map<String, dynamic> togglePatch(String code, bool enabled) => {
+    FeatureConstants.metaCode: code,
+    // Initialize a previously absent feature with its saved editor defaults.
+    if (enabled && !_persistedCodes.contains(code)) ...?_baseline[code],
+    FeatureConstants.metaIsEnabled: enabled,
+  };
+
+  void acceptToggle(String code, bool enabled) {
+    _persistedCodes.add(code);
+    _baseline[code]?[FeatureConstants.metaIsEnabled] = enabled;
+  }
+
   List<Map<String, dynamic>> changes(Iterable<Feature> features) {
     const equality = DeepCollectionEquality();
     final changes = <Map<String, dynamic>>[];
