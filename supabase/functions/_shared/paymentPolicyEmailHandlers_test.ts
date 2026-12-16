@@ -18,6 +18,8 @@ Deno.test("production payment emails honor method, current collection and inheri
  const originalFetch=globalThis.fetch; let sourceOpens=0, attachmentHooks=0;
  const originalInvoiceAttachment = fakturoidGateway.getEmailAttachment;
  let fakturoidEnabled = false;
+ let fakturoidInvoiceRequired = false;
+ const checkoutCommand = "26acb67e-f973-49a6-9f31-cf56cef1391d";
  let method="bank", status="open", allowed=false, currency="CZK", price=100, paid=0, deposit=0;
  let showQrInEmail: boolean | undefined;
  const occasion={id:3,organization:1,unit:2,title:"Podzimní ples",features:[]};
@@ -26,7 +28,8 @@ Deno.test("production payment emails honor method, current collection and inheri
   const payment_info={payment_method:method,amount:price,deposit_amount:deposit,paid,returned:0,currency_code:currency,variable_symbol:12345,creditor_reference:'RF18539007547034',deadline:"2026-12-01T18:00:00Z",...bank,account_number:currency==='EUR'?bank.iban:bank.account_number,
    collectionAction:{method,purpose:"collect_payment",allowed},providerPayment:{method,status}};
   return {order:{id:4,order_symbol:"1A2C3E4F5G",price,currency_code:currency,data:{email:"current@example.invalid",tickets:[]},occasion,payment_info},
-   occasion,payment_info,bank_account:{...bank,account_number:currency==='EUR'?bank.iban:bank.account_number},latest_history_id:9,order_changes:{version:1,hasChanges:false},form_data:{show_payment_qr_in_email:showQrInEmail},reference_history:[],reply_to:"poradatel@example.invalid"};
+   occasion,payment_info,bank_account:{...bank,account_number:currency==='EUR'?bank.iban:bank.account_number},latest_history_id:9,order_changes:{version:1,hasChanges:false},form_data:{show_payment_qr_in_email:showQrInEmail},reference_history:[],reply_to:"poradatel@example.invalid",
+   checkout_command_id:checkoutCommand,requires_fakturoid_invoice:fakturoidInvoiceRequired};
  };
  const rpc=async(name:string)=>{
   let data:unknown;
@@ -47,7 +50,10 @@ Deno.test("production payment emails honor method, current collection and inheri
  paymentRegistry.resolve=(id:unknown):PaymentMethodBinding=>{
   if(id==="bank"||id==="cash")return originalResolve.call(paymentRegistry,id);
   const connector={id:String(id),displayName:String(id)==="orchard"?"Orchard":"Gateway "+id};
-  const hosted={connector,order:{readSource:async()=>({payment:{method,status},payBaseUrl:"https://tickets.example/pay"})},
+  const hosted={connector,order:{readSource:async(_orderId: number, commandId: string)=>{
+    assertEquals(commandId,checkoutCommand);
+    return {payment:{method,status},payBaseUrl:"https://tickets.example/pay"};
+   }},
    openSource:async()=>{sourceOpens++;return {payToken:"a".repeat(64)};},routes:{payPath:"/pay"},allowedOrigins:["https://tickets.example"]} as unknown as HostedPaymentDependencies;
   return {connector,hostedCheckout:hosted} as PaymentMethodBinding;
  };
@@ -152,6 +158,16 @@ Deno.test("production payment emails honor method, current collection and inheri
   allowed = true;
   price = 100;
   deposit = 30;
+  currency = "CZK";
+  fakturoidGateway.getEmailAttachment = async () => {
+    throw new Error("Unexpected invoice lookup for a direct bank order");
+  };
+  const directBank = await getTicketOrderConfirmationTemplate({
+   data:{lang:"cs",command_id:"repair-command",ticket_order:{order:details().order}},
+  });
+  assert(directBank.paymentQrPng);
+  assertEquals(directBank.attachments.length,0);
+  fakturoidInvoiceRequired = true;
   const originalInvoice = await PDFDocument.create();
   originalInvoice.setTitle("Original document");
   originalInvoice.addPage([400, 500]).drawText("First page");
@@ -162,7 +178,9 @@ Deno.test("production payment emails honor method, current collection and inheri
     ["EUR", true], ["CZK", true], ["EUR", false], ["CZK", false],
   ] as const) {
    currency = invoiceCurrency;
-   fakturoidGateway.getEmailAttachment = async () => ({
+   fakturoidGateway.getEmailAttachment = async ({commandId}) => {
+    assertEquals(commandId,checkoutCommand);
+    return ({
     variableSymbol: "12345",
     invoiceQrDisabled,
     attachment: {
@@ -171,10 +189,11 @@ Deno.test("production payment emails honor method, current collection and inheri
      contentType: "application/pdf",
      encoding: "binary",
     },
-   });
+    });
+   };
    const result = await renderQueuedEmail({
     message_id:"fakturoid",message_kind:"order_confirmation",code:"TICKET_ORDER_CONFIRMATION",
-    data:{lang:"cs",command_id:"command",ticket_order:{order:details().order}},
+    data:{lang:"cs",command_id:"repair-command",ticket_order:{order:details().order}},
     recipient:"snapshot@example.invalid",organization:1,unit:2,occasion:3,order_id:4,
     lease_token:"lease",attempt_id:"attempt",prepared:null,
    });
@@ -211,6 +230,11 @@ Deno.test("production payment emails honor method, current collection and inheri
   await assertRejects(
    () => getTicketOrderConfirmationTemplate({data:{lang:"cs",command_id:"command",ticket_order:{order:details().order}}}),
    Error, "FAKTUROID_INVOICE_PDF_NOT_READY",
+  );
+  fakturoidEnabled = false;
+  await assertRejects(
+   () => getTicketOrderConfirmationTemplate({data:{lang:"cs",command_id:"repair-command",ticket_order:{order:details().order}}}),
+   Error, "FAKTUROID_CHECKOUT_SOURCE_UNAVAILABLE",
   );
  } finally {
   supabaseAdmin.rpc=originalRpc;paymentRegistry.resolve=originalResolve;paymentRegistry.has=originalHas;globalThis.fetch=originalFetch;

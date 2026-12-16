@@ -47,6 +47,8 @@ Přehled zahrnuje i události jednotlivých pokusů a údaje o sledování. Ne v
 
 ### Doručení a problémy
 
+Centrum notifikací rozlišuje, kdy Festapp nedokázal zprávu připravit k odeslání, kdy selhalo odeslání nebo chybí potvrzení jeho výsledku a kdy doručení selhalo až po převzetí zprávy poskytovatelem. Pokud poskytovatel zprávu odmítl nebo ji nedokázal připravit, uvádí hláška přímo poskytovatele.
+
 | Stav | Co znamená a jak postupovat |
 | --- | --- |
 | **Doručeno poštovnímu serveru příjemce** | Ověřte adresu; zákazník ať zkontroluje spam a další složky. |
@@ -87,6 +89,8 @@ U **stavu objednávky** klikněte na červenou obálku. Otevře se dialog **Doru
 2. **Pouze uložit** změní kontakt bez nového odeslání. Původní problém doručení tím ještě není vyřešený.
 3. Pro nové doručení zvolte nabízené **Uložit a odeslat vstupenky** nebo **Uložit a odeslat potvrzení**. Beze změny adresy tlačítko nabízí **Odeslat vstupenky** nebo **Odeslat potvrzení**.
 4. Pokud vás dialog vyzve, vyberte zprávu v **Podrobnostech doručení**.
+
+Při opakovaném odeslání potvrzení použije Festapp údaje o platbě z objednávky. Pokud při nákupu vznikla zálohová faktura ve Fakturoidu a objednávka ještě čeká na platbu převodem, použije původní fakturu.
 
 Neuhrazená objednávka nabízí potvrzení, uhrazená vstupenky; u zrušené nové odeslání není dostupné.
 

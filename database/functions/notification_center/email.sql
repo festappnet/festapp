@@ -45,11 +45,17 @@ BEGIN
   RETURN;
  END IF;
  reason:=public.email_reporting_state(m);
- -- A failed preparation/send is an incident now, even while the queue retries.
- -- Reserve the grace period for ordinary waiting and brief rate limiting.
- IF reason IN ('retry_wait','unknown') AND nullif(m.last_error,'') IS NOT NULL
+ -- Alert on a failed attempt immediately. Ordinary waiting and brief rate
+ -- limiting still use the grace period below.
+ IF reason='rendering_failure' THEN
+  reason:='provider_rendering_failed';
+ ELSIF reason IN ('retry_wait','unknown','dead') AND nullif(m.last_error,'') IS NOT NULL
     AND m.last_error<>'throttled' AND (m.expires_at IS NULL OR m.expires_at>p_at) THEN
-  reason:=CASE WHEN m.last_error='preparation_failed' THEN 'rendering_failure' ELSE 'delayed' END;
+  reason:=CASE
+   WHEN m.last_error IN ('preparation_failed','prepared_payload_invalid') THEN 'preparation_failed'
+   WHEN reason='unknown' THEN 'send_outcome_unknown'
+   ELSE 'sending_failed'
+  END;
  END IF;
  SELECT * INTO old FROM public.notification_center_source_state WHERE organization=m.organization AND source_key=key FOR UPDATE;
  due_at:=coalesce((old.state->>'dueAt')::timestamptz,m.target_time);
@@ -59,10 +65,11 @@ BEGIN
   ELSE reason:='delayed'; END IF;
  END IF;
  IF reason='suppressed' AND EXISTS(SELECT 1 FROM public.email_suppressions WHERE recipient=lower(m.recipient) AND created_at<m.created_at) THEN reason:=NULL; END IF;
- IF reason NOT IN ('complaint','bounce','reject','rendering_failure','dead','suppressed','delayed','post_action_failed') THEN reason:=NULL; END IF;
+ IF reason NOT IN ('complaint','bounce','reject','provider_rendering_failed','preparation_failed','sending_failed',
+   'send_outcome_unknown','dead','suppressed','delayed','post_action_failed') THEN reason:=NULL; END IF;
  fact_at:=CASE reason WHEN 'complaint' THEN m.complained_at WHEN 'bounce' THEN m.bounced_at
  WHEN 'reject' THEN (SELECT min(provider_time) FROM public.email_delivery_events WHERE message_id=m.message_id AND event_type='reject')
- WHEN 'rendering_failure' THEN (SELECT min(provider_time) FROM public.email_delivery_events WHERE message_id=m.message_id AND event_type='rendering_failure')
+ WHEN 'provider_rendering_failed' THEN (SELECT min(provider_time) FROM public.email_delivery_events WHERE message_id=m.message_id AND event_type='rendering_failure')
  WHEN 'delayed' THEN least(p_at,due_at+interval '30 minutes') ELSE p_at END;
  seen:=coalesce(old.state->'seen','[]');
  IF reason IS NOT NULL AND coalesce(fact_at,p_at)>=a.initialized_at AND NOT seen ? reason THEN

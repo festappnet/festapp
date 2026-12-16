@@ -3480,6 +3480,33 @@
       "selectors": {
         "cancellation_settlement/preview.sql": ["get_cancellation_context"]
       }
+    },
+    {
+      "migration": "20261216184500_email_notification_failure_stages.sql",
+      "active": true,
+      "header": "-- Show whether an email incident happened during preparation, sending, or delivery.",
+      "sources": [
+        "notification_center/email.sql"
+      ],
+      "selectors": {
+        "notification_center/email.sql": [
+          "notification_center_email_internal"
+        ]
+      }
+    },
+    {
+      "migration": "20261216190000_email_confirmation_checkout_source.sql",
+      "active": true,
+      "header": "-- Preserve the original checkout identity for repeat confirmations and payment documents.",
+      "sources": [
+        "eshop/get_order_details_for_email.sql",
+        "emails/email_queue.sql"
+      ],
+      "selectors": {
+        "emails/email_queue.sql": [
+          "recover_email_delivery"
+        ]
+      }
     }
   ]
 }
