@@ -15,6 +15,8 @@ import 'package:fstapp/components/navigation/routed_tab_scaffold.dart';
 import 'dart:async';
 
 import '../../support/navigation_fixture.dart';
+import '../../support/fixtures/client_command_response_fixture.dart';
+import '../../support/fixtures/local_storage_fixture.dart';
 
 import 'package:fstapp/components/navigation/root_route_navigation.dart';
 import 'package:fstapp/components/notification_center/notification_center_controller.dart';
@@ -182,8 +184,10 @@ class _Translations extends AssetLoader {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  registerLocalStorageFixture();
   var fail = false;
   var includeOrder = false;
+  Completer<void>? orderDeleted;
   var repairReads = 0;
   var historyAfterWaitlist = false;
   var groupSelection = false;
@@ -246,6 +250,29 @@ void main() {
       ),
       httpClient: MockClient((request) async {
         final isOrders = request.url.path.endsWith('/get_orders_tab_data');
+        if (orderDeleted != null) {
+          final command = request.url.pathSegments.last;
+          if (command == 'get_order_deletion_context_v1') {
+            return http.Response(
+              '{"hasFakturoid":false}',
+              200,
+              request: request,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (command == 'delete_order_client_sync_v1') {
+            final body = jsonDecode(request.body);
+            expect(body['p_order'], 4);
+            includeOrder = false;
+            orderDeleted!.complete();
+            return http.Response(
+              jsonEncode(commandResponseFixture(body['p_command_id'])),
+              200,
+              request: request,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+        }
         if (bellEntry &&
             (request.url.path.endsWith(
                   '/get_notification_center_prepared_badge',
@@ -536,6 +563,34 @@ void main() {
   });
   tearDownAll(() => Supabase.instance.dispose());
 
+  Future<void> recoverFixtureSession() async {
+    const actor = '00000000-0000-4000-8000-000000000001';
+    final token = base64Url
+        .encode(
+          utf8.encode(
+            jsonEncode({
+              'exp': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600,
+              'sub': actor,
+            }),
+          ),
+        )
+        .replaceAll('=', '');
+    await Supabase.instance.client.auth.recoverSession(
+      jsonEncode({
+        'access_token': 'eyJhbGciOiJIUzI1NiJ9.$token.fixture',
+        'refresh_token': 'fixture',
+        'token_type': 'bearer',
+        'expires_in': 3600,
+        'user': {
+          'id': actor,
+          'aud': 'authenticated',
+          'role': 'authenticated',
+          'created_at': '2026-01-01T00:00:00Z',
+        },
+      }),
+    );
+  }
+
   Future<void> showOrders(
     WidgetTester tester, {
     String path = '/empty',
@@ -584,6 +639,72 @@ void main() {
       await tester.pumpAndSettle();
     }
   }
+
+  testWidgets('confirmed deletion closes the open order and clears its URL', (
+    tester,
+  ) async {
+    includeOrder = true;
+    detailNavigation = true;
+    final deleted = Completer<void>();
+    orderDeleted = deleted;
+    const toast = MethodChannel('PonnamKarthik/fluttertoast');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      toast,
+      (_) async => true,
+    );
+    addTearDown(() {
+      includeOrder = false;
+      detailNavigation = false;
+      orderDeleted = null;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toast, null);
+    });
+    RightsService.occasionLinkModelNotifier.value = RightsService
+        .occasionLinkModel!
+        .copyWith(capabilities: {AuthorizationCapabilities.ordersDelete: true});
+    await recoverFixtureSession();
+    addTearDown(() => Supabase.instance.client.auth.signOut());
+    final router = _ProductionShapeRouter();
+    await showOrders(
+      tester,
+      externalRouter: router,
+      path: '/empty/reservations/orders/current?orderId=4&orderTab=tickets'
+          '&orderTicketId=12&orderMessageId=old&filter=keep',
+    );
+    await tester.pumpAndSettle();
+    final detail = find.byType(OrderDetailView);
+    expect(detail, findsOneWidget);
+    tester.widget<OrderDetailView>(detail).controller.note.text = 'Draft note';
+    final grid = tester.widget<SingleTableDataGrid<OrderModel>>(
+      find.byType(SingleTableDataGrid<OrderModel>),
+    ).controller;
+    grid.deletedRows.add(grid.rows.single);
+    grid.stateManager.notifyListeners();
+    await tester.pumpAndSettle();
+    final save = find.widgetWithText(ElevatedButton, 'Uložit změny');
+    expect(tester.widget<ElevatedButton>(save).onPressed, isNotNull);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text('Potvrdit smazání'), findsOneWidget);
+    await tester.tap(find.text('Zrušit').last);
+    await tester.pumpAndSettle();
+    expect(detail, findsOneWidget);
+    expect(deleted.isCompleted, isFalse);
+
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Smazat').last);
+    for (var i = 0; i < 100 && detail.evaluate().isNotEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(deleted.isCompleted, isTrue);
+    expect(detail, findsNothing);
+    expect(router.urlState.uri.queryParameters, {'filter': 'keep'});
+  });
 
   for (final source in ['/unit/2/edit', '/other/reservations/orders/current']) {
     testWidgets('notification order closes after opening from $source', (
@@ -1497,31 +1618,7 @@ void main() {
         bellEntry = false;
         incidentEntry = false;
       });
-      const actor = '00000000-0000-4000-8000-000000000001';
-      final token = base64Url
-          .encode(
-            utf8.encode(
-              jsonEncode({
-                'exp': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600,
-                'sub': actor,
-              }),
-            ),
-          )
-          .replaceAll('=', '');
-      await Supabase.instance.client.auth.recoverSession(
-        jsonEncode({
-          'access_token': 'eyJhbGciOiJIUzI1NiJ9.$token.fixture',
-          'refresh_token': 'fixture',
-          'token_type': 'bearer',
-          'expires_in': 3600,
-          'user': {
-            'id': actor,
-            'aud': 'authenticated',
-            'role': 'authenticated',
-            'created_at': '2026-01-01T00:00:00Z',
-          },
-        }),
-      );
+      await recoverFixtureSession();
       final router = _ProductionShapeRouter(showBell: true);
       await showOrders(
         tester,
@@ -1571,31 +1668,7 @@ void main() {
         groupSelection = false;
         bellEntry = false;
       });
-      const actor = '00000000-0000-4000-8000-000000000001';
-      final token = base64Url
-          .encode(
-            utf8.encode(
-              jsonEncode({
-                'exp': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600,
-                'sub': actor,
-              }),
-            ),
-          )
-          .replaceAll('=', '');
-      await Supabase.instance.client.auth.recoverSession(
-        jsonEncode({
-          'access_token': 'eyJhbGciOiJIUzI1NiJ9.$token.fixture',
-          'refresh_token': 'fixture',
-          'token_type': 'bearer',
-          'expires_in': 3600,
-          'user': {
-            'id': actor,
-            'aud': 'authenticated',
-            'role': 'authenticated',
-            'created_at': '2026-01-01T00:00:00Z',
-          },
-        }),
-      );
+      await recoverFixtureSession();
       final router = _ProductionShapeRouter(showBell: true);
       await showOrders(
         tester,

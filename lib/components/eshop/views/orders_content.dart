@@ -249,6 +249,7 @@ class _OrdersContentState extends State<OrdersContent> {
   int? _openedOrder;
   int? _occasionId;
   OrderDetailController? _detail;
+  OrderDetailController? _deletedDetail;
   final _blueprints = OrderBlueprintCache();
   bool _syncingDetail = false;
   int? _focusedDetailOrder;
@@ -308,6 +309,7 @@ class _OrdersContentState extends State<OrdersContent> {
   }
 
   Future<bool> _allowDetailLeave() async {
+    if (identical(_detail, _deletedDetail)) return true;
     if (_detail?.busy == true) return false;
     if (_detail?.dirty != true) return true;
     final discard =
@@ -430,6 +432,7 @@ class _OrdersContentState extends State<OrdersContent> {
             occasionId: _occasionId!,
             blueprints: _blueprints,
           );
+    _deletedDetail = null;
     _openedOrder = id;
     _focusedDetailOrder = null;
     controller?.activeDetailRowId.value = id;
@@ -687,7 +690,14 @@ class _OrdersContentState extends State<OrdersContent> {
 
     final newController = SingleDataGridController<OrderModel>(
       onRowActivate: (order) => _navigateDetail(order.id),
-      prepareDeletion: prepareOrderDeletion,
+      prepareDeletion: (context, orders) async {
+        final delete = await prepareOrderDeletion(context, orders);
+        if (delete == null) return null;
+        return (order) async {
+          await delete(order);
+          await _closeDeletedDetail(order.id!);
+        };
+      },
       columnHelp: {
         EshopColumnIds.PAYMENT_INFO_RETURNED: OrdersStrings.gridReturnedHelp,
       },
@@ -925,7 +935,9 @@ class _OrdersContentState extends State<OrdersContent> {
     final active = _detail;
     final query = context.router.root.urlState.uri.queryParameters;
     return NavigationDraftBoundary(
-      isDirty: () => _detail?.dirty == true || _detail?.busy == true,
+      isDirty: () =>
+          !identical(_detail, _deletedDetail) &&
+          (_detail?.dirty == true || _detail?.busy == true),
       confirm: _allowDetailLeave,
       child: OrderDetailSplitPane(
         table: Column(
@@ -1059,6 +1071,17 @@ class _OrdersContentState extends State<OrdersContent> {
               ),
       ),
     );
+  }
+
+  Future<void> _closeDeletedDetail(int orderId) async {
+    if (!mounted || _detail?.orderId != orderId) return;
+    // The confirmed deletion invalidates drafts for this detail instance.
+    _deletedDetail = _detail;
+    final query = context.router.root.urlState.uri.queryParameters;
+    if (isVisibleRouteInstance(context) &&
+        query['orderId'] == '$orderId') {
+      await _navigateDetail(null, replace: true);
+    }
   }
 
   Future<void> _refreshCancelledOrders(
