@@ -701,6 +701,7 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
         'refund_links','cnb_fetches','external_receipts','review_drafts',
         'policy_drafts','receipt_review'].map(name=>'eshop.cancellation_'+name),
       'cancellation_settlement/fakturoid.sql':['eshop.cancellation_invoice_preparations'],
+      'cancellation_settlement/profile_name.sql':['eshop.cancellation_policy_names'],
       "inventory/room_capacity.sql":["eshop.ticket_room_preferences"],
       "ticket_resales/schema.sql":["eshop.ticket_transfers"],
       "ticket_resales/finance_schema.sql":["eshop.ticket_resale_finances","eshop.ticket_resale_bank_facts"],
