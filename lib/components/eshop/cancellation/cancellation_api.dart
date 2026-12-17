@@ -18,6 +18,13 @@ class CancellationApi {
   Future<CancellationData> policy(int unit, {String? profile}) =>
       _read('get_cancellation_policy', {'p_unit': unit, 'p_profile': profile});
 
+  Future<void> renamePolicy(int unit, String profile, String name) async {
+    await _client.rpc<void>(
+      'rename_cancellation_policy',
+      params: {'p_unit': unit, 'p_profile': profile, 'p_name': name},
+    );
+  }
+
   Future<CancellationData> policyContext(
     int? unit,
     int occasion, {

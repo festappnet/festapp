@@ -3,10 +3,19 @@ import 'package:material_ui/material_ui.dart';
 abstract final class CancellationStrings {
   static String text(BuildContext context, String key) {
     final copy = _copy[key]!;
-    return Localizations.localeOf(context).languageCode == 'cs'
-        ? copy.$1
-        : copy.$2;
+    return switch (Localizations.localeOf(context).languageCode) {
+      'cs' => copy.$1,
+      'sk' => _sk[key] ?? copy.$2,
+      _ => copy.$2,
+    };
   }
+
+  static const _sk = {
+    'renamePolicy': 'Premenovať podmienky',
+    'policyNameInvalid': 'Zadajte názov s dĺžkou 1 až 120 znakov.',
+    'unpaidReservationFree': 'Nezaplatená rezervácia bez storno poplatku',
+    'unpaidReservationFreeHelp': 'Zapnite, ak je rezervácia podľa zmluvy záväzná až po prvej platbe. Pri storne celej rezervácie pred prvou úhradou prevodom bude poplatok nulový aj po splatnosti.',
+  };
 
   static String reasonLabel(BuildContext context, String key, {Map? labels}) {
     final custom = labels?[key]?.toString().trim();
@@ -738,6 +747,19 @@ abstract final class CancellationStrings {
       'This order cannot be cancelled now. Refresh its details and check its status.',
     ),
     'retryOrderTerms': ('Zkusit znovu', 'Try again'),
+    'renamePolicy': ('Přejmenovat podmínky', 'Rename policy'),
+    'policyNameInvalid': (
+      'Zadejte název o délce 1 až 120 znaků.',
+      'Enter a name between 1 and 120 characters.',
+    ),
+    'unpaidReservationFree': (
+      'Nezaplacená rezervace bez stornopoplatku',
+      'No cancellation fee for unpaid reservations',
+    ),
+    'unpaidReservationFreeHelp': (
+      'Zapněte, pokud je rezervace podle smlouvy závazná až po první platbě. Při stornu celé rezervace před první úhradou převodem bude poplatek nulový i po splatnosti.',
+      'Enable if the contract makes a reservation binding upon its first payment. Cancelling the entire reservation before its first bank payment has a zero fee, including after the payment deadline.',
+    ),
     'defer': ('Stornovat bez vypořádání', 'Cancel without settlement'),
     'effectiveAt': (
       'Datum a čas účinku storna',

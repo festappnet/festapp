@@ -9,6 +9,7 @@ BEGIN
    OR coalesce(p_rules->>'currency','') NOT IN ('CZK','EUR')
    OR coalesce(p_rules->>'collectionCurrency',p_rules->>'currency','') NOT IN ('CZK','EUR')
    OR coalesce(p_rules->>'startSource','') NOT IN ('occasion','first_service')
+   OR (p_rules ? 'unpaidReservationFree' AND jsonb_typeof(p_rules->'unpaidReservationFree')<>'boolean')
    OR jsonb_typeof(p_rules->'bands') IS DISTINCT FROM 'array'
    OR jsonb_array_length(p_rules->'bands')>50
    OR jsonb_typeof(p_rules->'reasons') IS DISTINCT FROM 'object'
@@ -133,7 +134,8 @@ $$;
 CREATE OR REPLACE FUNCTION public.cancellation_assignment_summary_internal(p eshop.cancellation_policies)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
  SELECT CASE WHEN p.version IS NOT NULL THEN jsonb_build_object('profile',p.profile_id,
-  'version',p.version,'name',p.rules->>'name','scope',p.rules->>'scope',
+  'version',p.version,'name',public.cancellation_policy_display_name_internal(p.unit_id,p.profile_id,p.rules->>'name'),
+  'scope',p.rules->>'scope',
   'source',public.cancellation_source_internal(p.rules),'effectiveAt',p.effective_at) END;
 $$;
 
@@ -154,6 +156,7 @@ BEGIN
    AND (rules ? 'occasionId')=(p_occasion IS NOT NULL);
  RETURN jsonb_build_object(
   'version',v_version,'profileVersion',latest.version,'profile',v_profile,'effectiveAt',latest.effective_at,
+  'displayName',public.cancellation_policy_display_name_internal(p_unit,v_profile,NULL),
   'rules',latest.rules,'draftRules',draft.rules,'draftEffectiveAt',draft.effective_at,'draftVersion',coalesce(draft.revision,0),
   'effectiveRules',current_policy.rules,'effectiveVersion',current_policy.version,'effectiveSince',current_policy.effective_at,
   'scheduled',coalesce((
@@ -168,7 +171,8 @@ BEGIN
   ),'[]'),
   'profiles',coalesce((
    SELECT jsonb_agg(jsonb_build_object('id',coalesce(p.profile_id,d.profile_id),
-    'name',coalesce(p.rules->>'name',d.rules->>'name'),'draftVersion',coalesce(d.revision,0))
+    'name',public.cancellation_policy_display_name_internal(p_unit,coalesce(p.profile_id,d.profile_id),
+      coalesce(p.rules->>'name',d.rules->>'name')),'draftVersion',coalesce(d.revision,0))
     ORDER BY p.version DESC NULLS LAST)
    FROM (SELECT DISTINCT ON (profile_id) profile_id,rules,version FROM eshop.cancellation_policies
     WHERE unit_id=p_unit AND p_occasion IS NULL AND NOT rules ? 'occasionId' ORDER BY profile_id,version DESC) p
@@ -372,6 +376,9 @@ BEGIN
  v_target:=CASE WHEN v_profile='00000000-0000-0000-0000-000000000000' THEN gen_random_uuid() ELSE v_profile END;
  INSERT INTO eshop.cancellation_policies(unit_id,profile_id,version,effective_at,published_by,rules)
  VALUES(p_unit,v_target,p_expected_version+1,p_effective_at,auth.uid(),p_rules-ARRAY['profileId','assignmentConfirmation']);
+ IF v_target<>v_profile THEN
+  UPDATE eshop.cancellation_policy_names SET profile_id=v_target WHERE unit_id=p_unit AND profile_id=v_profile;
+ END IF;
  DELETE FROM eshop.cancellation_policy_drafts WHERE unit_id=p_unit AND profile_id=v_profile;
  IF p_rules ? 'occasionId' THEN
   RETURN public.get_cancellation_policy_context(p_unit,(p_rules->>'occasionId')::bigint,(p_rules#>>'{formIds,0}')::bigint);

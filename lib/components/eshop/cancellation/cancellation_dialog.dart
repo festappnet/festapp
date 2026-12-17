@@ -1052,6 +1052,7 @@ class _CancellationDialogState extends State<CancellationDialog> {
   }
 
   String _policyRate(CancellationData preview) {
+    if (preview['unpaidReservation'] == true) return t('unpaidReservationFree');
     final band = preview['band'] as Map?;
     final branch = (preview['reasons'] as Map?)?[preview['reason'] ?? _reason];
     return switch (band?['method']) {

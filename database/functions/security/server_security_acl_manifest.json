@@ -45,6 +45,11 @@
     "with_check": "true"
   },
   "entrypoints": {
+    "public.rename_cancellation_policy(bigint,uuid,text)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
     "public.request_cancellation_invoice_reconciliation(text)": {
       "anon": false,
       "authenticated": false,

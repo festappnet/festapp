@@ -1,5 +1,6 @@
 import 'package:festapp_core/formatting.dart';
 import 'package:festapp_core/time.dart';
+import 'package:fstapp/services/dialog_helper.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -88,6 +89,10 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
   bool get _contextual => widget.occasion != null;
   int get _unit => _contextual ? _data!['unit'] as int : widget.unit!;
   String get _locale => Localizations.localeOf(context).toLanguageTag();
+  bool get _hasStoredProfile =>
+      _published != null || _data?['draftRules'] != null;
+  String get _displayName =>
+      (_data?['displayName'] as String?) ?? _shown.value('name');
   bool get _hasDraft => _dirty || _data?['draftRules'] != null;
   bool get _empty =>
       _published == null &&
@@ -214,14 +219,12 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
     }
   }
 
+  Future<CancellationData> _fetch({String? profile}) => _contextual
+      ? _api.policyContext(widget.unit, widget.occasion!, form: widget.form)
+      : _api.policy(_unit, profile: profile);
+
   Future<void> _load({String? profile, bool compare = false}) => _run(() async {
-    final result = _contextual
-        ? await _api.policyContext(
-            widget.unit,
-            widget.occasion!,
-            form: widget.form,
-          )
-        : await _api.policy(_unit, profile: profile);
+    final result = await _fetch(profile: profile);
     if (!mounted) return;
     if (compare) {
       _remote = result;
@@ -231,6 +234,32 @@ class CancellationPolicyEditorState extends State<CancellationPolicyEditor> {
       _go(_Page.overview);
     }
   }, 'loadError');
+
+  Future<void> _rename() async {
+    final current = _displayName;
+    final name = await DialogHelper.showInputDialog(
+      context: context,
+      initialValue: current,
+      dialogTitle: t('renamePolicy'),
+      labelText: t('name'),
+    );
+    if (!mounted || name == null || name == current || _dirty) return;
+    if (name.isEmpty || name.runes.length > 120) {
+      setState(() => _error = 'policyNameInvalid');
+      return;
+    }
+    await _run(() async {
+      await _api.renamePolicy(_unit, _profile, name);
+      final result = await _fetch(profile: _profile);
+      if (!mounted) return;
+      final wasShowingDraft = _showDraft;
+      final scheduledIndex = _scheduledIndex;
+      _read(result, draft: wasShowingDraft);
+      if (scheduledIndex != null && scheduledIndex < _scheduled.length) {
+        _scheduledIndex = scheduledIndex;
+      }
+    }, 'saveError');
+  }
 
   Future<bool> canLeave() async {
     if (_busy || _asking) return false;

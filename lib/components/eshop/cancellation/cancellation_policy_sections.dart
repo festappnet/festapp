@@ -361,12 +361,17 @@ extension _Sections on CancellationPolicyEditorState {
         const SizedBox(height: 12),
         if (!_contextual ||
             (_showDraft || _scheduledIndex != null) && _contextMode(r) == 'own')
-          Text(r.value('name'), style: _text.titleLarge),
+          Text(
+            _hasStoredProfile ? _displayName : r.value('name'),
+            style: _text.titleLarge,
+          ),
         if (!_contextual || _showDraft || _scheduledIndex != null)
           Text(_source(), style: _text.bodySmall),
         Wrap(
           spacing: 6,
           children: [
+            if (_hasStoredProfile && (!_contextual || _contextMode(r) == 'own'))
+              _button('renamePolicy', _dirty ? null : _rename),
             if (_showDraft || _scheduledIndex != null)
               if (_effective != null ||
                   _scheduled.isEmpty && _published != null)
@@ -512,7 +517,10 @@ extension _Sections on CancellationPolicyEditorState {
       : {
           if (_contextual) t('scope'): t(_contextChoiceKey(_contextMode(r))),
           if (!_contextual || _contextMode(r) == 'own') ...{
-            t('name'): r.value('name'),
+            if (!_hasStoredProfile) t('name'): r.value('name'),
+            t('unpaidReservationFree'): t(
+              r.fields['unpaidReservationFree'] == true ? 'yes' : 'no',
+            ),
             if (!_contextual)
               t('scope'): [
                 t(r.scopeChoice),
@@ -775,7 +783,7 @@ extension _Sections on CancellationPolicyEditorState {
       if (_page == _Page.details) ...[
         if (!_contextual && _published == null && _data?['draftRules'] == null)
           Text(t('newHelp')),
-        _field('name', length: 120),
+        if (!_hasStoredProfile) _field('name', length: 120),
         _field('terms', length: 200),
         _dateControl(
           'effective',
@@ -811,6 +819,14 @@ extension _Sections on CancellationPolicyEditorState {
       ],
       if (_page == _Page.reasons) ...[
         Text(t('nonpaymentHint')),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(t('unpaidReservationFree')),
+          subtitle: Text(t('unpaidReservationFreeHelp')),
+          value: r.fields['unpaidReservationFree'] == true,
+          onChanged: (value) =>
+              _change(() => r.fields['unpaidReservationFree'] = value),
+        ),
         for (final reason in r.reasons)
           Column(
             key: ObjectKey(reason),

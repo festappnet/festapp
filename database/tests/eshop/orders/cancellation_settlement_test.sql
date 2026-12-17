@@ -68,6 +68,9 @@ BEGIN
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  ASSERT public.save_cancellation_policy_draft(un,0,now(),rules,0)->>'draftVersion'='1';
  ASSERT public.get_cancellation_policy(un)->'rules'='null';
+ PERFORM public.rename_cancellation_policy(un,'00000000-0000-0000-0000-000000000000','Podmínky poutí');
+ ASSERT public.get_cancellation_policy(un)->>'displayName'='Podmínky poutí';
+ ASSERT public.get_cancellation_policy(un)->>'draftVersion'='1';
  ASSERT public.get_cancellation_policy(sibling_unit)->>'draftVersion'='0';
  ASSERT public.publish_cancellation_policy(un,0,now(),rules,1)->>'version'='1';
  ASSERT public.get_cancellation_policy(un)->>'draftVersion'='0';
@@ -75,6 +78,18 @@ BEGIN
  ASSERT public.publish_cancellation_policy(sibling_unit,0,now(),second)->>'version'='1';
  ASSERT public.get_cancellation_policy(sibling_unit)->'rules'->>'name'='Workshop';
  ASSERT public.get_cancellation_policy(un)->'rules'->>'name'='Podmínky zájezdů';
+ unit_profile:=(public.get_cancellation_policy(un)->>'profile')::uuid;
+ ASSERT public.get_cancellation_policy(un)->>'displayName'='Podmínky poutí';
+ PERFORM public.rename_cancellation_policy(un,unit_profile,'Storno poutí');
+ ASSERT public.get_cancellation_policy(un)->>'displayName'='Storno poutí';
+ ASSERT public.get_cancellation_policy(un)->'profiles'->0->>'name'='Storno poutí';
+ ASSERT public.get_cancellation_policy(un)->>'version'='1';
+ ASSERT public.get_cancellation_policy(un)->>'draftVersion'='0';
+ ASSERT public.get_cancellation_policy(un)->'rules'->>'name'='Podmínky zájezdů';
+ BEGIN
+  PERFORM public.rename_cancellation_policy(other_unit,unit_profile,'Cizí podmínky');
+  RAISE EXCEPTION 'cross-tenant rename allowed';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN
   PERFORM public.publish_cancellation_policy(other_unit,0,now(),rules);
   RAISE EXCEPTION 'cross-tenant publish allowed';
@@ -125,6 +140,8 @@ BEGIN
          FROM eshop.cancellation_revisions WHERE command_id=v_command);
 
  -- A full unpaid Fakturoid cancellation waits for verified retirement before customer delivery.
+ UPDATE eshop.cancellation_policies cp SET rules=cp.rules||'{"unpaidReservationFree":true}'
+ WHERE unit_id=un;
  INSERT INTO eshop.external_services(unit,type,data) VALUES(un,'FAKTUROID','{"slug":"fixture","subject_id":1,"cancellation_collection_enabled":true}');
  FOR fixture_index IN 1..4 LOOP
   IF fixture_index=4 THEN
@@ -132,8 +149,8 @@ BEGIN
   END IF;
   checkout:=gen_random_uuid();
   case_id:=gen_random_uuid();
-  INSERT INTO eshop.payment_info(amount,payment_method,currency_code,variable_symbol)
-   VALUES(1000,'bank','CZK',70000+fixture_index) RETURNING id INTO invoice_payment;
+  INSERT INTO eshop.payment_info(amount,payment_method,currency_code,variable_symbol,deadline)
+   VALUES(1000,'bank','CZK',70000+fixture_index,now()-interval '1 hour') RETURNING id INTO invoice_payment;
   INSERT INTO eshop.orders(order_sequence,order_symbol,occasion,state,price,currency_code,data,payment_info)
    VALUES(public.next_order_sequence(oc),public.generate_order_symbol(),oc,'ordered',1000,'CZK',
     '{"email":"invoice-test@example.invalid"}',invoice_payment) RETURNING id INTO invoice_order;
@@ -146,8 +163,24 @@ BEGIN
   END IF;
   PERFORM set_config('request.jwt.claim.role','authenticated',true);
   SET LOCAL ROLE authenticated;
-  input:=jsonb_build_object('reason','withdrawal','effectiveAt',now(),'fee',CASE WHEN fixture_index>=3 THEN 50 ELSE 0 END);
+  input:=jsonb_build_object('reason','withdrawal','effectiveAt',now());
+  IF fixture_index=1 THEN
+   RESET ROLE;
+   UPDATE eshop.payment_info SET paid=100 WHERE id=invoice_payment;
+   SET LOCAL ROLE authenticated;
+   p:=public.preview_cancellation_settlement(invoice_order,input);
+   ASSERT p->'unpaidReservation' IS NULL,p::text;
+   RESET ROLE;
+   UPDATE eshop.payment_info SET paid=0 WHERE id=invoice_payment;
+   SET LOCAL ROLE authenticated;
+  ELSE
+   input:=input||jsonb_build_object('fee',CASE WHEN fixture_index>=3 THEN 50 ELSE 0 END);
+  END IF;
   p:=public.preview_cancellation_settlement(invoice_order,input);
+  IF fixture_index=1 THEN
+   ASSERT p->'unpaidReservation'='true' AND (p->>'confirmedFee')::numeric=0
+     AND p->'collectionAmount'='null',p::text;
+  END IF;
   ASSERT (p->>'prepareInvoice')::boolean=(fixture_index<3),p::text;
   result:=public.confirm_cancellation_settlement(invoice_order,input,p->>'fingerprint',case_id);
   IF fixture_index=4 THEN
@@ -182,6 +215,7 @@ BEGIN
    END IF;
   END IF;
  END LOOP;
+ UPDATE eshop.cancellation_policies cp SET rules=cp.rules-'unpaidReservationFree' WHERE unit_id=un;
  DELETE FROM eshop.external_services WHERE unit=un AND type='FAKTUROID';
  PERFORM set_config('request.jwt.claim.role','authenticated',true);
 

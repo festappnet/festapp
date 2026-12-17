@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:festapp_core/time.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/email_templates/email_preview_html.dart';
 import 'package:fstapp/components/eshop/cancellation/cancellation_api.dart';
 import 'package:fstapp/components/eshop/cancellation/cancellation_contract_editor.dart';
@@ -88,6 +89,12 @@ class _LocalPolicies extends CancellationApi {
   Future<CancellationData> policy(int unit, {String? profile}) async {
     if (failLoad) throw Exception('offline');
     return saved[unit] ?? {'version': 0, 'forms': []};
+  }
+
+  @override
+  Future<void> renamePolicy(int unit, String profile, String name) async {
+    expect(profile, saved[unit]!['profile']);
+    saved[unit]!['displayName'] = name;
   }
 
   @override
@@ -650,6 +657,26 @@ void main() {
         },
       ],
     };
+
+  testWidgets(
+    'renaming a policy updates its title without a draft or publication',
+    (tester) async {
+      final api = _LocalPolicies();
+      final version = api.saved[1]!['version'];
+      final originalRules = Map.of(api.saved[1]!['rules'] as Map);
+      await _load(tester, api);
+
+      await _tap(tester, _action('renamePolicy'));
+      await _field(tester, 'Policy name', 'Winter pilgrimage');
+      await _tap(tester, find.widgetWithText(TextButton, CommonStrings.save));
+
+      expect(find.text('Winter pilgrimage'), findsOneWidget);
+      expect(api.saved[1]!['rules'], originalRules);
+      expect(api.saved[1]!['version'], version);
+      expect(api.saved[1]!['draftRules'], isNull);
+      expect(api.publications, isEmpty);
+    },
+  );
 
   testWidgets(
     'contract evidence selects a recorded document and requires a price',
@@ -1684,7 +1711,11 @@ void main() {
       final api = _LocalPolicies();
       final data = api.saved[1]!;
       final rules = data['rules'] as CancellationData;
-      final future = {...rules, 'name': 'Future season'};
+      final future = {
+        ...rules,
+        'name': 'Future season',
+        'terms': 'Future terms',
+      };
       data.addAll({
         'version': 2,
         'profileVersion': 2,
@@ -1698,7 +1729,11 @@ void main() {
           },
         ],
         'draftVersion': 3,
-        'draftRules': {...rules, 'name': 'Draft season'},
+        'draftRules': {
+          ...rules,
+          'name': 'Draft season',
+          'terms': 'Draft terms',
+        },
         'draftEffectiveAt': '2040-02-01T00:00:00Z',
       });
       await _load(tester, api, width: 320, scale: 1.4);
@@ -1725,10 +1760,7 @@ void main() {
       expect(find.textContaining('Draft season'), findsWidgets);
       expect(_action('backfill'), findsNothing);
       await _tap(tester, _action('reviewPublish'));
-      expect(
-        find.textContaining('Future season → Draft season'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Future terms → Draft terms'), findsOneWidget);
       await _tap(tester, _action('back'));
       await _tap(tester, _action('viewEffective'));
       expect(find.textContaining('Draft season'), findsNothing);
@@ -1840,7 +1872,7 @@ void main() {
       final api = _LocalPolicies();
       await _load(tester, api);
       await _tap(tester, _action('editDetails'));
-      await _field(tester, 'Policy name', 'My trip');
+      await _field(tester, 'Terms version or link', 'My trip');
       await _tap(tester, _action('done'));
       final previous = api.saved[1]!;
       api.saved[1] = {
@@ -1848,7 +1880,7 @@ void main() {
         'draftVersion': 4,
         'draftRules': {
           ...previous['rules'] as CancellationData,
-          'name': 'Their trip',
+          'terms': 'Their trip',
         },
       };
       await _tap(tester, _action('saveDraft'));
@@ -1858,7 +1890,7 @@ void main() {
       await _tap(tester, _action('keepMine'));
       await _tap(tester, _action('saveDraft'));
       expect(api.saved[1]!['draftVersion'], 5);
-      expect(api.saved[1]!['draftRules']['name'], 'My trip');
+      expect(api.saved[1]!['draftRules']['terms'], 'My trip');
       expect(api.publications, isEmpty);
     },
   );

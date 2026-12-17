@@ -3260,7 +3260,8 @@
     },
     {
       "migration": "20261215220000_cancellation_manual_fx.sql",
-      "active": true,
+      "active": false,
+      "sha256": "a6f112689ae37fcf25e3b2a45e4227072b064cf1173389ccc563402dc992c648",
       "header": "-- Persist and explain an operator-selected EUR and CZK settlement rate.",
       "sources": [
         "cancellation_settlement/calculation.sql",
@@ -3328,7 +3329,8 @@
     },
     {
       "migration": "20261216092000_cancellation_previous_cnb_fixing.sql",
-      "active": true,
+      "active": false,
+      "sha256": "9a5abc1af1e66340da94a5f0cd46f4cd506a88d4c5ad20e8c0edaa009c822461",
       "header": "-- Use the preceding verified CNB fixing during the daily publication window.",
       "sources": [
         "cancellation_settlement/cnb_publication.sql",
@@ -3432,7 +3434,8 @@
     },
     {
       "migration": "20261216170000_form_cancellation_inherit_organizer.sql",
-      "active": true,
+      "active": false,
+      "sha256": "dec2eb7a513fb484a91aa38431c10a45c77b8883cb03055bace1fee5be429100",
       "header": "-- Allow a form to adopt the organizer's cancellation policy directly.",
       "sources": [
         "cancellation_settlement/policy.sql"
@@ -3581,6 +3584,27 @@
         "cancellation_settlement/fakturoid.sql": [
           "claim_cancellation_invoice_preparation",
           "advance_cancellation_invoice_preparation"
+        ]
+      }
+    },
+    {
+      "migration": "20261217090000_cancellation_unpaid_reservations_and_policy_names.sql",
+      "active": true,
+      "header": "-- Store display names separately and honor the first-payment reservation term.",
+      "sources": [
+        "cancellation_settlement/profile_name.sql",
+        "cancellation_settlement/policy.sql",
+        "cancellation_settlement/preview.sql"
+      ],
+      "selectors": {
+        "cancellation_settlement/policy.sql": [
+          "validate_cancellation_rules_internal",
+          "cancellation_assignment_summary_internal",
+          "cancellation_editor_internal",
+          "publish_cancellation_policy"
+        ],
+        "cancellation_settlement/preview.sql": [
+          "preview_cancellation_internal"
         ]
       }
     }
