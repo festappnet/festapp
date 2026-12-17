@@ -275,8 +275,8 @@ void main() {
       await tester.ensureVisible(details);
       await tester.tap(details);
       await tester.pumpAndSettle();
-      final name = find.widgetWithText(TextFormField, 'Název podmínek');
-      await tester.enterText(name, 'Upravená pravidla');
+      final terms = find.widgetWithText(TextFormField, 'Verze nebo odkaz na VOP');
+      await tester.enterText(terms, 'Druhé vydání');
       await tester.pumpAndSettle();
       final close = find
           .descendant(of: dialog, matching: find.byIcon(Icons.close))
@@ -285,7 +285,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Pokračovat v úpravách'));
       await tester.pumpAndSettle();
-      expect(find.text('Upravená pravidla'), findsOneWidget);
+      expect(find.text('Druhé vydání'), findsOneWidget);
       await tester.tap(close);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Zahodit změny'));

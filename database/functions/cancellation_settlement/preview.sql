@@ -109,7 +109,7 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,ex
 DECLARE o eshop.orders; oc public.occasions; policy eshop.cancellation_policies;
  contract eshop.cancellation_contracts; addendum eshop.cancellation_contract_addenda;
  settlement eshop.cancellation_cases; prior eshop.cancellation_revisions;
- active bigint[]; chosen bigint[]; v_full boolean; v_auto boolean; effective timestamptz;
+ active bigint[]; chosen bigint[]; v_full boolean; v_auto boolean; unpaid_reservation boolean; effective timestamptz;
  rules jsonb; lines jsonb; amounts jsonb; money jsonb; pending jsonb; surcharge jsonb;
  allocations jsonb:=coalesce(p_input->'allocations','{}'); v_result jsonb; v_note text;
  adjusted numeric; fee numeric; balance numeric; v_currency text; v_collection_currency text; account eshop.bank_accounts; reason text; v_status text; invoice_review boolean;
@@ -215,10 +215,26 @@ BEGIN
     AND jsonb_typeof(h.data->'tickets')='array' ORDER BY h.created_at,h.id LIMIT 1
   ),o.data),oc.features);
  END IF;
+ -- This opt-in states that receipt of the initial bank payment activates the
+ -- agreement. Any payment or refund evidence leaves the ordinary rules in force.
+ unpaid_reservation:=CASE WHEN p_case IS NOT NULL THEN
+  prior.calculation->'unpaidReservation' IS NOT DISTINCT FROM 'true'::jsonb
+ ELSE
+  policy.rules->'unpaidReservationFree' IS NOT DISTINCT FROM 'true'::jsonb
+  AND v_auto AND o.state IN ('created','ordered') AND o.price>0
+  AND addendum.version IS NULL AND amounts='[]'::jsonb AND money->'candidates'='[]'::jsonb
+  AND money->>'paymentMethod'='bank' AND (money->>'external')::numeric=0
+  AND EXISTS(SELECT 1 FROM eshop.payment_info p WHERE p.id=o.payment_info
+    AND p.amount>0 AND coalesce(p.paid,0)=0 AND coalesce(p.returned,0)=0
+    AND NOT EXISTS(SELECT 1 FROM eshop.transactions tx WHERE tx.payment_info=p.id)
+    AND NOT EXISTS(SELECT 1 FROM eshop.refund_requests rr WHERE rr.payment_info=p.id))
+  AND NOT EXISTS(SELECT 1 FROM eshop.refund_requests rr WHERE rr.order_id=o.id)
+ END;
  frozen_fx:=CASE WHEN prior.confirmed_fee IS NOT NULL
    AND p_input->'recalculate' IS DISTINCT FROM 'true'::jsonb
   THEN nullif(prior.calculation->'fx','null'::jsonb) END;
- v_result:=public.calculate_cancellation_internal(rules,
+ v_result:=public.calculate_cancellation_internal(
+  CASE WHEN unpaid_reservation THEN jsonb_set(rules,ARRAY['reasons',reason],'"zero"') ELSE rules END,
   coalesce(CASE WHEN prior.confirmed_fee IS NOT NULL AND p_input->'recalculate' IS DISTINCT FROM 'true'
    THEN (prior.calculation->>'startsAt')::timestamptz END,addendum.starts_at,contract.starts_at,oc.start_time),
   effective,reason,chosen,lines,amounts,surcharge,now(),
@@ -332,7 +348,8 @@ BEGIN
   'refundRouting',CASE WHEN balance<0 THEN
    public.cancellation_refund_accounts_internal(p_order,p_case,v_currency,money->'movements') END,
   'directionBlocked',coalesce(balance>0 AND (v_result->>'pending')::numeric>0,false),
-  'canAdjust',public.can_adjust_cancellation_settlement(p_order),'note',v_note);
+  'canAdjust',public.can_adjust_cancellation_settlement(p_order),'note',v_note)
+  || CASE WHEN unpaid_reservation THEN '{"unpaidReservation":true}'::jsonb ELSE '{}'::jsonb END;
 END $$;
 
 -- A draft and the immutable queued revision share the same customer-visible projection.
