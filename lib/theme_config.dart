@@ -147,10 +147,10 @@ class ThemeConfig {
   static Color logoBackgroundColor(BuildContext context) =>
       backgroundColor(context);
 
-  static Color seed1 = const Color(0xFF253759);
-  static Color seed2 = const Color(0xFF80BDF2);
-  static Color seed3 = const Color(0xFF4465A6);
-  static Color seed4 = const Color(0xFF0D0D0D);
+  static Color seed1 = const Color(0xFF006883);
+  static Color seed2 = const Color(0xFFE4B500);
+  static Color seed3 = const Color(0xFF00566D);
+  static Color seed4 = const Color(0xFFdc2732);
 
   static Color attentionColor(BuildContext context) => const Color(0xFF8B0000);
 
@@ -159,7 +159,7 @@ class ThemeConfig {
 
   static Color dddBackground =
       seed3.changeColorSaturation(0.08).changeColorLightness(0.14);
-  static Color lllBackground = Color(0xFFe3e2d3);
+  static Color lllBackground = Color(0xFFF7FBFF);
   static Color dddText =
       seed3.changeColorSaturation(0.1).changeColorLightness(0.82);
 
