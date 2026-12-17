@@ -2300,10 +2300,10 @@ packages:
     dependency: "direct main"
     description:
       name: venue_seat_picker
-      sha256: ff9c65854d44d468846bccac895333e78904b05c89a2f58e0021a8159b41e7f0
+      sha256: "8520661488cb8f814bc778980ea0b702e67e807492a542496d66f2e50d162757"
       url: "https://pub.dev"
     source: hosted
-    version: "0.4.15"
+    version: "0.4.16"
   video_player:
     dependency: transitive
     description:
