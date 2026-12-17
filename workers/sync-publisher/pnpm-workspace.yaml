@@ -7,5 +7,5 @@ allowBuilds:
 # Miniflare pins an affected HTTP client; retain its API-compatible security patch.
 overrides:
   "miniflare>undici": "^7.30.1"
-  vite: "^8.3.5"
+  vite: "~8.3.7"
   source-map-js: "^1.2.2"
