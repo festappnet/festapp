@@ -88,7 +88,7 @@ Select the red envelope beside the **order status**. The delivery dialog opens. 
 3. Choose the offered save-and-send tickets (**Uložit a odeslat vstupenky**) or confirmation (**Uložit a odeslat potvrzení**) action. Without an address change, the button offers send tickets or send confirmation.
 4. If prompted, select the message under delivery details (**Podrobnosti doručení**).
 
-When resending a confirmation, Festapp uses the order's payment details. If checkout created a Fakturoid pro forma invoice and the order is still awaiting a bank transfer, Festapp uses the original invoice.
+When resending a confirmation, Festapp uses the order's payment details. If checkout created a Fakturoid pro forma invoice and the order is still awaiting a bank transfer, Festapp uses the original invoice. Festapp attaches the agreement when the feature is currently enabled for the event and the organizer has configured agreement generation.
 
 Unpaid orders offer a confirmation; paid orders offer tickets. Cancelled orders do not offer another send.
 

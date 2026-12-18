@@ -24,9 +24,17 @@ async function addExternalAttachment(
   service: any,
   ticketOrder: any,
   attachments: EmailAttachment[],
+  currentFeatures: unknown,
 ) {
   const url = service?.data?.url;
   if (!url) return;
+  const path = new URL(url).pathname.replace(/\/+$/, "");
+  if (
+    path.endsWith("/generate-order-agreement") &&
+    !(Array.isArray(currentFeatures) && currentFeatures.some((feature) =>
+      feature?.code === "contract" && feature.is_enabled === true
+    ))
+  ) return;
   const { data: requestSecret, error } = await supabaseAdmin.rpc(
     "generate_request_secret",
     { p_ttl_seconds: 300 },
@@ -195,6 +203,7 @@ export async function getTicketOrderConfirmationTemplate(task: any) {
     ),
     { ...ticketOrder, order },
     attachments,
+    currentDetails.data.occasion?.features,
   );
 
   const tone = resolveCommunicationTone(order.form?.data?.communication_tone);
