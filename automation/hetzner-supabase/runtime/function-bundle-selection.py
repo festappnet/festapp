@@ -17,6 +17,7 @@ AUTHORING_CONTEXT = 'send-custom-email/authoringContext.ts'
 META_PURCHASE_SENDER = 'process-meta-purchases/metaPurchase.ts'
 ORGANIZER_CONTACT_INTENT = 'organizer-contact/contact_intent.ts'
 FAKTUROID_PAYLOAD = 'send-ticket-order/fakturoidPayload.ts'
+ORDER_CONFIRMATION = 'send-email/getTicketOrderConfirmationTemplate.ts'
 APPLE_WALLET_MODULE = '_shared/appleWallet.ts'
 ORDER_SEATING_CONSUMERS = {'_shared/orderOverview.ts', '_shared/changeOverview.ts'}
 TICKET_RENDER_MODULE = '_shared/ticketRenderData.ts'
@@ -191,7 +192,8 @@ def exact_shared_plan(source, base, modules):
     for name in sorted(modules):
         path = source / name
         require((name in {AUTHORING_CONTEXT, EMAIL_PREVIEW_FIXTURE, META_PURCHASE_SENDER,
-                          ORGANIZER_CONTACT_INTENT, FAKTUROID_PAYLOAD, NEWSLETTER_ENTRYPOINT} or re.fullmatch(
+                          ORGANIZER_CONTACT_INTENT, FAKTUROID_PAYLOAD, NEWSLETTER_ENTRYPOINT,
+                          ORDER_CONFIRMATION} or re.fullmatch(
                     r'_shared/(?:[A-Za-z][A-Za-z0-9_.-]*\.(?:ts|js|mjs)|translations/translations\.[a-z]{2}\.ts)', name))
                 and name in base['files'] and path.is_file()
                 and path.resolve() == source.resolve() / name,
@@ -240,6 +242,8 @@ def stage_exact_shared(current, stage, manifest):
             require(after == before, 'Exact organizer contact replacement changes dependencies')
         elif name == FAKTUROID_PAYLOAD:
             require(after == before, 'Exact Fakturoid payload replacement changes dependencies')
+        elif name == ORDER_CONFIRMATION:
+            require(after == before, 'Exact order confirmation replacement changes dependencies')
         elif name in ORDER_SEATING_CONSUMERS and TICKET_RENDER_MODULE in modules:
             require(after - before <= {'./ticketRenderData.ts'},
                     'Exact order overview replacement changes dependencies')
