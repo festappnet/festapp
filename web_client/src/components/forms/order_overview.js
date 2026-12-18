@@ -204,15 +204,17 @@ export function renderOrderOverview(host, data, onContinue, offerInPage = false,
         }
         const payment = order.payment;
         if (!isCardPaymentMethod(payment?.method) && payment) {
-            if (payment.totalOutstanding > 0 || payment.returned > 0 || payment.overpaid > 0 || payment.pending > 0) {
+            const cancelled = order.state === 'storno' || payment.status === 'cancelled';
+            if ((!cancelled && payment.totalOutstanding > 0) || (cancelled && payment.received > 0)
+                || payment.returned > 0 || payment.overpaid > 0 || payment.pending > 0) {
                 const amounts = line(card, 'dl', ''); amounts.className = 'overview-amounts';
                 fact(amounts, overviewText('received'), money(payment.received, order.currency));
                 if (payment.net != null) fact(amounts, overviewText('net'), money(payment.net, order.currency));
                 if (payment.pending > 0) fact(amounts, overviewText('pendingRefund'), money(payment.pending, order.currency));
-                fact(amounts, overviewText('totalOutstanding'), money(payment.totalOutstanding, order.currency));
+                if (!cancelled) fact(amounts, overviewText('totalOutstanding'), money(payment.totalOutstanding, order.currency));
                 for (const key of ['returned', 'overpaid']) if (payment[key] > 0) fact(amounts, overviewText(key), money(payment[key], order.currency));
             }
-            if (payment.instructionsAvailable) {
+            if (!cancelled && payment.instructionsAvailable) {
                 const instructions = line(card, 'dl', ''); instructions.className = 'overview-payment-details';
                 let paymentTarget = instructions;
                 if (payment.method==='cash') {

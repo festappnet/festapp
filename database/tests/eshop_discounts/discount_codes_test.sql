@@ -472,3 +472,90 @@ BEGIN
  PERFORM assert_true(EXISTS(SELECT FROM eshop.orders WHERE id=oid AND state='storno' AND price=0
   AND (data#>>'{contribution,amount}')::numeric=8),'Cancellation retains the original contribution for reconciliation');
 END $$;
+
+-- Real checkout, bank pairing and organizer storno in disposable events.
+DO $$
+<<trial>>
+DECLARE
+ currency text; received numeric; installment numeric; tx bigint; buyer jsonb;
+ event_id bigint; form_id bigint; bank_id bigint; order_id bigint; payment_id bigint;
+ coupon jsonb; input jsonb; quote jsonb; result jsonb; payment jsonb; overview_token text;
+BEGIN
+ FOREACH currency IN ARRAY ARRAY['CZK','EUR'] LOOP
+  FOREACH received IN ARRAY ARRAY[0,500,900]::numeric[] LOOP
+   buyer:=pg_temp.fixture(NULL);
+   event_id:=(buyer->>'occasion')::bigint;
+   form_id:=(buyer->>'form')::bigint;
+   UPDATE public.occasions
+   SET features='[{"code":"discount_codes","is_enabled":true},{"code":"deposit","is_enabled":true,"deposit_deadline_days":7}]'
+   WHERE id=event_id;
+   UPDATE public.forms SET is_open=true WHERE id=form_id RETURNING bank_account INTO bank_id;
+   UPDATE eshop.bank_accounts SET supported_currencies=ARRAY[currency],
+    account_number=CASE currency WHEN 'EUR' THEN 'DE71110220330123456789' ELSE 'CZ6508000000192000145399' END
+   WHERE id=bank_id;
+   UPDATE eshop.products SET price=1000,currency_code=currency,data='{"deposit":{"amount":500}}'
+   WHERE id=(buyer->>'product')::bigint;
+
+   coupon:=public.save_discount_code(event_id,'{"code":"MORE10","kind":"percent","value":1000,"isActive":true,"usageLimit":1}');
+   input:=pg_temp.checkout(buyer)||'{"discount":{"code":"MORE10"}}';
+   quote:=public.quote_order_discount(input);
+   PERFORM assert_eq((quote#>>'{quote,net}')::numeric,900::numeric,'discounted total');
+   input:=jsonb_set(input,'{discount,fingerprint}',quote#>'{quote,fingerprint}');
+   result:=public.create_ticket_order_client_sync_v1(input,gen_random_uuid(),gen_random_uuid());
+   PERFORM assert_eq(result#>>'{data,code}','200','discounted deposit checkout: '||result::text);
+   order_id:=(result#>>'{data,order,id}')::bigint;
+   SELECT o.payment_info INTO STRICT payment_id FROM eshop.orders o WHERE o.id=order_id;
+
+   FOREACH installment IN ARRAY (
+    CASE received WHEN 0 THEN '{}'::numeric[] WHEN 500 THEN ARRAY[500]::numeric[] ELSE ARRAY[500,400]::numeric[] END
+   ) LOOP
+    INSERT INTO eshop.transactions(date,amount,currency,bank_account_id,transaction_type)
+    VALUES(now(),installment,currency,bank_id,'manual') RETURNING id INTO tx;
+    result:=public.apply_transaction_pairing(tx,payment_id,'test','system');
+    PERFORM assert_eq(result->>'status','paired','simulated installment paired');
+   END LOOP;
+
+   overview_token:=encode(extensions.gen_random_bytes(32),'hex');
+   PERFORM public.issue_order_overview_internal(order_id,jsonb_build_object(
+    'tokenHash',encode(extensions.digest(overview_token,'sha256'),'hex'),
+    'contentHash',repeat('f',64),'sealed',jsonb_build_object('ciphertext','sealed-test-double')),gen_random_uuid());
+   result:=public.get_customer_order_overview(jsonb_build_object('token',overview_token,'order_id',order_id,
+    'client_capabilities','["cash_reservations","no_payment_deadline"]'::jsonb));
+   payment:=result#>'{orders,0,payment}';
+   PERFORM assert_eq((payment->>'depositAmount')::numeric,500::numeric,'discount keeps the deposit fixed');
+   PERFORM assert_eq((payment->>'totalOutstanding')::numeric,900-received,'balance before storno');
+   PERFORM assert_eq((payment->>'dueNow')::numeric,
+    CASE received WHEN 0 THEN 500 WHEN 500 THEN 400 ELSE 0 END::numeric,'correct next installment');
+
+   PERFORM set_config('request.jwt.claim.role','authenticated',true);
+   SET LOCAL ROLE authenticated;
+   result:=public.storno_order_client_sync_v1(order_id,gen_random_uuid());
+   RESET ROLE;
+   PERFORM set_config('request.jwt.claim.role','service_role',true);
+   PERFORM assert_eq(result->>'code','200','organizer storno: '||result::text);
+   result:=public.get_customer_order_overview(jsonb_build_object('token',overview_token,'order_id',order_id,
+    'client_capabilities','["cash_reservations","no_payment_deadline"]'::jsonb));
+   payment:=result#>'{orders,0,payment}';
+   PERFORM assert_eq(payment->>'status','cancelled','customer sees cancelled payment');
+   PERFORM assert_eq((payment->>'totalOutstanding')::numeric,0::numeric,'no outstanding ticket balance after storno');
+   PERFORM assert_eq((payment->>'remaining')::numeric,0::numeric,'legacy balance agrees');
+   PERFORM assert_eq((payment->>'dueNow')::numeric,0::numeric,'nothing collectable');
+   PERFORM assert_false((payment->>'overdue')::boolean,'storno is not overdue');
+   PERFORM assert_false((payment->>'instructionsAvailable')::boolean,'no payment instructions');
+   PERFORM assert_eq(payment->'qrPayment','null'::jsonb,'no payment QR');
+   PERFORM assert_eq((payment->>'amount')::numeric,900::numeric,'discounted original amount remains visible');
+   PERFORM assert_eq((payment->>'received')::numeric,received,'receipts remain visible');
+   PERFORM assert_eq((payment->>'returned')::numeric,0::numeric,'storno does not silently refund');
+   PERFORM assert_eq((SELECT available FROM public.payment_financial_totals_internal(payment_id)),received,'funds remain available for refund');
+   PERFORM assert_true(EXISTS(SELECT 1 FROM eshop.tickets t JOIN eshop.order_product_ticket opt ON opt.ticket=t.id
+    WHERE opt."order"=order_id AND t.state='storno'),'ticket is cancelled');
+   PERFORM assert_eq((SELECT count(*) FROM public.email_messages m
+    WHERE m.order_id=trial.order_id AND m.message_kind='order_storno'),1::bigint,'one cancellation email');
+   PERFORM assert_true(NOT EXISTS(SELECT 1 FROM public.email_messages m WHERE m.order_id=trial.order_id
+    AND m.code='TICKET_ORDER_REMINDER' AND m.workflow_state NOT IN ('cancelled','expired')
+    AND public.email_intent_valid(m)),'no active payment reminder');
+   PERFORM assert_eq((SELECT count(*) FROM eshop.order_discounts d
+    WHERE d.order_id=trial.order_id AND d.code_id=(coupon->>'id')::bigint),1::bigint,'coupon use is retained');
+  END LOOP;
+ END LOOP;
+END $$;
