@@ -1121,7 +1121,8 @@
     },
     {
       "migration": "20261126110000_bank_account_management_priority.sql",
-      "active": true,
+      "active": false,
+      "sha256": "9b73574a048ee8bf408f942416adedfdfc7fbf33f19d13f0f4f9942881f4490f",
       "header": "-- Return stored bank account priorities in management order.",
       "sources": [
         "eshop_bank_accounts/get_bank_accounts_for_unit_management.sql"
@@ -3625,6 +3626,14 @@
           "public.customer_order_payment_internal(bigint)"
         ]
       }
+    },
+    {
+      "migration": "20261218110000_scope_bank_resale_payout_visibility.sql",
+      "active": true,
+      "header": "-- Show bank resale payouts only for enabled paid resale or financial follow-up.",
+      "sources": [
+        "eshop_bank_accounts/get_bank_accounts_for_unit_management.sql"
+      ]
     }
   ]
 }

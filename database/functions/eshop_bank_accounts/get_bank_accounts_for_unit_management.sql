@@ -14,7 +14,8 @@ RETURNS TABLE (
     last_fio_fetch_time timestamptz,
     bank_sync jsonb,
     bank_sync_warning jsonb,
-    priority int
+    priority int,
+    resale_payouts_available boolean
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -51,7 +52,30 @@ BEGIN
             WHERE connection.bank_account_id = ba.id
           ) END AS bank_sync,
         public.bank_sync_warning(ba.id) AS bank_sync_warning,
-        uba.priority
+        uba.priority,
+        CASE WHEN public.bank_account_write_rule(membership.is_admin,v_unit_manager,protected.bank_account IS NOT NULL)
+          THEN EXISTS (
+            SELECT 1 FROM public.occasions o
+            JOIN public.forms f ON f.occasion=o.id
+            JOIN eshop.customer_order_change_policies p ON p.form_id=f.id
+            WHERE o.unit=p_unit_id
+              AND p.policy#>'{transfer,payout_bank_account}'=to_jsonb(ba.id)
+              AND (p.policy#>'{transfer,bank}'='true'::jsonb OR (p.policy->'transfer') ? 'stripe_fee')
+              AND public.customer_order_operation_enabled_internal(f.id,'transfer')
+          ) OR EXISTS (
+            -- Switching off sales must leave existing payouts and reviews accessible.
+            SELECT 1 FROM eshop.ticket_transfers t
+            JOIN eshop.ticket_resale_finances f ON f.transfer_id=t.id
+            WHERE t.payout_bank_account_id=ba.id
+              AND ((f.payout_due_at IS NOT NULL AND f.payout_settled_at IS NULL)
+                OR t.state='needs_review'
+                OR f.stripe_payment_review
+                OR f.stripe_refund_observed_at IS NOT NULL
+                OR f.stripe_dispute_observed_at IS NOT NULL
+                OR EXISTS (SELECT 1 FROM eshop.ticket_resale_bank_facts b
+                  WHERE b.transfer_id=t.id AND b.result='review'))
+          )
+          ELSE false END
     FROM eshop.bank_accounts ba
     JOIN eshop.unit_bank_accounts uba ON ba.id = uba.bank_account
     -- Historical memberships need not be unique. Preserve any active admin
