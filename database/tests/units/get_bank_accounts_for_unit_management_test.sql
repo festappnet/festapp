@@ -11,6 +11,8 @@ DECLARE
     v_unit_id bigint;
     v_acc_fio bigint;
     v_acc_cash bigint;
+    v_resale_event bigint;
+    v_resale_form bigint;
     v_foreign_org bigint;
     v_foreign_unit bigint;
     v_context jsonb;
@@ -93,6 +95,16 @@ BEGIN
          RAISE EXCEPTION 'Incorrect type returned.';
     END IF;
     
+    INSERT INTO public.occasions(title,organization,unit,link,start_time,end_time,features)
+    VALUES('Koncert v městské síni',v_org_id,v_unit_id,gen_random_uuid()::text,
+      now()+interval '1 day',now()+interval '2 days','[]')
+    RETURNING id INTO v_resale_event;
+    INSERT INTO public.forms(occasion,title,link,is_open,bank_account)
+    VALUES(v_resale_event,'Vstupenky na koncert',gen_random_uuid()::text,true,v_acc_fio)
+    RETURNING id INTO v_resale_form;
+    INSERT INTO eshop.customer_order_change_policies(form_id,revision,policy,updated_by)
+    VALUES(v_resale_form,1,jsonb_build_object('transfer',jsonb_build_object(
+      'enabled',true,'bank',true,'payout_bank_account',v_acc_fio)),v_user_manager);
     -- Manager without bank admin rights sees only connection health.
     INSERT INTO eshop.bank_sync_connections(instance_id,consumer_app_id,remote_bank_account_id,
       bank_account_id,physical_account,provider,mode,state,pairing_code,manifest_sha256,legacy_blocked_at)
@@ -111,6 +123,19 @@ BEGIN
       RAISE EXCEPTION 'Bank admin must receive authorized connection details';
     END IF;
     
+    PERFORM assert_false(v_fio_rec.resale_payouts_available,'disabled event self-service hides payouts');
+    UPDATE public.occasions SET features='[{"code":"customer_self_service","is_enabled":true}]'
+      WHERE id=v_resale_event;
+    PERFORM assert_true((SELECT resale_payouts_available FROM public.get_bank_accounts_for_unit_management(v_unit_id)),
+      'active paid resale on this account shows payouts');
+    UPDATE eshop.bank_account_users SET is_admin=false WHERE bank_account=v_acc_fio AND "user"=v_user_manager;
+    PERFORM assert_false((SELECT resale_payouts_available FROM public.get_bank_accounts_for_unit_management(v_unit_id)),
+      'a unit manager without bank admin access cannot see payouts');
+    UPDATE eshop.bank_account_users SET is_admin=true WHERE bank_account=v_acc_fio AND "user"=v_user_manager;
+    UPDATE eshop.customer_order_change_policies SET policy='{"transfer":{"enabled":true}}' WHERE form_id=v_resale_form;
+    PERFORM assert_false((SELECT resale_payouts_available FROM public.get_bank_accounts_for_unit_management(v_unit_id)),
+      'free transfers alone do not show payouts');
+
     -- Closing sales keeps the recovery view available only to the bank administrator.
     UPDATE eshop.organization_payment_method_policies SET enabled=false
       WHERE organization_id=v_org_id AND method='bank';

@@ -40,6 +40,8 @@ BEGIN
  UPDATE eshop.ticket_resale_finances SET buyer_verified_at=clock_timestamp() WHERE transfer_id=transfer;
  UPDATE eshop.ticket_transfers SET state='completed',completed_at=clock_timestamp() WHERE id=transfer;
  PERFORM public.activate_ticket_resale_payout_internal(transfer);
+ PERFORM assert_true((SELECT resale_payouts_available FROM public.get_bank_accounts_for_unit_management((x->>'unit')::bigint)
+  WHERE id=bank),'pending payouts remain available without an enabled resale policy');
  INSERT INTO public.notification_center_organizations(organization)
  VALUES((x->>'organization')::bigint) ON CONFLICT DO NOTHING;
  PERFORM public.publish_ticket_resale_payout_internal(transfer);

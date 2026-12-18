@@ -9,6 +9,7 @@ class BankAccountModel {
   final String? creditorName;
   final String type;
   final bool isAdmin;
+  final bool resalePayoutsAvailable;
   final int priority;
 
   final String? tokenMasked;
@@ -30,6 +31,7 @@ class BankAccountModel {
     this.priority = 0,
     this.type = 'FIO',
     this.isAdmin = false,
+    this.resalePayoutsAvailable = false,
     this.tokenMasked,
     this.tokenExpiryDate,
     List<String> supportedCurrencies = const [],
@@ -64,6 +66,7 @@ class BankAccountModel {
       priority: json['priority'] ?? 0,
       type: json['type'] ?? 'FIO',
       isAdmin: json['is_admin'] ?? false,
+      resalePayoutsAvailable: json['resale_payouts_available'] == true,
       tokenMasked: json['token_masked'],
       tokenExpiryDate: json['token_expiry_date'] != null
           ? DateTime.parse(json['token_expiry_date'])
@@ -100,6 +103,7 @@ class BankAccountModel {
       'priority': priority,
       'type': type,
       'is_admin': isAdmin,
+      'resale_payouts_available': resalePayoutsAvailable,
       'token_masked': tokenMasked,
       'token_expiry_date': tokenExpiryDate?.toIso8601String(),
       'supported_currencies': supportedCurrencies,
@@ -137,6 +141,7 @@ class BankAccountModel {
       creditorName: creditorName ?? this.creditorName,
       type: type ?? this.type,
       isAdmin: isAdmin ?? this.isAdmin,
+      resalePayoutsAvailable: resalePayoutsAvailable,
       priority: priority ?? this.priority,
       tokenMasked: tokenMasked ?? this.tokenMasked,
       tokenExpiryDate: tokenExpiryDate ?? this.tokenExpiryDate,
