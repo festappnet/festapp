@@ -3607,6 +3607,24 @@
           "preview_cancellation_internal"
         ]
       }
+    },
+    {
+      "migration": "20261218100000_customer_cancelled_order_balance.sql",
+      "active": true,
+      "header": "-- Clear the customer payment balance after full order cancellation.",
+      "sources": [
+        "eshop_waitlist/order_overview.sql"
+      ],
+      "selectors": {
+        "eshop_waitlist/order_overview.sql": [
+          "customer_order_payment_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "eshop_waitlist/order_overview.sql": [
+          "public.customer_order_payment_internal(bigint)"
+        ]
+      }
     }
   ]
 }

@@ -21,14 +21,15 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extens
  ELSE 'partially_paid' END status
  FROM eshop.orders o LEFT JOIN eshop.payment_info p ON p.id=o.payment_info
  LEFT JOIN eshop.bank_accounts b ON b.id=p.bank_account WHERE o.id=p_order),
- due AS (SELECT *,greatest(amount-net,0) outstanding,
+ due AS (SELECT *,CASE WHEN state='storno' THEN 0 ELSE greatest(amount-net,0) END outstanding,
  CASE WHEN deposit_amount>net THEN greatest(deposit_amount-net,0) ELSE greatest(amount-net,0) END due_now,
  public.payment_due_at_internal(net,deposit_amount,deposit_deadline,deadline) due_at FROM facts)
  SELECT CASE WHEN public.payment_method_is_online_internal(payment_method) THEN public.provider_order_payment_projection_internal(p_order)||jsonb_build_object('allowedActions',CASE WHEN collection_action->'allowed'='true'::jsonb THEN public.provider_order_payment_projection_internal(p_order)->'allowedActions' ELSE '["refresh"]'::jsonb END,'net',net,'pending',pending,'totalOutstanding',outstanding,'overpaid',greatest(net-amount,0)) ELSE jsonb_build_object('method',payment_method,'deadlinePolicy',payment_policy->>'mode','instructions',jsonb_build_object('cashInstructions',payment_policy->>'cashInstructions'),'currency',trim(currency_code),'paid',received,'remaining',outstanding,'status',status,'amount',amount,'received',received,'returned',returned,'net',net,'pending',pending,
  'totalOutstanding',outstanding,'overpaid',greatest(net-amount,0),'depositAmount',deposit_amount,
  'depositDeadline',deposit_deadline,'finalDeadline',deadline,
  'dueNow',CASE WHEN status IN ('unpaid','partially_paid','deposit_paid') THEN due_now ELSE 0 END,
- 'dueAt',due_at,'overdue',coalesce(due_at<statement_timestamp() AND due_now>0,false),
+ 'dueAt',CASE WHEN state<>'storno' THEN due_at END,
+ 'overdue',coalesce(state<>'storno' AND due_at<statement_timestamp() AND due_now>0,false),
  'instructionsAvailable',collection_action->'allowed'='true'::jsonb AND status IN ('unpaid','partially_paid','deposit_paid') AND (payment_method='cash' OR account_number IS NOT NULL)
   AND (payment_method='cash' OR CASE WHEN currency_code='EUR' THEN creditor_reference IS NOT NULL ELSE variable_symbol IS NOT NULL END),
  'reference',CASE WHEN collection_action->'allowed'='true'::jsonb AND status IN ('unpaid','partially_paid','deposit_paid') THEN
