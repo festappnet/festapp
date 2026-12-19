@@ -1088,20 +1088,29 @@ body.festapp-consent-space :is(input,button,select,textarea,a[href],[tabindex]) 
 
 .product-customization-field {
     min-inline-size: 0;
+    margin: 0;
+}
+
+.product-customization-field .form-field-label {
+    margin-block-end: .375rem;
+}
+
+.product-customization-field .checkbox-options {
+    padding: 0;
 }
 
 .product-quantity-stepper {
     display: grid;
-    grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
+    grid-template-columns: 2.75rem minmax(2rem, max-content) 2.75rem;
     align-items: stretch;
-    gap: .375rem;
-    max-inline-size: 13rem;
+    gap: .25rem;
+    inline-size: max-content;
 }
 
 .product-quantity-stepper button {
     min-block-size: 2.75rem;
     padding: 0;
-    border: 1px solid currentColor;
+    border: 0;
     border-radius: .375rem;
     color: inherit;
     background: transparent;
@@ -1110,12 +1119,22 @@ body.festapp-consent-space :is(input,button,select,textarea,a[href],[tabindex]) 
     cursor: pointer;
 }
 
+.product-quantity-stepper button:enabled:hover {
+    background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
 .product-quantity-stepper button:disabled {
     opacity: .45;
     cursor: default;
 }
 
-.product-quantity-stepper button:focus-visible {
+.product-quantity-value {
+    display: grid;
+    place-items: center;
+    font-variant-numeric: tabular-nums;
+}
+
+.product-quantity-stepper :is(button, output):focus-visible {
     outline: 2px solid var(--primary-color, #1565c0);
     outline-offset: 2px;
 }

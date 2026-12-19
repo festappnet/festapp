@@ -97,6 +97,38 @@ export function addProductCustomization(host, {product, fieldId, ticketId, index
         addError(row);
     };
 
+    let quantityButtons;
+    if (maximum > 1) {
+        const quantity = document.createElement('output');
+        quantity.tabIndex = -1;
+        const hint = fields.length ? productBuyerText('quantityAnswersHint') : undefined;
+        addControl('quantity', productBuyerText('quantity'), quantity, false, hint);
+        quantity.className = 'product-quantity-value';
+        const stepper = document.createElement('div');
+        stepper.className = 'product-quantity-stepper';
+        quantity.before(stepper);
+        const stepButton = (symbol, label, step) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = symbol;
+            button.setAttribute('aria-label', productBuyerText(label));
+            button.addEventListener('click', event => {
+                const next = Number(quantity.value) + step;
+                if (group.disabled || next < 1 || next > maximum) return;
+                if (event.isTrusted) onInteraction?.();
+                quantity.value = String(next);
+                quantity.dispatchEvent(new Event('input', {bubbles: true}));
+                if (button.disabled) quantity.focus();
+            });
+            return button;
+        };
+        quantityButtons = {
+            minus: stepButton('−', 'removeUnit', -1),
+            plus: stepButton('+', 'addUnit', 1)
+        };
+        stepper.append(quantityButtons.minus, quantity, quantityButtons.plus);
+    }
+
     for (const field of fields) {
         const name = `answer-${field.id}`;
         if (field.type === 'select_many') {
@@ -143,36 +175,6 @@ export function addProductCustomization(host, {product, fieldId, ticketId, index
         }
         addControl(name, field.label, control, field.required);
     }
-    let quantityButtons;
-    if (maximum > 1) {
-        const quantity = document.createElement('select');
-        for (let value = 1; value <= maximum; value++) quantity.add(new Option(String(value), String(value)));
-        const hint = fields.length ? productBuyerText('quantityAnswersHint') : undefined;
-        addControl('quantity', productBuyerText('quantity'), quantity, false, hint);
-        const stepper = document.createElement('div');
-        stepper.className = 'product-quantity-stepper';
-        quantity.before(stepper);
-        const stepButton = (symbol, label, step) => {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.textContent = symbol;
-            button.setAttribute('aria-label', productBuyerText(label));
-            button.addEventListener('click', event => {
-                const next = quantity.selectedIndex + step;
-                if (quantity.matches(':disabled') || next < 0 || next >= quantity.options.length) return;
-                if (event.isTrusted) onInteraction?.();
-                quantity.selectedIndex = next;
-                quantity.dispatchEvent(new Event('input', {bubbles: true}));
-                if (button.disabled) quantity.focus();
-            });
-            return button;
-        };
-        quantityButtons = {
-            minus: stepButton('−', 'removeUnit', -1),
-            plus: stepButton('+', 'addUnit', 1)
-        };
-        stepper.append(quantityButtons.minus, quantity, quantityButtons.plus);
-    }
 
     groups.set(group, {key, input, product, quantityButtons});
     host.append(group);
@@ -198,8 +200,8 @@ export function syncProductCustomization(host, ticket, index) {
                 : typeof answer === 'string' ? answer : '';
             if (control.value !== value) control.value = value;
             if (name === 'quantity') {
-                quantityButtons.minus.disabled = control.selectedIndex <= 0;
-                quantityButtons.plus.disabled = control.selectedIndex >= control.options.length - 1;
+                quantityButtons.minus.disabled = Number(value) <= 1;
+                quantityButtons.plus.disabled = Number(value) >= product.max_per_participant;
             }
         }
     }
