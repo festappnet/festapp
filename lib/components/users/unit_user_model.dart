@@ -67,6 +67,7 @@ class UnitUserModel extends ITrinaRowModel {
       UserColumns.EMAIL: TrinaCell(value: emailReadonly ?? ""),
       UserColumns.UNIT_MANAGER: TrinaCell(value: isManager.toString()),
       UserColumns.UNIT_EDITOR: TrinaCell(value: isEditor.toString()),
+      UserColumns.unitPasskey: TrinaCell(value: ""),
       UserColumns.UNIT_EDITOR_VIEW: TrinaCell(value: isEditorView.toString()),
     };
 

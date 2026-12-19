@@ -43,6 +43,7 @@ class UserColumns {
   static const String CLEANING_BLOCKED = "cleaningBlocked";
   static const String UNIT_MANAGER = "unitManager";
   static const String UNIT_EDITOR = "unitEditor";
+  static const String unitPasskey = "unitPasskey";
   static const String UNIT_EDITOR_VIEW = "unitEditorView";
   static const String APPROVER = "approver";
   static const String APPROVED = "approved";

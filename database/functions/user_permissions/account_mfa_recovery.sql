@@ -105,7 +105,13 @@ BEGIN
   SELECT * INTO v_hold FROM public.account_mfa_recovery_holds
   WHERE case_id = p_case AND notice_id IS NOT NULL FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
-  v_required := CASE WHEN v_hold.dual_approval OR public.account_recovery_needs_two_approvals_v1(v_hold.user_id)
+  v_required := CASE WHEN EXISTS (
+    SELECT FROM public.passkey_recovery_requests r
+    JOIN public.account_mfa_recovery_approvals a ON a.case_id=r.case_id
+      AND a.reviewer=r.reviewer AND a.evidence_id=r.id
+    WHERE r.case_id=p_case AND r.target=v_hold.user_id AND r.approved_at IS NOT NULL
+      AND r.superseded_at IS NULL AND r.completed_at IS NULL
+  ) THEN 1 WHEN v_hold.dual_approval OR public.account_recovery_needs_two_approvals_v1(v_hold.user_id)
     THEN 2 ELSE 1 END;
   IF (SELECT count(*) FROM public.account_mfa_recovery_approvals WHERE case_id = p_case) < v_required THEN
     RETURN false;
@@ -221,12 +227,42 @@ DECLARE
   v_hold public.account_mfa_recovery_holds%rowtype;
   v_session auth.sessions%rowtype;
 BEGIN
-  IF public.get_account_assurance_v1(p_organization) IS DISTINCT FROM 'account_recovery'
-    OR v_jwt->>'aal' IS DISTINCT FROM 'aal1' THEN
+  IF public.get_account_assurance_v1(p_organization) IS DISTINCT FROM 'account_recovery' THEN
     RETURN NULL;
   END IF;
   SELECT * INTO v_hold FROM public.account_mfa_recovery_holds WHERE user_id = auth.uid();
   SELECT * INTO v_session FROM auth.sessions WHERE id = (v_jwt->>'session_id')::uuid;
+  IF v_jwt->>'aal' IS DISTINCT FROM v_session.aal::text THEN RETURN NULL; END IF;
+  IF EXISTS (SELECT FROM public.passkey_recovery_requests r
+      WHERE r.case_id=v_hold.case_id AND r.registration_session=v_session.id
+        AND r.target=v_session.user_id AND r.organization=v_hold.organization
+        AND r.recipient=public.get_user_delivery_email(r.target)
+        AND r.approved_at>statement_timestamp()-interval '24 hours'
+        AND r.superseded_at IS NULL AND r.completed_at IS NULL
+        AND public.unit_passkeys_enabled_internal(r.organization)
+        AND v_hold.replacement_expires_at>statement_timestamp()
+        AND (v_hold.replacement_session_id IS NULL OR v_hold.replacement_session_id=v_session.id)) THEN
+    -- The approved link is scoped to one held session. For accounts with
+    -- MFA, the same session must also prove a currently verified factor.
+    IF EXISTS (SELECT FROM auth.mfa_factors WHERE user_id=auth.uid() AND status='verified'
+        AND factor_type IN ('totp','webauthn','phone')) THEN
+      IF v_session.aal::text='aal1' THEN
+        RETURN jsonb_build_object('decision','mfa_required','passkeyRecovery',true);
+      END IF;
+      IF v_session.aal::text IS DISTINCT FROM 'aal2' OR NOT EXISTS (
+        SELECT FROM auth.mfa_factors f JOIN auth.mfa_amr_claims m ON m.session_id=v_session.id
+        WHERE f.user_id=auth.uid() AND f.id=v_session.factor_id AND f.status='verified'
+          AND f.factor_type IN ('totp','webauthn')
+          AND m.authentication_method=CASE WHEN f.factor_type='totp' THEN 'totp' ELSE 'mfa/webauthn' END
+          AND v_jwt->'amr' @> jsonb_build_array(jsonb_build_object('method',m.authentication_method))
+          AND m.updated_at BETWEEN v_hold.sessions_revoked_at AND statement_timestamp()
+      ) THEN RETURN NULL; END IF;
+    ELSIF v_session.aal::text IS DISTINCT FROM 'aal1' THEN RETURN NULL;
+    END IF;
+    RETURN jsonb_build_object('decision','allowed','userId',auth.uid(),'sessionId',v_session.id,
+      'organization',v_hold.organization,'passkeyRecovery',true);
+  END IF;
+  IF EXISTS (SELECT FROM public.passkey_recovery_requests WHERE case_id=v_hold.case_id) THEN RETURN NULL; END IF;
   IF v_hold.case_id IS NULL OR v_hold.sessions_revoked_at IS NULL
     OR v_hold.replacement_expires_at IS NULL OR v_hold.replacement_expires_at <= statement_timestamp()
     OR v_session.aal::text IS DISTINCT FROM 'aal1' OR v_session.created_at < v_hold.sessions_revoked_at

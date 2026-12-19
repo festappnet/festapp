@@ -4,7 +4,7 @@ import 'package:fstapp/services/help_destination.dart';
 import 'package:fstapp/services/organizer_destination.dart';
 import 'package:fstapp/services/launch_url_service.dart';
 import 'package:flutter/foundation.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthException, Supabase;
 import 'package:fstapp/components/users/widgets/google_login_panel.dart';
 import 'package:fstapp/components/users/widgets/passkey_login_actions.dart';
 import 'package:fstapp/components/users/widgets/account_verification_dialog.dart';
@@ -53,6 +53,7 @@ class _LoginPageState extends State<LoginPage> {
   bool _resolvingInitialSession = false;
   bool _initialNavigationFailed = false;
   bool _passkeyAvailable = false;
+  String? _recoveryOrigin;
   String? _passkeyError;
   LoginQrTransitionState? _qrTransition;
 
@@ -65,6 +66,7 @@ class _LoginPageState extends State<LoginPage> {
     super.initState();
     GoogleAuthService.state.addListener(_googleStateChanged);
     _loadPasskeyAvailability();
+    _loadRecovery();
     _resolvingInitialSession =
         (AppConfig.isWebclientSupported || !AppConfig.isAppSupported) &&
             !GoogleAuthService.hasCallback &&
@@ -76,6 +78,20 @@ class _LoginPageState extends State<LoginPage> {
 
   void _googleStateChanged() {
     if (mounted) setState(() {});
+  }
+
+  Future<void> _loadRecovery() async {
+    final organization = AppConfig.organization;
+    try {
+      final origin = await Supabase.instance.client.rpc('passkey_recovery_origin_v1',
+          params: {'p_organization': organization});
+      if (mounted && organization == AppConfig.organization &&
+          origin is String && origin == Uri.parse(AppConfig.webLink).origin) {
+        setState(() => _recoveryOrigin = origin);
+      }
+    } catch (_) {
+      // A missing or unavailable policy leaves the entry hidden.
+    }
   }
 
   Future<void> _loadPasskeyAvailability() async {
@@ -266,6 +282,12 @@ class _LoginPageState extends State<LoginPage> {
                                           .result['returnPath'] as String?,
                                   useReplacement: true)),
                       if (!GoogleAuthService.isContinuation) ...[
+                        if (_recoveryOrigin != null)
+                          TextButton(
+                            onPressed: _isLoading ? null : () => LaunchUrlService.openExternalUrl(
+                              '$_recoveryOrigin/login#recover-key', inCurrentWindow: kIsWeb),
+                            child: Text(UserStrings.accountSecurity('recoverKey')),
+                          ),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           child: InternalFormFields.email(_emailController),

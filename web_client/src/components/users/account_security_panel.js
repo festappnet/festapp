@@ -21,6 +21,7 @@ export class AccountSecurityPanel {
         this.root.hidden = true;
         this.factors = [];
         this.passkeys = null;
+        this.accountProof = {};
         this.passkeyRequired = null;
         this.methods = {};
     }
@@ -43,17 +44,21 @@ export class AccountSecurityPanel {
 
     async load(expected) {
         const session = await this.session(expected);
-        const [result, methods, passkeys, policy] = await Promise.all([
+        const [result, methods, passkeys, policy, accountProof] = await Promise.all([
             this.client.auth.getUser(session.access_token),
             PasskeyService.methods(session.access_token),
             PasskeyService.storedPasskeys({ token: session.access_token }),
             this.client.rpc('get_account_passkey_required_v1'),
+            this.client.rpc('get_my_account_security_v1', { p_organization: this.organization }),
         ]);
         await this.session(session);
         if (result.error || result.data?.user?.id !== this.userId) throw new Error('invalid_session');
         this.factors = (result.data.user.factors ?? []).filter(factor => factor.status === 'verified');
+        this.accountProof = accountProof.error ? {} : accountProof.data ?? {};
         this.methods = methods;
-        this.passkeys = passkeys;
+        const activeIds = this.accountProof.activePasskeyIds;
+        this.passkeys = Array.isArray(activeIds) && passkeys
+            ? passkeys.filter(passkey => activeIds.includes(passkey.id)) : null;
         this.passkeyRequired = !policy.error && typeof policy.data === 'boolean' ? policy.data : null;
         this.render();
     }
@@ -66,13 +71,15 @@ export class AccountSecurityPanel {
         await this.session(session);
         if (error) throw error;
         if (data === 'allowed') return session;
-        if (data !== 'proof_required' && data !== 'mfa_required') throw new Error('invalid_session');
+        if (!['proof_required', 'mfa_required', 'passkey_required'].includes(data)) throw new Error('invalid_session');
         this.proof = session;
         return null;
     }
 
     async verifyProof(kind, input, signal) {
         const session = await this.session(this.proof);
+        const replacing = this.replacementProof === session.access_token;
+        if (replacing && typeof kind === 'string') throw new Error('invalid_session');
         if (kind === 'password' || kind === 'passkey') {
             const result = kind === 'passkey' ? await this.passkeyProof(session, signal)
                 : await this.client.auth.signInWithPassword({ email: session.user.email, password: input });
@@ -86,9 +93,13 @@ export class AccountSecurityPanel {
             await AuthService.verifyWebAuthn({ session, webauthn: [kind] }, kind.id, signal);
         } else if (otp.test(input)) {
             await AuthService.verifyLogin({ session, factors: [kind] }, kind.id, input);
+        } else {
+            throw new Error('invalid_mfa_code');
         }
         this.proof = null;
         this.proofEnrollmentMethod = null;
+        this.replacementProof = null;
+        if (replacing) return this.enroll('passkey', signal, { replacePasskey: true });
         this.notice = text('verified');
         await this.load();
     }
@@ -115,14 +126,28 @@ export class AccountSecurityPanel {
         await this.load(session);
     }
 
-    async enroll(method, signal) {
+    async replacePasskey(signal) {
+        const current = await this.session();
+        const { data, error } = await this.passkeyProof(current, signal);
+        if (error || data?.session?.user?.id !== this.userId) throw new Error('invalid_session');
+        const session = await this.session(data.session);
+        await this.load(session);
+        if (this.factors.length) {
+            this.proof = session;
+            this.replacementProof = session.access_token;
+            return;
+        }
+        await this.enroll('passkey', signal, { replacePasskey: true });
+    }
+
+    async enroll(method, signal, { replacePasskey = false } = {}) {
         const session = await this.requireFresh();
         if (!session) {
             this.proofEnrollmentMethod = method;
             return;
         }
         const settings = { token: session.access_token, signal };
-        const receipt = await PasskeyService.registrationReceipt(method, settings);
+        const receipt = await PasskeyService.registrationReceipt(method, settings, undefined, { replacePasskey });
         await this.session(session);
         if (method === 'totp') {
             const factor = await PasskeyService.request('festapp/mfa/totp/enroll', { receipt }, settings);
@@ -343,15 +368,18 @@ export class AccountSecurityPanel {
             if (this.proofEnrollmentMethod) {
                 add('h3', text(enrollmentLabels[this.proofEnrollmentMethod]));
             }
-            add('p', text('freshProof'));
+            const replacing = this.replacementProof === this.proof.access_token;
+            if (replacing) add('h3', text('replacePasskey'));
+            add('p', text(replacing ? 'replacePasskeyMfa' : 'freshProof'));
             const passkey = this.methods.passkey;
-            if (!this.passwordProof && this.passkeys?.length && passkey?.offer && passkey.signIn && PasskeyService.credentialSupport()) {
-                button(CommonStrings.passkeySignIn, () => this.run(signal => this.verifyProof('passkey', null, signal)));
+            if (!replacing && !this.passwordProof && this.passkeys?.length && passkey?.offer && passkey.signIn && PasskeyService.credentialSupport()) {
+                button(text('verifyWithPasskey'), () => this.run(signal => this.verifyProof('passkey', null, signal)));
             }
-            if (this.passwordProof || this.factors.length === 0) {
+            if (!replacing && !this.accountProof.passkeyRequired && this.accountProof.hasPassword &&
+                (this.passwordProof || this.factors.length === 0)) {
                 add('p', text('passwordProofHint', { appName: AppConfig.appName }));
                 form(CommonStrings.password, 'password', (value, signal) => this.verifyProof('password', value, signal));
-            } else {
+            } else if (replacing || (!this.accountProof.passkeyRequired && this.accountProof.canVerifyFactors && !this.passwordProof)) {
                 for (const factor of this.factors) {
                     const item = add('div', '');
                     add('p', CommonStrings.mfaFactorName(factor.friendly_name, text(typeOf(factor))), item);
@@ -365,6 +393,7 @@ export class AccountSecurityPanel {
             button(CommonStrings.cancel, () => {
                 this.proof = null;
                 this.proofEnrollmentMethod = null;
+                this.replacementProof = null;
                 this.passwordProof = false;
                 this.render();
             });
@@ -429,7 +458,15 @@ export class AccountSecurityPanel {
         }
         for (const [method, label] of Object.entries(enrollmentLabels)) {
             if (eligible(method) && (method === 'totp' || PasskeyService.supportsRegistration())) {
-                button(text(label), () => this.run(signal => this.enroll(method, signal)));
+                if (method === 'passkey' && this.passkeys === null) continue;
+                if (method === 'passkey' && this.passkeys.length) {
+                    if (this.methods.passkey.signIn && PasskeyService.credentialSupport()) {
+                        add('p', text('replacePasskeyHint'));
+                        button(text('replacePasskey'), () => this.run(signal => this.replacePasskey(signal)));
+                    }
+                } else {
+                    button(text(label), () => this.run(signal => this.enroll(method, signal)));
+                }
             }
         }
     }

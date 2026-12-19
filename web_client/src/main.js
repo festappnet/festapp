@@ -7,7 +7,9 @@ import { handleOrganizerIntent } from './startup/organizer_intent.js';
 import { GoogleAuthService, takePasskeySignInHandoff } from './services/google_auth_service.js';
 import { LoginModal } from './components/users/login_modal.js';
 import { AuthService } from './services/auth_service.js';
+import { takeRecoveryIntent } from './components/users/passkey_recovery.js';
 applyEmbedContext();
+const recoveryIntent = isEmbed() ? null : takeRecoveryIntent();
 const googleCallback = isEmbed() || window.__festappPrivateTicketTransfer ? null : GoogleAuthService.takeCallback();
 import './theme_config.css';
 import { AppConfig } from './app_config.js';
@@ -83,7 +85,12 @@ class Main {
             ImageLoader.init(); // Initialize Image Loader
 
             let resumedVerification = false;
-            if (googleCallback) {
+            if (recoveryIntent) {
+                const modal = new LoginModal();
+                modal.recoveryIntent = recoveryIntent;
+                document.body.appendChild(modal);
+                resumedVerification = true;
+            } else if (googleCallback) {
                 const modal = new LoginModal();
                 document.body.appendChild(modal);
                 modal._setView('google_completing');

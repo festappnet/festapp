@@ -89,6 +89,7 @@
   "passkeyAccountRequired": "Pro váš účet je teď vyžadován přístupový klíč.",
   "passkeyEnrollmentTitle": "Vytvořte si přístupový klíč.",
   "passkeyEnrollmentHint": "Otevřete přihlašovací stránku ve webovém prohlížeči, přihlaste se heslem a vytvořte si přístupový klíč.",
+  "recoverKey": "Obnovit přístup",
   "passkeyEnrollmentOpenApp": "Otevřít přihlašovací stránku",
   "invalidCredentials": "Zkontrolujte zadaný e-mail a heslo.",
   "factorUnavailable": "Požadovaná metoda ověření není v této relaci dostupná.",

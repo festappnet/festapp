@@ -40,7 +40,8 @@ BEGIN
   END IF;
 
   IF p_required THEN
-    IF NOT EXISTS (SELECT FROM auth.webauthn_credentials WHERE user_id = v_user)
+    IF NOT EXISTS (SELECT FROM auth.webauthn_credentials c WHERE c.user_id = v_user
+        AND public.passkey_credential_is_active_internal(v_user, c.id))
       OR NOT EXISTS (
         SELECT FROM public.external_login_clients c
         JOIN public.account_mfa_channel_methods m ON m.client_id = c.client_id AND m.method = 'passkey'

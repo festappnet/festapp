@@ -268,7 +268,7 @@ class _AccountRecoveryDialogState extends State<_AccountRecoveryDialog> {
     _busy = true;
     try {
       AuthService.requireCurrentVerification(widget.verification);
-      final settings = await _service!.load();
+      final settings = await _service!.load(recovery: true);
       AuthService.requireCurrentVerification(widget.verification);
       if (mounted) {
         _replacementMethods = settings.registrationMethods

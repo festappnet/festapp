@@ -44,6 +44,32 @@ $$;
 REVOKE ALL ON FUNCTION public.get_passkey_enrollment_origin_internal(bigint,uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 
+CREATE OR REPLACE FUNCTION public.passkey_assignment_error_internal(
+  p_organization bigint, v_user uuid, v_email text, p_assign boolean
+)
+RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, extensions AS $$
+BEGIN
+    IF p_assign AND NOT EXISTS (
+      SELECT FROM auth.users u WHERE u.id = v_user AND u.deleted_at IS NULL AND NOT u.is_anonymous
+        AND (u.banned_until IS NULL OR u.banned_until <= clock_timestamp())
+        AND u.email = p_organization::text || '+' || lower(btrim(v_email))
+    ) THEN
+      RETURN 'invalid_auth_identity';
+    ELSIF p_assign AND EXISTS (SELECT FROM public.account_mfa_factor_removals r WHERE r.user_id = v_user) THEN
+      RETURN 'factor_change_pending';
+    ELSIF p_assign AND public.get_passkey_enrollment_origin_internal(p_organization, v_user) IS NULL THEN
+      RETURN 'passkey_enrollment_channel_unavailable';
+    ELSIF EXISTS (
+      SELECT FROM public.account_mfa_registration_handoffs h
+      WHERE h.user_id = v_user AND h.method = 'passkey' AND h.verifying AND h.expires_at > clock_timestamp()
+    ) THEN
+      RETURN 'passkey_registration_pending';
+    END IF;
+    RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION public.passkey_assignment_error_internal(bigint,uuid,text,boolean)
+  FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.manage_account_passkey_assignment_v1(
   p_organization bigint, p_users uuid[], p_assign boolean, p_reason text, p_preview boolean DEFAULT true
 )
@@ -54,6 +80,7 @@ DECLARE
   v_assigned_at timestamptz;
   v_changed_at timestamptz;
   v_email text;
+  v_error text;
 BEGIN
   IF public.get_account_assurance_v1(p_organization, true) IS DISTINCT FROM 'allowed'
     OR NOT public.can_manage_organization_settings(p_organization) THEN
@@ -79,25 +106,13 @@ BEGIN
     SELECT a.assigned_at INTO v_assigned_at FROM public.account_passkey_assignments a
     WHERE a.user_id = v_user AND a.organization = p_organization;
     assigned_at := v_assigned_at;
+    v_error := public.passkey_assignment_error_internal(p_organization,v_user,v_email,p_assign);
     IF p_assign AND v_assigned_at IS NOT NULL THEN
       outcome := 'already_assigned';
     ELSIF NOT p_assign AND v_assigned_at IS NULL THEN
       outcome := 'not_assigned';
-    ELSIF p_assign AND NOT EXISTS (
-      SELECT FROM auth.users u WHERE u.id = v_user AND u.deleted_at IS NULL AND NOT u.is_anonymous
-        AND (u.banned_until IS NULL OR u.banned_until <= clock_timestamp())
-        AND u.email = p_organization::text || '+' || lower(btrim(v_email))
-    ) THEN
-      outcome := 'invalid_auth_identity';
-    ELSIF p_assign AND EXISTS (SELECT FROM public.account_mfa_factor_removals r WHERE r.user_id = v_user) THEN
-      outcome := 'factor_change_pending';
-    ELSIF p_assign AND public.get_passkey_enrollment_origin_internal(p_organization, v_user) IS NULL THEN
-      outcome := 'passkey_enrollment_channel_unavailable';
-    ELSIF EXISTS (
-      SELECT FROM public.account_mfa_registration_handoffs h
-      WHERE h.user_id = v_user AND h.method = 'passkey' AND h.verifying AND h.expires_at > clock_timestamp()
-    ) THEN
-      outcome := 'passkey_registration_pending';
+    ELSIF v_error IS NOT NULL THEN
+      outcome := v_error;
     ELSIF p_preview THEN
       outcome := CASE WHEN p_assign THEN 'would_assign' ELSE 'would_remove' END;
     ELSE

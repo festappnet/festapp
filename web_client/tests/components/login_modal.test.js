@@ -103,6 +103,85 @@ describe('LoginModal Conditional Registration', () => {
         }
     });
 
+    it('keeps recovery off by default and requires explicit email confirmation', async t => {
+        const { SupabaseService } = await import('../../src/services/supabase_service.js');
+        const { takeRecoveryIntent } = await import('../../src/components/users/passkey_recovery.js');
+        const calls = [];
+        t.mock.method(SupabaseService, 'getGuestClient', () => ({
+            rpc: async (name, args) => {
+                calls.push([name, args]);
+                return { data: name === 'passkey_recovery_origin_v1' ? window.location.origin : true };
+            },
+        }));
+        const token = 'a'.repeat(43);
+        window.history.replaceState(null, '', '/login#confirm-key=' + token);
+        t.after(() => window.history.replaceState(null, '', '/'));
+        const modal = new LoginModal();
+        assert.doesNotMatch(modal._getContent(), /id="recover-key"/);
+        modal.recoveryIntent = takeRecoveryIntent();
+        assert.equal(window.location.hash, '');
+        assert.equal(takeRecoveryIntent(), null);
+        document.body.append(modal);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        assert.deepEqual(calls.map(([name]) => name), ['passkey_recovery_origin_v1']);
+        const form = modal.authContainer.querySelector('#recover-key-form');
+        assert.ok(form);
+        assert.equal(form.innerHTML.includes(token), false);
+        form.requestSubmit();
+        form.requestSubmit();
+        assert.equal(calls.length, 2);
+        assert.equal(calls[1][0], 'confirm_passkey_recovery_v1');
+        assert.equal(calls[1][1].p_token, token);
+    });
+
+    for (const factor_type of ['totp', 'webauthn']) {
+        it(`requires the existing ${factor_type} before registering a recovered key`, async t => {
+            const { recoveryForm, submitRecovery } = await import('../../src/components/users/passkey_recovery.js');
+            const { PasskeyService } = await import('../../src/services/passkey_service.js');
+            const intent = { action: 'replace-key', token: 'mail-link' };
+            const calls = [];
+            t.mock.method(PasskeyService, 'supportsRegistration', () => true);
+            t.mock.method(PasskeyService, 'creation', async () => ({ id: 'new-key' }));
+            t.mock.method(PasskeyService, 'assertion', async () => ({ id: 'verified-key' }));
+            t.mock.method(PasskeyService, 'registrationReceipt', async (method, settings, code) => {
+                calls.push([method, settings.token, code]);
+                return 'receipt';
+            });
+            t.mock.method(PasskeyService, 'request', async (path, body, settings) => {
+                calls.push([path, settings?.token, body]);
+                if (path.endsWith('/recover')) return { token: 'held', recoveryCode: 'single-use' };
+                if (path === 'user') return { factors: [
+                    { id: 'unverified', factor_type, status: 'unverified' },
+                    { id: 'existing', factor_type, status: 'verified' },
+                ] };
+                if (path.endsWith('/challenge')) return { id: 'challenge',
+                    webauthn: { type: 'request', credential_options: { publicKey: {} } } };
+                if (path === 'factors/existing/verify') return { access_token: 'upgraded', refresh_token: 'discard' };
+                if (path.endsWith('/options')) return { options: {}, challenge_id: 'registration' };
+                return {};
+            });
+            document.body.innerHTML = recoveryForm(intent.action);
+            const form = document.querySelector('#recover-key-form');
+            const submit = () => submitRecovery({ preventDefault() {}, currentTarget: form }, intent);
+            await submit();
+            assert.equal(calls.length, 2);
+            assert.equal(form.elements.factor.options.length, 1);
+            assert.equal(form.elements.otp.disabled, factor_type === 'webauthn');
+            if (factor_type === 'totp') form.elements.otp.value = '012345';
+            await submit();
+            assert.deepEqual(calls[2], ['factors/existing/challenge', 'held', {}]);
+            assert.deepEqual(calls[3], ['factors/existing/verify', 'held', {
+                challenge_id: 'challenge',
+                ...(factor_type === 'totp' ? { code: '012345' }
+                    : { webauthn: { type: 'request', credential_response: { id: 'verified-key' } } }),
+            }]);
+            assert.deepEqual(calls[4], ['passkey', 'upgraded', 'single-use']);
+            assert.equal(calls.at(-1)[2].recovery, true);
+            assert.equal(form.querySelector('a').getAttribute('href'), '/login');
+            assert.doesNotMatch(form.innerHTML, /single-use|upgraded|mail-link|discard/);
+        });
+    }
+
     it('gives supported passkey sign-in priority and keeps password sign-in available', () => {
         const modal = new LoginModal();
         const container = document.createElement('div');

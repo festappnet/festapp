@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
 import 'package:web/web.dart' as web;
 
 JSObject? get _publicKeyCredential =>
@@ -90,6 +91,18 @@ Map<String, Object?> _credentialFields(web.PublicKeyCredential credential) => {
   'clientExtensionResults': credential.getClientExtensionResults().dartify(),
 };
 
+Future<web.Credential> _prompt(Future<web.Credential?> request) async {
+  try {
+    final result = await request;
+    if (result != null) return result;
+  } catch (error) {
+    // DOMException rejects the JS promise on dismissal or timeout.
+    final name = error.toString().split(':').first;
+    if (name != 'NotAllowedError' && name != 'AbortError') rethrow;
+  }
+  throw const AuthException('passkey_cancelled');
+}
+
 Future<Map<String, Object?>> takeWebAuthnAssertion(
   Map<String, Object?> options,
 ) async {
@@ -97,14 +110,15 @@ Future<Map<String, Object?>> takeWebAuthnAssertion(
   if (!supportsWebAuthn || constructor == null) {
     throw UnsupportedError('WebAuthn requires a supported browser.');
   }
-  final response = await web.window.navigator.credentials
-      .get(
-        web.CredentialRequestOptions(
-          publicKey: _requestOptions(constructor, options),
-        ),
-      )
-      .toDart;
-  if (response == null) throw StateError('WebAuthn assertion was cancelled.');
+  final response = await _prompt(
+    web.window.navigator.credentials
+        .get(
+          web.CredentialRequestOptions(
+            publicKey: _requestOptions(constructor, options),
+          ),
+        )
+        .toDart,
+  );
   final credential = response as web.PublicKeyCredential;
   final serialized = _credentialJson(credential);
   if (serialized != null) return serialized;
@@ -128,14 +142,15 @@ Future<Map<String, Object?>> createWebAuthnCredential(
   if (!supportsWebAuthnCreation || constructor == null) {
     throw UnsupportedError('WebAuthn requires a supported browser.');
   }
-  final response = await web.window.navigator.credentials
-      .create(
-        web.CredentialCreationOptions(
-          publicKey: _creationOptions(constructor, options),
-        ),
-      )
-      .toDart;
-  if (response == null) throw StateError('WebAuthn enrollment was cancelled.');
+  final response = await _prompt(
+    web.window.navigator.credentials
+        .create(
+          web.CredentialCreationOptions(
+            publicKey: _creationOptions(constructor, options),
+          ),
+        )
+        .toDart,
+  );
   final credential = response as web.PublicKeyCredential;
   final serialized = _credentialJson(credential);
   if (serialized != null) return serialized;

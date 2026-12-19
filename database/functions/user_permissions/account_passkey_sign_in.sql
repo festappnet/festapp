@@ -98,6 +98,34 @@ BEGIN
   RETURN FOUND;
 END $$;
 
+CREATE OR REPLACE FUNCTION public.complete_passkey_sign_in_v2(
+  p_id uuid, p_origin text, p_user uuid, p_session uuid, p_code_hash text, p_sealed_session text,
+  p_credential_hex text
+)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public, extensions AS $$
+DECLARE v_credential uuid;
+BEGIN
+  PERFORM public.require_service_role();
+  IF length(p_credential_hex) > 2048 OR coalesce(p_credential_hex, '') !~ '^([0-9a-f]{2})+$' THEN
+    RETURN false;
+  END IF;
+  PERFORM 1 FROM public.user_info WHERE id = p_user FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  SELECT id INTO v_credential FROM auth.webauthn_credentials
+  WHERE user_id = p_user AND credential_id = decode(p_credential_hex, 'hex');
+  IF v_credential IS NULL OR NOT public.passkey_credential_is_active_internal(p_user, v_credential)
+    OR NOT public.complete_passkey_sign_in_v1(p_id, p_origin, p_user, p_session, p_code_hash, p_sealed_session)
+  THEN RETURN false; END IF;
+  UPDATE public.account_passkey_sign_in_attempts SET credential_id = v_credential WHERE challenge_id = p_id;
+  RETURN FOUND;
+END $$;
+
+REVOKE ALL ON FUNCTION public.complete_passkey_sign_in_v2(uuid,text,uuid,uuid,text,text,text)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.complete_passkey_sign_in_v2(uuid,text,uuid,uuid,text,text,text)
+  TO service_role;
+
 CREATE OR REPLACE FUNCTION public.exchange_passkey_sign_in_v1(
   p_client_id text, p_organization bigint, p_origin text, p_code_hash text, p_code_challenge text
 )
@@ -118,12 +146,19 @@ BEGIN
       SELECT FROM auth.mfa_amr_claims amr WHERE amr.session_id = s.id
         AND amr.authentication_method = 'passkey'
     )
+    AND CASE WHEN a.credential_id IS NOT NULL THEN
+      public.passkey_credential_is_active_internal(s.user_id, a.credential_id)
+    ELSE NOT EXISTS (
+      SELECT FROM public.account_passkey_replacement_fences fence WHERE fence.user_id = s.user_id
+    ) END
     AND NOT EXISTS (SELECT FROM public.account_mfa_recovery_holds h WHERE h.user_id = s.user_id)
     AND public.resolve_mfa_channel_policy_v1(a.client_id, a.organization, a.origin, a.redirect_uri)
           ->'methods'->'passkey' @> jsonb_build_object('signIn', true, 'signInRevision', a.sign_in_revision)
   RETURNING a.sealed_session, s.id INTO v_sealed, v_session;
   IF v_session IS NOT NULL THEN
     INSERT INTO public.account_passkey_primary_proofs(session_id, organization) VALUES (v_session, p_organization);
+    DELETE FROM public.account_passkey_recovery_pending_login
+      WHERE user_id=(SELECT user_id FROM auth.sessions WHERE id=v_session);
   END IF;
   RETURN v_sealed;
 END $$;

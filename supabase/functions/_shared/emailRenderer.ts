@@ -210,6 +210,26 @@ export async function renderQueuedEmail(
   if (["waitlist_confirmation", "waitlist_offer"].includes(row.message_kind)) {
     return await renderWaitlistEmail(row);
   }
+  if (row.message_kind === "custom" && ["PASSKEY_RECOVERY_CONFIRM", "PASSKEY_RECOVERY_REPLACE"].includes(row.code)) {
+    const replace = row.code === "PASSKEY_RECOVERY_REPLACE";
+    const url = URL.parse(String(row.data?.link ?? ""));
+    if (!url || url.protocol !== "https:" || url.pathname !== "/login" ||
+      !/^#(confirm-key|replace-key)=[A-Za-z0-9_-]{43}$/.test(url.hash)) throw new Error("invalid_recovery_link");
+    const [confirm, create, body] = row.data?.lang === "sk"
+      ? ["Potvrdiť e-mail na obnovu", "Vytvoriť nový kľúč", "Odkaz platí 15 minút. Ak ste o obnovu nežiadali, kontaktujte správcu."]
+      : row.data?.lang === "en"
+      ? ["Confirm recovery email", "Create a new passkey", "This link expires in 15 minutes. Contact your administrator if you did not request recovery."]
+      : ["Potvrdit e-mail pro obnovu", "Vytvořit nový klíč", "Odkaz platí 15 minut. Pokud jste o obnovu nežádali, kontaktujte správce."];
+    const subject = replace ? create : confirm;
+    const sender = Deno.env.get("DEFAULT_EMAIL") ?? "";
+    return {
+      prepared: {
+        from: `Festapp <${sender}>`, to: row.recipient, replyTo: sender, subject,
+        html: `<p><a href="${escapeEmailHtml(url.href)}">${subject}</a></p><p>${body}</p>`, attachments: [],
+      },
+      postAction: { tracking_policy: "disabled" },
+    };
+  }
   if (row.message_kind === "custom" && [
     "ACCOUNT_MFA_RECOVERY_STARTED", "ACCOUNT_MFA_FACTOR_REMOVED", "ACCOUNT_PASSKEY_REMOVED", "ACCOUNT_MFA_METHOD_ADDED",
   ].includes(row.code)) {

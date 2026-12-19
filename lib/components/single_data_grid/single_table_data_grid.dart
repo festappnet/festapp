@@ -31,10 +31,14 @@ class SingleTableDataGrid<T extends ITrinaRowModel> extends StatefulWidget {
     super.key,
     this.emptyMessage,
     this.onEscape,
+    this.onCellEnter,
   });
 
   /// Escape after the grid has finished its own cell editing.
   final VoidCallback? onEscape;
+
+  /// Return true when the selected cell handled Enter instead of grid navigation.
+  final bool Function(TrinaGridStateManager)? onCellEnter;
 
   final String? emptyMessage;
 
@@ -234,6 +238,20 @@ class _SingleTableDataGridState<T extends ITrinaRowModel>
         ),
       );
     }
+    if (widget.onCellEnter != null) {
+      configuration = configuration.copyWith(
+        shortcut: TrinaGridShortcut(
+          actions: {
+            for (final entry in configuration.shortcut.actions.entries)
+              entry.key: entry.value is TrinaGridActionDefaultEnterKey &&
+                      entry.key is SingleActivator &&
+                      !(entry.key as SingleActivator).shift
+                  ? _CellEnterAction(widget.onCellEnter!)
+                  : entry.value,
+          },
+        ),
+      );
+    }
     for (final column in widget.controller.columns) {
       withDisplayNumberFormatting(
         column,
@@ -376,6 +394,21 @@ class _DetailEscapeAction extends TrinaGridActionDefaultEscapeKey {
       super.execute(keyEvent: keyEvent, stateManager: stateManager);
     } else {
       onEscape();
+    }
+  }
+}
+
+class _CellEnterAction extends TrinaGridActionDefaultEnterKey {
+  const _CellEnterAction(this.onCellEnter);
+  final bool Function(TrinaGridStateManager) onCellEnter;
+
+  @override
+  void execute({
+    required TrinaKeyManagerEvent keyEvent,
+    required TrinaGridStateManager stateManager,
+  }) {
+    if (stateManager.isEditing || !onCellEnter(stateManager)) {
+      super.execute(keyEvent: keyEvent, stateManager: stateManager);
     }
   }
 }

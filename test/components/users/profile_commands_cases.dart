@@ -12,26 +12,52 @@ import 'package:fstapp/components/users/profile_commands.dart';
 import 'package:fstapp/data_services/client_sync/client_command_transport.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' show Factor;
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show Factor, FactorType, FactorStatus, AuthException;
 
 typedef _Methods = ({
   Set<String> registrationMethods,
   List<Factor> factors,
   bool registrationLoaded,
+  AccountProofOptions? proof,
 });
+
+const _noProof = (
+  hasPasskey: false,
+  canVerifyPasskey: false,
+  hasPassword: false,
+  passkeyRequired: false,
+  canVerifyFactors: false,
+);
+const _keyProof = (
+  hasPasskey: true,
+  canVerifyPasskey: true,
+  hasPassword: false,
+  passkeyRequired: false,
+  canVerifyFactors: true,
+);
 
 class _AccountMethods implements AccountMfaSettingsService {
   final first = Completer<_Methods>();
   var loads = 0;
+  var verifications = 0;
+  _Methods? next;
 
   @override
-  Future<_Methods> load() async => ++loads == 1
+  Future<void> reauthenticateWithPasskey() async {
+    if (++verifications == 1) throw const AuthException('passkey_cancelled');
+  }
+
+  @override
+  Future<_Methods> load({bool recovery = false}) async => ++loads == 1
       ? await first.future
-      : (
-          registrationMethods: <String>{},
-          factors: <Factor>[],
-          registrationLoaded: true,
-        );
+      : next ??
+            (
+              proof: _noProof,
+              registrationMethods: <String>{},
+              factors: <Factor>[],
+              registrationLoaded: true,
+            );
 
   @override
   void dispose() {}
@@ -41,6 +67,101 @@ class _AccountMethods implements AccountMfaSettingsService {
 }
 
 void main() {
+  Widget security(_AccountMethods methods, {bool proofOnly = false}) =>
+      MaterialApp(
+        builder: DependencyMaterialBridge.builder,
+        home: Scaffold(
+          body: AccountSecuritySettings(
+            accountEmail: null,
+            openMethods: () => methods,
+            proofOnly: proofOnly,
+          ),
+        ),
+      );
+  final factor = Factor(
+    id: 'existing',
+    friendlyName: 'Existing app',
+    factorType: FactorType.totp,
+    status: FactorStatus.verified,
+    createdAt: DateTime.utc(2026),
+    updatedAt: DateTime.utc(2026),
+  );
+  testWidgets(
+    'stale TOTP offer disappears and existing factor remains manageable',
+    (tester) async {
+      final methods = _AccountMethods();
+      methods.first.complete((
+        registrationMethods: {'totp'},
+        factors: [factor],
+        registrationLoaded: true,
+        proof: _keyProof,
+      ));
+      methods.next = (
+        registrationMethods: <String>{},
+        factors: [factor],
+        registrationLoaded: true,
+        proof: _keyProof,
+      );
+      await tester.pumpWidget(security(methods));
+      await tester.pumpAndSettle();
+      final add = find.text(UserStrings.accountSecurity('addTotp'));
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(add, findsNothing);
+      expect(find.text('Existing app'), findsOneWidget);
+      expect(
+        find.text(UserStrings.accountSecurity('registrationChanged')),
+        findsOneWidget,
+      );
+      expect(methods.loads, 2);
+    },
+  );
+  testWidgets(
+    'passkey precedes TOTP and cancellation leaves both options available',
+    (tester) async {
+      final methods = _AccountMethods();
+      methods.first.complete((
+        registrationMethods: <String>{},
+        factors: [factor],
+        registrationLoaded: true,
+        proof: _keyProof,
+      ));
+      await tester.pumpWidget(security(methods, proofOnly: true));
+      await tester.pumpAndSettle();
+      final key = find.text(UserStrings.accountSecurity('verifyWithPasskey'));
+      expect(
+        tester.getTopLeft(key).dy,
+        lessThan(tester.getTopLeft(find.byType(TextField)).dy),
+      );
+      await tester.tap(key);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(UserStrings.passkeySignInError('passkey_cancelled')),
+        findsOneWidget,
+      );
+      expect(key, findsOneWidget);
+      expect(methods.verifications, 1);
+    },
+  );
+  testWidgets('no password prompt for an account without a usable proof', (
+    tester,
+  ) async {
+    final methods = _AccountMethods();
+    methods.first.complete((
+      registrationMethods: <String>{},
+      factors: <Factor>[],
+      registrationLoaded: true,
+      proof: _noProof,
+    ));
+    await tester.pumpWidget(security(methods, proofOnly: true));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    expect(
+      find.text(UserStrings.accountSecurity('passkeyRequiredOpenBrowser')),
+      findsOneWidget,
+    );
+  });
   testWidgets(
     'account security keeps password recovery visible through verification method failures',
     (tester) async {
@@ -65,6 +186,7 @@ void main() {
       expect(password, findsOneWidget);
 
       methods.first.complete((
+        proof: _noProof,
         registrationMethods: <String>{},
         factors: <Factor>[],
         registrationLoaded: false,
@@ -106,6 +228,7 @@ void main() {
 
       final methods = _AccountMethods();
       methods.first.complete((
+        proof: _noProof,
         registrationMethods: {'totp', 'webauthn', 'passkey'},
         factors: <Factor>[],
         registrationLoaded: true,
@@ -115,9 +238,8 @@ void main() {
           builder: (context, child) => DependencyMaterialBridge.builder(
             context,
             MediaQuery(
-              data: MediaQuery.of(context).copyWith(
-                textScaler: const TextScaler.linear(1.3),
-              ),
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(1.3)),
               child: child!,
             ),
           ),

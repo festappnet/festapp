@@ -51,27 +51,39 @@ BEGIN
     RETURN false;
   END IF;
   IF p_recovery_hash IS NOT NULL THEN
-    IF p_method NOT IN ('totp', 'webauthn') THEN RETURN false; END IF;
     SELECT case_id INTO v_recovery FROM public.account_mfa_recovery_holds
     WHERE user_id = p_user AND organization = p_organization
       AND sessions_revoked_at IS NOT NULL AND replacement_session_id IS NULL
       AND replacement_code_hash = p_recovery_hash AND replacement_expires_at > clock_timestamp()
     FOR UPDATE;
     IF v_recovery IS NULL THEN RETURN false; END IF;
+    IF p_method = 'passkey' THEN
+      IF public.unit_passkeys_enabled_internal(p_organization) IS NOT TRUE
+        OR p_origin IS DISTINCT FROM public.get_passkey_enrollment_origin_internal(p_organization,p_user)
+        OR NOT EXISTS (SELECT FROM public.passkey_recovery_requests r
+          WHERE r.case_id=v_recovery AND r.registration_session=p_session AND r.target=p_user AND r.organization=p_organization
+            AND r.superseded_at IS NULL AND r.completed_at IS NULL
+            AND r.approved_at>clock_timestamp()-interval '24 hours'
+            AND r.recipient=public.get_user_delivery_email(p_user))
+      THEN RETURN false; END IF;
+    ELSIF EXISTS (SELECT FROM public.passkey_recovery_requests WHERE case_id=v_recovery) THEN
+      RETURN false;
+    END IF;
   ELSIF EXISTS (SELECT FROM public.account_mfa_recovery_holds WHERE user_id = p_user) THEN
     RETURN false;
   END IF;
-  IF p_method = 'passkey' THEN
+  IF p_method = 'passkey' AND v_recovery IS NULL THEN
     PERFORM 1 FROM public.user_info WHERE id = p_user AND organization = p_organization FOR UPDATE;
     IF NOT FOUND THEN RETURN false; END IF;
     SELECT EXISTS (
-      SELECT FROM public.account_passkey_assignments a
+      SELECT FROM public.effective_passkey_assignments a
       JOIN auth.sessions s ON s.id = p_session AND s.user_id = a.user_id
       WHERE a.user_id = p_user AND a.organization = p_organization
         AND (s.created_at IS NULL OR s.created_at >= a.assigned_at)
     ) INTO v_enrollment;
     IF v_enrollment AND NOT EXISTS (
-      SELECT FROM auth.webauthn_credentials WHERE user_id = p_user
+      SELECT FROM auth.webauthn_credentials c WHERE c.user_id = p_user
+        AND public.passkey_credential_is_active_internal(p_user, c.id)
     ) THEN
       IF EXISTS (SELECT FROM public.account_passkey_requirements WHERE user_id = p_user)
         OR NOT EXISTS (
@@ -121,6 +133,7 @@ BEGIN
     provider_challenge_id = NULL,
     recovery_case_id = excluded.recovery_case_id,
     required_passkey_enrollment = excluded.required_passkey_enrollment,
+    replaces_passkeys = false,
     verifying = false,
     verified_at = NULL
   WHERE account_mfa_registration_handoffs.expires_at <= clock_timestamp()

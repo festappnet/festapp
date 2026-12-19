@@ -2,6 +2,7 @@ import { isValidEmail } from '../../logic/email_address.js';
 import { EmailSuffixConfirmation } from '../forms/email_suffix_confirmation.js';
 
 import { GoogleAuthService, passkeySignInDestination } from '../../services/google_auth_service.js';
+import { offersRecovery, recoveryForm, submitRecovery } from './passkey_recovery.js';
 import { AccountRecoveryPanel } from './account_recovery_panel.js';
 import { GOOGLE_AUTH_STYLES, GOOGLE_G } from './google_auth_styles.js';
 import { PasskeyService } from '../../services/passkey_service.js';
@@ -90,6 +91,13 @@ export class LoginModal extends HTMLElement {
             if (!this.isConnected) return;
             this.googleEnabled = enabled;
             if (['login', 'register'].includes(this.currentView)) this._updateContent(true);
+        });
+        void offersRecovery().then(enabled => {
+            if (!this.isConnected || !enabled) return;
+            this.recoveryEnabled = true;
+            if (this.currentView !== 'login') return;
+            if (this.recoveryIntent) this._setView('recover-key');
+            else this._updateContent(true);
         });
         this._passkeyCapability = PasskeyService.capability();
         this._passkeyCapability.then(enabled => {
@@ -259,6 +267,7 @@ export class LoginModal extends HTMLElement {
         const passkeyAction = this.passkeyEnabled ? `<button type="button" class="btn-primary" id="passkey-start" ${this.isLoading ? 'disabled' : ''}>${CommonStrings.passkeySignIn}</button><div class="passkey-feedback" aria-live="polite"></div>` : '';
         const feedback = this.googleError ? `<div class="auth-feedback" role="alert">${this._googleErrorText()}</div>` : '';
         if (this.currentView === 'google_completing') return `<h2>${CommonStrings.signIn}</h2><p role="status">${CommonStrings.googleCompleting}</p>`;
+        if (this.currentView === 'recover-key') return recoveryForm(this.recoveryIntent?.action);
         if (this.currentView === 'account_recovery') return `<h2>${LocalizationService.tr('AccountSecurity.recoveryTitle')}</h2>`;
         if (this.currentView === 'mfa') {
             const enrollment = this._verification?.passkeyEnrollmentRequired;
@@ -320,6 +329,7 @@ export class LoginModal extends HTMLElement {
                             ${this.isLoading ? CommonStrings.loading : CommonStrings.signIn}
                         </button>
                         <div class="auth-links">
+                            ${this.recoveryEnabled ? `<button type="button" class="btn-link" id="recover-key">${LocalizationService.tr('AccountSecurity.recoverKey')}</button>` : ''}
                             <button type="button" class="btn-link" id="link-forgot">${CommonStrings.forgotPassword}</button>
                         </div>
                     </form>
@@ -407,6 +417,12 @@ export class LoginModal extends HTMLElement {
             }
         };
 
+        this.authContainer.querySelector('#recover-key')?.addEventListener('click', () => {
+            this.recoveryIntent = null;
+            this._setView('recover-key');
+        });
+        this.authContainer.querySelector('#recover-key-form')?.addEventListener('submit', event =>
+            submitRecovery(event, this.recoveryIntent));
         this.authContainer.querySelector('#google-start')?.addEventListener('click', () => this._startGoogle());
         this.authContainer.querySelector('#google-restart')?.addEventListener('click', () => this._startGoogle());
         this.authContainer.querySelector('#passkey-start')?.addEventListener('click', () => this._startPasskey());

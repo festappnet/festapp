@@ -37,7 +37,7 @@ BEGIN
     RETURN NULL;
   END IF;
   v_voluntary := EXISTS (SELECT FROM public.account_passkey_requirements WHERE user_id = p_user);
-  v_assigned := EXISTS (SELECT FROM public.account_passkey_assignments
+  v_assigned := EXISTS (SELECT FROM public.effective_passkey_assignments
     WHERE user_id = p_user AND organization = v_profile.organization);
   RETURN jsonb_build_object('userId', v_auth.id, 'authEmail', v_auth.email,
     'organization', v_profile.organization,
