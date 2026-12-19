@@ -60,6 +60,10 @@ Other profiles default to their existing spinner; they do not display this logo.
 `WEB_LOADING_BACKGROUND` defaults to `#242424`. `WEB_BRAND_ICON_DIR` optionally
 selects an icon export set. The generator emits normal/dark public logos and
 loading adapters. These product assets do not replace the Festapp signature.
+Absolventský Velehrad uses its own logo and browser icons from its production
+overlay. The generator requires `assets/icons/absolventsky-velehrad.png` and an
+icon export under `assets/brand/absolventsky-velehrad/web-icons` for the
+activated AV profile.
 
 Translations under `assets/translations/` are shared application content owned
 by `main`. Tenant overlays must not replace whole translation catalogs.

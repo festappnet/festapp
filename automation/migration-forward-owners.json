@@ -3918,6 +3918,26 @@
           "issue_mfa_registration_handoff_v1"
         ]
       }
+    },
+    {
+      "migration": "20261219230000_organization_admin_unit_passkey_column.sql",
+      "active": true,
+      "header": "-- Show unit passkey controls to eligible organization administrators on their managed units.",
+      "sources": [
+        "user_permissions/unit_passkeys.sql"
+      ],
+      "selectors": {
+        "user_permissions/unit_passkeys.sql": [
+          "can_access_unit_passkeys_internal",
+          "get_unit_passkeys_v1",
+          "manage_unit_passkey_assignment_v1"
+        ]
+      },
+      "privilegeSelectors": {
+        "user_permissions/unit_passkeys.sql": [
+          "public.can_access_unit_passkeys_internal(bigint,bigint)"
+        ]
+      }
     }
   ]
 }

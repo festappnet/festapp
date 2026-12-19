@@ -2,6 +2,13 @@
 automation/project.conf
 assets/icons/droidicon.png
 assets/icons/fstappicon.png
+assets/icons/absolventsky-velehrad.png
+assets/brand/absolventsky-velehrad/web-icons/favicon.ico
+assets/brand/absolventsky-velehrad/web-icons/favicon-16x16.png
+assets/brand/absolventsky-velehrad/web-icons/favicon-32x32.png
+assets/brand/absolventsky-velehrad/web-icons/android-chrome-192x192.png
+assets/brand/absolventsky-velehrad/web-icons/android-chrome-512x512.png
+assets/brand/absolventsky-velehrad/web-icons/apple-touch-icon.png
 android/app/src/main/res/mipmap-*/ic_launcher.png
 ios/Runner/Assets.xcassets/AppIcon.appiconset/*.png
 web/android-chrome-192x192.png

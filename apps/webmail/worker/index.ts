@@ -314,19 +314,20 @@ function configuredAppOrigin(appOrigin?: string) {
   return origin.protocol === 'https:' && origin.origin === appOrigin ? origin : null;
 }
 
-async function brandLogo(appOrigin?: string) {
+async function tenantBrandImage(path: '/brand-logo-light.svg' | '/android-chrome-192x192.png',
+  contentType: 'image/svg+xml' | 'image/png', appOrigin?: string, method = 'GET') {
   const origin = configuredAppOrigin(appOrigin);
   if (!origin) return new Response(null, { status: 404 });
-  const logo = await fetch(new URL('/brand-logo-light.svg', origin), {
-    redirect: 'manual', signal: AbortSignal.timeout(5000),
+  const image = await fetch(new URL(path, origin), {
+    method, redirect: 'manual', signal: AbortSignal.timeout(5000),
   });
-  const type = logo.headers.get('content-type')?.split(';')[0]?.trim();
-  if (!logo.ok || type !== 'image/svg+xml') {
-    await logo.body?.cancel();
+  const type = image.headers.get('content-type')?.split(';')[0]?.trim();
+  if (!image.ok || type !== contentType) {
+    await image.body?.cancel();
     return new Response(null, { status: 404 });
   }
-  return new Response(logo.body, { headers: {
-    'content-type': 'image/svg+xml',
+  return new Response(image.body, { headers: {
+    'content-type': contentType,
     'cache-control': 'public, max-age=300',
     'content-security-policy': "default-src 'none'; img-src data:; sandbox",
     'x-content-type-options': 'nosniff',
@@ -358,7 +359,16 @@ async function webmailPage(request: Request, env: Env, origin: string) {
   const organizations = JSON.parse(env.LOGIN_ORGANIZATIONS || '[]') as OrganizationConfig[];
   const dedicated = organizations.filter(({ mailOrigin }) => mailOrigin === origin);
   const brand = dedicated.length === 1 ? webmailBrand(dedicated[0].brandName) : undefined;
-  if (!brand || !['GET', 'HEAD'].includes(request.method)) return env.ASSETS.fetch(request);
+  if (!['GET', 'HEAD'].includes(request.method)) return env.ASSETS.fetch(request);
+  if (new URL(request.url).pathname === '/favicon.ico') {
+    if (dedicated.length === 1 && dedicated[0].appOrigin) {
+      const icon = await tenantBrandImage('/android-chrome-192x192.png', 'image/png',
+        dedicated[0].appOrigin, request.method).catch(() => null);
+      if (icon?.ok) return icon;
+    }
+    const fallback = new URL('/mail-icon.svg', origin);
+    return env.ASSETS.fetch(new Request(fallback, { method: request.method }));
+  }
 
   const headers = new Headers(request.headers);
   headers.delete('if-none-match');
@@ -371,12 +381,18 @@ async function webmailPage(request: Request, env: Env, origin: string) {
   branded.headers.delete('etag');
   branded.headers.delete('last-modified');
   if (!asset.body) return branded;
-  return new HTMLRewriter().on('title', {
-    element(title) {
-      title.setInnerContent(brand);
-      title.setAttribute('data-mail-brand', brand);
-    },
-  }).transform(branded);
+  const rewriter = new HTMLRewriter()
+    .on('link[rel~="icon"]', { element(link) { link.remove(); } })
+    .on('head', { element(head) { head.append('<link rel="icon" href="/favicon.ico?mail-icon=1">', { html: true }); } });
+  if (brand) {
+    rewriter.on('title', {
+      element(title) {
+        title.setInnerContent(brand);
+        title.setAttribute('data-mail-brand', brand);
+      },
+    });
+  }
+  return rewriter.transform(branded);
 }
 
 async function handle(request: Request, env: Env) {
@@ -398,7 +414,9 @@ async function handle(request: Request, env: Env) {
     const organizations = JSON.parse(env.LOGIN_ORGANIZATIONS || '[]') as OrganizationConfig[];
     const dedicated = organizations.filter((organization) => organization.mailOrigin === url.origin);
     if (dedicated.length > 1) throw new BackendError('organization_origin', 503);
-    if (url.pathname === '/mail-api/brand-logo') return await brandLogo(dedicated[0]?.appOrigin);
+    if (url.pathname === '/mail-api/brand-logo') {
+      return await tenantBrandImage('/brand-logo-light.svg', 'image/svg+xml', dedicated[0]?.appOrigin);
+    }
     const selected = dedicated.length ? dedicated : organizations.filter((organization) => !organization.mailOrigin);
     if (url.pathname === '/mail-api/app-version') {
       const organization = selected.find(({ id }) => String(id) === url.searchParams.get('organization'));

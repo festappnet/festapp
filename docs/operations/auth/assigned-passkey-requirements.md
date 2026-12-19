@@ -36,6 +36,6 @@ Apply the database migration and update the Auth ingress together before promoti
 
 ## Organization-wide management
 
-Set `ORGANIZATION_PASSKEYS_ENABLED` to JSON boolean `true` for the selected organization after verifying its canonical enrollment and recovery channels and designated fallback recovery operator. This setting enables **Organization settings → Required passkeys** for organization administrators who also manage a non-demo unit in that organization. It does not enable the unit users column or assign passkeys automatically.
+Set `ORGANIZATION_PASSKEYS_ENABLED` to JSON boolean `true` for the selected organization after verifying its canonical enrollment and recovery channels and designated fallback recovery operator. This setting enables **Organization settings → Required passkeys** for organization administrators who also manage a non-demo unit in that organization. These administrators also see the unit passkey column in the non-demo units they manage. They can set a unit requirement there; opening the column does not assign a passkey. Unit recovery permissions still require the separate unit setting.
 
 Organization-wide recovery grants are separate from unit reviewer grants. Grant them explicitly to eligible organization administrators who also manage a unit. The designated Festapp operator remains available only when no eligible local reviewer can act. Before activating the setting, check that the canonical public ingress recognizes the recovery registration route and validate the last-administrator scenario in an isolated tenant.
