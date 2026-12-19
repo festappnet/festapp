@@ -1699,6 +1699,8 @@
     "generatingPdf": "Generuje sa PDF…"
   },
   "FeatureMap": {
+    "zoomIn": "Priblížiť",
+    "zoomOut": "Oddialiť",
     "changeLocation": "Zmeniť polohu",
     "navigate": "Navigovať",
     "chooseNavigationApp": "Vyberte navigáciu",
@@ -1875,6 +1877,7 @@
     "updatingUsers": "Aktualizácia užívateľov"
   },
   "DataGrid": {
+    "checkedRows": "Začiarknuté riadky",
     "discardChanges": "Zrušiť zmeny",
     "tabInfo": "Info",
     "items": "Položky",

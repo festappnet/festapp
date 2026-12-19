@@ -1378,6 +1378,8 @@
     }
   },
   "FeatureMap": {
+    "zoomIn": "Збільшити",
+    "zoomOut": "Зменшити",
     "changeLocation": "Змінити місцезнаходження",
     "navigate": "Навігація",
     "chooseNavigationApp": "Виберіть навігаційний застосунок",
@@ -1542,6 +1544,7 @@
     "updatingUsers": "Оновлення користувачів"
   },
   "DataGrid": {
+    "checkedRows": "Позначені рядки",
     "discardChanges": "Відхилити зміни",
     "downloadTable": "Завантажити таблицю",
     "tabInfo": "Інформація",

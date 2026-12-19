@@ -94,8 +94,9 @@ class _SingleDataGridHeaderState<T extends ITrinaRowModel>
     final rightActions = <Widget>[];
     var actionsController = controller.actionsExtended;
     final canChange = actionsController?.areAllActionsEnabled?.call() ?? true;
-    final canSaveOrDiscard =
+    final canDiscard =
         canChange && controller.hasPendingChanges && !_isSaving;
+    final canSave = canChange && controller.hasUnsavedChanges && !_isSaving;
 
     if (!controller.isDemoReadOnly)
       leftActions.addAll([
@@ -109,11 +110,11 @@ class _SingleDataGridHeaderState<T extends ITrinaRowModel>
             child: Text(CommonStrings.add),
           ),
         ElevatedButton(
-          onPressed: canSaveOrDiscard ? _cancelChanges : null,
+          onPressed: canDiscard ? _cancelChanges : null,
           child: Text(DataGridStrings.discardChanges),
         ),
         ElevatedButton(
-          onPressed: canSaveOrDiscard &&
+          onPressed: canSave &&
                   (actionsController?.saveAction?.isEnabled?.call() ?? true)
               ? _runSave
               : null,
@@ -184,12 +185,20 @@ class _SingleDataGridHeaderState<T extends ITrinaRowModel>
               animation: widget.stateManager,
               builder: (context, child) {
                 final displayedRowCount = widget.stateManager.rows.length;
+                final checkedRowCount = widget
+                    .stateManager.refRows.filterOrOriginalList
+                    .where((row) => row.checked == true)
+                    .length;
                 if (displayedRowCount > 0 ||
                     controller.additionalRowPredicate != null) {
                   return Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8.0),
                     child: Text(
-                      "${DataGridStrings.displayedRows}: $displayedRowCount",
+                      [
+                        '${DataGridStrings.displayedRows}: $displayedRowCount',
+                        if (checkedRowCount > 0)
+                          '${DataGridStrings.checkedRows}: $checkedRowCount',
+                      ].join(' · '),
                       style: TextStyle(
                         fontSize: 13,
                         color: Theme.of(context).textTheme.bodySmall?.color ??
@@ -248,6 +257,7 @@ class _SingleDataGridHeaderState<T extends ITrinaRowModel>
         widget.stateManager.changeCellValue(cell, editor.text);
         widget.stateManager.setEditing(false);
       }
+      if (!controller.hasPendingChanges) return;
       await controller.htmlSave.save(() async {
         final action = controller.actionsExtended?.saveAction?.action;
         if (action == null) {

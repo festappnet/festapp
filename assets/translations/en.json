@@ -3036,6 +3036,8 @@
     "description": "Allows management of activities for volunteers."
   },
   "FeatureMap": {
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
     "changeLocation": "Change location",
     "drawPath": "Draw path",
     "importRouteHint": "Export your route from Mapy.com (or Strava, Garmin, komoot…) as GPX and drop it here.",
@@ -3145,6 +3147,7 @@
     "contentRequired": "Write the message content first."
   },
   "DataGrid": {
+    "checkedRows": "Checked rows",
     "discardChanges": "Discard changes",
     "displayedRows": "Displayed rows",
     "downloadTable": "Download Table",

@@ -88,10 +88,15 @@ void main() {
         null;
     expect(actionEnabled('Selected rows'), isFalse);
     expect(actionEnabled('Whole grid'), isTrue);
+    final checkedCount =
+        find.textContaining('${DataGridStrings.checkedRows}:');
+    expect(checkedCount, findsNothing);
     final selected = controller.stateManager.rows.single;
     controller.stateManager.setRowChecked(selected, true);
     await tester.pumpAndSettle();
     expect(actionEnabled('Selected rows'), isTrue);
+    expect(find.textContaining('${DataGridStrings.checkedRows}: 1'),
+        findsOneWidget);
     enabled(false); // Selection is not a data edit.
     canBulkEdit = false;
     controller.stateManager.notifyListeners();

@@ -836,6 +836,20 @@ class _MapPageState extends State<MapPage>
     }
   }
 
+  Future<void> _zoomMap(double step) async {
+    if (!_viewportController.isReady) return;
+    final camera = _viewportController.camera;
+    final zoom = (camera.zoom + step)
+        .clamp(0.0, MapZoomLimits.interactionMaximum)
+        .toDouble();
+    if (zoom == camera.zoom) return;
+    await _viewportController.animateTo(
+      camera.center,
+      zoom: zoom,
+      duration: const Duration(milliseconds: 180),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final offlineConfiguration = _offlineConfiguration;
@@ -900,6 +914,22 @@ class _MapPageState extends State<MapPage>
               : null,
         ),
         actions: [
+          if (kIsWeb && _mapCenter != null) ...[
+            IconButton(
+              tooltip: MapStrings.zoomOut,
+              color: ThemeConfig.appBarColorNegative(),
+              onPressed:
+                  _viewportController.isReady ? () => _zoomMap(-1) : null,
+              icon: const Icon(Icons.remove),
+            ),
+            IconButton(
+              tooltip: MapStrings.zoomIn,
+              color: ThemeConfig.appBarColorNegative(),
+              onPressed:
+                  _viewportController.isReady ? () => _zoomMap(1) : null,
+              icon: const Icon(Icons.add),
+            ),
+          ],
           if (!kIsWeb &&
               offlineConfiguration.selectedContract != null &&
               !offlineConfiguration.forceOffline)

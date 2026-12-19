@@ -8,6 +8,9 @@ class MapStrings {
   static const waze = 'Waze';
   static const mapyCom = 'Mapy.com';
 
+  static String get zoomIn => 'FeatureMap.zoomIn'.tr();
+  static String get zoomOut => 'FeatureMap.zoomOut'.tr();
+
   // Places / locations
   static String get changeLocation =>
       'FeatureMap.changeLocation'.tr(); // "Change location"

@@ -1472,6 +1472,8 @@
     "generatingPdf": "PDF wird erstellt…"
   },
   "FeatureMap": {
+    "zoomIn": "Vergrößern",
+    "zoomOut": "Verkleinern",
     "changeLocation": "Standort ändern",
     "navigate": "Navigieren",
     "chooseNavigationApp": "Navigations-App auswählen",
@@ -1624,6 +1626,7 @@
     "updatingUsers": "Benutzer aktualisieren"
   },
   "DataGrid": {
+    "checkedRows": "Markierte Zeilen",
     "discardChanges": "Änderungen verwerfen",
     "tabInfo": "Info",
     "items": "Artikel",

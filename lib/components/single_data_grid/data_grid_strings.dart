@@ -16,6 +16,7 @@ class DataGridStrings {
       'DataGrid.downloadTable'.tr(); // "Download Table"
   static String get displayedRows =>
       'DataGrid.displayedRows'.tr(); // "Displayed rows"
+  static String get checkedRows => 'DataGrid.checkedRows'.tr();
   static String get items => 'DataGrid.items'.tr(); // "Items"
 
   // --- SingleTableDataGrid ---

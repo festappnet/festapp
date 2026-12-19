@@ -1476,6 +1476,8 @@
     "generatingPdf": "Generowanie PDF…"
   },
   "FeatureMap": {
+    "zoomIn": "Powiększ",
+    "zoomOut": "Pomniejsz",
     "changeLocation": "Zmień lokalizację",
     "navigate": "Nawiguj",
     "chooseNavigationApp": "Wybierz aplikację nawigacyjną",
@@ -1628,6 +1630,7 @@
     "updatingUsers": "Aktualizacja użytkowników"
   },
   "DataGrid": {
+    "checkedRows": "Zaznaczone wiersze",
     "discardChanges": "Odrzuć zmiany",
     "tabInfo": "Informacje",
     "items": "Przedmioty",

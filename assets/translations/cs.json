@@ -3038,6 +3038,8 @@
     "description": "Umožňuje správu činností pro dobrovolníky."
   },
   "FeatureMap": {
+    "zoomIn": "Přiblížit",
+    "zoomOut": "Oddálit",
     "changeLocation": "Změnit pozici",
     "drawPath": "Kreslit cestu",
     "importRouteHint": "Vyexportuj trasu z Mapy.com (nebo Strava, Garmin, komoot…) jako GPX a přetáhni ji sem.",
@@ -3147,6 +3149,7 @@
     "contentRequired": "Nejdřív napište obsah zprávy."
   },
   "DataGrid": {
+    "checkedRows": "Zaškrtnuto řádků",
     "discardChanges": "Zahodit změny",
     "displayedRows": "Zobrazeno řádků",
     "downloadTable": "Stáhnout tabulku",

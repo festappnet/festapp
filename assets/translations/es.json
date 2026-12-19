@@ -2950,6 +2950,8 @@
     "description": "Permite gestionar las actividades de los voluntarios."
   },
   "FeatureMap": {
+    "zoomIn": "Acercar",
+    "zoomOut": "Alejar",
     "changeLocation": "Cambiar ubicación",
     "drawPath": "Dibujar ruta",
     "importRouteHint": "Exporta tu ruta desde Mapy.com (o Strava, Garmin, komoot…) en formato GPX y suéltala aquí.",
@@ -3059,6 +3061,7 @@
     "contentRequired": "Escribe primero el contenido del mensaje."
   },
   "DataGrid": {
+    "checkedRows": "Filas marcadas",
     "discardChanges": "Descartar cambios",
     "displayedRows": "Filas mostradas",
     "downloadTable": "Descargar tabla",

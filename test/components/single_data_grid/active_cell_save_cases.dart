@@ -17,9 +17,14 @@ void main() {
     final logs = LocalizationLogFixture.install(expectedMissingCatalog: true);
     addTearDown(logs.dispose);
   });
-  for (final customAction in [false, true]) {
+  for (final (customAction, isNewRow) in [
+    (false, false),
+    (false, true),
+    (true, false),
+    (true, true),
+  ]) {
     testWidgets(
-      'save commits the active cell draft before serializing a new row (custom=$customAction)',
+      'save commits the active cell draft (new row=$isNewRow, custom=$customAction)',
       (tester) async {
         late SingleDataGridController<RowModel> controller;
         String? savedValue;
@@ -31,7 +36,7 @@ void main() {
                 builder: (context) {
                   controller = SingleDataGridController<RowModel>(
                     context: context,
-                    loadData: () async => [],
+                    loadData: () async => isNewRow ? [] : [RowModel(1)],
                     fromPlutoJson: (json) {
                       savedValue = json['value'] as String;
                       return RowModel(json['id'] as int);
@@ -75,10 +80,12 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.widgetWithText(ElevatedButton, CommonStrings.add),
-        );
-        await tester.pumpAndSettle();
+        if (isNewRow) {
+          await tester.tap(
+            find.widgetWithText(ElevatedButton, CommonStrings.add),
+          );
+          await tester.pumpAndSettle();
+        }
         final row = controller.stateManager.rows.single;
         controller.stateManager.setKeepFocus(true);
         controller.stateManager.gridFocusNode.requestFocus();
