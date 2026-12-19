@@ -20,20 +20,23 @@ test('enrollment explains which change needs password verification and can be ca
         new URL('../../../assets/translations/cs.json', import.meta.url), 'utf8'));
     t.mock.method(PasskeyService, 'supportsRegistration', () => true);
 
-    const session = { user: { id: 'pilot' } };
+    const session = { access_token: 'active', user: { id: 'pilot' } };
     const panel = new AccountSecurityPanel({
         auth: { getSession: async () => ({ data: { session } }) },
         rpc: async () => ({ data: 'proof_required' }),
     }, 'pilot');
+    panel.accountProof = { hasPassword: true, passkeyRequired: false };
+    panel.passkeys = [];
     panel.methods = {
         passkey: { offer: true, registration: true },
         totp: { offer: true, registration: true },
     };
     dom.window.document.body.append(panel.root);
 
-    for (const [method, action] of [['passkey', 'Přidat passkey'], ['totp', 'Přidat ověřovací aplikaci']]) {
+    for (const [method, action] of [['passkey', 'Přidat přístupový klíč'], ['totp', 'Přidat ověřovací aplikaci']]) {
         await panel.run(signal => panel.enroll(method, signal));
         const password = panel.root.querySelector('input[type="password"]');
+        assert.ok(password);
         assert.equal(password.autocomplete, 'current-password');
         const toggle = panel.root.querySelector('.toggle-password');
         assert.equal(toggle.type, 'button');

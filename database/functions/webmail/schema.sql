@@ -41,8 +41,7 @@ CREATE TABLE mail.webmail_members (
  mailbox uuid NOT NULL REFERENCES mail.webmail_boxes ON DELETE CASCADE,
  actor uuid NOT NULL REFERENCES public.user_info(id) ON DELETE CASCADE,
  manage boolean NOT NULL DEFAULT false, send_as text[] NOT NULL DEFAULT '{}',
- notify boolean NOT NULL DEFAULT true, extended_preview boolean NOT NULL DEFAULT false,
- signature text NOT NULL DEFAULT '',
+ notify boolean NOT NULL DEFAULT true, signature text NOT NULL DEFAULT '',
  PRIMARY KEY(mailbox,actor)
 );
 CREATE INDEX webmail_access ON mail.webmail_members(actor);
@@ -60,7 +59,6 @@ CREATE TABLE mail.webmail_items (
  trashed_at timestamptz, purged_at timestamptz, incoming_bytes bigint NOT NULL DEFAULT 0 CHECK(incoming_bytes>=0),
  body_bytes bigint GENERATED ALWAYS AS (octet_length(content::text)) STORED,
  digest text, raw_key text, internet_id text, send_at timestamptz, reply_to_id uuid,
- from_name text CHECK (length(from_name) BETWEEN 1 AND 160),
  PRIMARY KEY(mailbox,id), UNIQUE(mailbox,digest)
 );
 CREATE INDEX webmail_thread ON mail.webmail_items(mailbox,thread_id,changed_at);

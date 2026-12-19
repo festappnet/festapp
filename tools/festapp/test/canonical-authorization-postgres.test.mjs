@@ -752,6 +752,13 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
     expectedTables.push(...notificationTables.flatMap(table_name=>ownerTables.map(g=>({...g,table_schema:'public',table_name}))));
 
     expectedTables.push(...forwardPrivateTables.flatMap(([table_schema,table_name])=>ownerTables.map(g=>({...g,table_schema,table_name}))));
+    // The security-invoker assignment view is owned by the migration role.
+    // Only that role and postgres retain grants after the API-role revokes.
+    const passkeyViewGrants=(grants)=>['supabase_admin','postgres'].flatMap(grantee=>grants.map(g=>({
+      ...g,table_schema:'public',table_name:'effective_passkey_assignments',
+      grantor:'supabase_admin',grantee,is_grantable:grantee==='supabase_admin'?'YES':'NO',
+    })));
+    expectedTables.push(...passkeyViewGrants(ownerTables));
     const expectedTableGrants=sorted([...before.tableGrants.filter(g=>!removedDirectDelete(g)),...expectedTables]);
     const actualTableGrants=sorted(after.tableGrants);
     assert.deepEqual({extra:actualTableGrants.filter(g=>!expectedTableGrants.includes(g)),missing:expectedTableGrants.filter(g=>!actualTableGrants.includes(g))},{extra:[],missing:[]},
@@ -759,6 +766,8 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
     const privateColumns=(await db.query("select table_name,column_name from information_schema.columns where table_schema='eshop' and table_name=any($1)",[approvedPrivateTables])).rows;
     assert.deepEqual([...new Set(privateColumns.map(c=>c.table_name))].sort(),[...approvedPrivateTables].sort());
     const expectedColumns=privateColumns.flatMap(({table_name,column_name})=>ownerColumns.map(g=>({...g,table_name,column_name})));
+    expectedColumns.push(...['user_id','organization','assigned_at'].flatMap(column_name=>
+      passkeyViewGrants(ownerColumns).map(g=>({...g,column_name}))));
     const bindingColumns=(await db.query("select table_name,column_name from information_schema.columns where table_schema='eshop' and table_name=any($1)",[serviceBindingTables])).rows;
     expectedColumns.push(...bindingColumns.flatMap(({table_name,column_name})=>ownerColumns.filter(g=>g.privilege_type==='SELECT').map(g=>({...g,table_name,column_name,grantee:'service_role',is_grantable:'NO'}))));
     const notificationColumns=(await db.query("select table_name,column_name from information_schema.columns where table_schema='public' and table_name=any($1)",[notificationTables])).rows;
