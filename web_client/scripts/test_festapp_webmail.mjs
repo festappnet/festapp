@@ -507,9 +507,10 @@ const server = createServer(async (request, response) => {
     }
     const asset = resolve(dist, '.' + pathname);
     if (asset !== dist && !asset.startsWith(dist + sep)) return json(response, {}, 404);
-    const path = pathname === '/' || pathname === '/google-auth' ? join(dist, 'index.html') : asset;
+    const indexPage = pathname === '/' || pathname === '/google-auth';
+    const path = indexPage ? join(dist, 'index.html') : pathname === '/favicon.ico' ? join(dist, 'mail-icon.svg') : asset;
     const ext = path.split('.').at(-1);
-    const types = { js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', html: 'text/html', png: 'image/png' };
+    const types = { js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', html: 'text/html', png: 'image/png', svg: 'image/svg+xml' };
     const content = await readFile(path).catch(() => undefined);
     if (!content) return json(response, {}, 404);
     response.writeHead(200, { 'content-type': types[ext] || 'application/octet-stream' });
