@@ -7,6 +7,10 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
 
+function runMain(source, dependencies) {
+    return runInNewContext(source, { takeRecoveryIntent: () => null, ...dependencies });
+}
+
 for (const failed of [false, true]) test(`Google continuation owns one dialog after URL recovery, failed=${failed}`, async t => {
     const dom = new JSDOM('<body><div id="app"><div id="events-grid"></div></div></body>', {url:'https://vstupenky.online/login?create=1'});
     t.after(() => dom.window.close());
@@ -21,7 +25,7 @@ for (const failed of [false, true]) test(`Google continuation owns one dialog af
         .replace(/\/\/ Start[\s\S]*$/, 'Main.init();');
     const noop = {init() {}};
     dom.window.failFestappWebClientStartup = reason => assert.fail(reason);
-    await runInNewContext(source, {
+    await runMain(source, {
         takePasskeySignInHandoff: () => null,
         window:dom.window, document:dom.window.document, console,
         publicCheckoutLocation, isEmbed:()=>false, applyEmbedContext() {}, resolveScannerRoute:()=>null,
@@ -52,7 +56,7 @@ test('password reset opens before unrelated verification can resume', async t =>
         const calls = [];
         dom.window.markFestappAppReady = () => calls.push('ready');
         dom.window.failFestappWebClientStartup = reason => assert.fail(reason);
-        await runInNewContext(source, {
+        await runMain(source, {
             window: dom.window, document: dom.window.document, console,
             isEmbed: () => false, applyEmbedContext() {},
             GoogleAuthService: {takeCallback: () => null},
@@ -97,7 +101,7 @@ test('catalogue stays hidden while cards load, then startup reveals cards', asyn
         .replace(/^import .*;\r?\n/gm, '')
         .replace(/\/\/ Start[\s\S]*$/, 'Main.init();');
     const noop = { init() {} };
-    const startup = runInNewContext(source, {
+    const startup = runMain(source, {
         takePasskeySignInHandoff: () => null,
         window, document, console, UnitPage,
         publicCheckoutLocation, isEmbed: () => false, applyEmbedContext() {},
@@ -145,7 +149,7 @@ for (const fails of [false, true]) test(`organizer startup preserves static cont
     let themes = 0;
     let ready = 0;
     dom.window.markFestappAppReady = () => ready++;
-    await runInNewContext(source, {
+    await runMain(source, {
         takePasskeySignInHandoff: () => null,
         window: dom.window, document: dom.window.document, console: { error() {} },
         publicCheckoutLocation, isEmbed: () => false, applyEmbedContext() {},
@@ -175,7 +179,7 @@ test('startup runs when the module arrives after DOMContentLoaded', async t => {
     let ready = 0;
     const source = readFileSync(new URL('../../src/main.js', import.meta.url), 'utf8')
         .replace(/^import .*;\r?\n/gm, '');
-    runInNewContext(source, {
+    runMain(source, {
         takePasskeySignInHandoff: () => null,
         window: { ...dom.window, markFestappAppReady() { ready++; }, failFestappWebClientStartup: assert.fail },
         document: dom.window.document, console,
@@ -220,7 +224,7 @@ for (const handoff of [false, true]) test(
         .replace(/^import .*;\r?\n/gm, '').replace(/\/\/ Start[\s\S]*$/, 'Main.init();');
     const noop = { init() {} };
     dom.window.failFestappWebClientStartup = reason => assert.fail(reason);
-    await runInNewContext(source, {
+    await runMain(source, {
         takePasskeySignInHandoff: () => handoff ? '/unit/14/edit' : null,
         window: dom.window, document: dom.window.document, console,
         publicCheckoutLocation, isEmbed: () => false, applyEmbedContext() {}, resolveScannerRoute: () => null,
@@ -260,7 +264,7 @@ for (const [path, deferred] of [
     const source = readFileSync(new URL('../../src/main.js', import.meta.url), 'utf8')
         .replace(/^import .*;\r?\n/gm, '').replace(/\/\/ Start[\s\S]*$/, 'Main.init();');
     const noop = {init() {}};
-    await runInNewContext(source, {
+    await runMain(source, {
         takePasskeySignInHandoff: () => null,
         window: dom.window, document: dom.window.document, console,
         publicCheckoutLocation, isEmbed: () => new URLSearchParams(dom.window.location.search).get('embed') === '1',
