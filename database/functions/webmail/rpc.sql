@@ -17,6 +17,7 @@ BEGIN
    'organizations',coalesce((SELECT jsonb_agg(jsonb_build_object(
    'id',o.id,'name',o.title,'admin',public.can_manage_organization_settings(o.id),
    'enabled',coalesce(s.enabled,false),'receive',coalesce(s.receive,false),
+   'signatureTemplate',coalesce(s.signature_template,'off'),
    'trashRetentionDays',coalesce(s.trash_retention_days,30),'mailboxQuotaBytes',coalesce(s.mailbox_quota_bytes,1073741824),
    'digestAgeHours',CASE WHEN c.started_at<=statement_timestamp() THEN s.digest_age_hours END,
    'digestIntervalHours',CASE WHEN c.started_at<=statement_timestamp() THEN s.digest_interval_hours END,
@@ -190,9 +191,24 @@ BEGIN
    ON CONFLICT(organization,actor) DO UPDATE SET enabled=excluded.enabled,since_at=excluded.since_at,due_at=NULL
     WHERE p.enabled IS DISTINCT FROM excluded.enabled;
   END IF;
+  IF (p_data ? 'signatureUseTemplate' AND jsonb_typeof(p_data->'signatureUseTemplate')<>'boolean')
+    OR (p_data ? 'signatureHtml' AND
+    (jsonb_typeof(p_data->'signatureHtml') NOT IN ('string','null') OR octet_length(p_data->>'signatureHtml')>300000))
+    OR (p_data ? 'signaturePhoto' AND
+      (jsonb_typeof(p_data->'signaturePhoto') NOT IN ('string','null') OR octet_length(p_data->>'signaturePhoto')>262180
+        OR p_data->>'signaturePhoto' !~ '^data:image/(png|jpeg|gif);base64,[A-Za-z0-9+/]+={0,2}$'))
+  THEN RAISE invalid_parameter_value USING MESSAGE='webmail_invalid_settings'; END IF;
   UPDATE mail.webmail_members SET notify=coalesce((p_data->>'notify')::boolean,notify),
    extended_preview=coalesce((p_data->>'extendedPreview')::boolean,extended_preview),
-   signature=coalesce(p_data->>'signature',signature) WHERE mailbox=box AND actor=who;
+   signature=coalesce(p_data->>'signature',signature),
+   signature_html=CASE WHEN p_data ? 'signatureHtml' THEN p_data->>'signatureHtml'
+    WHEN p_data->>'signature' IS NOT NULL AND p_data->>'signature' IS DISTINCT FROM signature THEN NULL
+    ELSE signature_html END,
+   signature_use_template=CASE WHEN p_data ? 'signatureUseTemplate' THEN (p_data->>'signatureUseTemplate')::boolean
+    WHEN p_data->>'signature' IS NOT NULL AND p_data->>'signature' IS DISTINCT FROM signature THEN false
+    ELSE signature_use_template END,
+   signature_photo=CASE WHEN p_data ? 'signaturePhoto' THEN p_data->>'signaturePhoto' ELSE signature_photo END
+   WHERE mailbox=box AND actor=who;
   RETURN public.webmail_box_internal(b,who);
  ELSIF p_action='attachment_scope' THEN
   IF (p_data->>'write')::boolean THEN

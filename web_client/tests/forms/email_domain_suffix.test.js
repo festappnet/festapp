@@ -12,7 +12,7 @@ const { FormValidator } = await import('../../src/components/forms/form_validato
 const { FormPage } = await import('../../src/components/forms/form_page.js');
 const { EmailSuffixConfirmation } = await import('../../src/components/forms/email_suffix_confirmation.js');
 const { LocalizationService } = await import('../../src/services/localization_service.js');
-LocalizationService.translations = { EmailDomainSuffix: { warning: 'Unknown .{suffix}', warningInformal: 'Check .{suffix}', confirm: 'Address is correct' } };
+LocalizationService.translations = { EmailDomainSuffix: { warning: 'Unknown .{suffix}', warningInformal: 'Check .{suffix}', confirm: 'Address is correct', suggestion: 'Use @{domain}' } };
 const type = (input, value) => { input.value = value; input.dispatchEvent(new dom.window.Event('input', { bubbles: true })); };
 const warning = input => input.parentElement.querySelector('[data-email-suffix-warning]');
 
@@ -30,6 +30,32 @@ function fixture(fields = [{ id: 1, type: 'email', isRequired: true }], pages = 
     render();
     return { host, model, session, render, requests: () => requests, input: () => host.querySelector('input[type="email"]'), submit: () => host.querySelector('.btn-submit').click() };
 }
+
+test('domain suggestions are optional, exact and update the submitted field only on request', () => {
+    const f = fixture();
+    type(f.input(), 'Buyer+tag@GMAIL.CZ');
+    assert.equal(warning(f.input()).hidden, false);
+    assert.equal(warning(f.input()).querySelector('button').textContent, 'Use @gmail.com');
+    f.submit();
+    assert.equal(f.requests(), 1);
+    assert.equal(f.input().value, 'Buyer+tag@GMAIL.CZ');
+
+    const g = fixture();
+    type(g.input(), 'Buyer+tag@seznm.cz');
+    const apply = warning(g.input()).querySelector('button');
+    assert.equal(apply.textContent, 'Use @seznam.cz');
+    apply.click();
+    assert.equal(g.requests(), 0);
+    g.render();
+    assert.equal(g.input().value, 'Buyer+tag@seznam.cz');
+    assert.equal(warning(g.input()).hidden, true);
+    for (const address of ['bad..local@gmail.cz', 'a@club.gmail.cz', 'a@club.museum']) {
+        type(g.input(), address);
+        assert.equal(warning(g.input()).hidden, true);
+    }
+    g.submit();
+    assert.equal(g.requests(), 1);
+});
 
 test('blur, correction, explicit confirmation, rerender, edit and one ordinary submit', async () => {
     const f = fixture();

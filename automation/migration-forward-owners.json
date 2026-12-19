@@ -3681,7 +3681,8 @@
     },
     {
       "migration": "20261219140000_webmail_recipient_read.sql",
-      "active": true,
+      "active": false,
+      "sha256": "cc1092ec32eb5699ff5f7ea8276fb1e5028534920dffe205dd6f00baf688b0fd",
       "header": "-- Preserve shared mailbox read state and scope mail push read receipts to each recipient.",
       "sources": [
         "webmail/recipient_read_schema.sql",
@@ -3695,6 +3696,28 @@
         ],
         "webmail/push.sql": [
           "admit_webmail_push_internal"
+        ],
+        "webmail/rpc.sql": [
+          "webmail"
+        ]
+      }
+    },
+    {
+      "migration": "20261219150000_webmail_signatures.sql",
+      "active": true,
+      "header": "-- Add formatted personal signatures and organization signature templates.",
+      "sources": [
+        "webmail/signature_schema.sql",
+        "webmail/projections.sql",
+        "webmail/manage.sql",
+        "webmail/rpc.sql"
+      ],
+      "selectors": {
+        "webmail/projections.sql": [
+          "webmail_box_internal"
+        ],
+        "webmail/manage.sql": [
+          "webmail_admin_internal"
         ],
         "webmail/rpc.sql": [
           "webmail"

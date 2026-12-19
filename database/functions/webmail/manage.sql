@@ -47,11 +47,15 @@ BEGIN
   RETURN public.webmail_set_user_mailboxes_internal(org,actor_id,p_data->'grants',p_data->>'expectedRevision');
  END IF;
  IF p_action='configure' THEN
+  IF p_data ? 'signatureTemplate' AND (p_data->>'signatureTemplate' IS NULL
+    OR p_data->>'signatureTemplate' NOT IN ('off','classic','portrait'))
+  THEN RAISE invalid_parameter_value USING MESSAGE='webmail_invalid_settings'; END IF;
   IF (p_data ? 'spamEnabled' AND jsonb_typeof(p_data->'spamEnabled')<>'boolean')
     OR (p_data ? 'spamBudgetCents' AND (jsonb_typeof(p_data->'spamBudgetCents')<>'number'
       OR p_data->>'spamBudgetCents' !~ '^[1-9][0-9]{0,4}$')) THEN RAISE EXCEPTION 'webmail_invalid_settings'; END IF;
   UPDATE mail.webmail_settings SET spam_enabled=coalesce((p_data->>'spamEnabled')::boolean,spam_enabled),
    spam_budget_cents=coalesce((p_data->>'spamBudgetCents')::integer,spam_budget_cents),enabled=coalesce((p_data->>'enabled')::boolean,enabled),
+   signature_template=coalesce(p_data->>'signatureTemplate',signature_template),
    history_cutoff=CASE WHEN p_data ? 'historyCutoff' THEN (p_data->>'historyCutoff')::timestamptz ELSE history_cutoff END,
    receive=coalesce((p_data->>'receive')::boolean,receive),mobile_ios=coalesce((p_data->>'mobileIos')::boolean,mobile_ios),
    digest_age_hours=coalesce((p_data->>'digestAgeHours')::integer,digest_age_hours),

@@ -12,9 +12,15 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
     LEFT JOIN mail.webmail_digest_profiles p ON p.organization=c.organization AND p.actor=p_actor
     WHERE c.organization=b.organization AND c.started_at<=statement_timestamp()),
   'notify',m.notify,'extendedPreview',m.extended_preview,'signature',m.signature,
+  'signatureUseTemplate',m.signature_use_template,'signatureHtml',m.signature_html,'signaturePhoto',m.signature_photo,'signatureTemplate',settings.signature_template,
+  'signatureProfile',CASE WHEN u.id IS NOT NULL AND settings.signature_template<>'off' THEN
+   jsonb_build_object('name',nullif(btrim(concat_ws(' ',u.name,u.surname)),''),'organization',org.title) END,
   'manage',m.manage,'labels',b.labels,'folders',b.folders,
   'rules',b.rules,'vacation',b.vacation)
  FROM mail.webmail_members m
+ JOIN mail.webmail_settings settings ON settings.organization=b.organization
+ JOIN public.organizations org ON org.id=b.organization
+ LEFT JOIN public.user_info u ON u.id=p_actor AND u.organization=b.organization
  LEFT JOIN mail.webmail_addresses primary_address
   ON primary_address.mailbox=b.id AND primary_address.is_primary
  LEFT JOIN mail.webmail_mailbox_navigation navigation

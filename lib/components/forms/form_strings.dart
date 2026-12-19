@@ -410,6 +410,9 @@ class FormStrings {
   static String get gtmInvalid => 'FeatureFormSettings.gtmInvalid'.tr();
   static String appearanceLabel(String key) => 'OccasionSetup.ui.$key'.tr();
 
+  static String emailDomainSuggestion(String domain) =>
+      'EmailDomainSuffix.suggestion'.tr(namedArgs: {'domain': domain});
+
   static String emailSuffixWarning(String suffix, {bool informal = false}) =>
       'EmailDomainSuffix.${informal ? 'warningInformal' : 'warning'}'.tr(
         namedArgs: {'suffix': suffix},

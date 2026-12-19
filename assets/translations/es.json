@@ -129,6 +129,7 @@
     "description": "Descripción de la página (opcional)"
   },
   "EmailDomainSuffix": {
+    "suggestion": "Usar @{domain}",
     "warning": "No reconocemos la extensión de dominio .{suffix}. Compruebe la dirección de correo electrónico.",
     "warningInformal": "No reconocemos la extensión de dominio .{suffix}. Comprueba tu dirección de correo electrónico.",
     "confirm": "La dirección es correcta"

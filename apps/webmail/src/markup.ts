@@ -3,6 +3,7 @@ import { decodeHTMLStrict } from 'entities/decode';
 import { webmailPreviewText } from '../../../supabase/functions/_shared/webmailPreviewText';
 import type { Attachment } from './api';
 import { readerImage } from './readerImages';
+import { signatureImage, signatureImageAttribute, type SignatureProfile, type SignatureTemplate } from './signature';
 import { filterReaderStyle, hasReaderPalette, readerMedia, readerStylesheet, type ReaderScheme } from './readerStyles';
 
 const allow = {
@@ -78,8 +79,80 @@ export function mailMarkup(html: string, imageUrls: ReadonlyMap<string, string>,
   return root.innerHTML;
 }
 
-function resolveResources(fragment: ParentNode, imageUrls: ReadonlyMap<string, string>, removeMissing: boolean) {
+const draftAllow = {
+  ...allow, ADD_ATTR: [signatureImageAttribute, 'width'],
+  ADD_URI_SAFE_ATTR: [...allow.ADD_URI_SAFE_ATTR, signatureImageAttribute, 'width'],
+};
+
+function fragmentMarkup(fragment: DocumentFragment) {
+  const root = document.createElement('div');
+  root.append(fragment);
+  return root.innerHTML;
+}
+
+function checkImageWidth(image: HTMLImageElement) {
+  const width = Number(image.getAttribute('width'));
+  if (!Number.isInteger(width) || width < 1 || width > 320) image.removeAttribute('width');
+}
+
+export function signatureMarkup(html: string) {
+  const fragment = DOMPurify.sanitize(inertBody(html), { ...draftAllow, RETURN_DOM_FRAGMENT: true });
+  if (!fragment) return '';
+  let hasImage = false;
   for (const image of fragment.querySelectorAll('img')) {
+    if (hasImage || !signatureImage(image.getAttribute('src') ?? '')) {
+      image.remove();
+      continue;
+    }
+    hasImage = true;
+    image.setAttribute(signatureImageAttribute, '1');
+    checkImageWidth(image);
+  }
+  secureLinks(fragment);
+  return fragmentMarkup(fragment);
+}
+
+function keepDraftSignatureImage(image: HTMLImageElement) {
+  return image.getAttribute(signatureImageAttribute) === '1' && signatureImage(image.getAttribute('src') ?? '');
+}
+
+export function draftMarkup(html: string, imageUrls: ReadonlyMap<string, string>) {
+  const fragment = DOMPurify.sanitize(inertBody(html), { ...draftAllow, RETURN_DOM_FRAGMENT: true });
+  if (!fragment) return '';
+  resolveResources(fragment, imageUrls, false, true);
+  return fragmentMarkup(fragment);
+}
+
+export function pendingSignatureImage(html: string) {
+  const fragment = document.createElement('template');
+  fragment.innerHTML = html;
+  const image = fragment.content.querySelector<HTMLImageElement>(`img[${signatureImageAttribute}="1"]`);
+  if (!image) return null;
+  const data = signatureImage(image.getAttribute('src') ?? '');
+  if (!data) return null;
+  return { data, alt: image.alt, src: image.getAttribute('src')! };
+}
+
+function escapeAttribute(value: string) { return escapeText(value).replace(/"/g, '&quot;'); }
+
+export function templateSignature(template: SignatureTemplate | undefined, profile: SignatureProfile | null | undefined, address: string, photo?: string | null) {
+  if (!template || template === 'off' || !profile) return { text: '', html: '' };
+  const name = profile.name?.trim();
+  const organization = profile.organization.trim();
+  const image = template === 'portrait' && photo && signatureImage(photo)
+    ? `<img src="${photo}" ${signatureImageAttribute}="1" alt="" width="72">` : '';
+  const person = name ? (template === 'portrait' ? `<h3><em>${escapeText(name)}</em></h3>` : `<p><strong>${escapeText(name)}</strong></p>`) : '';
+  const contact = address ? `<a href="mailto:${escapeAttribute(address)}">${escapeText(address)}</a>` : '';
+  const details = [escapeText(organization), contact].filter(Boolean).join('<br>');
+  return {
+    text: [name, organization, address].filter(Boolean).join('\n'),
+    html: image + person + (details ? `<p>${details}</p>` : ''),
+  };
+}
+
+function resolveResources(fragment: ParentNode, imageUrls: ReadonlyMap<string, string>, removeMissing: boolean, keepSignature = false) {
+  for (const image of fragment.querySelectorAll('img')) {
+    if (keepSignature && keepDraftSignatureImage(image)) continue;
     const cid = image.getAttribute('src')?.match(/^cid:(.+)$/i)?.[1];
     const url = cid && imageUrls.get(cid.replace(/^<|>$/g, ''));
     if (url) image.setAttribute('src', url);
@@ -180,9 +253,16 @@ export function readerDocument(html: string, text: string, imageUrls: ReadonlyMa
 }
 
 export function composedMarkup(html: string, attachments: Attachment[]) {
-  const fragment = DOMPurify.sanitize(inertBody(html), { ...allow, RETURN_DOM_FRAGMENT: true });
+  const fragment = DOMPurify.sanitize(inertBody(html), { ...draftAllow, RETURN_DOM_FRAGMENT: true });
   if (!fragment) return '';
+  let hasSignatureImage = false;
   for (const image of fragment.querySelectorAll('img')) {
+    checkImageWidth(image);
+    if (!hasSignatureImage && keepDraftSignatureImage(image)) {
+      hasSignatureImage = true;
+      continue;
+    }
+    image.removeAttribute(signatureImageAttribute);
     const attachment = attachments.find((item) => item.id === image.getAttribute('data-attachment-id'));
     if (!attachment?.cid) image.remove();
     else image.setAttribute('src', `cid:${attachment.cid}`);
@@ -224,7 +304,7 @@ export function asDataUrl(blob: Blob): Promise<string> {
 const citation = '<blockquote type="cite">';
 type Body = { html: string; text: string };
 
-export function replyContent(signature: string, attribution: string, original: Body): Body {
+export function replyContent(signature: Body, attribution: string, original: Body): Body {
   // Replies don't copy attachments. Remove CID images and external resources.
   const safe = original.html ? mailMarkup(original.html, new Map(), true) : '';
   let plain = original.text || '';
@@ -235,8 +315,8 @@ export function replyContent(signature: string, attribution: string, original: B
     plain = fragment.content.textContent?.trim() || '';
   }
   return {
-    html: `<p></p>${signature ? textMarkup(signature) : ''}${citation}${textMarkup(attribution)}${safe || textMarkup(plain)}</blockquote>`,
-    text: `${signature}\n\n> ${attribution}\n> ${plain.replace(/\r?\n/g, '\n> ')}`,
+    html: `<p></p>${signature.html}${citation}${textMarkup(attribution)}${safe || textMarkup(plain)}</blockquote>`,
+    text: `${signature.text}\n\n> ${attribution}\n> ${plain.replace(/\r?\n/g, '\n> ')}`,
   };
 }
 

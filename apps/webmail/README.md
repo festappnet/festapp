@@ -30,6 +30,10 @@ In dark mode, Mail adapts the text and background of messages that use default c
 
 In **Mailbox settings**, check the mailbox address and update your signature or notifications. The email digest covers all your mailboxes in the organization. If you manage the mailbox, use **For everyone** to configure shared folders, labels, rules, and automatic replies. Save each section separately.
 
+Under **Mailbox settings > My settings > Signature**, format your text and add one PNG, JPEG, or GIF image up to 192 KB. Check it with **Signature preview**, then save. Festapp Mail adds the signature below your message and above forwarded or quoted content.
+
+An organization administrator can select **Classic** or **Portrait** under **Mail administration > Mail service > Organization signature**. These templates use the name from your Festapp profile, the organization name, and the mailbox address. The Portrait template lets you add a personal photo in mailbox settings. Existing custom signatures take precedence. Choose **Organization signature** in the mailbox to use the current template.
+
 In **Mail administration**, check the organization name.
 
 - In **Mailboxes**, search by name, address, or alias. After creating a mailbox, click **Grant access**.

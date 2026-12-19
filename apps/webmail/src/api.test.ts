@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addresses, namespacedEmail, replyDraft, replyRecipients, visibleBcc, type Mailbox, type Message } from './api';
+import { addresses, blankDraft, namespacedEmail, replyDraft, replyRecipients, visibleBcc, type Mailbox, type Message } from './api';
 
 test('login reuses the canonical organization-prefixed address', () => {
   const tenant = { id: 3, name: 'Tickets' };
@@ -39,4 +39,27 @@ test('reader only shows blind copies for sent mail from an authorized address', 
   assert.deepEqual(visibleBcc(mailbox, { ...message, status: 'received' }), []);
   assert.deepEqual(visibleBcc(mailbox, { ...message, from: 'external@test.org' }), []);
   assert.deepEqual(visibleBcc({ ...mailbox, sendAs: [] }, message), []);
+});
+
+test('new mail and replies insert the organization signature above the quote', () => {
+  const mailbox: Mailbox = {
+    id: 'm', organization: 1, name: 'Program', address: 'program@example.org', aliases: [], sendAs: ['program@example.org'],
+    folders: [], labels: [], notify: true, manage: false, vacation: '', rules: [],
+    signature: '', signatureTemplate: 'portrait', signatureProfile: { name: 'Jana & Petr', organization: 'Velehrad' },
+  };
+  const fresh = blankDraft(mailbox);
+  assert.match(fresh.html, /^<p><\/p><h3><em>Jana &amp; Petr<\/em><\/h3>/);
+  assert.equal(fresh.text, 'Jana & Petr\nVelehrad\nprogram@example.org');
+
+  const source: Message = { ...fresh, id: 'source', from: 'host@example.org', subject: 'Program', text: 'Original', html: '' };
+  const reply = replyDraft(mailbox, source, 'reply');
+  assert.match(reply.html, /<h3><em>Jana &amp; Petr<\/em><\/h3>[\s\S]*<blockquote type="cite">[\s\S]*Original/);
+  assert.equal(reply.html.match(/Jana &amp; Petr/g)?.length, 1);
+  assert.match(reply.text, /^Jana & Petr[\s\S]*\n\n> [\s\S]*Original/);
+
+  const legacy = blankDraft({ ...mailbox, signature: 'My signature\nSecond line' });
+  assert.equal(legacy.html, '<p></p><p>My signature<br>Second line</p>');
+  assert.equal(legacy.text, 'My signature\nSecond line');
+  assert.equal(blankDraft({ ...mailbox, signature: legacy.text, signatureUseTemplate: true }).text, fresh.text);
+  assert.equal(blankDraft({ ...mailbox, signatureHtml: '' }).html, '');
 });

@@ -894,3 +894,6 @@ select.language-picker { width: auto; justify-self: end; font-size: 13px; }
 }
 .mailbox-notice { display: grid; gap: 10px; }
 .mailbox-notice iframe { background: var(--surface); width: 100%; min-height: 340px; border: 1px solid var(--line); border-radius: 8px; }
+
+.signature-editor .tiptap, .signature-preview.tiptap { min-height: 72px; }
+.signature-preview { border: 1px solid var(--control-line); border-radius: 8px; }

@@ -94,6 +94,25 @@ BEGIN
    THEN RAISE EXCEPTION 'explicit mailbox group changed transport or was not applied'; END IF;
   IF jsonb_array_length(public.webmail('context')->'mailboxes')<>1 OR jsonb_array_length(public.webmail('admin',params)->'domains')<>1
    THEN RAISE EXCEPTION 'mailbox visibility'; END IF;
+  UPDATE public.user_info SET name='Jana',surname='Nováková' WHERE id=person;
+  PERFORM public.webmail('configure',params||'{"signatureTemplate":"portrait"}');
+  IF NOT public.webmail('context')->'mailboxes' @>
+    jsonb_build_array(jsonb_build_object('id',box,'signatureTemplate','portrait',
+     'signatureProfile',jsonb_build_object('name','Jana Nováková','organization','Mail fixture '||idx)))
+   THEN RAISE EXCEPTION 'organization signature lacks its canonical profile'; END IF;
+  PERFORM public.webmail('settings',params||'{"signature":"Jana","signatureHtml":"<p><strong>Jana</strong></p>"}');
+  IF NOT public.webmail('settings',params||'{"signatureUseTemplate":true}') @>
+    '{"signatureUseTemplate":true,"signature":"Jana","signatureHtml":"<p><strong>Jana</strong></p>"}'::jsonb
+   THEN RAISE EXCEPTION 'switching to the template lost the saved personal signature'; END IF;
+  PERFORM public.webmail('settings',params||'{"signature":"Jana","notify":false}');
+  IF public.webmail('context')#>>'{mailboxes,0,signatureHtml}' IS DISTINCT FROM '<p><strong>Jana</strong></p>'
+   THEN RAISE EXCEPTION 'an unrelated save removed the formatted signature'; END IF;
+  IF (public.webmail('settings',params||'{"signature":"Jana Nováková","notify":true}')->>'signatureHtml') IS NOT NULL
+   THEN RAISE EXCEPTION 'a plain signature edit left stale markup'; END IF;
+  BEGIN
+   PERFORM public.webmail('settings',params||'{"signaturePhoto":"https://example.org/photo"}');
+   RAISE EXCEPTION 'remote signature photo accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
   PERFORM public.webmail('settings',params||'{"labels":["work"],"rules":[{"field":"subject","contains":"reply","label":"work"}]}');
   inbound:=jsonb_build_object('recipient','alias@'||domain_name,'digest',repeat('a',64),'from','person@test.invalid',
    'rawSize',150,'rawKey','mail/'||box||'/incoming/'||repeat('a',64)||'/'||gen_random_uuid()||'/original.eml','subject','Reply','text','A short update','messageId','<hello@example.invalid>',
@@ -230,6 +249,14 @@ BEGIN
     RAISE EXCEPTION 'a shared reader suppressed a different recipient push'; END IF;
    PERFORM set_config('request.jwt.claim.sub',shared_viewer::text,true);
    PERFORM set_config('request.jwt.claims',(claims||jsonb_build_object('sub',shared_viewer,'session_id',shared_session))::text,true);
+   IF public.webmail('context')#>>'{mailboxes,0,signature}' IS DISTINCT FROM ''
+    THEN RAISE EXCEPTION 'another member received the personal signature'; END IF;
+   BEGIN
+    PERFORM public.webmail('configure',params||'{"signatureTemplate":"classic"}');
+    RAISE EXCEPTION 'mailbox viewer changed the organization signature';
+   EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'webmail_admin_denied' THEN RAISE; END IF;
+   END;
    shared_item:=jsonb_build_object('id',msg->>'id');
    shared_search:=jsonb_build_object('organization',org,'query','Reply','unread',true);
    IF NOT public.webmail('get',params||shared_item) @> '{"read":true,"readByViewer":false,"starred":false}'

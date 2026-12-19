@@ -103,9 +103,10 @@ class _EmailSuffixFieldState extends State<EmailSuffixField> {
   Widget build(BuildContext context) {
     confirmation.update(widget.field.value ?? '');
     final value = confirmation.value;
-    final show = widget.eligible &&
+    final enabled = widget.eligible &&
         _key.$1.enabled &&
-        widget.field.widget.enabled &&
+        widget.field.widget.enabled;
+    final show = enabled &&
         confirmation.visible &&
         confirmation.needsConfirmation &&
         EmailValidation.validator(checkNullOrEmpty: false)(value) == null;
@@ -121,6 +122,8 @@ class _EmailSuffixFieldState extends State<EmailSuffixField> {
         },
         child: Semantics(hint: warning, child: widget.child),
       ),
+      if (enabled)
+        EmailDomainSuggestion(value: value, onSelected: widget.field.didChange),
       if (show) ...[
         Semantics(liveRegion: true, child: Text(warning)),
         TextButton(
@@ -130,5 +133,28 @@ class _EmailSuffixFieldState extends State<EmailSuffixField> {
         ),
       ],
     ]);
+  }
+}
+
+class EmailDomainSuggestion extends StatelessWidget {
+  final String value;
+  final ValueChanged<String> onSelected;
+
+  const EmailDomainSuggestion({
+    super.key,
+    required this.value,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final domain = suggestedEmailDomain(value);
+    if (domain == null || !EmailAddress.isValid(value)) {
+      return const SizedBox.shrink();
+    }
+    return TextButton(
+      onPressed: () => onSelected(value.replaceRange(value.lastIndexOf('@') + 1, null, domain)),
+      child: Text(FormStrings.emailDomainSuggestion(domain)),
+    );
   }
 }

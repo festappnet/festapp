@@ -91,6 +91,18 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
       <label className="check"><input type="checkbox" checked={Boolean(organization.mobileIos)} onChange={(event) => void apply('configure', { mobileIos: event.target.checked })} />{m.enableIos()}</label>
       <label className="check"><input type="checkbox" checked={Boolean(organization.mobileAndroid)} onChange={(event) => void apply('configure', { mobileAndroid: event.target.checked })} />{m.enableAndroid()}</label>
     </fieldset>
+    <fieldset disabled={busy}><legend>{m.signatureOrganization()}</legend>
+      <label>{m.signatureTemplate()}
+        <select value={organization.signatureTemplate ?? 'off'} onChange={(event) => {
+          void apply('configure', { signatureTemplate: event.currentTarget.value });
+        }}>
+          <option value="off">{m.signatureTemplateOff()}</option>
+          <option value="classic">{m.signatureTemplateClassic()}</option>
+          <option value="portrait">{m.signatureTemplatePortrait()}</option>
+        </select>
+      </label>
+      <p className="help">{m.signatureTemplateHelp()}</p>
+    </fieldset>
     {organization.digestAgeHours != null && organization.digestIntervalHours != null &&
       <section><h2>{m.mailDigest()}</h2>
       <form className="actions" onSubmit={(event) => {

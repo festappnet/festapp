@@ -381,6 +381,7 @@
     "description": "Ustaw zasady anulowania dla każdego formularza w zakładce Ustawienia - Samoobsługa klienta. Samo włączenie funkcji nie zezwala na anulowanie. Klient nie może edytować wysłanych odpowiedzi."
   },
   "EmailDomainSuffix": {
+    "suggestion": "Użyj @{domain}",
     "warning": "Nie rozpoznajemy końcówki domeny .{suffix}. Prosimy sprawdzić adres e-mail.",
     "warningInformal": "Nie rozpoznajemy końcówki domeny .{suffix}. Sprawdź adres e-mail.",
     "confirm": "Adres jest poprawny"

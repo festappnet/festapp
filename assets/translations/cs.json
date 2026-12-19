@@ -188,6 +188,7 @@
     }
   },
   "EmailDomainSuffix": {
+    "suggestion": "Použít @{domain}",
     "warning": "Koncovku domény .{suffix} neznáme. Zkontrolujte e-mailovou adresu.",
     "warningInformal": "Koncovku domény .{suffix} neznáme. Zkontroluj e-mailovou adresu.",
     "confirm": "Adresa je správně"
