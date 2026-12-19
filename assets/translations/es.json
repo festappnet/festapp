@@ -6289,7 +6289,7 @@
     "uses": "Usos",
     "saved": "Código guardado.",
     "conflict": "Alguien ha modificado este código. Vuelve a cargar la versión actual.",
-    "restriction": "Un descuento por pedido. El precio con descuento debe superar el anticipo, si lo hay. Las anulaciones y los reembolsos no restablecen los usos.",
+    "restriction": "Un descuento por pedido. El anticipo de cada artículo se limita a su precio con descuento. Las anulaciones y los reembolsos no restablecen los usos.",
     "save": "Guardar",
     "cancel": "Cancelar",
     "history": "Descuento total concedido",

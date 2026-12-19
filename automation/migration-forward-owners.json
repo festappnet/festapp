@@ -1121,7 +1121,8 @@
     },
     {
       "migration": "20261126110000_bank_account_management_priority.sql",
-      "active": true,
+      "active": false,
+      "sha256": "9b73574a048ee8bf408f942416adedfdfc7fbf33f19d13f0f4f9942881f4490f",
       "header": "-- Return stored bank account priorities in management order.",
       "sources": [
         "eshop_bank_accounts/get_bank_accounts_for_unit_management.sql"
@@ -3174,7 +3175,8 @@
     },
     {
       "migration": "20261215121000_webmail_push_preview_sender.sql",
-      "active": true,
+      "active": false,
+      "sha256": "b12900f404959a560fe412147d3844ce93991b2cd2d5b5ecc85d186396a88921",
       "header": "-- Project bounded sender and message text for authorized mail push previews.",
       "sources": [
         "webmail/push.sql"
@@ -3450,7 +3452,8 @@
     },
     {
       "migration": "20261216181000_webmail_spam_retention.sql",
-      "active": true,
+      "active": false,
+      "sha256": "0552ead482b5da684ae62ce93eebef58a73d30708ce4e90b9a12f32f1755eb39",
       "header": "-- Add opt-in Spam retention and a fast allowlist for paid registration contacts.",
       "sources": [
         "webmail/spam_retention_schema.sql",
@@ -3605,6 +3608,73 @@
         ],
         "cancellation_settlement/preview.sql": [
           "preview_cancellation_internal"
+        ]
+      }
+    },
+    {
+      "migration": "20261218100000_customer_cancelled_order_balance.sql",
+      "active": true,
+      "header": "-- Clear the customer payment balance after full order cancellation.",
+      "sources": [
+        "eshop_waitlist/order_overview.sql"
+      ],
+      "selectors": {
+        "eshop_waitlist/order_overview.sql": [
+          "customer_order_payment_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "eshop_waitlist/order_overview.sql": [
+          "public.customer_order_payment_internal(bigint)"
+        ]
+      }
+    },
+    {
+      "migration": "20261218110000_scope_bank_resale_payout_visibility.sql",
+      "active": true,
+      "header": "-- Show bank resale payouts only for enabled paid resale or financial follow-up.",
+      "sources": [
+        "eshop_bank_accounts/get_bank_accounts_for_unit_management.sql"
+      ]
+    },
+    {
+      "migration": "20261219100000_cap_discounted_order_deposit.sql",
+      "active": true,
+      "header": "-- Cap a discounted item's checkout deposit at its final price.",
+      "sources": [
+        "eshop_discounts/calculation.sql",
+        "eshop_discounts/quote.sql",
+        "eshop/finalize_ticket_order.sql"
+      ]
+    },
+    {
+      "migration": "20261219110000_webmail_shared_read.sql",
+      "active": true,
+      "header": "-- Store read state on each mailbox item and keep stars personal.",
+      "sources": [
+        "webmail/shared_read_schema.sql",
+        "webmail/projections.sql",
+        "webmail/search.sql",
+        "webmail/unread_digest.sql",
+        "webmail/push.sql",
+        "webmail/rpc.sql"
+      ],
+      "selectors": {
+        "webmail/projections.sql": [
+          "webmail_unread_counts_internal",
+          "webmail_item_internal"
+        ],
+        "webmail/search.sql": [
+          "webmail_search_mailboxes_internal"
+        ],
+        "webmail/unread_digest.sql": [
+          "webmail_digest_snapshot_internal"
+        ],
+        "webmail/push.sql": [
+          "admit_webmail_push_internal"
+        ],
+        "webmail/rpc.sql": [
+          "webmail"
         ]
       }
     }

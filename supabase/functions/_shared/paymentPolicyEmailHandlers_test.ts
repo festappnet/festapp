@@ -12,11 +12,16 @@ const {fakturoidGateway} = await import("../send-ticket-order/fakturoid.ts");
 import type {PaymentMethodBinding, HostedPaymentDependencies} from "./payments/contracts.ts";
 
 // Exercise production handlers, completion and inherited wrapper; the only fake
-// boundary is the already-authorized SQL/provider source. Any HTTP is forbidden.
+// boundaries are the already-authorized SQL, invoice provider and agreement service.
 Deno.test("production payment emails honor method, current collection and inherited wrappers", async () => {
  const originalRpc=supabaseAdmin.rpc, originalResolve=paymentRegistry.resolve, originalHas=paymentRegistry.has;
  const originalFetch=globalThis.fetch; let sourceOpens=0, attachmentHooks=0;
  const originalInvoiceAttachment = fakturoidGateway.getEmailAttachment;
+ const agreementUrl = "https://local-payment-test.invalid/functions/v1/generate-order-agreement";
+ let agreementConfigured = false;
+ let agreementStatus = 403;
+ let agreementRequests = 0;
+ let currentFeatures: unknown[] = [];
  let fakturoidEnabled = false;
  let fakturoidInvoiceRequired = false;
  const checkoutCommand = "26acb67e-f973-49a6-9f31-cf56cef1391d";
@@ -28,7 +33,7 @@ Deno.test("production payment emails honor method, current collection and inheri
   const payment_info={payment_method:method,amount:price,deposit_amount:deposit,paid,returned:0,currency_code:currency,variable_symbol:12345,creditor_reference:'RF18539007547034',deadline:"2026-12-01T18:00:00Z",...bank,account_number:currency==='EUR'?bank.iban:bank.account_number,
    collectionAction:{method,purpose:"collect_payment",allowed},providerPayment:{method,status}};
   return {order:{id:4,order_symbol:"1A2C3E4F5G",price,currency_code:currency,data:{email:"current@example.invalid",tickets:[]},occasion,payment_info},
-   occasion,payment_info,bank_account:{...bank,account_number:currency==='EUR'?bank.iban:bank.account_number},latest_history_id:9,order_changes:{version:1,hasChanges:false},form_data:{show_payment_qr_in_email:showQrInEmail},reference_history:[],reply_to:"poradatel@example.invalid",
+   occasion:{...occasion, features:currentFeatures},payment_info,bank_account:{...bank,account_number:currency==='EUR'?bank.iban:bank.account_number},latest_history_id:9,order_changes:{version:1,hasChanges:false},form_data:{show_payment_qr_in_email:showQrInEmail},reference_history:[],reply_to:"poradatel@example.invalid",
    checkout_command_id:checkoutCommand,requires_fakturoid_invoice:fakturoidInvoiceRequired};
  };
  const rpc=async(name:string)=>{
@@ -40,7 +45,13 @@ Deno.test("production payment emails honor method, current collection and inheri
   else if(name==="get_order_email_overview_source_v1")data=null;
   else if(name==="get_organizer_order_email_sender")data={sender:null};
   else if(name==="get_latest_order_history")data={price,currency_code:currency};
-  else if(name==="get_external_services"){attachmentHooks++;data=fakturoidEnabled ? [{type:"FAKTUROID", data:{}}] : [];}
+  else if(name==="get_external_services"){
+   attachmentHooks++;
+   data = [
+    ...(fakturoidEnabled ? [{type:"FAKTUROID", data:{}}] : []),
+    ...(agreementConfigured ? [{type:"SUPABASE_FUNCTION", data:{url:agreementUrl}}] : []),
+   ];
+  }
   else if(name==="get_email_template_and_wrapper")data={template:{id:1,subject:"{{occasionTitle}}",html:"<p>{{balanceReasoning}}</p>{{paymentAction}}{{fullOrder}}"},wrapper:{html:"<main>{{content}}{{paymentAction}}</main>"}};
   else throw Error("Unexpected SQL call: "+name);
   return {data,error:null};
@@ -57,7 +68,13 @@ Deno.test("production payment emails honor method, current collection and inheri
    openSource:async()=>{sourceOpens++;return {payToken:"a".repeat(64)};},routes:{payPath:"/pay"},allowedOrigins:["https://tickets.example"]} as unknown as HostedPaymentDependencies;
   return {connector,hostedCheckout:hosted} as PaymentMethodBinding;
  };
- globalThis.fetch=()=>Promise.reject(Error("Unexpected external request"));
+ globalThis.fetch=async (input, init) => {
+  assertEquals(input, agreementUrl);
+  assertEquals(init?.method, "POST");
+  assertEquals(JSON.parse(String(init?.body)), {orderId:4, requestSecret:"test-secret"});
+  agreementRequests++;
+  return Response.json({file:"JVBERi0=", filename:"agreement.pdf"}, {status:agreementStatus});
+ };
  try {
   for(method of ["bank","cash","stripe","barion","orchard","unknown"]) {
    for(status of ["open","paid","partially_refunded","refunded","disputed","expired","action_required"]) {
@@ -162,11 +179,13 @@ Deno.test("production payment emails honor method, current collection and inheri
   fakturoidGateway.getEmailAttachment = async () => {
     throw new Error("Unexpected invoice lookup for a direct bank order");
   };
+  agreementConfigured = true;
   const directBank = await getTicketOrderConfirmationTemplate({
    data:{lang:"cs",command_id:"repair-command",ticket_order:{order:details().order}},
   });
   assert(directBank.paymentQrPng);
   assertEquals(directBank.attachments.length,0);
+  assertEquals(agreementRequests,0);
   fakturoidInvoiceRequired = true;
   const originalInvoice = await PDFDocument.create();
   originalInvoice.setTitle("Original document");
@@ -224,6 +243,25 @@ Deno.test("production payment emails honor method, current collection and inheri
     assertEquals(result.prepared.attachments[0].content, encodeAttachment(originalInvoiceBytes, "binary"));
    }
   }
+  assertEquals(agreementRequests,0,"a disabled agreement must not interrupt a Fakturoid confirmation");
+  currency = "CZK";
+  const confirmation = (queuedFeatures: unknown[]) => getTicketOrderConfirmationTemplate({
+   data:{lang:"cs",command_id:"repair-command",ticket_order:{order:{
+    ...details().order, occasion:{...occasion, features:queuedFeatures},
+   }}},
+  });
+  const contract = {code:"contract", is_enabled:true};
+  currentFeatures = [{...contract, is_enabled:false}];
+  const disabled = await confirmation([contract]);
+  assertEquals(disabled.attachments.map(({filename}) => filename), ["proforma.pdf"]);
+  assertEquals(agreementRequests,0,"a stale enabled checkout snapshot cannot require an agreement");
+  currentFeatures = [contract];
+  agreementStatus = 200;
+  const withAgreement = await confirmation([]);
+  assertEquals(withAgreement.attachments.map(({filename}) => filename), ["proforma.pdf", "agreement.pdf"]);
+  agreementStatus = 503;
+  await assertRejects(() => confirmation([]), Error, "Attachment service failed: 503");
+  assertEquals(agreementRequests,2,"an enabled agreement remains required during a service failure");
   fakturoidGateway.getEmailAttachment = async () => ({
    variableSymbol: "12345", invoiceQrDisabled: true,
   });

@@ -749,7 +749,9 @@ class _BankAccountSettingsScreenState extends State<BankAccountSettingsScreen>
       onIbanChanged: _onIbanChanged,
       onNationalAccountChanged: _onNationalAccountChanged,
     );
-    if (_account.id == 0 || _isReadOnly) return general;
+    if (_account.id == 0 || _isReadOnly || !_account.resalePayoutsAvailable) {
+      return general;
+    }
     return Column(
       children: [
         Expanded(child: general),

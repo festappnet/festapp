@@ -20,6 +20,7 @@ DECLARE
 BEGIN
   INSERT INTO public.organizations (title)
   VALUES (E'Hvězda\nMořská') RETURNING id INTO v_org_id;
+  INSERT INTO eshop.organization_payment_method_policies(organization_id,method,enabled) VALUES(v_org_id,'bank',true);
   INSERT INTO public.units (title, organization)
   VALUES ('EUR RF test unit', v_org_id) RETURNING id INTO v_unit_id;
 
@@ -43,6 +44,7 @@ BEGIN
   INSERT INTO public.forms (title, occasion, is_open)
   VALUES ('EUR RF test form', v_occasion_id, true)
   RETURNING id, key INTO v_form_id, v_form_key;
+  UPDATE public.forms SET data=coalesce(data,'{}'::jsonb)||'{"payments":{"bankEnabled":true}}'::jsonb WHERE id=v_form_id;
   INSERT INTO eshop.product_types (title, occasion, type)
   VALUES ('EUR RF test product type', v_occasion_id, 'spot')
   RETURNING id INTO v_product_type_id;

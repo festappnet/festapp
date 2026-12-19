@@ -2845,7 +2845,7 @@
       "signature": "public.create_blueprint_seat_order(bigint,bigint,bigint,bigint,bigint[],jsonb,bigint[],bigint[],jsonb,text,uuid,boolean,uuid)",
       "source": "database/functions/blueprint/seat_orders.sql"
     },
-    "aab0abfd66e2ff2ddc1d3f7f49bbdd190b37778b5961d56660d0981392e5ebd3": {
+    "b8af205fb643596f8097d7958f500d9d63f6eeaa7a828ff0cfe1b585bbca9b8f": {
       "signature": "public.get_bank_accounts_for_unit_management(bigint)",
       "source": "database/functions/eshop_bank_accounts/get_bank_accounts_for_unit_management.sql"
     },

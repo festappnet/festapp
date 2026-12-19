@@ -90,7 +90,7 @@ U **stavu objednávky** klikněte na červenou obálku. Otevře se dialog **Doru
 3. Pro nové doručení zvolte nabízené **Uložit a odeslat vstupenky** nebo **Uložit a odeslat potvrzení**. Beze změny adresy tlačítko nabízí **Odeslat vstupenky** nebo **Odeslat potvrzení**.
 4. Pokud vás dialog vyzve, vyberte zprávu v **Podrobnostech doručení**.
 
-Při opakovaném odeslání potvrzení použije Festapp údaje o platbě z objednávky. Pokud při nákupu vznikla zálohová faktura ve Fakturoidu a objednávka ještě čeká na platbu převodem, použije původní fakturu.
+Při opakovaném odeslání potvrzení použije Festapp údaje o platbě z objednávky. Pokud při nákupu vznikla zálohová faktura ve Fakturoidu a objednávka ještě čeká na platbu převodem, použije původní fakturu. Smlouvu přiloží, pokud je tato funkce na akci právě zapnutá a pořadatel má její generování nastavené.
 
 Neuhrazená objednávka nabízí potvrzení, uhrazená vstupenky; u zrušené nové odeslání není dostupné.
 

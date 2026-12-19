@@ -334,6 +334,23 @@ test('history distinguishes each bank, cash and unknown movement safely', t=>{
  assert.equal(entries.length,4);
 });
 
+test('cancelled orders hide stale payment instructions and keep payments and refunds visible', t => {
+    const host = setup(t), data = fixture();
+    const order = data.orders[0];
+    order.state = 'storno';
+    Object.assign(order.payment, {received: 500, net: 500, totalOutstanding: 400, dueNow: 400});
+    renderOrderOverview(host, data);
+    assert.match(host.querySelector('.overview-amounts').textContent, /received.*500,00/);
+    assert.doesNotMatch(host.textContent, /totalOutstanding/);
+    assert.equal(host.querySelector('.overview-payment-details,.overview-payment-link,.result-payment-qr'), null);
+    Object.assign(order.payment, {totalOutstanding: 0, pending: 500});
+    renderOrderOverview(host, data);
+    assert.match(host.querySelector('.overview-amounts').textContent, /pendingRefund.*500,00/);
+    Object.assign(order.payment, {pending: 0, returned: 500, net: 0});
+    renderOrderOverview(host, data);
+    assert.match(host.querySelector('.overview-amounts').textContent, /returned.*500,00/);
+});
+
 test('only recorded positive refunds appear in current states', t=>{
  const host=setup(t),data=fixture(),order=data.orders[0];
  order.state='storno';order.payment.received=1900;order.payment.returned=null;

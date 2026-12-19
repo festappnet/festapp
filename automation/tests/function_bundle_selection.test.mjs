@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, cpSync, rmSync, symlinkSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 const script = resolve('automation/hetzner-supabase/runtime/function-bundle-selection.py');
 function fixture(t, functionName = 'alpha') {
@@ -319,9 +319,12 @@ for (const exact of [false, true]) test(
   assert.equal(readFileSync(join(extracted,name),'utf8'),readFileSync(join(f.base,name),'utf8'));
 });
 
-test('exact Fakturoid payload replacement preserves the installed lock and imports', t => {
- const f=fixture(t), payload='send-ticket-order/fakturoidPayload.ts';
- for (const root of [f.base, f.source]) mkdirSync(join(root, 'send-ticket-order'));
+for (const [payload, description] of [
+ ['send-ticket-order/fakturoidPayload.ts', 'Fakturoid payload'],
+ ['send-email/getTicketOrderConfirmationTemplate.ts', 'order confirmation'],
+]) test(`exact ${description} replacement preserves the installed lock and imports`, t => {
+ const f=fixture(t), directory=dirname(payload);
+ for (const root of [f.base, f.source]) mkdirSync(join(root, directory));
  const dependency='import "../_shared/common.ts";';
  writeFileSync(join(f.base, payload), dependency + ' export const amount = "old";');
  writeFileSync(join(f.source, payload), dependency + ' export const amount = "new";');
@@ -333,17 +336,17 @@ test('exact Fakturoid payload replacement preserves the installed lock and impor
   const plan=spawnSync('python3', [script, 'plan-exact-shared', '--root', f.source,
    '--base', inventory, '--shared-modules', payload], {encoding:'utf8'});
   assert.equal(plan.status, 0, plan.stderr);
-  const target=join(f.root, name); mkdirSync(join(target, 'send-ticket-order'), {recursive:true});
+  const target=join(f.root, name); mkdirSync(join(target, directory), {recursive:true});
   cpSync(join(f.source, payload), join(target, payload));
   writeFileSync(f.manifest, JSON.stringify({exact_shared_replacement:JSON.parse(plan.stdout)}));
   return {target, result:f.run('stage-exact-shared', ['--stage', target, '--manifest', f.manifest])};
  };
- const {target, result}=stage(dependency + ' export const amount = "new";', 'exact-fakturoid');
+ const {target, result}=stage(dependency + ' export const amount = "new";', 'exact-module');
  assert.equal(result.status, 0, result.stderr);
  assert.equal(readFileSync(join(target, 'deno.lock'), 'utf8'), '{}');
  assert.equal(readFileSync(join(target, payload), 'utf8'), dependency + ' export const amount = "new";');
  const changed=stage('export const amount = "new";', 'changed-imports');
- assert.match(changed.result.stderr, /Exact Fakturoid payload replacement changes dependencies/);
+ assert.match(changed.result.stderr, new RegExp(`Exact ${description} replacement changes dependencies`));
  assert.notEqual(changed.result.status, 0);
 });
 
