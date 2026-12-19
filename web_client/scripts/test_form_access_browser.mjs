@@ -422,7 +422,7 @@ try {
         }
 
         target=page.frameLocator('iframe').first();
-        await target.locator('.flatpickr-input + input').waitFor();
+        await target.locator('[data-birth-date-control]').waitFor();
         await target.locator('.btn-submit').click();
         target=page;
         await page.evaluate( 'document.querySelector("iframe").contentWindow.postMessage("fixture-check-validation", "*")');
@@ -430,12 +430,11 @@ try {
 
         target=page.frameLocator('iframe').first();
         await target.locator('input[type=email]').fill('rozpracovano@example.test');
-        await target.locator('.flatpickr-input + input').click();
-        await target.locator('.flatpickr-calendar.open').waitFor();
-        await target.locator('.flatpickr-day:not(.prevMonthDay):not(.nextMonthDay)').first().click();
-        const dateValue=await target.locator('.flatpickr-input').first().inputValue();
+        await target.locator('.birth-date-calendar-button').press('Enter');
+        await target.locator('.flatpickr-calendar.open .today').click();
+        const dateValue=await target.locator('input[type=hidden][name="2"]').inputValue();
         const emailValue=await target.locator('input[type=email]').inputValue();
-        assert.ok(dateValue);
+        assert.match(dateValue, /^\d{4}-\d{2}-\d{2}$/);
         assert.equal(emailValue, 'rozpracovano@example.test');
         target=page;
         await page.evaluate( 'document.querySelector("iframe").contentWindow.postMessage("fixture-check-update", "*")');
