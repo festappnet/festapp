@@ -119,6 +119,18 @@ You can open **Mail** from the same account menu without an internet connection,
 
 The **Keep embedded images for offline reading** option in the account menu and the offline Mail menu controls whether the app downloads images embedded in messages. Embedded images can use up to 128 MiB per account. Turning the option off removes local images while keeping saved message text available. Mail keeps data in private app storage for the account and removes it when you sign out.
 
+## Inbox conversations
+
+In **Inbox**, related messages appear in one row. The newest incoming message determines the conversation's date and position. Open the row to read messages from oldest to newest. The selection checkbox, star, and folder actions apply to the message shown in the row.
+
+The reply arrow and **Replied** label appear when Festapp Mail confirms a manual reply to that message, including a reply sent by another member of the shared mailbox. When a new message arrives in the conversation, its own reply status appears in the row.
+
+### Konverzace v doručené poště
+
+V **Doručené poště** se související zprávy zobrazují v jednom řádku. Datum a pořadí konverzace určuje nejnovější příchozí zpráva. Po otevření řádku uvidíte zprávy od nejstarší po nejnovější. Zaškrtávací políčko, hvězdička a přesun do složky se vztahují ke zprávě zobrazené v řádku.
+
+Šipka s textem **Odpovězeno** se objeví po potvrzení ruční odpovědi na danou zprávu. Platí také pro odpověď od jiného člena sdílené schránky. Jakmile v konverzaci dorazí nová zpráva, řádek zobrazí stav odpovědi na tuto novou zprávu.
+
 ## Importing from Google Workspace
 
 Messages imported from Gmail Trash remain in Trash past the usual retention period. The retention clock starts if you move the message to Trash again in Festapp Mail. Emptying Trash also deletes messages imported from Gmail Trash.

@@ -28,7 +28,7 @@ export function insertSubmittedReply(thread: Message[], reply: Message) {
     mail.mailboxId === reply.mailboxId && mail.threadId === reply.threadId)) return thread;
   const prior = thread.find((mail) => mail.id === reply.id);
   if (prior && prior.status !== 'draft') return thread;
-  return [reply, ...thread.filter((mail) => mail.id !== reply.id)];
+  return [...thread.filter((mail) => mail.id !== reply.id), reply];
 }
 
 // A reply stays mounted in the tray while its conversation is closed.
