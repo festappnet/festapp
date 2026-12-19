@@ -8,6 +8,7 @@ DECLARE directory_row jsonb; change_request jsonb; second_box uuid; first_claims
  contacts_unit bigint; private_contacts_unit bigint; contacts_event bigint; push_id uuid; push_delivery jsonb;
  spam_entry uuid; legacy_spam uuid; other_spam uuid:=gen_random_uuid(); spam_move_time timestamptz;
  read_request jsonb; shared_viewer uuid:=gen_random_uuid(); shared_session uuid:=gen_random_uuid();
+ shared_reply uuid:=gen_random_uuid(); shared_thread uuid; shared_item jsonb; shared_search jsonb; unread_before int;
 BEGIN
  PERFORM set_config('request.jwt.claim.role','service_role',true);
  PERFORM set_config('festapp.email_wake','scheduled',true);
@@ -209,7 +210,7 @@ BEGIN
    jsonb_build_object('mailbox',gen_random_uuid(),'message',msg->>'id')));
   IF public.webmail('read_push_items',read_request) IS DISTINCT FROM '[]'::jsonb THEN
    RAISE EXCEPTION 'unread mail matched a dismissal'; END IF;
-  PERFORM public.webmail('update',params||jsonb_build_object('ids',jsonb_build_array(msg->>'id'),'read',true,'starred',true,'folder','archive'));
+  PERFORM public.webmail('update',params||jsonb_build_object('ids',jsonb_build_array(msg->>'id'),'read',true,'starred',true));
   IF public.webmail('read_push_items',read_request) IS DISTINCT FROM jsonb_build_array(read_request->'items'->0)
    OR public.webmail('read_push_items',read_request||jsonb_build_object('organization',org+100000)) IS DISTINCT FROM '[]'::jsonb
    THEN RAISE EXCEPTION 'read dismissal must match the message, mailbox and organization'; END IF;
@@ -222,14 +223,36 @@ BEGIN
    INSERT INTO mail.webmail_members(mailbox,actor) VALUES(box,shared_viewer);
    PERFORM set_config('request.jwt.claim.sub',shared_viewer::text,true);
    PERFORM set_config('request.jwt.claims',(claims||jsonb_build_object('sub',shared_viewer,'session_id',shared_session))::text,true);
-   IF public.webmail('get',params||jsonb_build_object('id',msg->>'id'))->'read' IS DISTINCT FROM 'false'::jsonb
-    OR public.webmail('read_push_items',read_request) IS DISTINCT FROM '[]'::jsonb THEN
-    RAISE EXCEPTION 'one member reading shared mail dismissed another member''s push'; END IF;
+   shared_item:=jsonb_build_object('id',msg->>'id');
+   shared_search:=jsonb_build_object('organization',org,'query','Reply','unread',true);
+   IF NOT public.webmail('get',params||shared_item) @> '{"read":true,"starred":false}'
+    OR public.webmail('read_push_items',read_request) IS DISTINCT FROM jsonb_build_array(read_request->'items'->0)
+    OR public.webmail('list',params||'{"folder":"inbox","unread":true}') @> jsonb_build_array(shared_item)
+    OR public.webmail('search_mailboxes',shared_search) @> jsonb_build_array(shared_item)
+    THEN RAISE EXCEPTION 'shared read or personal star was not respected'; END IF;
+   unread_before:=(public.webmail('unread_counts',params)#>>'{inboxUnread,0,count}')::int;
+   PERFORM public.webmail('update',params||jsonb_build_object('ids',jsonb_build_array(msg->>'id'),'read',false));
    PERFORM set_config('request.jwt.claim.sub',person::text,true);
    PERFORM set_config('request.jwt.claims',claims::text,true);
+   IF NOT public.webmail('get',params||shared_item) @> '{"read":false,"starred":true}'
+    OR public.webmail('read_push_items',read_request) IS DISTINCT FROM '[]'::jsonb
+    OR NOT public.webmail('list',params||'{"folder":"inbox","unread":true}') @> jsonb_build_array(shared_item)
+    OR NOT public.webmail('search_mailboxes',shared_search) @> jsonb_build_array(shared_item)
+    OR (public.webmail('unread_counts',params)#>>'{inboxUnread,0,count}')::int IS DISTINCT FROM unread_before+1
+    THEN RAISE EXCEPTION 'shared unread did not update the folder, search, push and count'; END IF;
+   PERFORM public.webmail('update',params||jsonb_build_object('ids',jsonb_build_array(msg->>'id'),'read',true));
+   INSERT INTO mail.webmail_items(mailbox,id,thread_id,kind,folder,content)
+    SELECT mailbox,shared_reply,thread_id,'received','inbox','{"subject":"New reply"}'
+    FROM mail.webmail_items WHERE mailbox=box AND id=(msg->>'id')::uuid
+   RETURNING thread_id INTO STRICT shared_thread;
+   IF NOT public.webmail('thread',params||jsonb_build_object('threadId',shared_thread))
+    @> jsonb_build_array(shared_item||'{"read":true}',jsonb_build_object('id',shared_reply,'read',false))
+    THEN RAISE EXCEPTION 'a new message inherited the read state of its thread'; END IF;
+   DELETE FROM mail.webmail_items WHERE mailbox=box AND id=shared_reply;
    DELETE FROM mail.webmail_members WHERE mailbox=box AND actor=shared_viewer;
   END IF;
 
+  PERFORM public.webmail('update',params||jsonb_build_object('ids',jsonb_build_array(msg->>'id'),'folder','archive'));
   IF public.webmail('get',params||jsonb_build_object('id',msg->>'id'))->>'read'<>'true' THEN RAISE EXCEPTION 'flags'; END IF;
   IF idx=1 THEN
    first_box:=box; first_actor:=person; first_claims:=claims; first_address:=address;
@@ -427,8 +450,8 @@ BEGIN
    PERFORM set_config('request.jwt.claims',first_claims::text,true);
    snapshot:=public.webmail('list_snapshot',params||'{"folder":"inbox","limit":1}');
    IF snapshot->'rows' IS DISTINCT FROM public.webmail('list',params||'{"folder":"inbox","limit":1}')
-    OR snapshot->'inboxUnread' IS DISTINCT FROM jsonb_build_array(jsonb_build_object('mailboxId',box,'count',52))
-    THEN RAISE EXCEPTION 'personal read flags, tenant isolation or list compatibility'; END IF;
+    OR snapshot->'inboxUnread' IS DISTINCT FROM jsonb_build_array(jsonb_build_object('mailboxId',box,'count',51))
+    THEN RAISE EXCEPTION 'shared read counts, tenant isolation or list compatibility'; END IF;
    snapshot:=public.webmail('list_snapshot',jsonb_build_object('mailboxId',first_box,'organization',org));
    IF jsonb_array_length(snapshot->'inboxUnread')<>2 OR NOT snapshot->'inboxUnread' @> jsonb_build_array(
     jsonb_build_object('mailboxId',first_box,'count',0),jsonb_build_object('mailboxId',second_box,'count',0))
@@ -495,10 +518,10 @@ BEGIN
    RAISE EXCEPTION 'first mailbox send-as leaked into second mailbox';
   EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_send_denied' THEN RAISE; END IF; END;
   IF public.webmail('list',jsonb_build_object('mailboxId',second_box))#>>'{0,folder}' IS DISTINCT FROM 'drafts'
-   OR public.webmail('list',params)#>>'{0,read}' IS DISTINCT FROM 'false'
+   OR public.webmail('list',params)#>>'{0,read}' IS DISTINCT FROM 'true'
    OR public.webmail('list',jsonb_build_object('mailboxId',first_box))#>>'{0,read}' IS DISTINCT FROM 'true'
    OR jsonb_array_length(public.webmail('context')->'mailboxes')<>3
-   THEN RAISE EXCEPTION 'mailbox switching changed access or per-user state'; END IF;
+   THEN RAISE EXCEPTION 'mailbox switching changed access or shared read state'; END IF;
   PERFORM set_config('request.jwt.claim.sub',person::text,true);
   PERFORM set_config('request.jwt.claims',claims::text,true);
   DELETE FROM public.organization_users WHERE organization=org AND "user"=first_actor;

@@ -81,13 +81,12 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
   JOIN mail.webmail_items i ON i.mailbox=x.mailbox AND i.id=x.item
   JOIN mail.webmail_addresses a ON a.mailbox=x.mailbox AND a.is_primary
   JOIN mail.webmail_domains d ON d.domain=a.domain AND d.receive
-  LEFT JOIN mail.webmail_flags f ON f.mailbox=x.mailbox AND f.item=x.item AND f.actor=x.actor
   WHERE x.dispatch=p_dispatch AND x.actor=p_actor AND x.organization=p_org
    AND x.received_at<=statement_timestamp()-make_interval(hours=>r.digest_age_hours)
    AND x.received_at>statement_timestamp()-interval '21 days'
    AND i.kind='received' AND i.folder='inbox' AND i.deleted_at IS NULL AND i.trashed_at IS NULL
    AND i.purged_at IS NULL
-   AND NOT coalesce(f.seen,false) AND public.can_read_webmail(x.mailbox,p_actor)
+   AND NOT coalesce(i.seen,(i.content->>'initialRead')::boolean,false) AND public.can_read_webmail(x.mailbox,p_actor)
   GROUP BY x.mailbox,a.address
  )
  SELECT jsonb_build_object('address',r.address,'unit',r.unit_id,'payload',jsonb_build_object(

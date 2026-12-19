@@ -67,7 +67,6 @@ BEGIN
     greatest(ts_rank_cd(public.webmail_search_vector_internal(x.content),v_full),
      ts_rank_cd(public.webmail_search_vector_internal(x.content),v_prefix)) AS text_rank
    FROM accessible b JOIN mail.webmail_items x ON x.mailbox=b.id
-   LEFT JOIN mail.webmail_flags f ON f.mailbox=x.mailbox AND f.item=x.id AND f.actor=p_actor
    WHERE x.deleted_at IS NULL
     AND ((x.kind<>'draft' AND x.folder NOT IN ('trash','spam','drafts'))
       OR (x.kind='draft' AND x.folder='drafts' AND x.author=p_actor))
@@ -76,7 +75,7 @@ BEGIN
       OR public.webmail_search_vector_internal(x.content) @@ v_prefix)
     AND (v_after IS NULL OR x.changed_at>=v_after) AND (v_before IS NULL OR x.changed_at<v_before)
     AND (p_data->'unread' IS DISTINCT FROM 'true'::jsonb
-      OR NOT coalesce(f.seen,(x.content->>'initialRead')::boolean,x.kind<>'received'))
+      OR NOT coalesce(x.seen,(x.content->>'initialRead')::boolean,x.kind<>'received'))
     AND (p_data->'hasAttachments' IS DISTINCT FROM 'true'::jsonb OR jsonb_array_length(x.content->'attachments')>0)
     AND (x.folder<>'outbox' OR (SELECT d.folder FROM public.webmail_delivery_internal(
      x.mailbox,x.id,x.revision,x.send_at,x.folder) d)='sent')

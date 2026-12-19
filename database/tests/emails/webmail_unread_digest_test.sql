@@ -43,8 +43,7 @@ BEGIN
  PERFORM public.webmail_digest_receive_internal(box2,item2);
  PERFORM public.webmail_digest_receive_internal(box1,seen_item);
  PERFORM public.webmail_digest_receive_internal(box1,later);
- INSERT INTO mail.webmail_flags(mailbox,item,actor,seen,starred)
- VALUES(box1,item1,colleague,true,false),(box1,seen_item,reader,true,false);
+ PERFORM public.webmail('update',jsonb_build_object('mailboxId',box1,'ids',ARRAY[seen_item],'read',true));
  UPDATE mail.webmail_digest_items SET received_at=cutoff-interval '48 hours'+interval '1 second' WHERE organization=org;
  UPDATE mail.webmail_digest_profiles SET due_at=cutoff WHERE organization=org;
  IF public.enqueue_webmail_digests_internal(10)<>0 THEN RAISE EXCEPTION 'sent too early'; END IF;
@@ -57,6 +56,9 @@ BEGIN
   OR EXISTS(SELECT FROM jsonb_array_elements(q.data->'boxes') box WHERE box->>'count'<>'1')
   OR NOT public.email_intent_valid(q) OR public.enqueue_webmail_digests_internal(10)<>0
   THEN RAISE EXCEPTION 'invalid or repeated aggregate'; END IF;
+ UPDATE mail.webmail_items SET seen=true WHERE mailbox=box1 AND id=item1;
+ IF public.email_intent_valid(q) THEN RAISE EXCEPTION 'shared read did not invalidate the queued digest'; END IF;
+ UPDATE mail.webmail_items SET seen=false WHERE mailbox=box1 AND id=item1;
  UPDATE public.email_messages SET workflow_state='preparing',lease_token=token,lease_until=now()+interval '60 seconds'
   WHERE message_id=q.message_id;
  IF public.get_organizer_order_email_sender(q.message_id,token)#>>'{sender,address}' IS DISTINCT FROM 'info@digest.invalid'

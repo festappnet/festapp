@@ -2,6 +2,10 @@
 
 Festapp Mail consists of a static Expo web app and a Cloudflare Worker that receives mail and serves private files. For incoming mail, the Worker uses the narrowly scoped Edge endpoint `webmail-transport`. Festapp's canonical queue and its sole SES worker, `process-email-queue`, handle outgoing mail. The private `mail` schema stores mailboxes and their settings, including the feature toggle and budget. A separate `billing` schema stores reservations, attempts, and monthly usage and has no direct PostgREST access. Client-facing RPCs remain in the `public` schema and check the caller's actual access scope.
 
+## Shared mailboxes
+
+When someone opens a conversation in a shared mailbox, the messages shown are marked as read for everyone with access to that mailbox. **Mark as unread** also applies to everyone. New replies arrive unread. Stars are personal.
+
 ## Sender profile and Sent
 
 Click **Sender profile** on an incoming message to see the sender's events and roles. The server looks up the address from the stored message in the selected mailbox. It shows a profile only if it finds a unique match within the mailbox's organization, and lists only events where you can read contacts and manage participants. Sharing a mailbox does not grant those permissions. An address match does not verify who wrote the message.

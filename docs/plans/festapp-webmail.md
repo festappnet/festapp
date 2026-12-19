@@ -28,7 +28,7 @@ Při jedné povolené schránce nebo odesílací adrese stačí textový údaj. 
 
 Schránky s vypnutým příjmem a odesíláním se zobrazují na konci přepínače, zůstávají volitelné pro čtení historie a jejich stav je uvedený textem.
 
-Ukazatel u schránky a vedle složky Doručené používá stejný serverový počet jednotlivých nepřečtených zpráv v Doručené poště, včetně importovaných. Stav přečtení se řídí pravidly přihlášeného uživatele i ve sdílené schránce. Server vrátí počty dávkově jen pro povolené schránky v aktuální organizaci, nezávisle na stránkování a filtrech seznamu. Nulu v nabídce skryjeme, velké číslo můžeme zkrátit na 99+ s přesnou hodnotou pro čtečku. Stav načítání a chybu zobrazíme jako odlišné stavy.
+Ukazatel u schránky a vedle složky Doručené používá stejný serverový počet jednotlivých nepřečtených zpráv v Doručené poště, včetně importovaných. Při otevření konverzace se zobrazené zprávy označí jako přečtené všem členům schránky. Označení jednotlivé zprávy jako nepřečtené platí také pro všechny. Nová příchozí odpověď zůstane nepřečtená až do otevření. Server vrátí počty dávkově jen pro povolené schránky v aktuální organizaci, nezávisle na stránkování a filtrech seznamu. Nulu v nabídce skryjeme, velké číslo můžeme zkrátit na 99+ s přesnou hodnotou pro čtečku. Stav načítání a chybu zobrazíme jako odlišné stavy.
 
 Počty a seznam se sladí po přečtení, označení jako nepřečtené, přesunu nebo obnovení zprávy a při běžné aktualizaci po návratu karty či připojení. Odpověď z dřívějšího výběru schránky se po přepnutí nebo odebrání oprávnění zahodí. Ověříme dvě identity ve stejné sdílené schránce, nepřečtenou importovanou poštu, více než jednu stránku výsledků a zachování fokusu během aktualizace.
 
@@ -164,7 +164,7 @@ Porovnání připravit před změnami jako přehled přístupů k ponechání, p
 
 ### Organizace a přístup
 
-Doména má jednoho vlastníka a příchozí adresa ukazuje na konkrétní schránku. Každý dotaz ověřuje organizaci, skutečného vlastníka uloženého objektu a požadovanou operaci, včetně hledání, stažení příloh, notifikací a změn adresy odesílatele. Použijeme kanonické predikáty oprávnění v `database/functions/user_permissions/`. Přístup administrátora ke konfiguraci domény a přístup k obsahu schránek jsou zvláštní oprávnění. Stav přečtení a preference upozornění patří uživateli. Při revokaci se aplikace přepne do stavu bez přístupu a odstraní příslušná lokální data.
+Doména má jednoho vlastníka a příchozí adresa ukazuje na konkrétní schránku. Každý dotaz ověřuje organizaci, skutečného vlastníka uloženého objektu a požadovanou operaci, včetně hledání, stažení příloh, notifikací a změn adresy odesílatele. Použijeme kanonické predikáty oprávnění v `database/functions/user_permissions/`. Přístup administrátora ke konfiguraci domény a přístup k obsahu schránek jsou zvláštní oprávnění. Stav přečtení patří zprávě ve schránce. Hvězdičky a preference upozornění patří uživateli. Při revokaci se aplikace přepne do stavu bez přístupu a odstraní příslušná lokální data.
 
 ### Koncepty a odeslání
 
