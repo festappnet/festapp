@@ -2992,6 +2992,7 @@
     "prayers": "Prayers"
   },
   "PersonFields": {
+    "birthDateCalendar": "Choose a date from the calendar",
     "address": "Address",
     "birthDate": "Birth Date",
     "birthYear": "Birth year",

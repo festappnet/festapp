@@ -2906,6 +2906,7 @@
     "prayers": "Oraciones"
   },
   "PersonFields": {
+    "birthDateCalendar": "Elegir una fecha del calendario",
     "address": "Dirección",
     "birthDate": "Fecha de nacimiento",
     "birthYear": "Año de nacimiento",

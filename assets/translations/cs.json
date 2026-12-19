@@ -2994,6 +2994,7 @@
     "prayers": "Modlitby"
   },
   "PersonFields": {
+    "birthDateCalendar": "Vybrat datum z kalendáře",
     "address": "Adresa",
     "birthDate": "Datum narození",
     "birthYear": "Rok narození",

@@ -1148,6 +1148,7 @@
     "signInFrom": "Ви можете увійти з {time}."
   },
   "PersonFields": {
+    "birthDateCalendar": "Вибрати дату в календарі",
     "birthDate": "Дата народження",
     "birthYear": "Рік народження",
     "city": "Місто",

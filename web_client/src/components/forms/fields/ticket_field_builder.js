@@ -120,6 +120,7 @@ export class TicketFieldBuilder {
                 // --- Robustness: Attach Data Attributes ---
                 const inputs = subComp.querySelectorAll('input, select, textarea');
                 inputs.forEach(input => {
+                    if (input.hasAttribute('data-birth-date-control')) return;
                     input.dataset.ticketId = field.id;
                     input.dataset.index = '0';
                     input.dataset.subId = subDef.id;
@@ -205,7 +206,8 @@ export class TicketFieldBuilder {
                              }
                          } else {
                              if (input.value !== newVal && document.activeElement !== input) {
-                                 input.value = newVal;
+                                 if (input.setStoredDate) input.setStoredDate(newVal);
+                                 else input.value = newVal;
                              }
                          }
                      });
@@ -440,6 +442,7 @@ export class TicketFieldBuilder {
                         // --- Robustness: Attach Data Attributes ---
                         const inputs = subComp.querySelectorAll('input, select, textarea');
                         inputs.forEach(inputOrSelect => {
+                            if (inputOrSelect.hasAttribute('data-birth-date-control')) return;
                             inputOrSelect.dataset.ticketId = field.id;
                             inputOrSelect.dataset.index = index;
                             inputOrSelect.dataset.subId = subDef.id;
@@ -534,7 +537,8 @@ export class TicketFieldBuilder {
                              // Text/Select
                              const expected = val !== undefined ? val : '';
                              if (String(input.value) !== String(expected)) {
-                                 input.value = expected;
+                                 if (input.setStoredDate) input.setStoredDate(expected);
+                                 else input.value = expected;
                              }
                         }
                     });

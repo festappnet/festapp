@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_form_builder/flutter_form_builder.dart';
+import 'package:fstapp/components/forms/models/holder_models/birth_date_field_holder.dart';
 import 'package:fstapp/components/forms/views/form_page.dart';
+import 'package:fstapp/components/forms/widgets_view/birth_date_field_builder.dart';
 import 'package:fstapp/components/forms/views/order_preview_screen.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
 import 'package:http/http.dart' as http;
@@ -29,6 +31,118 @@ class _FormsRouter extends RootStackRouter {
 
 void main() {
   WidgetEnvironmentFixture.register();
+
+  testWidgets(
+    'birth date supports typed and calendar entry with the same validation',
+    (tester) async {
+      final formKey = GlobalKey<FormBuilderState>();
+      final translations = (jsonDecode(
+        File('assets/translations/cs.json').readAsStringSync(),
+      ) as Map).cast<String, dynamic>();
+      await WidgetEnvironmentFixture(
+        locale: const Locale('cs'),
+        translations: translations,
+      ).pumpWidget(
+        tester,
+        MaterialApp(
+          builder: DependencyMaterialBridge.builder,
+          home: Scaffold(
+            body: FormBuilder(
+              key: formKey,
+              child: Column(
+                children: [
+                  BirthDateFieldBuilder(
+                    fieldHolder: BirthDateFieldHolder(
+                      id: 5,
+                      fieldType: 'birth_date',
+                      isRequired: true,
+                      title: 'Datum narození',
+                      minYear: 18,
+                      isHard: true,
+                      message: 'Minimální věk je {minAge}.',
+                    ),
+                    eventDate: DateTime(2026, 6, 1),
+                  ),
+                  BirthDateFieldBuilder(
+                    fieldHolder: BirthDateFieldHolder(
+                      id: 6,
+                      fieldType: 'birth_date',
+                      isRequired: false,
+                      title: 'Datum narození účastníka',
+                      minYear: 18,
+                      message: 'Doporučený věk je {minAge}.',
+                    ),
+                    eventDate: DateTime(2026, 6, 1),
+                    isCardDesign: true,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final buyer = find.byType(TextField).first;
+      final attendee = find.byType(TextField).last;
+      final form = formKey.currentState!;
+      final translationsCommon = translations['Common'] as Map;
+      expect(form.validate(focusOnInvalid: false), isFalse);
+      await tester.pump();
+      expect(
+        find.text(translationsCommon['fieldCannotBeEmpty'] as String),
+        findsOneWidget,
+      );
+      expect(form.fields['6']!.hasError, isFalse);
+
+      Future<void> checkDate(
+        String text,
+        DateTime? expected, {
+        required bool valid,
+      }) async {
+        await tester.enterText(buyer, text);
+        expect(form.validate(focusOnInvalid: false), valid);
+        await tester.pump();
+        expect(form.fields['5']!.value, expected);
+      }
+
+      await checkDate('31. 2. 2000', null, valid: false);
+      expect(
+        find.text(translationsCommon['invalidFormat'] as String),
+        findsOneWidget,
+      );
+      await checkDate('1/1/9999', DateTime(9999), valid: false);
+      await checkDate('1/6/2010', DateTime(2010, 6, 1), valid: false);
+      expect(find.text('Minimální věk je 18.'), findsOneWidget);
+      await checkDate('29. 2. 2000', DateTime(2000, 2, 29), valid: true);
+      await checkDate('29/02/2000', DateTime(2000, 2, 29), valid: true);
+
+      await tester.enterText(attendee, '1. 6. 2010');
+      await tester.pump();
+      expect(find.text('Doporučený věk je 18.', findRichText: true), findsOneWidget);
+      expect(form.validate(focusOnInvalid: false), isTrue);
+      final calendar = find
+          .byTooltip(
+            (translations['PersonFields'] as Map)['birthDateCalendar']
+                as String,
+          )
+          .first;
+      await tester.tap(calendar);
+      await tester.pumpAndSettle();
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      final dialog = tester.widget<DatePickerDialog>(
+        find.byType(DatePickerDialog),
+      );
+      expect(dialog.initialDate, DateTime(2000, 2, 29));
+      final material = MaterialLocalizations.of(
+        tester.element(find.byType(DatePickerDialog)),
+      );
+      await tester.tap(find.text(material.okButtonLabel));
+      await tester.pumpAndSettle();
+      expect(form.saveAndValidate(focusOnInvalid: false), isTrue);
+      expect(form.value['5'], DateTime(2000, 2, 29));
+      expect(form.value['6'], DateTime(2010, 6, 1));
+    },
+  );
 
   testWidgets('weekend refresh preserves valid add-ons', (tester) async {
     tester.view.physicalSize = const Size(390, 650);
@@ -152,10 +266,12 @@ void main() {
     await tapText('Hlína');
     final quantity = find.byWidgetPredicate(
       (widget) =>
-          widget is FormBuilderDropdown<int> &&
+          widget is FormBuilderField<int> &&
           widget.name == 'product:203:41:quantity',
     );
-    tester.state<FormBuilderFieldState>(quantity).didChange(2);
+    final addUnit = find.byTooltip('Přidat kus');
+    await tester.ensureVisible(addUnit);
+    await tester.tap(addUnit);
     await tester.pumpAndSettle();
     final price = find.textContaining(RegExp(r'^660\s*Kč'));
     expect(price, findsOneWidget);

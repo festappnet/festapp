@@ -246,6 +246,7 @@ export function prefillOfferFields(form, session) {
         for (const input of form.querySelectorAll('input,select,textarea')) {
             if (input.name !== String(name)) continue;
             if (input.type === 'checkbox' || input.type === 'radio') input.checked = String(value ?? '').split(' | ').includes(input.value);
+            else if (input.setStoredDate) input.setStoredDate(value);
             else if (input._flatpickr && value) input._flatpickr.setDate(String(value).slice(0, 10), false, 'Y-m-d');
             else input.value = value ?? '';
         }

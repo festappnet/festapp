@@ -1,206 +1,190 @@
-import { renderRichHtml } from '../../../utils/html.js';
-import flatpickr from "flatpickr";
-// import 'flatpickr/dist/flatpickr.min.css'; // Commented out for Node.js test runner (JSDOM) compatibility
-import { dateFieldDisplay } from './date_field_display.js';
+import flatpickr from 'flatpickr';
+import { renderRichHtml, html } from '../../../utils/html.js';
+import { LocalizationService } from '../../../services/localization_service.js';
 import { ThemeService } from '../../../services/theme_service.js';
 import { FormStrings } from '../form_strings.js';
-import { LocalizationService } from '../../../services/localization_service.js';
+import { dateFieldDisplay } from './date_field_display.js';
+
+function calendarDate(date) {
+    return [
+        String(date.getFullYear()).padStart(4, '0'),
+        String(date.getMonth() + 1).padStart(2, '0'),
+        String(date.getDate()).padStart(2, '0'),
+    ].join('-');
+}
+
+function parseDate(text, monthFirst) {
+    const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text);
+    const local = /^(\d{1,2})\s*([./-])\s*(\d{1,2})\s*\2\s*(\d{4})\.?$/.exec(text);
+    if (!iso && !local) return '';
+    const [year, month, day] = iso ? iso.slice(1)
+        : monthFirst ? [local[4], local[1], local[3]] : [local[4], local[3], local[1]];
+    if (Number(year) === 0) return '';
+    const canonical = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+    const parsed = new Date(canonical);
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === canonical ? canonical : '';
+}
 
 export class DateFieldBuilder {
     static create(field, formModel, onInteraction) {
         const container = document.createElement('div');
-        container.className = 'form-field-container';
-        if (field.isHidden) container.style.display = 'none';
+        container.className = 'form-field-container birth-date-field';
+        container.hidden = Boolean(field.isHidden);
 
-        // Label
         const label = document.createElement('label');
         label.className = 'form-field-label';
-        label.textContent = FormStrings.fieldBirthDate;
+        label.textContent = field.title || FormStrings.fieldBirthDate;
         if (field.isRequired) {
             const star = document.createElement('span');
             star.className = 'required-star';
+            star.setAttribute('aria-hidden', 'true');
             star.textContent = ' *';
             label.appendChild(star);
         }
         container.appendChild(label);
 
-        // Description
+        const locale = LocalizationService.currentLocale;
+        const display = dateFieldDisplay(locale, 'MM/DD/YYYY');
+        const format = new Intl.DateTimeFormat(locale, {year: 'numeric', month: 'numeric', day: 'numeric', timeZone: 'UTC'});
+        const monthFirst = format.formatToParts(new Date(Date.UTC(1990, 7, 21)))
+            .find(part => part.type === 'day' || part.type === 'month')?.type === 'month';
+        const id = `form-birth-date-${field.id}`;
+        const details = [];
         if (field.description) {
-            const desc = document.createElement('div');
-            desc.className = 'form-field-description';
-            desc.innerHTML = renderRichHtml(field.description);
-            container.appendChild(desc);
+            const description = document.createElement('div');
+            description.id = `${id}-description`;
+            description.className = 'form-field-description';
+            description.innerHTML = renderRichHtml(field.description);
+            container.appendChild(description);
+            details.push(description.id);
         }
 
-        const wrapper = document.createElement('div');
-        wrapper.className = 'input-wrapper';
-
-        // Date format hint
-        const display = dateFieldDisplay(LocalizationService.currentLocale, 'MM/DD/YYYY');
         const hint = document.createElement('div');
+        hint.id = `${id}-hint`;
         hint.className = 'form-field-hint';
         hint.textContent = display.hint;
-        wrapper.appendChild(hint);
+        details.push(hint.id);
 
-        // Input
-        // Use text type for Flatpickr, but keep name/required
         const input = document.createElement('input');
-        input.type = 'text'; // Flatpickr works best with text input
-        input.name = field.id.toString();
-        input.className = 'form-control flatpickr-input';
-        if (field.isRequired) input.required = true;
-        input.placeholder = FormStrings.typeHere; // Or date pattern
-        
-        // Autocomplete
-        input.autocomplete = 'off'; // Let Flatpickr handle it
-        
-        wrapper.appendChild(input);
+        input.id = id;
+        input.className = 'form-control';
+        input.type = 'text';
+        input.autocomplete = `section-birthdate${String(field.id).replaceAll('_', 'x')} bday`;
+        input.required = Boolean(field.isRequired);
+        input.dataset.birthDateControl = '';
+        input.dataset.validationFocus = '';
+        input.setAttribute('aria-describedby', details.join(' '));
+        label.htmlFor = id;
 
-        // Age Validation Logic & Limits (Validation ONLY, no picker restriction)
-        const minYear = field.data?.min_year || 0;
-        const maxYear = field.data?.max_year || 0;
-        const isHard = field.data?.is_hard === true;
-        const customMessage = field.data?.message;
+        const calendarButton = document.createElement('button');
+        calendarButton.type = 'button';
+        calendarButton.className = 'birth-date-calendar-button';
+        calendarButton.setAttribute('aria-label', LocalizationService.tr('PersonFields.birthDateCalendar'));
+        calendarButton.setAttribute('aria-expanded', 'false');
+        calendarButton.innerHTML = html`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="16" rx="2"></rect>
+            <path d="M7 3v4m10-4v4M3 10h18"></path>
+        </svg>`;
 
-        let minDateObj = undefined;
-        let maxDateObj = undefined;
-
-        if (minYear > 0 || maxYear > 0) {
-            // Determine event date
-            let eventDate = new Date();
-            if (formModel.start) {
-                eventDate = new Date(formModel.start);
-            }
-
-            // Calculate range for VALIDATION
-            const stripTime = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-
-            if (maxYear > 0) {
-                 const d = new Date(eventDate.getFullYear() - maxYear, eventDate.getMonth(), eventDate.getDate());
-                 minDateObj = stripTime(d);
-            }
-            if (minYear > 0) {
-                 const d = new Date(eventDate.getFullYear() - minYear, eventDate.getMonth(), eventDate.getDate());
-                 maxDateObj = stripTime(d);
-            }
-        }
-
-        container.appendChild(wrapper);
-
-        // Message placeholder (for warnings/errors)
-        const messageContainer = document.createElement('div');
-        messageContainer.className = 'form-field-message'; // Reusing message container name but using error style class if hard
-        messageContainer.style.display = 'none';
-        messageContainer.style.marginTop = '4px';
-        messageContainer.style.fontSize = '0.85em';
-        container.appendChild(messageContainer);
-
-        // Native Error placeholder (for standard validation like "required")
+        // Only this input participates in the checkout payload.
+        const value = document.createElement('input');
+        value.type = 'hidden';
+        value.name = String(field.id);
+        value.validationControl = input;
+        const warning = document.createElement('div');
+        warning.className = 'birth-date-warning';
+        warning.setAttribute('role', 'status');
         const error = document.createElement('div');
         error.className = 'form-field-error';
-        error.style.display = 'none';
-        container.appendChild(error);
 
-        // Validation Logic for Age (Custom). Declared before Flatpickr so onChange can call it.
-        let validateAge = null;
-        if (minYear > 0 || maxYear > 0) {
-            validateAge = () => {
-                const val = input.value;
-                if (!val) {
-                    messageContainer.style.display = 'none';
-                    input.setCustomValidity("");
-                    input.classList.remove('invalid');
-                    input.style.borderColor = '';
-                    return;
-                }
+        const row = document.createElement('div');
+        row.className = 'birth-date-entry';
+        row.append(input, calendarButton);
+        container.append(hint, row, value, warning, error);
 
-                const selectedDate = new Date(val);
-                const checkDate = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate());
+        const minAge = Number(field.data?.min_year) || 0;
+        const maxAge = Number(field.data?.max_year) || 0;
+        const hard = field.data?.is_hard === true;
+        const eventStart = formModel.start ? new Date(formModel.start) : new Date();
+        const reference = Number.isFinite(eventStart.getTime()) ? eventStart : new Date();
+        const ageBoundary = age => calendarDate(new Date(reference.getFullYear() - age, reference.getMonth(), reference.getDate()));
+        const earliest = maxAge > 0 ? ageBoundary(maxAge) : '';
+        const latest = minAge > 0 ? ageBoundary(minAge) : '';
 
-                let isOutside = false;
-                if (minDateObj && checkDate < minDateObj) isOutside = true;
-                if (maxDateObj && checkDate > maxDateObj) isOutside = true;
-
-                if (isOutside) {
-                    let msg = '';
-                    if (customMessage && customMessage.trim() !== '') {
-                        msg = customMessage
-                            .replace('{minAge}', minYear)
-                            .replace('{maxAge}', maxYear);
-                    } else if (isHard) {
-                        msg = FormStrings.birthDateError(minYear, maxYear);
-                    } else {
-                        msg = FormStrings.birthDateWarning(minYear, maxYear);
-                    }
-
-                    messageContainer.textContent = msg;
-                    messageContainer.style.display = 'block';
-
-                    if (isHard) {
-                        messageContainer.style.color = 'var(--red-color)';
-                        messageContainer.classList.add('form-field-error');
-                        input.setCustomValidity(msg);
-                        input.classList.add('invalid');
-                    } else {
-                        const warnColor = ThemeService.warningColor || '#ed6c02';
-                        messageContainer.style.color = warnColor;
-                        input.setCustomValidity("");
-                        input.classList.remove('invalid');
-                        input.style.borderColor = warnColor;
-                    }
-                } else {
-                    messageContainer.style.display = 'none';
-                    input.setCustomValidity("");
-                    input.classList.remove('invalid');
-                    input.style.borderColor = '';
-                }
-            };
-        }
-
-        // Initialize Flatpickr (after validateAge so onChange can reference it)
-        const fpInstance = flatpickr(input, {
-                dateFormat: 'Y-m-d',
-                altInput: true,
-                altFormat: display.altFormat,
-                allowInput: true,
-                disableMobile: true,
-                locale: display.locale,
-                parseDate: (datestr, format) => {
-                    try {
-                        const defaultDate = flatpickr.parseDate(datestr, format);
-                        if (defaultDate) return defaultDate;
-                    } catch (e) { }
-                    if (datestr && typeof datestr === 'string') {
-                        if (datestr.match(/^\d{1,2}\.\d{1,2}\.\d{4}$/)) {
-                            const parts = datestr.split('.');
-                            return new Date(`${parts[2]}-${parts[1]}-${parts[0]}`);
-                        }
-                        if (datestr.match(/^\d{1,2}\. \d{1,2}\. \d{4}$/)) {
-                            const parts = datestr.replace(/ /g, '').split('.');
-                            return new Date(`${parts[2]}-${parts[1]}-${parts[0]}`);
-                        }
-                    }
-                    return undefined;
-                },
-                maxDate: maxDateObj || 'today',
-                defaultDate: input.value || undefined,
-                onChange: () => { if (validateAge) validateAge(); onInteraction?.(); },
-                onClose: () => { if (validateAge) validateAge(); },
-        });
-
-        if (validateAge) {
-            // Initial validation if a value is already set
-            if (input.value) validateAge();
-
-            // Listen on original input (Flatpickr propagates) and altInput (user types here on PC)
-            input.addEventListener('input', validateAge);
-            input.addEventListener('change', validateAge);
-            if (fpInstance && fpInstance.altInput) {
-                fpInstance.altInput.addEventListener('input', validateAge);
-                fpInstance.altInput.addEventListener('blur', validateAge);
+        const update = () => {
+            const text = input.value.trim();
+            const iso = parseDate(text, monthFirst);
+            let failure = '';
+            let advice = '';
+            if (!text && field.isRequired) failure = FormStrings.fieldCannotBeEmpty;
+            else if (text && (!iso || iso > calendarDate(new Date()))) failure = FormStrings.invalidFormat;
+            else if (iso && ((earliest && iso < earliest) || (latest && iso > latest))) {
+                const custom = String(field.data?.message ?? '').trim();
+                const message = custom ? custom.replace('{minAge}', minAge).replace('{maxAge}', maxAge)
+                    : hard ? FormStrings.birthDateError(minAge, maxAge) : FormStrings.birthDateWarning(minAge, maxAge);
+                if (hard) failure = message;
+                else advice = message;
             }
-        }
+            input.setCustomValidity(failure);
+            value.value = iso;
+            if (warning.textContent !== advice) warning.textContent = advice;
+            warning.style.color = advice ? ThemeService.warningColor : '';
+        };
 
+        value.setStoredDate = stored => {
+            const iso = parseDate(String(stored ?? '').split('T')[0], monthFirst);
+            input.value = iso ? format.format(new Date(iso)) : '';
+            update();
+        };
+        value.setStoredDate(field.value ?? field.data?.default_value);
+
+        const notify = () => {
+            update();
+            value.dispatchEvent(new Event('input', {bubbles: true}));
+        };
+        input.addEventListener('input', notify);
+        input.addEventListener('change', notify);
+
+        let picker;
+        calendarButton.addEventListener('click', event => {
+            if (picker?.isOpen) {
+                picker.close();
+                return;
+            }
+            if (!picker) {
+                const anchor = document.createElement('input');
+                anchor.hidden = true;
+                anchor.tabIndex = -1;
+                row.appendChild(anchor);
+                picker = flatpickr(anchor, {
+                    dateFormat: 'Y-m-d',
+                    locale: display.locale,
+                    clickOpens: false,
+                    disableMobile: true,
+                    static: true,
+                    maxDate: 'today',
+                    ignoredFocusElements: [calendarButton],
+                    onOpen: (_, __, instance) => {
+                        calendarButton.setAttribute('aria-expanded', 'true');
+                        const days = instance.calendarContainer;
+                        (days.querySelector('.selected') ?? days.querySelector('.today'))?.focus();
+                    },
+                    onClose: () => calendarButton.setAttribute('aria-expanded', 'false'),
+                    onChange: (_, iso) => {
+                        value.setStoredDate(iso);
+                        notify();
+                        calendarButton.focus();
+                        onInteraction?.();
+                    },
+                });
+                picker.calendarContainer.addEventListener('keydown', key => {
+                    if (key.key === 'Escape') calendarButton.focus();
+                });
+            }
+            picker.setDate(value.value, false);
+            picker.open(event);
+        });
         return container;
     }
 }

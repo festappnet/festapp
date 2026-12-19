@@ -17,6 +17,15 @@ export class FormValidator {
          const currentErrors = { ...session.state.validationErrors };
          const hadError = !!currentErrors[fieldName];
          // Other fields revalidate on input; email feedback waits for blur.
+         if (target.validationControl) {
+             const message = target.validationControl.validationMessage;
+             if (hadError && currentErrors[fieldName] !== message) {
+                 if (message) currentErrors[fieldName] = message;
+                 else delete currentErrors[fieldName];
+                 session.setValidationErrors(currentErrors);
+             }
+             return;
+         }
          if (!hadError && !target.classList.contains('invalid') && !(target.type === 'email' && e.type === 'blur')) return;
 
          const isRequired = target.dataset.required === 'true';
@@ -159,7 +168,13 @@ export class FormValidator {
             for (let i = 0; i < elements.length; i++) {
                 const el = elements[i];
                 if (el.matches?.(':disabled') || (scope && !scope.step.contains(el))) continue;
-                if (el.nodeName === 'BUTTON' || el.type === 'submit') continue;
+                if (el.nodeName === 'BUTTON' || el.type === 'submit' || el.hasAttribute('data-birth-date-control')) continue;
+
+                if (el.validationControl) {
+                    const message = el.validationControl.validationMessage;
+                    if (message) errors[el.name] = message;
+                    continue;
+                }
                 
                 if (errors[el.name]) continue;
 
@@ -241,7 +256,7 @@ export class FormValidator {
                                       // Construct error ID matching the input name: fieldId_tIdx_subId
                                       const idxToUse = ticketItem['_ticketIndex'] !== undefined ? ticketItem['_ticketIndex'] : tIdx;
                                       const errorId = FormHelper.getTicketInputName(field.id, idxToUse, sub.id);
-                                      errors[errorId] = FormStrings.fieldCannotBeEmpty;
+                                      errors[errorId] ??= FormStrings.fieldCannotBeEmpty;
                                   }
                              }
                              
@@ -403,9 +418,11 @@ export class FormValidator {
                      const errorDiv = fieldContainer.querySelector('.form-field-error');
                      if (errorDiv) {
                          errorDiv.id ||= `form-error-${fieldId}`;
-                         input.setAttribute('aria-invalid', 'true');
-                         input.dataset.validationDescription = errorDiv.id;
-                         input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), errorDiv.id].filter(Boolean).join(' '));
+                         const control = input.validationControl ?? input;
+                         control.classList.add('invalid');
+                         control.setAttribute('aria-invalid', 'true');
+                         control.dataset.validationDescription = errorDiv.id;
+                         control.setAttribute('aria-describedby', [control.getAttribute('aria-describedby'), errorDiv.id].filter(Boolean).join(' '));
                          errorDiv.textContent = message;
                          errorDiv.style.display = 'block';
                      } else {

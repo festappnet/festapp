@@ -1416,6 +1416,7 @@
     "signInFrom": "Możesz zalogować się od {time}."
   },
   "PersonFields": {
+    "birthDateCalendar": "Wybierz datę z kalendarza",
     "birthDate": "Data urodzenia",
     "birthYear": "Rok urodzenia",
     "city": "Miasto",

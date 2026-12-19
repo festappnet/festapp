@@ -40,10 +40,14 @@ try {
     await reset(); await page.locator('.btn-clear-selection').first().click();
     assert.equal(await count(), 1, 'clearing a default radio selection starts form');
     await reset();
-    await run("document.querySelector('input.flatpickr-input')._flatpickr.setDate('2000-01-15', false)");
+    await run("document.querySelector('input[name=\"5\"]').setStoredDate('2000-01-15')");
     assert.equal(await count(), 0, 'restoring a date is silent');
-    await page.locator('.flatpickr-input + input').first().click();
-    await page.locator('.flatpickr-day:not(.prevMonthDay):not(.nextMonthDay)').first().click();
+    const birthDate = page.locator('[data-birth-date-control]');
+    await birthDate.fill('16/1/2000');
+    assert.equal(await count(), 1, 'typing a birth date starts form');
+    await reset();
+    await page.locator('.birth-date-calendar-button').click();
+    await page.locator('.flatpickr-calendar.open .today').click();
     assert.equal(await count(), 1, 'choosing a calendar date starts form');
     await reset({consent:false}); await page.locator('input[type=email]').first().fill('before@example.test');
     assert.equal(await count(), 0, 'preconsent interaction is suppressed');
@@ -146,11 +150,22 @@ try {
 
         await activeStep.locator('input[name="101"]').fill('Jana Nováková');
         await activeStep.locator('input[type="email"]').fill('jana@example.com');
+        const buyerDate = activeStep.getByRole('textbox', {name: 'Datum narození objednatele'});
+        await next.click();
+        assert.equal(await buyerDate.getAttribute('aria-invalid'), 'true');
+        assert.equal(await buyerDate.evaluate(input => input === document.activeElement), true);
+        await buyerDate.fill('31. 2. 2000');
+        await next.click();
+        assert.equal(await buyerDate.getAttribute('aria-invalid'), 'true');
+        assert.equal(await activeStep.locator('h2').textContent(), 'Kontakt');
+        await buyerDate.fill('29/2/2000');
         await next.click();
         await activeStep.getByRole('heading', {name: 'Účast a ubytování'}).waitFor();
         assert.equal(await activeStep.locator('input[value="32"]').isDisabled(), true);
         await activeStep.locator('input[value="male"]').check();
         await activeStep.locator('input[value="31"]').check();
+        const attendeeDate = activeStep.getByRole('textbox', {name: 'Datum narození účastníka'});
+        await attendeeDate.fill('3. 7. 2001');
         await next.click();
         await waitForRoom();
         assert.match(await status.textContent(), /kapacit|voln/i);
@@ -219,10 +234,13 @@ try {
         await formWindow.waitForFunction('window.weekendSubmissions.length === 1');
         const submission = await formWindow.evaluate(() => window.weekendSubmissions[0]);
         assert.equal(submission.form_revision, 'weekend-registration');
+        assert.ok(submission.fields.some(field => field['103'] === '2000-02-29'));
+        assert.ok(submission.ticket.some(ticket => ticket.fields.some(field => field.birth_date === '2001-07-03')));
         assert.equal(submission.payment_method, 'bank');
         assert.deepEqual(submission.ticket.flatMap(ticket => ticket.fields)
             .flatMap(field => field.product_type == null ? [] : String(field.product_type).split('|')).sort(), ['33', '41']);
     }
+    console.log('PASS: public and embedded checkout validate and submit buyer and attendee birth dates');
     await page.setViewportSize({width: 1280, height: 800});
     await page.goto(`${origin}/form/test`);
     await page.waitForFunction('window.fixtureReady');
