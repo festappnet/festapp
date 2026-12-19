@@ -563,8 +563,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
     setSelected(selectedId);
     setThread(visible);
     setPendingReader(undefined);
-    const unreadIds = visible.filter((item) => !item.read).map((item) => item.id);
-    if (unreadIds.length) await update(unreadIds, { read: true }, false, ownerId);
+    const readIds = visible.filter((item) => !item.read || item.readByViewer === false).map((item) => item.id);
+    if (readIds.length) await update(readIds, { read: true }, false, ownerId);
   }
 
   async function open(message: Pick<Message, 'id' | 'mailboxId'>, linked = false) {

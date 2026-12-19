@@ -43,7 +43,9 @@ BEGIN
   FROM requested x
   JOIN mail.webmail_boxes mb ON mb.id=x.mailbox AND mb.organization=(p_data->>'organization')::bigint
   JOIN mail.webmail_items push_item ON push_item.mailbox=mb.id AND push_item.id=x.message AND push_item.kind='received' AND push_item.deleted_at IS NULL
-  WHERE public.can_read_webmail(mb.id,who) AND coalesce(push_item.seen,(push_item.content->>'initialRead')::boolean,false);
+  LEFT JOIN mail.webmail_flags f ON f.mailbox=push_item.mailbox AND f.item=push_item.id AND f.actor=who
+  WHERE public.can_read_webmail(mb.id,who)
+   AND coalesce(f.read_by_actor,(push_item.content->>'initialRead')::boolean,false);
   RETURN result;
  END IF;
  IF p_action='search_mailboxes' THEN
@@ -219,6 +221,11 @@ BEGIN
   IF p_data->>'read' IS NOT NULL THEN
    UPDATE mail.webmail_items SET seen=(p_data->>'read')::boolean
     WHERE mailbox=box AND id=ANY(ids) AND seen IS DISTINCT FROM (p_data->>'read')::boolean;
+   INSERT INTO mail.webmail_flags AS flags(mailbox,item,actor,read_by_actor,starred)
+    SELECT box,id,who,(p_data->>'read')::boolean,coalesce((content->>'initialStarred')::boolean,false)
+    FROM mail.webmail_items WHERE mailbox=box AND id=ANY(ids) AND kind='received'
+    ON CONFLICT(mailbox,item,actor) DO UPDATE SET read_by_actor=excluded.read_by_actor
+    WHERE flags.read_by_actor IS DISTINCT FROM excluded.read_by_actor;
   END IF;
   IF p_data->>'starred' IS NOT NULL THEN
    INSERT INTO mail.webmail_flags(mailbox,item,actor,starred)
