@@ -4308,7 +4308,7 @@
     "title": "Prístupový kľúč",
     "required": "Jednotka vyžaduje kľúč",
     "optional": "Jednotka kľúč nevyžaduje",
-    "requiredElsewhere": "Prístupový kľúč je povinný pre nastavenie mimo tejto jednotky.",
+    "requiredElsewhere": "Prístupový kľúč je povinný pre nastavenie mimo tejto jednotky",
     "pending": "Obnova čaká na schválenie",
     "approved": "Obnova schválená",
     "add": "Vyžadovať kľúč",

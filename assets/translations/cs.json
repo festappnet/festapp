@@ -6034,7 +6034,7 @@
     "title": "Přístupový klíč",
     "required": "Jednotka vyžaduje klíč",
     "optional": "Jednotka klíč nevyžaduje",
-    "requiredElsewhere": "Klíč je povinný kvůli nastavení mimo tuto jednotku.",
+    "requiredElsewhere": "Klíč je povinný kvůli nastavení mimo tuto jednotku",
     "pending": "Obnova čeká na schválení",
     "approved": "Obnova schválena",
     "add": "Vyžadovat klíč",
