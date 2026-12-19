@@ -37,6 +37,7 @@ class _OrganizationPasskeySettingsState
   Timer? _debounce;
   int _revision = 0;
   bool? _enabled;
+  bool _visible = false;
   bool _loading = false;
   bool _failed = false;
   String? _nextCursor;
@@ -63,6 +64,7 @@ class _OrganizationPasskeySettingsState
       _revision++;
       setState(() {
         _enabled = null;
+        _visible = false;
         _accounts = [];
         _nextCursor = null;
         _loading = false;
@@ -119,6 +121,7 @@ class _OrganizationPasskeySettingsState
       final rows = (result['accounts'] as List).cast<Map<String, dynamic>>();
       setState(() {
         _enabled = result['enabled'] == true;
+        _visible = result['visible'] != false;
         _accounts = [..._accounts, ...rows];
         _nextCursor = result['nextCursor'] as String?;
       });
@@ -126,6 +129,7 @@ class _OrganizationPasskeySettingsState
       if (mounted && revision == _revision) {
         setState(() {
           _failed = true;
+          _visible = true;
           _accounts = [];
           _nextCursor = null;
         });
@@ -204,64 +208,71 @@ class _OrganizationPasskeySettingsState
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 8,
-    children: [
-      Text(_text('title'), style: Theme.of(context).textTheme.titleMedium),
-      if (_enabled == false) Text(_text('disabled')),
-      if (_enabled == true) ...[
-        Text(_text('description')),
-        TextField(
-          controller: _search,
-          onChanged: _searchChanged,
-          maxLength: 200,
-          decoration: InputDecoration(
-            labelText: _text('search'),
-            prefixIcon: const Icon(Icons.search),
-            counterText: '',
-          ),
-        ),
-      ],
-      if (_loading) const LinearProgressIndicator(),
-      if (_failed)
-        Row(
+  Widget build(BuildContext context) => !_visible
+      ? const SizedBox.shrink()
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
           children: [
-            Expanded(child: Text(_text('loadFailed'))),
-            TextButton(
-              onPressed: () => _load(),
-              child: Text(CommonStrings.retry),
+            Text(
+              _text('title'),
+              style: Theme.of(context).textTheme.titleMedium,
             ),
+            if (_enabled == false) Text(_text('disabled')),
+            if (_enabled == true) ...[
+              Text(_text('description')),
+              TextField(
+                controller: _search,
+                onChanged: _searchChanged,
+                maxLength: 200,
+                decoration: InputDecoration(
+                  labelText: _text('search'),
+                  prefixIcon: const Icon(Icons.search),
+                  counterText: '',
+                ),
+              ),
+            ],
+            if (_loading) const LinearProgressIndicator(),
+            if (_failed)
+              Row(
+                children: [
+                  Expanded(child: Text(_text('loadFailed'))),
+                  TextButton(
+                    onPressed: () => _load(),
+                    child: Text(CommonStrings.retry),
+                  ),
+                ],
+              ),
+            if (_enabled == true && !_loading && !_failed && _accounts.isEmpty)
+              Text(_text(_search.text.trim().isEmpty ? 'empty' : 'noMatch')),
+            for (final account in _accounts)
+              ListTile(
+                title: Text(account['name'] ?? account['email'] ?? ''),
+                subtitle: Text(
+                  [
+                    if (account['name'] != null) account['email'] ?? '',
+                    _text(
+                      account['required'] == true ? 'required' : 'optional',
+                    ),
+                    if (account['granted'] == true) _text('reviewer'),
+                    if (account['can_review'] == true)
+                      'UnitPasskey.${account['approved_at'] == null ? 'pending' : 'approved'}'
+                          .tr(),
+                  ].join(' · '),
+                ),
+                leading: Icon(
+                  account['required'] == true
+                      ? Icons.vpn_key
+                      : Icons.vpn_key_outlined,
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _loading ? null : () => _open(account),
+              ),
+            if (_nextCursor != null && !_loading)
+              OutlinedButton(
+                onPressed: () => _load(append: true),
+                child: Text(_text('more')),
+              ),
           ],
-        ),
-      if (_enabled == true && !_loading && !_failed && _accounts.isEmpty)
-        Text(_text(_search.text.trim().isEmpty ? 'empty' : 'noMatch')),
-      for (final account in _accounts)
-        ListTile(
-          title: Text(account['name'] ?? account['email'] ?? ''),
-          subtitle: Text(
-            [
-              if (account['name'] != null) account['email'] ?? '',
-              _text(account['required'] == true ? 'required' : 'optional'),
-              if (account['granted'] == true) _text('reviewer'),
-              if (account['can_review'] == true)
-                'UnitPasskey.${account['approved_at'] == null ? 'pending' : 'approved'}'
-                    .tr(),
-            ].join(' · '),
-          ),
-          leading: Icon(
-            account['required'] == true
-                ? Icons.vpn_key
-                : Icons.vpn_key_outlined,
-          ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: _loading ? null : () => _open(account),
-        ),
-      if (_nextCursor != null && !_loading)
-        OutlinedButton(
-          onPressed: () => _load(append: true),
-          child: Text(_text('more')),
-        ),
-    ],
-  );
+        );
 }

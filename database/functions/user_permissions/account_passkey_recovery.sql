@@ -49,7 +49,7 @@ RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,extensi
  SELECT c.origin FROM public.external_login_clients c
  JOIN public.account_mfa_channel_methods m ON m.client_id=c.client_id AND m.method='passkey'
  JOIN public.organizations o ON o.id=c.organization
- WHERE c.organization=p_organization AND public.unit_passkeys_enabled_internal(p_organization)
+ WHERE c.organization=p_organization AND public.managed_passkey_recovery_enabled_internal(p_organization)
  AND c.provisioned AND c.platform='web' AND c.origin=rtrim(o.data->>'DEFAULT_URL','/')
  AND c.origin LIKE 'https://%' AND c.redirect_uri=c.origin||'/google-auth'
  AND m.offer_enabled AND m.registration_enabled AND m.sign_in_enabled LIMIT 1;
@@ -64,7 +64,7 @@ DECLARE
  v_hash text := encode(digest(v_code,'sha256'),'hex');
  v_message jsonb;
 BEGIN
- IF v_origin IS NULL OR public.unit_passkeys_enabled_internal(p_org) IS NOT TRUE
+ IF v_origin IS NULL OR public.managed_passkey_recovery_enabled_internal(p_org) IS NOT TRUE
     OR p_address IS DISTINCT FROM public.get_user_delivery_email(p_user) OR p_address IS NULL THEN
    RAISE EXCEPTION 'invalid_recovery_scope';
  END IF;
@@ -97,7 +97,7 @@ CREATE OR REPLACE FUNCTION public.request_passkey_recovery_v1(p_organization big
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE v_user uuid; v_address text;
 BEGIN
- IF public.unit_passkeys_enabled_internal(p_organization) IS NOT TRUE OR length(p_email)>320 THEN RETURN; END IF;
+ IF public.managed_passkey_recovery_enabled_internal(p_organization) IS NOT TRUE OR length(p_email)>320 THEN RETURN; END IF;
  SELECT u.id,public.get_user_delivery_email(u.id) INTO v_user,v_address
  FROM auth.users u JOIN public.user_info i ON i.id=u.id AND i.organization=p_organization
  WHERE lower(u.email)=p_organization::text||'+'||lower(btrim(p_email))
@@ -119,7 +119,7 @@ CREATE OR REPLACE FUNCTION public.confirm_passkey_recovery_v1(p_organization big
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE c public.passkey_recovery_challenges%rowtype; r public.passkey_recovery_requests%rowtype;
 BEGIN
- IF public.unit_passkeys_enabled_internal(p_organization) IS NOT TRUE OR length(p_token)<>43 THEN RETURN false; END IF;
+ IF public.managed_passkey_recovery_enabled_internal(p_organization) IS NOT TRUE OR length(p_token)<>43 THEN RETURN false; END IF;
  SELECT * INTO c FROM public.passkey_recovery_challenges WHERE hash=encode(digest(p_token,'sha256'),'hex')
   AND organization=p_organization AND request_id IS NULL;
  IF NOT FOUND THEN RETURN false; END IF;
@@ -172,6 +172,7 @@ RETURNS TABLE(reviewer uuid,unit bigint) LANGUAGE sql STABLE SECURITY INVOKER SE
  JOIN public.units u ON u.id=m.unit AND u.organization=g.organization
  JOIN public.unit_users t ON t.unit=u.id AND t."user"=p_user
  WHERE g.organization=p_org AND g.reviewer<>p_user
+ AND public.unit_passkeys_enabled_internal(p_org)
  AND NOT EXISTS (SELECT FROM public.organization_users o WHERE o.organization=p_org AND o."user"=p_user AND o.is_hidden)
  AND public.unit_users_read_rule(m.is_manager,m.is_editor,m.is_editor_view)
  AND public.is_passkey_reviewer_admin_internal(p_org,g.reviewer,m.is_manager)
@@ -179,6 +180,7 @@ RETURNS TABLE(reviewer uuid,unit bigint) LANGUAGE sql STABLE SECURITY INVOKER SE
  UNION ALL
  SELECT g.reviewer,NULL::bigint FROM public.organization_passkey_recovery_reviewers g
  WHERE g.organization=p_org AND g.reviewer<>p_user
+ AND public.organization_passkeys_enabled_internal(p_org)
  AND public.organization_passkey_reviewer_eligible_internal(p_org,g.reviewer)
  AND EXISTS (SELECT FROM public.user_info i WHERE i.id=p_user AND i.organization=p_org)
  AND NOT EXISTS (SELECT FROM public.organization_users o WHERE o.organization=p_org AND o."user"=p_user AND o.is_hidden)
@@ -254,10 +256,15 @@ BEGIN
  PERFORM 1 FROM public.unit_users WHERE unit=p_unit AND "user" IN (v_actor,r.target) FOR SHARE;
  PERFORM 1 FROM public.organization_users WHERE organization=r.organization
    AND "user" IN (v_actor,r.target) ORDER BY "user" FOR SHARE;
+ IF p_unit IS NULL THEN
+   PERFORM 1 FROM public.unit_users membership JOIN public.units unit ON unit.id=membership.unit
+   WHERE unit.organization=r.organization AND membership."user"=v_actor
+   ORDER BY membership.unit FOR SHARE OF membership,unit;
+ END IF;
  SELECT * INTO r FROM public.passkey_recovery_requests WHERE id=p_request FOR UPDATE;
  IF r.confirmed_at IS NULL OR r.confirmed_at<=clock_timestamp()-interval '24 hours'
    OR r.approved_at IS NOT NULL OR r.superseded_at IS NOT NULL OR r.completed_at IS NOT NULL
-   OR public.unit_passkeys_enabled_internal(r.organization) IS NOT TRUE
+   OR public.managed_passkey_recovery_enabled_internal(r.organization) IS NOT TRUE
    OR public.get_account_assurance_v1(v_org,true) IS DISTINCT FROM 'allowed'
    OR public.get_user_delivery_email(r.target) IS DISTINCT FROM r.recipient
    OR NOT EXISTS (SELECT FROM auth.users a JOIN public.user_info i ON i.id=a.id
@@ -314,7 +321,7 @@ BEGIN
    AND l.replacement_expires_at>clock_timestamp()
    AND q.approved_at>clock_timestamp()-interval '24 hours' AND q.completed_at IS NULL AND q.superseded_at IS NULL
    AND q.recipient=public.get_user_delivery_email(q.target) FOR UPDATE OF q,l;
- IF NOT FOUND OR public.unit_passkeys_enabled_internal(h.organization) IS NOT TRUE
+ IF NOT FOUND OR public.managed_passkey_recovery_enabled_internal(h.organization) IS NOT TRUE
     OR h.origin IS DISTINCT FROM public.get_passkey_enrollment_origin_internal(h.organization,h.user_id)
     OR public.resolve_mfa_channel_policy_v1(h.client_id,h.organization,h.origin,h.redirect_uri)
       ->'methods'->'passkey' @> jsonb_build_object('registration',true,'registrationRevision',h.registration_revision)
@@ -375,7 +382,7 @@ BEGIN
  WHERE h.replacement_code_hash=p_hash AND h.replacement_expires_at>clock_timestamp()
  AND h.organization=p_organization AND q.organization=p_organization AND h.replacement_session_id IS NULL
  AND q.superseded_at IS NULL AND q.completed_at IS NULL AND q.approved_at>clock_timestamp()-interval '24 hours'
- AND public.unit_passkeys_enabled_internal(p_organization)
+ AND public.managed_passkey_recovery_enabled_internal(p_organization)
  AND public.get_passkey_enrollment_origin_internal(p_organization,q.target)=p_origin
  AND public.get_user_delivery_email(q.target)=q.recipient FOR UPDATE OF q,h;
  IF NOT FOUND THEN RETURN NULL; END IF;
@@ -404,7 +411,7 @@ BEGIN
  AND h.replacement_expires_at>clock_timestamp() AND r.superseded_at IS NULL AND r.completed_at IS NULL
  AND l.user_id=r.target AND l.owner=p_owner AND l.expires_at>clock_timestamp()
  AND s.id=v_session AND s.user_id=r.target AND s.created_at>=h.sessions_revoked_at AND s.aal::text='aal1'
- AND s.oauth_client_id IS NULL AND public.unit_passkeys_enabled_internal(r.organization);
+ AND s.oauth_client_id IS NULL AND public.managed_passkey_recovery_enabled_internal(r.organization);
  IF NOT FOUND THEN RETURN false; END IF;
  DELETE FROM public.existing_user_session_leases WHERE user_id=auth.uid() AND owner=p_owner;
  RETURN true;

@@ -7,6 +7,20 @@ CREATE TABLE public.organization_passkey_recovery_reviewers (
 ALTER TABLE public.organization_passkey_recovery_reviewers ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.organization_passkey_recovery_reviewers FROM PUBLIC,anon,authenticated,service_role;
 
+CREATE OR REPLACE FUNCTION public.organization_passkeys_enabled_internal(p_organization bigint)
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
+ SELECT EXISTS (SELECT FROM public.organizations
+   WHERE id=p_organization AND data->'ORGANIZATION_PASSKEYS_ENABLED'='true'::jsonb);
+$$;
+REVOKE ALL ON FUNCTION public.organization_passkeys_enabled_internal(bigint) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.managed_passkey_recovery_enabled_internal(p_organization bigint)
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
+ SELECT public.organization_passkeys_enabled_internal(p_organization)
+     OR public.unit_passkeys_enabled_internal(p_organization);
+$$;
+REVOKE ALL ON FUNCTION public.managed_passkey_recovery_enabled_internal(bigint) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.organization_passkey_reviewer_eligible_internal(p_organization bigint,p_user uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
  SELECT EXISTS (
@@ -17,6 +31,11 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,exte
      AND a.deleted_at IS NULL AND NOT a.is_anonymous
      AND (a.banned_until IS NULL OR a.banned_until<=statement_timestamp())
      AND a.email=public.format_auth_email(p_organization,i.email_readonly)
+     AND EXISTS (
+       SELECT FROM public.unit_users membership
+       JOIN public.units unit ON unit.id=membership.unit AND unit.organization=p_organization
+       WHERE membership."user"=p_user AND membership.is_manager AND NOT public.is_demo_unit(unit.id)
+     )
  );
 $$;
 REVOKE ALL ON FUNCTION public.organization_passkey_reviewer_eligible_internal(bigint,uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -28,9 +47,11 @@ DECLARE v_actor uuid:=auth.uid(); v_query text:=lower(btrim(coalesce(p_query,'')
 BEGIN
  IF public.can_manage_organization_settings(p_organization) IS NOT TRUE
     OR public.get_account_assurance_v1(p_organization) IS DISTINCT FROM 'allowed'
-    OR public.organization_passkey_reviewer_eligible_internal(p_organization,v_actor) IS NOT TRUE
  THEN RAISE insufficient_privilege; END IF;
- IF public.unit_passkeys_enabled_internal(p_organization) IS NOT TRUE THEN
+ IF public.organization_passkey_reviewer_eligible_internal(p_organization,v_actor) IS NOT TRUE THEN
+   RETURN jsonb_build_object('visible',false,'enabled',false,'accounts','[]'::jsonb);
+ END IF;
+ IF public.organization_passkeys_enabled_internal(p_organization) IS NOT TRUE THEN
    RETURN jsonb_build_object('enabled',false,'accounts','[]'::jsonb);
  END IF;
  IF length(v_query)>200 THEN RAISE invalid_parameter_value; END IF;
@@ -84,7 +105,10 @@ BEGIN
  PERFORM pg_advisory_xact_lock(hashtextextended('passkey-review:'||p_organization,0));
  PERFORM 1 FROM public.organization_users
    WHERE organization=p_organization AND "user" IN (v_actor,p_user) ORDER BY "user" FOR SHARE;
- IF public.unit_passkeys_enabled_internal(p_organization) IS NOT TRUE
+ PERFORM 1 FROM public.unit_users membership JOIN public.units unit ON unit.id=membership.unit
+   WHERE unit.organization=p_organization AND membership."user" IN (v_actor,p_user)
+   ORDER BY membership."user",membership.unit FOR SHARE OF membership,unit;
+ IF public.organization_passkeys_enabled_internal(p_organization) IS NOT TRUE
     OR public.get_account_assurance_v1(p_organization,true) IS DISTINCT FROM 'allowed'
     OR public.can_manage_organization_settings(p_organization) IS NOT TRUE
     OR public.organization_passkey_reviewer_eligible_internal(p_organization,v_actor) IS NOT TRUE

@@ -239,7 +239,7 @@ BEGIN
         AND r.recipient=public.get_user_delivery_email(r.target)
         AND r.approved_at>statement_timestamp()-interval '24 hours'
         AND r.superseded_at IS NULL AND r.completed_at IS NULL
-        AND public.unit_passkeys_enabled_internal(r.organization)
+        AND public.managed_passkey_recovery_enabled_internal(r.organization)
         AND v_hold.replacement_expires_at>statement_timestamp()
         AND (v_hold.replacement_session_id IS NULL OR v_hold.replacement_session_id=v_session.id)) THEN
     -- The approved link is scoped to one held session. For accounts with

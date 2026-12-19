@@ -58,7 +58,7 @@ BEGIN
     FOR UPDATE;
     IF v_recovery IS NULL THEN RETURN false; END IF;
     IF p_method = 'passkey' THEN
-      IF public.unit_passkeys_enabled_internal(p_organization) IS NOT TRUE
+      IF public.managed_passkey_recovery_enabled_internal(p_organization) IS NOT TRUE
         OR p_origin IS DISTINCT FROM public.get_passkey_enrollment_origin_internal(p_organization,p_user)
         OR NOT EXISTS (SELECT FROM public.passkey_recovery_requests r
           WHERE r.case_id=v_recovery AND r.registration_session=p_session AND r.target=p_user AND r.organization=p_organization
