@@ -5,6 +5,7 @@ import 'package:easy_localization/easy_localization.dart';
 class PersonFieldsStrings {
   static String get address => 'PersonFields.address'.tr(); // "Address"
   static String get birthDate => 'PersonFields.birthDate'.tr(); // "Birth Date"
+  static String get birthDateCalendar => 'PersonFields.birthDateCalendar'.tr();
   static String get birthYear => 'PersonFields.birthYear'.tr(); // "Birth year"
   static String get city => 'PersonFields.city'.tr(); // "City"
   static String get email => 'PersonFields.email'.tr(); // "E-mail"

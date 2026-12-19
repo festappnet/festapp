@@ -480,11 +480,9 @@ class FormHelper {
       case FormMetadata.fieldTypeBirthDate:
         field.title =
             Utilities.replaceIfNullOrEmpty(field.title, birthDateLabel());
-        return BirthDateFieldBuilder.buildBirthDateField(
-          context: context,
-          formHolder: formHolder,
+        return BirthDateFieldBuilder(
           fieldHolder: field as BirthDateFieldHolder,
-          formKey: formHolder.controller!.globalKey,
+          isCardDesign: isCardDesign(formHolder, field),
         );
       case FormMetadata.fieldTypeIdDocument:
         field.title =
