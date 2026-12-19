@@ -28,7 +28,9 @@ In dark mode, Mail adapts the text and background of messages that use default c
 
 ## Mailbox settings and mail administration
 
-In **Mailbox settings**, check the mailbox address and update your signature or notifications. The email digest covers all your mailboxes in the organization. If you manage the mailbox, use **For everyone** to configure shared folders, labels, rules, and automatic replies. Save each section separately.
+In **Mailbox settings**, check the mailbox address and update your signature or notifications. The email digest covers all your mailboxes in the organization. If you manage the mailbox, use **For everyone** to configure shared folders, labels, and rules. Save each section separately.
+
+Under **Mailbox settings > Out of office**, turn on the absence for the whole mailbox. Leave the start blank to begin immediately or the end blank to keep it on until you turn it off. Dates and times use your device's time zone. To reply to eligible incoming mail during the absence, turn on automatic replies and enter a message. The banner above the messages shows the active or upcoming absence and the reply status. Mailbox managers can edit the absence from the banner. Turning the absence off keeps the message for reuse.
 
 Under **Mailbox settings > My settings > Signature**, format your text and add one PNG, JPEG, or GIF image up to 192 KB. Check it with **Signature preview**, then save. Festapp Mail adds the signature below your message and above forwarded or quoted content.
 

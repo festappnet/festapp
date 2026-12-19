@@ -451,7 +451,7 @@ textarea { min-height: 80px; resize: vertical; }
 .settings label { font-size: 14px; gap: 6px; }
 .settings .check { gap: 10px; min-height: 28px; font-weight: 500; line-height: 1.4; }
 .settings .check input { flex: none; }
-.settings .mailbox-folders, .settings .rule { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
+.settings .mailbox-folders, .settings .absence-dates, .settings .rule { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
 .settings .rule { border-bottom: 1px solid var(--line); padding-block: 10px; }
 .settings .rule button { grid-column: 1 / -1; justify-self: end; }
 .settings :is(fieldset > button, .next-action) { justify-self: start; }
@@ -897,3 +897,18 @@ select.language-picker { width: auto; justify-self: end; font-size: 13px; }
 
 .signature-editor .tiptap, .signature-preview.tiptap { min-height: 72px; }
 .signature-preview { border: 1px solid var(--control-line); border-radius: 8px; }
+
+.absence-banner {
+  display: flex; align-items: center; gap: 10px; margin: 10px 12px 0; padding: 8px 12px;
+  background: var(--selected); border-inline-start: 3px solid var(--link); border-radius: 6px;
+  font-size: 14px; line-height: 1.45; overflow-wrap: anywhere;
+}
+.absence-banner[data-state="upcoming"] { background: var(--secondary-surface); border-color: var(--muted); }
+.absence-banner > svg { flex: none; }
+.absence-banner button { margin-inline-start: auto; flex: none; }
+@media (max-width: 500px) {
+  .absence-banner { margin-inline: 8px; padding: 6px 8px; font-size: 13px; }
+  .absence-banner > svg { display: none; }
+  .absence-banner button { min-height: 44px; }
+  .mailbox-settings .settings-header nav { flex-wrap: wrap; }
+}

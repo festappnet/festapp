@@ -3705,7 +3705,8 @@
     },
     {
       "migration": "20261219150000_webmail_signatures.sql",
-      "active": true,
+      "sha256": "14bbff4874dd765132cacd1a575f14b9ce7e57e21b773afc2a77aef7a8e306ee",
+      "checkSources": true,
       "header": "-- Add formatted personal signatures and organization signature templates.",
       "sources": [
         "webmail/signature_schema.sql",
@@ -3739,6 +3740,22 @@
       },
       "privilegeSelectors": {
         "buyer_email/commands.sql": ["public.buyer_email_command(uuid,bigint,text,jsonb)"]
+      }
+    },
+    {
+      "migration": "20261219160100_webmail_absence.sql",
+      "active": true,
+      "header": "-- Schedule mailbox absence and scope optional automatic replies to its window.",
+      "sources": [
+        "webmail/absence_schema.sql",
+        "webmail/projections.sql",
+        "webmail/rpc.sql",
+        "webmail/transport.sql"
+      ],
+      "selectors": {
+        "webmail/projections.sql": ["webmail_box_internal"],
+        "webmail/rpc.sql": ["webmail"],
+        "webmail/transport.sql": ["webmail_receive"]
       }
     }
   ]

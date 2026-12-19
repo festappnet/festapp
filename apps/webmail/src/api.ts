@@ -1,3 +1,4 @@
+import type { Absence } from './absence';
 import type { Delivery } from './delivery';
 import { MailError } from './notice';
 import { replyContent, signatureMarkup, templateSignature, textMarkup } from './markup';
@@ -9,6 +10,7 @@ export type Organization = { id: number; name: string; enabled: boolean; receive
 export type Mailbox = {
   id: string; organization: number; name: string; address: string; aliases: string[]; sendAs: string[];
   folders: string[]; labels: string[]; signature: string; notify: boolean; unreadDigest?: boolean | null; extendedPreview?: boolean; manage: boolean;
+  absence?: Absence | null; absenceReplyAvailable?: boolean;
   vacation: string; rules: Rule[]; usedBytes?: number; hasImportedHistory?: boolean; transportDisabled?: boolean;
   signatureUseTemplate?: boolean | null; signatureHtml?: string | null; signaturePhoto?: string | null; signatureTemplate?: SignatureTemplate; signatureProfile?: SignatureProfile | null;
   navigationGroup?: 'main' | 'service' | 'archive';

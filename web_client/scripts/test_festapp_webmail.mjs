@@ -26,7 +26,7 @@ const verifiedToken = makeToken('aal2');
 const factor = { id: crypto.randomUUID(), factor_type: 'totp', status: 'verified' };
 const challengeId = crypto.randomUUID();
 const writes = [];
-const mailbox = (id, name, address) => ({ id, name, address, organization: 8, extendedPreview: false, unreadDigest: true, sendAs: [address], aliases: [], folders: [], labels: [], notify: true, signature: '', manage: true, rules: [], vacation: '' });
+const mailbox = (id, name, address) => ({ id, name, address, organization: 8, extendedPreview: false, unreadDigest: true, sendAs: [address], aliases: [], folders: [], labels: [], notify: true, signature: '', manage: true, rules: [], vacation: '', absence: null });
 const first = mailbox('fb10b929-3fe0-440d-a4b3-e556c6f3e650', 'Registrace', 'registrace@example.org');
 const second = { ...mailbox('146bf891-cc32-467b-a6f3-746c9d70e395', 'Přednášky', 'prednasky@example.org'), labels: ['Program'] };
 const memberId = '874f53c6-6040-48bf-bb2c-d830c1863a08';
@@ -372,6 +372,11 @@ const server = createServer(async (request, response) => {
       }
       if (['settings', 'configure', 'mailbox'].includes(action)) {
         writes.push({ action, data });
+        if (action === 'settings' && Object.hasOwn(data, 'absence')) {
+          contextMailboxes = contextMailboxes.map((item) => item.id === data.mailboxId ?
+            { ...item, absence: data.absence, vacation: data.vacation ?? item.vacation, absenceReplyAvailable: true } : item);
+          return json(response, contextMailboxes.find((item) => item.id === data.mailboxId));
+        }
         if (action === 'settings' && Object.hasOwn(data, 'signatureHtml')) {
           contextMailboxes = contextMailboxes.map((item) => item.id === data.mailboxId ?
             { ...item, signature: data.signature, signatureHtml: data.signatureHtml } : item);
@@ -554,6 +559,55 @@ try {
     }
     await assertInboxRow(page);
     await page.waitForURL((url) => url.hash === `#mail/8/${second.id}/inbox`);
+    const absenceDesktop = viewport.width >= 700;
+    if (!absenceDesktop) await page.getByRole('button', { name: 'Složky', exact: true }).click();
+    await page.getByRole('button', { name: 'Nastavení schránky', exact: true }).click();
+    const absenceSettings = page.locator('.mailbox-settings');
+    const showInbox = async () => {
+      if (!absenceDesktop) await page.getByRole('button', { name: 'Složky', exact: true }).click();
+      await page.getByRole('button', { name: 'Doručené', exact: true }).click();
+    };
+    const editAbsence = page.getByRole('button', { name: 'Upravit nepřítomnost', exact: true });
+    const enableAbsence = absenceSettings.getByLabel('Zapnout nepřítomnost', { exact: true });
+    const replyText = 'Děkujeme za zprávu. Ozveme se po návratu.';
+    const saveAbsence = async () => {
+      await absenceSettings.getByRole('button', { name: 'Uložit nastavení' }).click();
+      await absenceSettings.getByText(/Nastavení je uložené/).waitFor();
+    };
+    await absenceSettings.getByRole('button', { name: 'Nepřítomnost', exact: true }).click();
+    await enableAbsence.check();
+    await absenceSettings.getByLabel('Začátek', { exact: true }).fill('2099-01-15T09:00');
+    await absenceSettings.getByLabel('Konec', { exact: true }).fill('2099-01-18T16:00');
+    await absenceSettings.getByLabel('Během nepřítomnosti odesílat automatickou odpověď').check();
+    await absenceSettings.getByLabel('Text odpovědi', { exact: true }).fill(replyText);
+    assert.ok(await absenceSettings.evaluate((node) => node.scrollWidth <= node.clientWidth + 1), 'out-of-office settings overflow');
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-nepritomnost-${absenceDesktop ? 'desktop' : 'mobil'}.png`) });
+    await saveAbsence();
+    assert.deepEqual(writes.at(-1).data, {
+      mailboxId: second.id, vacation: replyText,
+      absence: { enabled: true, startsAt: '2099-01-15T14:00:00.000Z', endsAt: '2099-01-18T21:00:00.000Z', autoReply: true },
+    });
+    await showInbox();
+    const absenceBanner = page.locator('.absence-banner');
+    await absenceBanner.getByText(/Plánovaná nepřítomnost/).waitFor();
+    await absenceBanner.getByText(/automatick.*odpověd/i).waitFor();
+    await editAbsence.click();
+    await absenceSettings.getByLabel('Začátek', { exact: true }).fill('');
+    await absenceSettings.getByLabel('Konec', { exact: true }).fill('');
+    await saveAbsence();
+    await showInbox();
+    await absenceBanner.getByText('Nepřítomnost je aktivní', { exact: true }).waitFor();
+    await absenceBanner.getByText('Automatické odpovědi jsou zapnuté.', { exact: true }).waitFor();
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-nepritomnost-schranky-${absenceDesktop ? 'desktop' : 'mobil'}.png`) });
+    await editAbsence.click();
+    await enableAbsence.uncheck();
+    await saveAbsence();
+    assert.equal(writes.at(-1).data.absence.enabled, false);
+    assert.equal(contextMailboxes.find((item) => item.id === second.id).vacation, replyText);
+    await showInbox();
+    await absenceBanner.waitFor({ state: 'hidden' });
+    contextMailboxes = [first, second];
+    console.log(`Out-of-office settings and banner passed (${absenceDesktop ? 'desktop' : 'mobile'})`);
     if (viewport.width >= 700) {
       const sent = page.getByRole('button', { name: 'Odeslané', exact: true });
       const inbox = page.getByRole('button', { name: 'Doručené', exact: true });
@@ -1617,7 +1671,7 @@ try {
     await personal.getByLabel('Delší úryvek').check();
     await settingsShot('moje-nastaveni');
     await personal.getByRole('button', { name: 'Pro všechny' }).click();
-    await personal.getByText('V druhé části máte neuložené změny.').waitFor();
+    await personal.getByText('V jiné části máte neuložené změny.').waitFor();
     await personal.getByLabel('Vlastní složky').fill('Hosté');
     await personal.getByRole('button', { name: 'Uložit nastavení' }).click();
     await personal.getByText(/Nastavení je uložené/).waitFor();
