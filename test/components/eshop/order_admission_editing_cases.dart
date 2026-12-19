@@ -127,11 +127,16 @@ void main() {
         find.byType(EditableText).last,
         'For Alex',
       );
-      await tester.tap(find.byType(DropdownButton<int>));
+      final addUnit = find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == 'Add one unit',
+      );
+      final removeUnit = find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == 'Remove one unit',
+      );
+      expect(tester.widget<IconButton>(removeUnit).onPressed, isNull);
+      await tester.tap(addUnit);
       await tester.pumpAndSettle();
-      expect(find.text('3'), findsNothing);
-      await tester.tap(find.text('2').last);
-      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(addUnit).onPressed, isNull);
       await tester.tap(confirm);
       await tester.pumpAndSettle();
       expect(result?.single.quantity, 2);

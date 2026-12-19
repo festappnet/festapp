@@ -1104,7 +1104,8 @@
     },
     {
       "migration": "20261126050000_edit_customer_order_note.sql",
-      "active": true,
+      "sha256": "52b98f692f5280df6d88f34ef649a72cbdc665f1dfd621251eeba5cb026bca73",
+      "checkSources": true,
       "header": "-- Enable editing the customer note through scoped order form responses.",
       "sources": [
         "eshop_orders/update_order_responses.sql",
@@ -1451,7 +1452,8 @@
     },
     {
       "migration": "20261203090000_ticket_transfer_domain.sql",
-      "active": true,
+      "sha256": "7cc8fdfc37eef39f022e1c7faaf6bc2fbac9132de4e4e96c1ef92f76cb61b7af",
+      "checkSources": true,
       "header": "-- Install ticket transfer, resale settlement and buyer access without enabling the feature.",
       "sources": [
         "payment_providers/bank_transfer_recipient.sql",
@@ -2021,7 +2023,8 @@
     },
     {
       "migration": "20261211100000_occasion_report_product_capacity.sql",
-      "active": true,
+      "sha256": "e5e86564e400e48496d68dd3e07412f43e6c106bab31bb2bed00351ec94dcffa",
+      "checkSources": true,
       "header": "-- Report confirmed product quantities alongside their configured capacity.",
       "sources": [
         "eshop/get_report_ws.sql"
@@ -2114,7 +2117,8 @@
     },
     {
       "migration": "20261212135000_form_newsletter_consent.sql",
-      "active": true,
+      "sha256": "43df4789ec654384ab0fb27476dc5eb44a528879d788a2be134994bef46cc59e",
+      "checkSources": true,
       "header": "-- Collect optional organizer newsletter consent with the accepted checkout.",
       "sources": [
         "eshop_forms/newsletter_consent.sql",
@@ -2270,7 +2274,8 @@
     },
     {
       "migration": "20261212201700_order_contribution_edit.sql",
-      "active": true,
+      "sha256": "224ed2ff08fff71f78e5549b9d71acdbdfbc3e21f4d4c61820d405ac47c9bd46",
+      "checkSources": true,
       "header": "-- Permit authorized contribution corrections through the existing order payment reconciliation.",
       "sources": [
         "eshop_orders/update_order_contribution.sql",
@@ -2334,7 +2339,8 @@
     },
     {
       "migration": "20261213001000_newsletter_layout_images.sql",
-      "active": true,
+      "sha256": "70343d001290d80df65314149f37bda771ccb057b9acb943eca2c178758dcf0a",
+      "checkSources": true,
       "header": "-- Restrict newsletter campaign images to the authorized occasion.",
       "sources": [
         "newsletter/commands.sql"
@@ -2970,7 +2976,8 @@
     },
     {
       "migration": "20261214143000_cancelled_order_bank_unlink.sql",
-      "active": true,
+      "sha256": "09993490defc5adfd88d66dc553f0fea189dbda67b03c9f89f1c357ce99d5100",
+      "checkSources": true,
       "header": "-- Allow cancellation-safe corrections to bank transaction links.",
       "sources": [
         "eshop_transactions/apply_transaction_pairing.sql",
@@ -3037,7 +3044,8 @@
     },
     {
       "migration": "20261214231000_waitlist_admin_delete_context.sql",
-      "active": true,
+      "sha256": "483e3817608270db583e9dfe75c0b6a34ecc359df483914963306ad4cfee5b3b",
+      "checkSources": true,
       "header": "-- Allow admin delete-dialog metadata reads for waitlist orders while guarding invoice deletion.",
       "sources": [
         "eshop_orders/get_order_deletion_context_v1.sql"
@@ -3065,7 +3073,8 @@
     },
     {
       "migration": "20261215101500_webmail_mailbox_navigation_groups.sql",
-      "active": true,
+      "sha256": "f0af87632650f623d72e4b43e837af78e12d3b9b2cdeb5d6cd78579ceecece22",
+      "checkSources": true,
       "header": "-- Allow explicit mailbox navigation groups independently of mail transport.",
       "sources": [
         "webmail/mailbox_navigation.sql",
@@ -3239,7 +3248,8 @@
     },
     {
       "migration": "20261215190000_cancellation_existing_bookings.sql",
-      "active": true,
+      "sha256": "865ec3a6a846f9a7378919a6fbe5a7e9321f64e9881bbccafb9e7900c50f1903",
+      "checkSources": true,
       "header": "-- Attach previously agreed cancellation policy versions to eligible existing bookings.",
       "sources": [
         "cancellation_settlement/backfill.sql"
@@ -3521,7 +3531,8 @@
     },
     {
       "migration": "20261216191000_delete_local_cancellation_history_with_order.sql",
-      "active": true,
+      "sha256": "8f72ab2d2adf4aef0c2130524a8d97d1ccac82461e5c464794b2ec3f3edbf363",
+      "checkSources": true,
       "header": "-- Delete local cancellation history in the authorized order deletion transaction.",
       "sources": [
         "eshop_transactions/payment_totals.sql",
@@ -3545,7 +3556,8 @@
     },
     {
       "migration": "20261216200000_delete_unpaid_cancellation_invoices.sql",
-      "active": true,
+      "sha256": "a23bd6ec6f4fe6f68e619a83f81b4067297dcd8b429d14c5548b443091047cd3",
+      "checkSources": true,
       "header": "-- Delete unpaid cancellation documents through the existing fenced order deletion.",
       "sources": [
         "eshop_orders/cancellation_invoice_deletion_schema.sql",
