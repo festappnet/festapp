@@ -1,56 +1,56 @@
-# Festapp Pošta
+# Festapp Mail
 
-Jeden statický Expo webmail a Cloudflare Worker pro příjem a privátní soubory. Příchozí Worker používá úzce vymezený Edge endpoint `webmail-transport`. Odesílání běží přes kanonickou frontu Festappu a jediného SES workera `process-email-queue`. Schránky a nastavení včetně přepínače a rozpočtu zůstávají v privátním schématu `mail`. Rezervace, pokusy a měsíční spotřeba patří do odděleného schématu `billing` bez přímého přístupu přes PostgREST. Veřejné klientské RPC zůstávají v `public` a kontrolují skutečný rozsah přístupu.
+Festapp Mail consists of a static Expo web app and a Cloudflare Worker that receives mail and serves private files. For incoming mail, the Worker uses the narrowly scoped Edge endpoint `webmail-transport`. Festapp's canonical queue and its sole SES worker, `process-email-queue`, handle outgoing mail. The private `mail` schema stores mailboxes and their settings, including the feature toggle and budget. A separate `billing` schema stores reservations, attempts, and monthly usage and has no direct PostgREST access. Client-facing RPCs remain in the `public` schema and check the caller's actual access scope.
 
-## Profil odesílatele a Odeslané
+## Sender profile and Sent
 
-U přijaté zprávy otevře tlačítko **Profil odesílatele** přehled akcí a rolí. Server vyhledá adresu z uložené zprávy ve vybrané schránce. Zobrazí jen jednoznačnou shodu v organizaci schránky a jen akce, u kterých smíte číst kontakty a spravovat účastníky. Samotné sdílení schránky tato práva neuděluje. Shoda adresy nepotvrzuje totožnost autora zprávy.
+Click **Sender profile** on an incoming message to see the sender's events and roles. The server looks up the address from the stored message in the selected mailbox. It shows a profile only if it finds a unique match within the mailbox's organization, and lists only events where you can read contacts and manage participants. Sharing a mailbox does not grant those permissions. An address match does not verify who wrote the message.
 
-**Odeslané** obsahují ručně odeslané zprávy a importovanou odeslanou poštu. Pozvánky do týmu (šablona `TEAM_INVITATION`, typ `custom`) a automatické e-maily k objednávkám (typy `order_*`) procházejí společnou frontou mimo záznamy schránky. Automatické odpovědi v nepřítomnosti zůstávají ve vlákně a ve veškeré poště. Ze složky Odeslané je vyřazuje příznak `automatic`, který nastavuje server.
+**Sent** contains messages sent manually and imported sent mail. Team invitations (template `TEAM_INVITATION`, type `custom`) and automated order emails (types `order_*`) go through the shared queue without creating mailbox records. Out-of-office replies remain in the thread and in All mail. The server sets the `automatic` flag to exclude them from Sent.
 
-## Návrat do schránky
+## Returning to a mailbox
 
-Při dalším otevření Pošty nebo po obnovení stránky se v tomto prohlížeči vrátíte do naposledy použité schránky a složky v dané organizaci. Odkaz na konkrétní schránku má přednost. Pokud ke schránce už nemáte přístup, otevře se první dostupná schránka. Pokud uložená složka zmizela, otevře se složka Doručené.
+When you reopen Mail or refresh the page, the browser restores the last mailbox and folder you used in that organization. A direct link to a mailbox takes priority. If you have lost access to the saved mailbox, Mail opens the first available one. If the saved folder no longer exists, Mail opens Inbox.
 
-Při návratu do nedávno otevřené složky se seznam zobrazí hned a na pozadí se aktualizuje. Při prvním načtení složky nebo otevření zprávy uvidíte zástupné řádky. Seznamy se dočasně uchovávají v paměti otevřené karty.
+When you return to a recently opened folder, the message list appears immediately and refreshes in the background. Placeholder rows appear the first time you load a folder or open a message. The open tab temporarily caches message lists in memory.
 
-Informační ikonu najdete hned vedle názvu vybrané schránky v přepínači i ve správě schránek. Zobrazuje se, když mají všechny její adresy vypnutý příjem i odesílání. Historické zprávy v takové schránce zůstávají dostupné podle vašich oprávnění.
+An information icon appears next to the selected mailbox name in the mailbox switcher and in mailbox administration when both receiving and sending are disabled for all its addresses. You can still read older messages according to your permissions.
 
-## Vzhled zpráv
+## Message appearance
 
-V tmavém režimu se text a pozadí zpráv bez vlastních barev přizpůsobí vzhledu Pošty. Zprávy s vlastní barvou textu či pozadí a obrázky se zobrazují v původních barvách.
+In dark mode, Mail adapts the text and background of messages that use default colors. Messages with custom text or background colors and images retain their original colors.
 
-## Nastavení schránky a správa pošty
+## Mailbox settings and mail administration
 
-V **Nastavení schránky** zkontrolujte adresu a upravte podpis nebo upozornění. E-mailový souhrn zahrnuje všechny vaše schránky v organizaci. Pokud schránku spravujete, v části **Pro všechny** nastavíte sdílené složky, štítky, pravidla a automatickou odpověď. Každou část uložte samostatně.
+In **Mailbox settings**, check the mailbox address and update your signature or notifications. The email digest covers all your mailboxes in the organization. If you manage the mailbox, use **For everyone** to configure shared folders, labels, rules, and automatic replies. Save each section separately.
 
-Ve **Správě pošty** zkontrolujte název organizace.
+In **Mail administration**, check the organization name.
 
-- **Schránky** umožňují vyhledat název, adresu nebo alias. Po založení schránky klikněte na **Přidělit přístup**.
-- V části **Přístupy** uvidíte lidi s přidělenou schránkou. Dalšího člověka najděte přes **Adresář organizace**. Ověřte jeho e-mail a příslušnost k aktuálnímu týmu. Klikněte na **Upravit**, vyberte schránky, správu a adresy pro odesílání a uložte oprávnění. Přes **Náhled oznámení** zkontrolujte adresáta a obsah před odesláním.
-- V části **Provoz pošty** najdete dostupnost služby, intervaly souhrnů, limity, začátek ročníku a stav domén. Přepínače se ukládají okamžitě.
+- In **Mailboxes**, search by name, address, or alias. After creating a mailbox, click **Grant access**.
+- Under **Access**, you can see who has an assigned mailbox. To find another person, open **Organization administrators**. Verify their email address and current team membership. Click **Edit**, choose the mailboxes, management permissions, and sending addresses, then save. Use **Preview notice** to check the recipient and contents before sending.
+- Under **Mail service**, you can check service availability, digest intervals, limits, the edition start date, and domain status. Switches save immediately.
 
-## Automatické třídění spamu
+## Automatic spam classification
 
-V **Úpravě organizace > Pošta** správce zapne třídění a nastaví měsíční rozpočet v USD. Výchozí částka je 1 USD, funkce je po instalaci vypnutá. Cílem prvního zapnutí je jen Absolventský Velehrad (organizace 8). Když zbývá méně než 20 %, zobrazí se upozornění. Při nedostatku prostředků pokračuje běžné doručování až do zvýšení limitu nebo začátku dalšího měsíce v UTC.
+An administrator can enable classification and set a monthly budget in USD under **Edit organization > Mail**. The default budget is USD 1, and the feature is disabled on installation. The initial rollout covers only Absolventský Velehrad (organization 8). A warning appears when less than 20% of the budget remains. If the budget cannot cover another check, normal mail delivery continues until the limit increases or a new month begins in UTC.
 
-Worker po schválení rezervace předá [Cloudflare Clef Flash](https://developers.cloudflare.com/workers-ai/models/clef-flash/) předmět do 200 znaků, úryvek do 2 000 znaků, doménu odesílatele, až osm domén odkazů a až čtyři dvojice popisku a cílové domény. Domény odkazů se získávají bez otevírání odkazů a bez cest a parametrů. Worker nepředává přílohy ani původní zprávu. Při volbě spamu s pravděpodobností alespoň 95 % zprávu zařadí do složky Spam, odkud ji lze vrátit. Výslovné pravidlo pro složku má přednost. Chyba, časový limit nebo nejasný výsledek doručení nezastaví. Importy ani tiché obnovení pošty se neposuzují.
+Once a reservation is approved, the Worker sends the subject (up to 200 characters), a snippet (up to 2,000 characters), the sender's domain, up to eight link domains, and up to four pairs of link text and destination domain to [Cloudflare Clef Flash](https://developers.cloudflare.com/workers-ai/models/clef-flash/). It extracts link domains without opening the links and omits paths and parameters. Attachments and the original message are excluded. If the model classifies a message as spam with at least 95% confidence, the Worker moves it to Spam, where it can be restored. An explicit folder rule takes priority. Errors, timeouts, and inconclusive results do not interrupt delivery. Classification skips imports and silent mail restoration.
 
-Globální seznam `WEBMAIL_SPAM_ALLOWLIST_DOMAINS` ve Workeru obsahuje přesné domény `absolventskyvelehrad.cz` a `festapp.net`. Pokud [ověření na příjmu v Cloudflare](https://developers.cloudflare.com/email-service/api/route-emails/email-handler/#authentication-results) potvrdí DMARC pro stejnou doménu jako hlavička From, zpráva přeskočí rezervaci a volání Clef Flash. Z pravidel schránky se na takovou zprávu neuplatní přesun do složky Spam. Štítky, ostatní složky a ruční přesun fungují běžně.
+The Worker's global `WEBMAIL_SPAM_ALLOWLIST_DOMAINS` list contains the exact domains `absolventskyvelehrad.cz` and `festapp.net`. If Cloudflare verifies DMARC for the same domain as the From header, the message skips the reservation and the Clef Flash call. Mailbox rules that move messages to Spam are skipped for these messages. Labels, other folders, and manual moves still work. [Cloudflare inbound authentication results](https://developers.cloudflare.com/email-service/api/route-emails/email-handler/#authentication-results).
 
-Odhad vychází z ceníkové sazby 0,038 USD za milion vstupních tokenů před bezplatnou kvótou a slevami. Každý pokus dočasně zablokuje cenu celého kontextu 24 576 tokenů (0,000933888 USD). Jakmile model potvrdí spotřebu, do odhadu se započítají vykázané vstupní tokeny i při neplatné odpovědi. Při neznámé ceně zůstane rezervace v měsíčním limitu. Správce vidí počty kontrol, chyb a vynechání, tokeny, průměrnou dobu odezvy a čas i kategorii poslední chyby. Vyčerpání bezplatné kvóty Cloudflare a požadavek na placený tarif se liší od limitu organizace. Soukromý záznam pokusu zahrnuje verzi zadání a sazby, identifikátor pokusu a případně požadavku poskytovatele. Neobsahuje obsah zprávy ani původní odpověď modelu. Při změně ceny nebo modelu současně upravte sazbu, rezervaci a kontrolu odpovědi v SQL i Workeru.
+The estimate uses the list price of USD 0.038 per million input tokens before the free allowance and discounts. Each attempt temporarily reserves the cost of the full 24,576-token context (USD 0.000933888). Once the model reports usage, the estimate counts the reported input tokens even if the response is invalid. If the cost is unknown, the reservation continues to count against the monthly limit. Administrators can see numbers of checks, errors, and skips, token usage, average response time, and the time and category of the last error. Exhausting Cloudflare's free allowance or needing a paid plan is separate from reaching the organization's limit. The private attempt record stores the prompt and pricing versions, the attempt ID, and the provider request ID when available. It excludes message content and the raw model response. When the price or model changes, update the rate, reservation, and response validation together in SQL and in the Worker.
 
-Pokud má organizace povolený seznam zaplacených účastníků, Webmail vynechá filtrování Spamu u přesné kontaktní adresy z uhrazené přihlášky této organizace, včetně minulých akcí. Počítají se placené přihlášky ve stavu Uhrazeno nebo Odesláno. Příchozí zpráva musí projít ověřením DMARC pro svou doménu. Opakovanou shodu Webmail uchová nejvýše minutu.
+If the organization has enabled the paid participant allowlist, Mail skips spam filtering for an exact match to the contact address on a paid registration in that organization, including past events. Paid registrations with the status **Paid** or **Sent** qualify. The incoming message must pass DMARC for its domain. Mail caches a match for up to one minute.
 
-Pokud má organizace automatický úklid Spamu zapnutý, zpráva se trvale smaže po 30 dnech ve složce. Zprávy, které ve Spamu byly při zapnutí, dostanou celých 30 dní od zapnutí. Přesunutím zprávy do jiné složky se odpočet zastaví. Koš má vlastní dobu uchování, ve výchozím nastavení 30 dní.
+If the organization has automatic spam cleanup enabled, Mail permanently deletes each message after 30 days in Spam. Messages already in Spam when cleanup is enabled get a full 30 days from that point. Moving a message to another folder stops the countdown. Trash has a separate retention period of 30 days by default.
 
-## Podrobnosti doručení
+## Delivery details
 
-Po rozbalení detailu příchozí zprávy Worker ověří stejné oprávnění jako pro stažení jejího originálu. Adresu „Doručeno na“ převezme z obálky SMTP uložené v soukromých metadatech originálu. U starších zpráv vyžaduje shodu potvrzeného doručení v D1 se schránkou, zprávou, kontrolním součtem a obálkou v R2. Z polí Komu a Kopie nelze určit, zda šlo o skrytou kopii nebo přeposlání.
+When you expand the delivery details of an incoming message, the Worker checks the same permission required to download the original. It reads **Delivered to** from the SMTP envelope stored in the original message's private metadata. For older messages, it requires a confirmed delivery in D1 that matches the mailbox, message, checksum, and envelope in R2. The To and Cc fields cannot establish whether the message was blind-copied or forwarded.
 
-Z prvních 64 KiB originálu Worker použije pouze úplné záhlaví. U zpráv prokazatelně přijatých přes Cloudflare kontroluje první záznam Received a [první Authentication-Results](https://developers.cloudflare.com/workers/runtime-apis/handlers/email/#authentication-results) od mx.cloudflare.net. SPF se vztahuje k adrese MAIL FROM. Domény se zobrazují pouze při úspěšném ověření. U importů a chybějících dokladů nelze ověření potvrdit.
+The Worker uses only the complete header within the first 64 KiB of the original. For messages verified as received through Cloudflare, it checks the first Received header and the first Authentication-Results header from mx.cloudflare.net. SPF applies to the MAIL FROM address. Domains appear only when authentication succeeds. For imported messages or messages without supporting records, authentication cannot be confirmed. [Cloudflare Authentication-Results](https://developers.cloudflare.com/workers/runtime-apis/handlers/email/#authentication-results).
 
-## Sestavení a kontrola
+## Build and verification
 
 ```sh
 pnpm install --frozen-lockfile
@@ -60,59 +60,58 @@ pnpm run build
 pnpm run worker:check
 ```
 
-Celý export vystavuje Cloudflare Worker přes binding `ASSETS`. Veřejné JS prostředí dostane jen URL kanonického API, jeho veřejný anon/publishable klíč a mapu přihlašovacích organizací. Přílohy vyžadují relaci uživatele a explicitní oprávnění k uložené schránce a zprávě.
+The Cloudflare Worker serves the entire export through the `ASSETS` binding. The public JavaScript environment receives only the canonical API URL, its public anon/publishable key, and the map of sign-in organizations. Accessing an attachment requires a user session and explicit permission for the associated mailbox and message.
 
-## Překlady
+## Translations
 
-Texty Pošty upravujte v `messages/cs.json` a `messages/en.json`. Oba katalogy používají stejné klíče a parametry ICU1. Paraglide je před spuštěním, testy, kontrolou typů a exportem zkompiluje do ignorovaného adresáře `src/paraglide`. Samostatnou kompilaci spustíte přes `pnpm run build:catalog`. Výchozím jazykem je čeština. Změnu jazyka na přihlašovací stránce nebo v záhlaví schránky si prohlížeč pamatuje.
+Edit Mail's text in `messages/cs.json` and `messages/en.json`. Both catalogs use the same ICU1 keys and parameters. Paraglide compiles them into the ignored `src/paraglide` directory before startup, tests, type checking, and export. Run `pnpm run build:catalog` to compile the catalogs on their own. Czech is the default language. The browser remembers language changes made on the sign-in page or in the mailbox header.
 
-## Provozní konfigurace
+## Operational configuration
 
-| Hodnota | Kde se používá |
+| Value | Where it is used |
 | --- | --- |
-| `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Cloudflare Worker, kanonický veřejný Auth/API endpoint a jeho veřejný klíč |
-| `LOGIN_ORGANIZATIONS` | Sdílený seznam organizací a ověřených adres `mailOrigin` a `appOrigin`. Pro Velehrad `[{"id":8,"name":"Absolventský Velehrad","mailOrigin":"https://mail.absolventskyvelehrad.cz","appOrigin":"https://app.absolventskyvelehrad.cz"}]`. Nasazení doplní barvy vybrané organizace a zachová ostatní položky |
-| `WEBMAIL_TRANSPORT_TOKEN` | Worker a stejnojmenný Supabase Edge endpoint. Samostatný token minimálně 32 znaků |
-| `WEBMAIL_STORAGE_TOKEN` | Worker a `process-email-queue`. Samostatný token k odesílaným přílohám |
-| `WEBMAIL_STORAGE_URL` | `process-email-queue`, přesná HTTPS adresa Workeru |
-| `WORKSPACE_IMPORT_TOKEN`, `WORKSPACE_IMPORT_ORGANIZATION` | Worker, dočasně pro ověřený import do jedné Canonical organizace |
-| `WEBMAIL_WORKSPACE_ORGANIZATION` | Supabase Edge endpoint, stejná organizace jako u Workeru |
-| `MAIL`, `ASSETS` | Privátní R2 pod jmenným prostorem `mail/` a statické soubory z adresáře `dist` |
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Cloudflare Worker, for the canonical public Auth/API endpoint and its public key |
+| `LOGIN_ORGANIZATIONS` | Shared list of organizations and their verified `mailOrigin` and `appOrigin` addresses. For Velehrad, use `[{"id":8,"name":"Absolventský Velehrad","mailOrigin":"https://mail.absolventskyvelehrad.cz","appOrigin":"https://app.absolventskyvelehrad.cz"}]`. Deployment adds the selected organization's colors and preserves the other entries |
+| `WEBMAIL_TRANSPORT_TOKEN` | Worker and the corresponding Supabase Edge endpoint. A dedicated token of at least 32 characters |
+| `WEBMAIL_STORAGE_TOKEN` | Worker and `process-email-queue`. A dedicated token for outgoing attachments |
+| `WEBMAIL_STORAGE_URL` | The exact HTTPS address of the Worker, used by `process-email-queue` |
+| `WORKSPACE_IMPORT_TOKEN`, `WORKSPACE_IMPORT_ORGANIZATION` | Worker, used temporarily for a verified import into a single organization on the canonical backend |
+| `WEBMAIL_WORKSPACE_ORGANIZATION` | Supabase Edge endpoint, using the same organization as the Worker |
+| `MAIL`, `ASSETS` | Private R2 storage under the `mail/` namespace and static files from `dist` |
 
-Před aktivací nejdřív projdou kanonické databázové migrace a instalace Edge endpointu i proměnných společného email workeru schválenou cestou backendu. Pak se na provozní subdoménu připojí web a ověří příjem na testovací poštovní doméně. Změny prostředí Supabase procházejí zkontrolovanou migrací celé instalované Compose konfigurace s pauzou a vyprázdněním fronty. Trasy živé domény se aktivují až po inventuře současných MX, schránek, aliasů a skupin.
+Before activation, use the approved backend procedure to apply the canonical database migrations, install the Edge endpoint, and set the variables for the shared email worker. Then connect the web app to the production subdomain and verify delivery on a test mail domain. Supabase environment changes require a reviewed migration of the complete installed Compose configuration with the queue paused and drained. Before enabling routing on the live domain, inventory the current MX records, mailboxes, aliases, and groups.
 
-SES identita musí být ověřená ve stejném regionu jako současná fronta a IAM musí explicitně povolit danou identitu, adresy odesílatele a bezpečnostní configuration set s událostmi doručení. Přepínač odesílání domény se nastavuje pouze servisní operací `webmail_verify_domain` po kontrole skutečného SES stavu. Zúženou IAM politiku pro Velehrad popisuje [repo soubor](../../automation/email-delivery/ses-webmail-velehrad-iam-policy.json). Příchozí přepínač se nastavuje po ověření Cloudflare trasy. Registraci přístupových klíčů pro subdoménu provede provozovatel přes stávající evidenci ověřených auth kanálů a kontrolu konkrétního originu. DNS a IAM zkontrolovat proti živému stavu před změnami.
+Verify the SES identity in the same region as the current queue. IAM must explicitly allow the identity, sender addresses, and security configuration set with delivery events. Check the actual SES status before enabling outbound mail for the domain through the service operation `webmail_verify_domain`. Enable inbound mail after verifying the Cloudflare route. To register passkeys for the subdomain, use the existing registry of verified authentication channels and verify the exact origin. Check the live DNS and IAM configuration before making changes. [Restricted SES IAM policy for Velehrad](../../automation/email-delivery/ses-webmail-velehrad-iam-policy.json).
 
-## Povolení pro tenant
+## Enabling Mail for a tenant
 
-Vybraná tenant větev nastaví `WEBMAIL_ENABLED=true` a `WEBMAIL_ORIGIN` v `automation/project.conf`. Adresa musí mít odpovídající vlastní doménu ve Wrangleru a záznam v `LOGIN_ORGANIZATIONS`. V administraci organizace se zobrazí nastavení Pošty s přístupem k tabulce uživatelů a jejich schránek. Po aktivaci organizace lze ze stejné větve spustit `bash automation/deploy_webmail.sh --build` nebo `--deploy`. U příkazu je potřeba aktuální ověřená relace organizace v chráněné proměnné `FESTAPP_WEBMAIL_ADMIN_JWT`. `--deploy` čte chráněný Worker JSON ze souboru `FESTAPP_WEBMAIL_SECRETS_FILE` a použije barvy vygenerované pro administraci stejnou tenant konfigurací. Při vypnuté větvi nebo organizaci se Expo nesestavuje.
+In the selected tenant branch, set `WEBMAIL_ENABLED=true` and `WEBMAIL_ORIGIN` in `automation/project.conf`. The origin must match a custom domain in Wrangler and an entry in `LOGIN_ORGANIZATIONS`. Mail settings appear in the organization administration area with access to the list of users and their mailboxes. After enabling Mail for the organization, run `bash automation/deploy_webmail.sh --build` or `--deploy` from the same branch. The command requires a current, verified organization session in the protected `FESTAPP_WEBMAIL_ADMIN_JWT` variable. The `--deploy` option reads the protected Worker JSON from the file referenced by `FESTAPP_WEBMAIL_SECRETS_FILE` and uses the administration colors generated from the same tenant configuration. The Expo build runs only when Mail is enabled for both the branch and the organization.
 
-Přihlášení členové povolené schránky otevřou Poštu z nabídky pod avatarem nebo iniciálou vpravo nahoře. Pošta se otevře na adrese `WEBMAIL_ORIGIN` v nové kartě, která používá existující přihlášení z původního okna Festappu. Správce může otevřít správu Pošty také z nastavení organizace. Obě okna ověřují přesný původ, relaci a oprávnění. Na poštovní subdoméně se otevře přihlašovací dialog přímo v Poště. Použijte e-mail a heslo svého účtu Festapp. Pokud účet vyžaduje kód z ověřovací aplikace, zadáte ho také v Poště. Po povolení metod pro poštovní doménu můžete pokračovat i přes Google nebo použít přístupový klíč registrovaný v aplikaci. Přihlášení používá existující účet a přístup ke schránkám přiděluje správce.
+Signed-in users with mailbox access can open **Mail** from the menu under their avatar or initial in the upper-right corner. Mail opens at `WEBMAIL_ORIGIN` in a new tab and uses the existing session from the original Festapp window. Administrators can also open Mail administration from the organization settings. Both windows verify the exact origin, session, and permissions. If you visit the mail subdomain directly, the sign-in dialog opens in Mail. Use your Festapp account email and password. If your account requires a code from an authenticator app, enter it in Mail. Once enabled for the mail domain, you can also sign in with Google or with a passkey registered in the app. Sign-in uses your existing account, and an administrator grants mailbox access.
 
-Ověřenou doménu lze zkontrolovat pomocí `node automation/email-delivery/webmail-domain.mjs --check DOMAIN CLOUDFLARE_ZONE_ID`. Pro aktivní poštovní doménu výhradně s Cloudflare MX může správce použít `--configure-routing` pro založení společného směrování do Workeru. Příkaz zachová živý Google MX a existující aktivní catch-all. Založení dalších schránek ve správě se pak provádí na ověřené doméně bez změny DNS. Vyhrazená testovací subdoména může používat poštovní pravidla Cloudflare pro jednotlivé adresy při stejném DNS nastavení.
+Check a verified domain with `node automation/email-delivery/webmail-domain.mjs --check DOMAIN CLOUDFLARE_ZONE_ID`. For an active mail domain with only Cloudflare MX records, an administrator can use `--configure-routing` to set up shared routing to the Worker. The command preserves live Google MX records and any active catch-all route. You can then create more mailboxes on the verified domain from Mail administration without changing DNS. A dedicated test subdomain can use Cloudflare mail rules for individual addresses with the same DNS configuration.
 
-Volitelné `WEBMAIL_BRAND_NAME` určuje název Pošty na poštovní doméně organizace, včetně titulku karty při načítání stránky.
+The optional `WEBMAIL_BRAND_NAME` sets the Mail name shown on the organization's mail domain, including the tab title while the page loads.
 
-Odolný příjem příchozí pošty se zapíná pro přesné domény v `WEBMAIL_DURABLE_INBOUND_DOMAINS`. Každá zvolená doména používá vlastní schválenou verzi směrování v D1. [Nasazení, obsluha a obnova příjmu](../../docs/plans/festapp-webmail-outage-recovery-RUNBOOK.md).
+Enable durable inbound delivery by listing exact domains in `WEBMAIL_DURABLE_INBOUND_DOMAINS`. Each domain uses its own approved routing version in D1. [Inbound delivery deployment, operations, and recovery](../../docs/plans/festapp-webmail-outage-recovery-RUNBOOK.md).
 
-### Pošta v mobilní aplikaci
+### Mail in the mobile app
 
-V aplikaci pro iOS nebo Android otevřete nabídku svého účtu a zvolte **Pošta**. Položka se zobrazí po zapnutí dané platformy v nastavení Pošty organizace a přidělení přístupu alespoň k jedné schránce. Schránka se otevře pod stejným účtem Festapp. Šipkou zpět se vrátíte z Pošty do aplikace.
+In the iOS or Android app, open your account menu and choose **Mail**. The option appears once your platform is enabled in the organization's Mail settings and you have access to at least one mailbox. The mailbox opens under the same Festapp account. Use the back arrow to return to the app.
 
-Pokud v telefonu povolíte oznámení aplikace, oznámení nové zprávy zobrazí předmět a krátký úryvek, pokud má zpráva textovou verzi. Klepnutím otevřete zprávu a tlačítkem **Zpět na zprávy** přejdete do seznamu schránky. Oznámení pro jednotlivou schránku můžete vypnout volbou **Upozornění na nové zprávy** v jejím nastavení.
+If you enable app notifications on your phone, new message notifications show the subject and a short snippet when the message has a text version. Tap the notification to open the message, then use **Back to messages** to return to the mailbox list. To turn off notifications for an individual mailbox, switch off **New message notifications** in its settings.
 
+When you open Mail while connected, the app starts keeping a local copy of the latest messages from mailboxes you can access. The phone keeps up to 1,000 recent messages per mailbox. Saved messages do not expire on a timer. The app syncs when you return to Mail and when the connection is restored.
 
-Při otevření Pošty s připojením začne aplikace průběžně ukládat nejnovější zprávy ze schránek, ke kterým máte přístup. Telefon uchová až 1 000 nejnovějších zpráv z každé schránky. Uložené zprávy nemají vlastní časovou expiraci. Aplikace synchronizuje po návratu k Poště a po obnovení spojení.
+You can open **Mail** from the same account menu without an internet connection, even after restarting the app, if Festapp can still use a previously verified account and Mail has saved data. The **Offline** banner shows the connection status. You can read saved messages, search by sender, recipient, subject, or content, and filter results to a specific mailbox or folder. Sending mail and making mailbox changes require a connection.
 
-Bez internetu otevřete **Poštu** ze stejné nabídky účtu i po novém spuštění aplikace, pokud Festapp stále může použít dříve ověřený účet a Pošta má uložená data. Proužek **Offline** ukazuje stav připojení. V telefonu lze číst a hledat v uložených zprávách podle odesílatele, příjemce, předmětu i obsahu a omezit výsledky na konkrétní schránku nebo složku. Odesílání a změny ve schránce vyžadují připojení.
+The **Keep embedded images for offline reading** option in the account menu and the offline Mail menu controls whether the app downloads images embedded in messages. Embedded images can use up to 128 MiB per account. Turning the option off removes local images while keeping saved message text available. Mail keeps data in private app storage for the account and removes it when you sign out.
 
-Volba **Ukládat vložené obrázky pro čtení offline** v nabídce účtu a v nabídce offline Pošty řídí stahování obrázků vložených do zpráv. Vložené obrázky mohou zabrat dohromady až 128 MiB na účet. Vypnutí volby odstraní místní obrázky, uložený text lze dál číst. Pošta ukládá data do soukromého úložiště aplikace pro daný účet a při odhlášení je odstraní.
+## Importing from Google Workspace
 
-## Import z Google Workspace
+Messages imported from Gmail Trash remain in Trash past the usual retention period. The retention clock starts if you move the message to Trash again in Festapp Mail. Emptying Trash also deletes messages imported from Gmail Trash.
 
-Zprávy importované z koše Gmailu zůstávají v Koši i po uplynutí běžné doby uchování. Tato lhůta začne běžet, až zprávu ve Festapp Poště znovu přesunete do Koše. Vysypáním Koše odstraníte i zprávy importované z koše Gmailu.
-
-Připravte soukromý manifest s doménou zdrojového Workspace a jednoznačnou vazbou schránek. Každý zdroj má seznam cest k částem MBOX relativně k manifestu. Jako zdroj použijte úplný export schránky. Potvrzené skupinové archivy z jiné zdrojové domény lze přidat jednotlivě přes seznam `relatedSources` a konkrétní mapování v `mailboxes`. K dispozici může být také počet očekávaných zpráv z nezávislé inventury. U dílčího importu originálů použijte `eml` se seznamem souborů. Pokud originál nemá hlavičku `X-Gmail-Labels`, lze ověřené štítky zprávy z Gmailu uvést v `emlLabelsBySha256` pod SHA-256 daného souboru. Původní bajty EML zůstanou zachované.
+Prepare a private manifest with the source Workspace domain and an unambiguous mapping of mailboxes. For each source, list the paths to its MBOX parts relative to the manifest. Use a full mailbox export as the source. Add verified group archives from another source domain individually through `relatedSources` and a specific mapping in `mailboxes`. You can also include the expected message count from an independent inventory. To import a subset of originals, list the files under `eml`. If an original lacks the `X-Gmail-Labels` header, you can specify verified Gmail labels for that message in `emlLabelsBySha256`, keyed by the file's SHA-256 hash. The import preserves the original EML bytes.
 
 ```json
 {
@@ -132,10 +131,10 @@ pnpm run import:workspace manifest.json --apply
 pnpm run import:workspace manifest.json --check
 ```
 
-Režimy `--apply` a `--check` používají `WEBMAIL_IMPORT_URL` a `WEBMAIL_IMPORT_TOKEN` z chráněného prostředí. Počty a soulad s potvrzeními jsou v souhrnu. Chybový návratový kód ponechá běh otevřený k opravě a opakování. Přístup k importnímu rozhraní po použití vypněte na Workeru i Edge endpointu a originální Workspace export uchovejte v chráněném úložišti podle doby uchování.
+The `--apply` and `--check` modes read `WEBMAIL_IMPORT_URL` and `WEBMAIL_IMPORT_TOKEN` from the protected environment. The summary shows the counts and whether they match the receipts. A nonzero exit code leaves the run open so you can fix the issue and retry. After the import, disable access to the import interface on both the Worker and the Edge endpoint. Keep the original Workspace export in protected storage for the applicable retention period.
 
-## Vlákna odpovědí
+## Reply threading
 
-Nově přijaté a importované zprávy uchovávají v interních datech až 100 posledních ID z `References`. Pokud hlavička chybí, parser připustí jako náhradu právě jedno samostatné ID v `In-Reply-To`. Při odesílání odpovědi fronta ověří syntaxi ID, zachová pořadí předků a připojí známé `Message-ID` rodiče na konec `References` a do `In-Reply-To`. Příjemci skrytých kopií zůstávají pouze v obálce.
+For newly received and imported messages, the internal record stores up to the last 100 IDs from `References`. If that header is missing, the parser accepts exactly one standalone ID in `In-Reply-To` as a fallback. When sending a reply, the queue validates ID syntax, preserves the order of ancestor IDs, and adds the parent's known `Message-ID` to the end of `References` and to `In-Reply-To`. Bcc recipients remain only in the SMTP envelope.
 
-Migrace `20261214123900` zpětně nečte uložená EML. Dříve přijaté zprávy a importy proto poskytují jen vlastní uložené ID. U vlastní pošty odeslané přes SES se mohou ID jednotlivých kopií lišit. Bez doloženého úplného `Message-ID` pro konkrétní kopii fronta nedoplňuje doménu k identifikátoru poskytovatele. V těchto případech nelze zaručit zařazení do stejného vlákna u příjemce.
+Migration `20261214123900` does not reprocess stored EML files. Previously received and imported messages therefore provide only their own stored ID. Copies of messages sent through SES may have different IDs. Without a verified full `Message-ID` for the specific copy, the queue leaves the provider ID as supplied. The recipient's mail client may place the reply in a separate thread in these cases.
