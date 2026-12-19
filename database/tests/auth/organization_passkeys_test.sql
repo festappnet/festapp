@@ -61,8 +61,14 @@ BEGIN
    'initial view is limited to accounts with active organization settings');
  result:=public.get_organization_passkeys_v1(org,'example.invalid');
  PERFORM assert_eq(jsonb_array_length(result->'accounts'),6,'same-tenant visible accounts including accounts without unit membership');
- PERFORM assert_eq(public.get_unit_passkeys_v1(owner_unit)->>'enabled','false',
-   'organization-only activation leaves unit passkey administration disabled');
+ PERFORM assert_eq(public.get_unit_passkeys_v1(owner_unit)->>'enabled','true',
+   'organization administrator sees passkeys in their managed unit');
+ PERFORM assert_eq(public.get_unit_passkeys_v1(reviewer_unit)->>'enabled','false',
+   'organization administrator does not see passkeys in another unit');
+ PERFORM assert_eq(public.manage_unit_passkey_assignment_v1(owner_unit,manager_only,true,'fixture',true)->>'outcome',
+   'preview','organization administrator can preview a passkey assignment in their managed unit');
+ PERFORM assert_true(NOT EXISTS(SELECT FROM public.unit_passkey_recoveries_v1(owner_unit)),
+   'organization activation leaves unit recovery grants disabled');
  PERFORM assert_true(NOT (result->'accounts' @> jsonb_build_array(jsonb_build_object('id',outsider)))
    AND NOT (result->'accounts' @> jsonb_build_array(jsonb_build_object('id',hidden_id))),'foreign and hidden accounts are absent');
  PERFORM assert_eq((SELECT outcome FROM public.manage_account_passkey_assignment_v1(org,ARRAY[member_id],true,'fixture',true)),
@@ -85,6 +91,12 @@ BEGIN
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 
  PERFORM pg_temp.passkey_admin_session(manager_only);
+ PERFORM assert_eq(public.get_unit_passkeys_v1(owner_unit)->>'enabled','false',
+   'a unit manager without organization administration does not see the column');
+ BEGIN
+   PERFORM public.manage_unit_passkey_assignment_v1(owner_unit,owner_id,true,'fixture',false);
+   RAISE EXCEPTION 'a unit manager without organization administration changed an assignment';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN
    PERFORM public.get_organization_passkeys_v1(org,'example.invalid');
    RAISE EXCEPTION 'unit manager without organization administration accessed directory';

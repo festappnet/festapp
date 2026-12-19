@@ -103,7 +103,7 @@ Signed-in users with mailbox access can open **Mail** from the menu under their 
 
 Check a verified domain with `node automation/email-delivery/webmail-domain.mjs --check DOMAIN CLOUDFLARE_ZONE_ID`. For an active mail domain with only Cloudflare MX records, an administrator can use `--configure-routing` to set up shared routing to the Worker. The command preserves live Google MX records and any active catch-all route. You can then create more mailboxes on the verified domain from Mail administration without changing DNS. A dedicated test subdomain can use Cloudflare mail rules for individual addresses with the same DNS configuration.
 
-The optional `WEBMAIL_BRAND_NAME` sets the Mail name shown on the organization's mail domain, including the tab title while the page loads.
+The optional `WEBMAIL_BRAND_NAME` sets the Mail name shown on the organization's mail domain, including the tab title while the page loads. The browser tab uses the square web icon from the configured app origin. The unread count is drawn over that same icon. The shared mail host and unavailable tenant icons use the Mail envelope.
 
 Enable durable inbound delivery by listing exact domains in `WEBMAIL_DURABLE_INBOUND_DOMAINS`. Each domain uses its own approved routing version in D1. [Inbound delivery deployment, operations, and recovery](../../docs/plans/festapp-webmail-outage-recovery-RUNBOOK.md).
 

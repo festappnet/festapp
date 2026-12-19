@@ -1,9 +1,6 @@
-import { useContext, useLayoutEffect } from 'react';
-import { MailBrand } from './brand';
+import { useLayoutEffect } from 'react';
 
-const envelope = 'data:image/svg+xml,' + encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect x="2" y="9" width="60" height="46" rx="8" fill="Highlight"/><path d="M7 16L32 35L57 16" stroke="HighlightText" stroke-width="5" fill="none"/></svg>',
-);
+const envelope = '/mail-icon.svg';
 
 export function unreadBadge(mailboxes: readonly { id: string }[], counts?: ReadonlyMap<string, number>) {
   if (!counts) return '';
@@ -82,7 +79,6 @@ export function drawUnreadFavicon(canvas: HTMLCanvasElement, logo: HTMLImageElem
 }
 
 export function useMailFavicon(mailboxes: readonly { id: string }[], counts?: ReadonlyMap<string, number>) {
-  const hasLogo = useContext(MailBrand)?.hasLogo;
   const badge = unreadBadge(mailboxes, counts);
 
   useLayoutEffect(() => {
@@ -90,7 +86,7 @@ export function useMailFavicon(mailboxes: readonly { id: string }[], counts?: Re
     if (!base) {
       base = document.createElement('link');
       base.rel = 'icon';
-      base.href = hasLogo ? '/mail-api/brand-logo' : envelope;
+      base.href = '/favicon.ico?mail-icon=1';
       document.head.append(base);
     }
     if (!badge) return;
@@ -118,5 +114,5 @@ export function useMailFavicon(mailboxes: readonly { id: string }[], counts?: Re
       }
       delete icon.dataset.mailUnread;
     };
-  }, [badge, hasLogo]);
+  }, [badge]);
 }

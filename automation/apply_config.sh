@@ -292,6 +292,7 @@ python3 "$PROJECT_ROOT/automation/configure_brand_assets.py" --root "$PROJECT_RO
     --loading-style "$WEB_LOADING_STYLE" \
     --animation "${WEB_LOADING_ANIMATION_ASSET:-}" \
     --dark-animation "${WEB_LOADING_DARK_ANIMATION_ASSET:-}" \
+    --tenant-id "${BACKEND_ACTIVATION_TENANT_ID:-}" \
     --icon-dir "${WEB_BRAND_ICON_DIR:-}" "${PWA_ICON_OPTIONS[@]}"
 [ -f "$PROJECT_ROOT/web/$WEB_LOADING_LOGO_ASSET" ] || {
     echo "Error: configured web loading asset does not exist: $WEB_LOADING_LOGO_ASSET"; exit 1;

@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 from pathlib import Path
+import re
 import struct
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import xml.etree.ElementTree as ET
@@ -12,11 +13,18 @@ import xml.etree.ElementTree as ET
 parser = argparse.ArgumentParser()
 for flag in ('root', 'logo', 'dark-logo', 'loading-style'):
     parser.add_argument('--' + flag, required=True)
-for flag in ('animation', 'dark-animation', 'icon-dir'):
+for flag in ('animation', 'dark-animation', 'icon-dir', 'tenant-id'):
     parser.add_argument('--' + flag, default='')
 parser.add_argument('--version-pwa-icons', action='store_true')
 args = parser.parse_args()
 root = Path(args.root)
+av_icon_dir = 'assets/brand/absolventsky-velehrad/web-icons'
+is_av = args.tenant_id == 'absolventskyvelehrad'
+if is_av and args.icon_dir != av_icon_dir:
+    parser.error(f'{args.tenant_id} requires its own web icons in {av_icon_dir}')
+av_logo = 'assets/icons/absolventsky-velehrad.png'
+if is_av and (args.logo != av_logo or args.dark_logo != av_logo):
+    parser.error(f'{args.tenant_id} requires its own logo at {av_logo}')
 
 def svg_adapter(source):
     path = root / source
@@ -79,6 +87,11 @@ for name in ('favicon.ico', 'favicon-16x16.png', 'favicon-32x32.png',
     source = root / args.icon_dir / name if args.icon_dir else root / 'web' / name
     if source.exists():
         data = source.read_bytes()
+        if is_av:
+            for product in ('vstupenky-online', 'festapp-tickets'):
+                product_icon = root / 'assets' / 'brand' / product / 'web-icons' / name
+                if product_icon.is_file() and product_icon.read_bytes() == data:
+                    raise ValueError(f'{args.tenant_id} has a {product} icon: {name}')
         if args.icon_dir:
             outputs['web/' + name] = data
         outputs['web_client/public/' + name] = data
@@ -120,3 +133,24 @@ for target in ('web/site.webmanifest', 'web_client/public/site.webmanifest'):
             changed = True
     if changed:
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+
+# Chrome can retain the icon associated with a tab URL after a release.
+# Use the same content key as the install manifest for icon links in both shells.
+icon_link = re.compile(r'(?<=href=")(/?(?:favicon\.ico|android-chrome-192x192\.png|apple-touch-icon\.png))(?:\?festapp-icon=[0-9a-f]{12})?(?=")')
+
+
+def version_icon_link(match):
+    url = match.group(1)
+    if not args.version_pwa_icons:
+        return url
+    contents = (root / 'web' / url.lstrip('/')).read_bytes()
+    return url + '?' + cache_key + '=' + hashlib.sha256(contents).hexdigest()[:12]
+
+
+for target in ('web/index.html', 'web_client/index.html'):
+    shell = root / target
+    if shell.is_file():
+        html = shell.read_text(encoding='utf-8')
+        updated = icon_link.sub(version_icon_link, html)
+        if updated != html:
+            shell.write_text(updated, encoding='utf-8')

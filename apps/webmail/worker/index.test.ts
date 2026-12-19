@@ -59,6 +59,31 @@ test('a configured mail origin identifies only its own organization', async () =
   }
 });
 
+test('mail favicon uses its own app icon and falls back without following redirects', async (t) => {
+  const env = {
+    LOGIN_ORGANIZATIONS: JSON.stringify([
+      { id: 8, mailOrigin: 'https://mail.example.org', appOrigin: 'https://app.example.org' },
+    ]),
+    ASSETS: { async fetch(request: Request) {
+      assert.equal(new URL(request.url).pathname, '/mail-icon.svg');
+      return new Response('mail envelope', { headers: { 'content-type': 'image/svg+xml' } });
+    } },
+  } as unknown as Parameters<typeof worker.fetch>[1];
+  const upstream = t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    assert.equal(url.href, 'https://app.example.org/android-chrome-192x192.png');
+    assert.equal(init.redirect, 'manual');
+    return new Response('tenant icon', { headers: { 'content-type': 'image/png' } });
+  });
+  const read = (host: string) => worker.fetch(new Request(`https://${host}/favicon.ico?tenant=other`) as Parameters<typeof worker.fetch>[0], env);
+  const icon = await read('mail.example.org');
+  assert.equal(icon.headers.get('content-type'), 'image/png');
+  assert.equal(await icon.text(), 'tenant icon');
+  assert.equal(await (await read('shared.example.org')).text(), 'mail envelope');
+  assert.equal(upstream.mock.callCount(), 1);
+  upstream.mock.mockImplementation(async () => Response.redirect('https://elsewhere.example.org/icon.png'));
+  assert.equal(await (await read('mail.example.org')).text(), 'mail envelope');
+});
+
 test('settings use the configured tenant app version without following redirects', async (t) => {
   const env = { LOGIN_ORGANIZATIONS: JSON.stringify([
     { id: 8, mailOrigin: 'https://mail.example.org', appOrigin: 'https://app.example.org' },
