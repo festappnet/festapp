@@ -3757,6 +3757,28 @@
         "webmail/rpc.sql": ["webmail"],
         "webmail/transport.sql": ["webmail_receive"]
       }
+    },
+    {
+      "migration": "20261219170000_stay_room_occupancy_rules.sql",
+      "active": true,
+      "header": "-- Support occupancy rules in historical accommodation pools without converting the event mode.",
+      "sources": [
+        "inventory/room_capacity.sql",
+        "others/update_occasion.sql",
+        "others/get_ticket_layout_write_contract_v1.sql"
+      ],
+      "selectors": {
+        "inventory/room_capacity.sql": [
+          "room_rules_feature_enabled_internal",
+          "room_rules_apply_to_pool_internal"
+        ],
+        "others/update_occasion.sql": [
+          "update_occasion_internal_v1"
+        ],
+        "others/get_ticket_layout_write_contract_v1.sql": [
+          "get_ticket_layout_write_contract_v1"
+        ]
+      }
     }
   ]
 }

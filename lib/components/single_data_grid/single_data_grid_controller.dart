@@ -65,21 +65,36 @@ class SingleDataGridController<T extends ITrinaRowModel> {
   bool _autoRefreshing = false;
   final bool refreshOnTabActivation;
   late TrinaGridStateManager stateManager;
-  bool get hasUnsavedChanges =>
-      updatedRows.isNotEmpty ||
-      deletedRows.isNotEmpty ||
-      newRows.isNotEmpty ||
-      (_htmlSave?.hasDraft ?? false) ||
-      (isGridLoaded && stateManager.isEditing);
+  bool get hasUnsavedChanges => hasPendingChanges || _isEditingCell;
+
+  bool get _isEditingCell => isGridLoaded && stateManager.isEditing;
+
+  bool get hasDraftEdits {
+    if (hasPendingChanges) return true;
+    if (!_isEditingCell) return false;
+    final editor = stateManager.textEditingController;
+    final cell = stateManager.currentCell;
+    final column = stateManager.currentColumn;
+    return editor != null &&
+        cell != null &&
+        column != null &&
+        editor.text != column.formattedValueForDisplayInEditing(cell.value);
+  }
+
+  // A popup can still be active without an exposed text buffer.
+  bool get _blocksRefresh =>
+      hasDraftEdits ||
+      (_isEditingCell && stateManager.textEditingController == null);
 
   /// Fetch first, then recheck drafts: edits can start while awaiting the server.
   Future<bool> reloadIfClean({bool Function()? canApply}) async {
-    if (_autoRefreshing || !isGridLoaded || hasUnsavedChanges) return false;
+    if (_autoRefreshing || !isGridLoaded || _blocksRefresh) return false;
     _autoRefreshing = true;
     try {
       final data = await loadData();
       if (!context.mounted ||
-          hasUnsavedChanges ||
+          !isGridLoaded ||
+          _blocksRefresh ||
           (canApply != null && !canApply())) {
         return false;
       }
@@ -142,7 +157,7 @@ class SingleDataGridController<T extends ITrinaRowModel> {
       updatedRows.isNotEmpty ||
       deletedRows.isNotEmpty ||
       newRows.isNotEmpty ||
-      htmlSave.hasDraft;
+      (_htmlSave?.hasDraft ?? false);
   List<TrinaRow> rows = [];
   List<TrinaColumn> columns = [];
   final Future<List<T>> Function() loadData;

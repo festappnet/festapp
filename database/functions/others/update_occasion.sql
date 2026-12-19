@@ -115,8 +115,9 @@ SET search_path = public, extensions
          processed_features := public.merge_ticket_layout_features(old_features, processed_features, input_data->'ticket_layout_change');
          IF public.room_rules_feature_enabled_internal(old_features) THEN
            SELECT coalesce(jsonb_agg(CASE
-             WHEN item->>'code' = 'services' AND item->>'services_mode' = 'capacity_groups'
-                  AND NOT item ? 'room_rules_enabled'
+             WHEN item->>'code' = 'services' AND NOT item ? 'room_rules_enabled'
+                  AND public.room_rules_feature_enabled_internal(jsonb_build_array(
+                      item || '{"is_enabled":true,"room_rules_enabled":true}'))
              THEN item || '{"room_rules_enabled":true}' ELSE item END ORDER BY position), '[]')
            INTO processed_features FROM jsonb_array_elements(processed_features) WITH ORDINALITY AS config(item,position);
          END IF;
@@ -167,7 +168,11 @@ SET search_path = public, extensions
           RETURNING * INTO updated_occ;
 
          IF public.room_rules_feature_enabled_internal(processed_features)
-            IS DISTINCT FROM public.room_rules_feature_enabled_internal(old_features) THEN
+            IS DISTINCT FROM public.room_rules_feature_enabled_internal(old_features)
+            OR (public.room_rules_feature_enabled_internal(processed_features)
+                AND jsonb_path_query_first(processed_features, '$[*] ? (@.code == "services").services_mode')
+                    IS DISTINCT FROM
+                    jsonb_path_query_first(old_features, '$[*] ? (@.code == "services").services_mode')) THEN
            PERFORM 1 FROM public.inventory_pools WHERE occasion=occ_id ORDER BY id FOR UPDATE;
            PERFORM public.assert_room_pool_setup_internal(id)
              FROM public.inventory_pools WHERE occasion=occ_id ORDER BY id;

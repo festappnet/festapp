@@ -12,7 +12,8 @@ CREATE INDEX IF NOT EXISTS spots_inventory_context_idx
 CREATE OR REPLACE FUNCTION public.room_rules_feature_enabled_internal(p_features jsonb)
 RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = public, extensions AS $$
     SELECT coalesce(jsonb_path_exists(p_features,
-        '$[*] ? (@.code == "services" && @.is_enabled == true && @.services_mode == "capacity_groups" && @.room_rules_enabled == true)'), false)
+        '$[*] ? (@.code == "services" && @.is_enabled == true && @.room_rules_enabled == true &&
+            (@.services_mode == "capacity_groups" || !exists(@.allow_accommodation) || @.allow_accommodation == null || @.allow_accommodation == true))'), false)
 $$;
 
 CREATE OR REPLACE FUNCTION public.room_rules_apply_to_pool_internal(p_pool bigint)
@@ -20,8 +21,11 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path = public, extensions AS $$
     SELECT EXISTS (
         SELECT 1 FROM public.inventory_pools p
         JOIN public.occasions o ON o.id = p.occasion
-        WHERE p.id = p_pool AND coalesce(p.type, 'other') = 'other'
+        WHERE p.id = p_pool
           AND public.room_rules_feature_enabled_internal(o.features)
+          AND (p.type = 'accommodation' OR (coalesce(p.type, 'other') = 'other'
+              AND jsonb_path_exists(o.features,
+                '$[*] ? (@.code == "services" && @.services_mode == "capacity_groups")')))
           AND EXISTS (
               SELECT 1 FROM public.resources r WHERE r.inventory_pool = p.id
                 AND r.booking_rules ? 'room_occupancy_mode'

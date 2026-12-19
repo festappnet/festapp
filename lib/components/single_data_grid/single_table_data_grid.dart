@@ -74,7 +74,7 @@ class _SingleTableDataGridState<T extends ITrinaRowModel>
     if (mounted) {
       setState(
         () => _refreshPending =
-            success != true && widget.controller.hasUnsavedChanges,
+            success != true && widget.controller.hasDraftEdits,
       );
     }
   }

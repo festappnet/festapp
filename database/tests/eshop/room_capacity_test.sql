@@ -102,6 +102,24 @@ BEGIN
     VALUES('Room B',occ,rooms_pool,3) RETURNING id INTO room_b;
     INSERT INTO eshop.product_inventory_contexts(product,inventory_context,quantity) VALUES(lodging,rooms_context,1);
 
+    ASSERT public.room_rules_apply_to_pool_internal(rooms_pool), 'generic Capacity groups use room rules';
+    UPDATE public.occasions
+    SET features = '[{"code":"services","is_enabled":true,"room_rules_enabled":true}]'
+    WHERE id = occ;
+    ASSERT NOT public.room_rules_apply_to_pool_internal(rooms_pool), 'generic pools belong to Capacity groups mode';
+    UPDATE public.inventory_pools SET type = 'food' WHERE id = rooms_pool;
+    ASSERT NOT public.room_rules_apply_to_pool_internal(rooms_pool), 'food is never room inventory';
+    UPDATE public.inventory_pools SET type = 'accommodation' WHERE id = rooms_pool;
+    ASSERT public.room_rules_apply_to_pool_internal(rooms_pool), 'legacy Stay supports room rules';
+    ASSERT public.room_product_requires_answer_internal(lodging);
+    UPDATE public.occasions
+    SET features = '[{"code":"services","is_enabled":true,"services_mode":"stay","allow_accommodation":false,"room_rules_enabled":true}]'
+    WHERE id = occ;
+    ASSERT NOT public.room_rules_apply_to_pool_internal(rooms_pool), 'food-only Stay does not use room rules';
+    UPDATE public.occasions
+    SET features = '[{"code":"services","is_enabled":true,"services_mode":"stay","allow_accommodation":true,"room_rules_enabled":true}]'
+    WHERE id = occ;
+
     PERFORM public.assert_room_form_internal(form_id);
     UPDATE public.form_fields SET is_hidden=true WHERE id=sex_field;
     BEGIN
