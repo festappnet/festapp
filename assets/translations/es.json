@@ -85,6 +85,8 @@
     "invalid": "Rellena todos los nombres y añade al menos una opción.",
     "editAnswers": "Editar los datos del producto",
     "quantity": "Cantidad",
+    "addUnit": "Añadir una unidad",
+    "removeUnit": "Quitar una unidad",
     "allowMultiple": "Permitir la compra de varias unidades",
     "purchaseLimit": "Máximo de unidades por participante",
     "choose": "Elige una opción",

@@ -85,6 +85,8 @@
     "invalid": "Fill in each label and add at least one option.",
     "editAnswers": "Edit product answers",
     "quantity": "Quantity",
+    "addUnit": "Add one unit",
+    "removeUnit": "Remove one unit",
     "allowMultiple": "Allow multiple units",
     "purchaseLimit": "Maximum pieces per participant",
     "choose": "Choose an option",

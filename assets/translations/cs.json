@@ -86,6 +86,8 @@
     "invalid": "Vyplňte všechny názvy a přidejte alespoň jednu možnost.",
     "editAnswers": "Upravit údaje k produktu",
     "quantity": "Počet kusů",
+    "addUnit": "Přidat kus",
+    "removeUnit": "Odebrat kus",
     "allowMultiple": "Povolit nákup více kusů",
     "purchaseLimit": "Maximum kusů na účastníka",
     "choose": "Vyberte možnost",
