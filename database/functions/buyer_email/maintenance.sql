@@ -1,9 +1,18 @@
 CREATE OR REPLACE FUNCTION public.maintain_buyer_email_internal()
 RETURNS void LANGUAGE plpgsql SET search_path=public,extensions AS $$
 BEGIN
- UPDATE public.email_messages SET prepared=NULL,prepared_hash=NULL,prepared_at=NULL
- WHERE buyer_email_batch_id IS NOT NULL AND prepared IS NOT NULL
-  AND workflow_state IN ('accepted','dead','cancelled','suppressed','expired','unknown');
+ -- Keep one actual provider-accepted message per batch before clearing the queue payloads.
+ UPDATE public.buyer_email_batches b SET sent_snapshot=public.buyer_email_sent_snapshot_internal(b)
+ WHERE b.sent_snapshot IS NULL AND b.expires_at>=now()-interval '30 days'
+  AND EXISTS(SELECT 1 FROM public.email_messages m WHERE m.buyer_email_batch_id=b.id
+   AND m.prepared IS NOT NULL AND m.accepted_at IS NOT NULL);
+ UPDATE public.buyer_email_batches SET sent_snapshot=NULL
+ WHERE sent_snapshot IS NOT NULL AND expires_at<now()-interval '30 days';
+
+ UPDATE public.email_messages m SET prepared=NULL,prepared_hash=NULL,prepared_at=NULL
+ FROM public.buyer_email_batches b WHERE b.id=m.buyer_email_batch_id AND m.prepared IS NOT NULL
+  AND (m.workflow_state IN ('accepted','dead','cancelled','suppressed','expired')
+   OR (m.workflow_state='unknown' AND b.expires_at<now()-interval '30 days'));
 
  -- Redact resolved messages independently of unresolved siblings. Their
  -- state and provider correlation remain available for the batch aggregate.
@@ -46,7 +55,7 @@ BEGIN
   recipient=CASE WHEN workflow_state IN ('sending','unknown') THEN recipient END,
   prepared=NULL,prepared_hash=NULL,occasion=NULL,unit=NULL
  WHERE occasion=p_occasion AND message_kind='buyer_notice';
- UPDATE public.buyer_email_batches SET content=NULL,render_context=NULL,expires_at=least(expires_at,now()) WHERE occasion=p_occasion;
+ UPDATE public.buyer_email_batches SET content=NULL,render_context=NULL,sent_snapshot=NULL,expires_at=least(expires_at,now()) WHERE occasion=p_occasion;
  DELETE FROM public.buyer_email_previews WHERE occasion=p_occasion;
  DELETE FROM public.buyer_email_requests WHERE occasion=p_occasion;
 END $$;

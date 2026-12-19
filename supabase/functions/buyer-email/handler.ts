@@ -5,6 +5,14 @@ import {
   renderBuyerEmail,
 } from "../_shared/buyerEmail.ts";
 
+type SentMessage = {
+  from: string;
+  replyTo?: string;
+  subject: string;
+  html: string;
+  text?: string;
+};
+
 type Dependencies = {
   from?: string;
   actor: (authorization: string) => Promise<string | undefined>;
@@ -18,6 +26,7 @@ type Dependencies = {
   >;
   hash: (text: string) => Promise<string>;
   seal: (value: unknown) => Promise<unknown>;
+  open: (value: Record<string, string>) => Promise<SentMessage>;
 };
 
 const cors = {
@@ -47,6 +56,7 @@ const permitted: Record<string, string[]> = {
   test: ["draft", "requestId"],
   status: ["requestId", "batchId"],
   history: ["before"],
+  detail: ["batchId"],
 };
 
 export function buyerEmailHandler(deps: Dependencies) {
@@ -146,6 +156,7 @@ export function buyerEmailHandler(deps: Dependencies) {
       if (
         action === "history" && args.before !== undefined && !uuid(args.before)
       ) return invalid();
+      if (action === "detail" && !uuid(args.batchId)) return invalid();
       if (action === "send" || action === "test") {
         parameters.content = await deps.seal(draft);
       }
@@ -208,6 +219,33 @@ export function buyerEmailHandler(deps: Dependencies) {
             }),
           },
         });
+      }
+      if (action === "detail") {
+        const { snapshot, ...detail } = data as Record<string, unknown> & {
+          snapshot: {
+            content: Record<string, string>;
+            bannerUrl: string | null;
+          } | null;
+        };
+        let message = null;
+        if (snapshot) {
+          try {
+            const { from, replyTo, subject, html, text } = await deps.open(
+              snapshot.content,
+            );
+            message = {
+              from,
+              replyTo,
+              subject,
+              html,
+              text,
+              bannerUrl: snapshot.bannerUrl,
+            };
+          } catch {
+            // Keep delivery outcomes readable if the historic payload is unavailable.
+          }
+        }
+        return respond(200, { ...detail, message });
       }
       return respond(200, data);
     } catch {

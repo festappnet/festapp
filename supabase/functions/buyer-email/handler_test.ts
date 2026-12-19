@@ -140,6 +140,7 @@ Deno.test("buyer Edge takes identity from validated JWT and never accepts a reci
     },
     hash: async () => "fixture-hash",
     seal: async () => ({ ciphertext: "fixture" }),
+    open: () => Promise.reject(new Error("Unexpected snapshot read")),
   });
   const base = { action: "preview", occasionId: 7, draft };
   assertEquals((await handler(request(base, null))).status, 401);
@@ -204,6 +205,7 @@ Deno.test("buyer Edge forwards only sealed draft and returns machine codes for s
     },
     hash: async () => "fixture-hash",
     seal: async () => ({ ciphertext: "fixture" }),
+    open: () => Promise.reject(new Error("Unexpected snapshot read")),
   });
   const base = {
     action: "send",
@@ -236,6 +238,7 @@ Deno.test("send accepts preview handles and rejects addresses or malformed selec
     },
     hash: async () => "fixture-hash",
     seal: async () => ({ ciphertext: "fixture" }),
+    open: () => Promise.reject(new Error("Unexpected snapshot read")),
   });
   const base = {
     action: "send",
@@ -294,6 +297,7 @@ Deno.test("buyer catalog, preview and submission preserve one normalized notice 
       values.push(value);
       return "hash";
     },
+    open: () => Promise.reject(new Error("Unexpected snapshot read")),
     seal: async (value) => {
       assertEquals(JSON.stringify(value), values[0]);
       return { ciphertext: "sealed" };
@@ -343,4 +347,61 @@ Deno.test("buyer catalog, preview and submission preserve one normalized notice 
     )).status,
     400,
   );
+});
+
+Deno.test("buyer mailing details expose only authorized delivery rows and message display fields", async () => {
+  let allowed = true;
+  let opens = 0;
+  const recipients = [{ address: "bela@example.com", state: "delivery" }];
+  const handler = buyerEmailHandler({
+    actor: async () => requestId,
+    hash: async () => "",
+    seal: async () => {
+      throw new Error("Unexpected send");
+    },
+    command: async (args) => {
+      assertEquals(args.p_action, "detail");
+      assertEquals(args.p_input, { batchId: requestId });
+      return allowed
+        ? {
+          data: {
+            recipients,
+            snapshot: { content: { ciphertext: "fixture" } },
+          },
+          error: null,
+        }
+        : {
+          data: null,
+          error: { code: "PT403", message: "buyer_email_forbidden" },
+        };
+    },
+    open: async () => {
+      opens++;
+      return {
+        from: "Festapp <mail@example.com>",
+        to: "other@example.com",
+        subject: "Změna sálu",
+        html: "<p>Sejdeme se v sále B.</p>",
+        attachments: [],
+      };
+    },
+  });
+  const input = { action: "detail", occasionId: 1, batchId: requestId };
+  assertEquals(
+    (await handler(request({ ...input, batchId: "invalid" }))).status,
+    400,
+  );
+  const response = await handler(request(input));
+  assertEquals(response.headers.get("cache-control"), "no-store");
+  assertEquals(await response.json(), {
+    recipients,
+    message: {
+      from: "Festapp <mail@example.com>",
+      subject: "Změna sálu",
+      html: "<p>Sejdeme se v sále B.</p>",
+    },
+  });
+  allowed = false;
+  assertEquals((await handler(request(input))).status, 403);
+  assertEquals(opens, 1);
 });

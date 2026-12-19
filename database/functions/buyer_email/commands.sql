@@ -56,14 +56,15 @@ BEGIN
    THEN public.email_composition_event_internal(o)||'{"compositionKinds":["arrival"]}'::jsonb
    ELSE '{"compositionKinds":[]}'::jsonb END;
  END IF;
- IF p_action IN ('history','status') THEN
-  IF p_action='status' THEN
+ IF p_action IN ('history','status','detail') THEN
+  IF p_action IN ('status','detail') THEN
    SELECT * INTO b FROM public.buyer_email_batches z WHERE z.occasion=o.id AND z.organization=o.organization
     AND z.unit_id=o.unit AND (z.kind='notice' OR z.actor=p_actor) AND z.created_at>now()-interval '90 days'
-    AND (z.id=(p_input->>'batchId')::uuid OR (request IS NOT NULL AND z.id=(
+    AND (z.id=(p_input->>'batchId')::uuid OR (p_action='status' AND request IS NOT NULL AND z.id=(
      SELECT r.batch_id FROM public.buyer_email_requests r
       WHERE r.actor=p_actor AND r.request_id=request AND r.occasion=o.id)));
    IF NOT FOUND THEN RAISE SQLSTATE 'PT404' USING MESSAGE='buyer_email_not_found'; END IF;
+   IF p_action='detail' THEN RETURN public.buyer_email_detail_internal(b); END IF;
    RETURN public.buyer_email_summary_internal(b);
   END IF;
   IF p_input ? 'before' THEN

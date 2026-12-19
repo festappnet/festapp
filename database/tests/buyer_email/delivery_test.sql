@@ -72,6 +72,9 @@ BEGIN
  BEGIN PERFORM public.buyer_email_command(actor,(f->>'other')::bigint,'status',jsonb_build_object('batchId',batch));
   RAISE EXCEPTION 'cross-event read accepted';
  EXCEPTION WHEN SQLSTATE 'PT404' THEN NULL; END;
+ BEGIN PERFORM public.buyer_email_command(actor,(f->>'other')::bigint,'detail',jsonb_build_object('batchId',batch));
+  RAISE EXCEPTION 'cross-event detail accepted';
+ EXCEPTION WHEN SQLSTATE 'PT404' THEN NULL; END;
  PERFORM assert_eq((SELECT count(*) FROM public.email_messages WHERE buyer_email_batch_id=batch),3::bigint,'one intent per address');
  mid:=(SELECT message_id FROM public.email_messages WHERE buyer_email_batch_id=batch AND recipient='Buyer@example.com');
  PERFORM assert_eq((SELECT count(*) FROM public.buyer_email_sources WHERE message_id=mid),2::bigint,'all original matching orders linked');
@@ -121,6 +124,9 @@ BEGIN
  outcome:=public.buyer_email_command(actor,oc,'test',draft||jsonb_build_object('requestId',gen_random_uuid()));
  row:=public.claim_email();
  PERFORM assert_eq(row->>'buyer_email_batch_id',outcome->>'id','test uses the same production queue');
+ BEGIN PERFORM public.buyer_email_command(other_actor,oc,'detail',jsonb_build_object('batchId',outcome->'id'));
+  RAISE EXCEPTION 'another sender could see a private test';
+ EXCEPTION WHEN SQLSTATE 'PT404' THEN NULL; END;
  attempt:=(row->>'attempt_id')::uuid;
  lease:=(row->>'lease_token')::uuid;
  PERFORM public.prepare_email((row->>'message_id')::uuid,lease,'{"ciphertext":"fixture"}','{}');
@@ -156,7 +162,7 @@ END $$;
 
 DO $$
 DECLARE f jsonb:=pg_temp.buyer_fixture(); actor uuid:=(f->>'actor')::uuid; oc bigint:=(f->>'occasion')::bigint;
- p jsonb; another_preview jsonb; request jsonb; first_id text; second_id text; foreign_id text; batch uuid;
+ p jsonb; another_preview jsonb; request jsonb; first_id text; second_id text; foreign_id text; batch uuid; report jsonb;
  draft jsonb:=jsonb_build_object('contentHash',repeat('c',64),'content',jsonb_build_object('ciphertext','fixture'));
 BEGIN
  PERFORM set_config('request.jwt.claim.role','service_role',true);
@@ -193,4 +199,29 @@ BEGIN
  BEGIN PERFORM public.buyer_email_command(actor,oc,'send',request||jsonb_build_object('excludedRecipientIds',jsonb_build_array(second_id)));
   RAISE EXCEPTION 'same request accepted a different selection';
  EXCEPTION WHEN SQLSTATE 'PT409' THEN PERFORM assert_eq(SQLERRM,'buyer_email_request_conflict','request binds selection'); END;
+ report:=public.buyer_email_command(actor,oc,'detail',jsonb_build_object('batchId',batch));
+ PERFORM assert_eq(report->'snapshot','null'::jsonb,'unaccepted mail has no sent snapshot');
+ PERFORM assert_eq(report#>>'{recipients,0,address}','bela@example.com','detail shows the frozen address');
+ PERFORM assert_eq(report#>>'{recipients,0,state}','pending','detail shows initial queue state');
+
+ UPDATE public.email_messages SET prepared='{"ciphertext":"accepted fixture"}',workflow_state='accepted',
+  provider_message_id='buyer-history-test',accepted_at=now(),delivered_at=now()
+ WHERE buyer_email_batch_id=batch AND recipient='bela@example.com';
+ UPDATE public.email_messages SET workflow_state='suppressed'
+ WHERE buyer_email_batch_id=batch AND recipient='cyril@example.com';
+ PERFORM public.maintain_buyer_email_internal();
+ report:=public.buyer_email_command(actor,oc,'detail',jsonb_build_object('batchId',batch));
+ PERFORM assert_eq(report#>>'{snapshot,content,ciphertext}','accepted fixture','accepted copy survives queue cleanup');
+ PERFORM assert_eq(report#>>'{recipients,0,state}','delivery','provider delivery is visible per recipient');
+ PERFORM assert_eq(report#>>'{recipients,1,state}','suppressed','skipped recipient keeps its actual state');
+ PERFORM assert_true(report#>>'{recipients,0,stateAt}' IS NOT NULL,'delivery timestamp is visible');
+
+ UPDATE public.buyer_email_batches SET expires_at=now()-interval '31 days' WHERE id=batch;
+ report:=public.buyer_email_command(actor,oc,'detail',jsonb_build_object('batchId',batch));
+ PERFORM assert_eq(report->'snapshot','null'::jsonb,'expired payload hidden before the next cleanup');
+ PERFORM assert_eq(report->'recipients','[]'::jsonb,'expired addresses hidden before the next cleanup');
+ PERFORM public.maintain_buyer_email_internal();
+ PERFORM assert_true((SELECT sent_snapshot IS NULL FROM public.buyer_email_batches WHERE id=batch),'expired payload is erased');
+ PERFORM assert_eq(public.buyer_email_command(actor,oc,'detail',jsonb_build_object('batchId',batch))#>>'{counts,delivered}',
+  '1','retained aggregates stay readable');
 END $$;
