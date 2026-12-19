@@ -111,7 +111,8 @@ class _InventoryPoolDetailPageState extends State<InventoryPoolDetailPage> {
         identity: int.parse(widget.poolId),
         canConfigureRooms: _pools.any((pool) =>
             pool.id.toString() == widget.poolId &&
-            pool.type == InventoryPoolType.other),
+            (pool.type == InventoryPoolType.other ||
+                pool.type == InventoryPoolType.accommodation)),
         onDeleted: _back,
         onUpdated: _updated,
         occupancyKey: _occupancyKey,

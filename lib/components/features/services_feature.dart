@@ -42,6 +42,8 @@ class ServicesFeature extends Feature {
   /// Generic capacity groups are offered only in capacity-groups mode.
   bool get allowsCapacityGroups => isCapacityGroupsMode;
 
+  bool get supportsRoomRules => allowsCapacityGroups || allowsAccommodation;
+
   factory ServicesFeature.fromJson(Map<String, dynamic> json) {
     return ServicesFeature(
       code: json[FeatureConstants.metaCode],
@@ -64,7 +66,7 @@ class ServicesFeature extends Feature {
       data[FeatureConstants.servicesAllowAccommodation] = allowAccommodation;
       data[FeatureConstants.servicesAllowFood] = allowFood;
     }
-    if (isCapacityGroupsMode) {
+    if (supportsRoomRules) {
       data[FeatureConstants.servicesRoomRulesEnabled] = roomRulesEnabled;
     }
     return data;

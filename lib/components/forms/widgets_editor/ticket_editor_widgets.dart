@@ -124,7 +124,7 @@ class TicketEditorWidgets {
     );
     if (services is ServicesFeature &&
         services.isEnabled &&
-        services.allowsCapacityGroups &&
+        services.supportsRoomRules &&
         services.roomRulesEnabled) {
       children.add(_buildGuestSexFieldSwitch(form, refresh));
     }

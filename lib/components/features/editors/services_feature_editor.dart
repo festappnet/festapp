@@ -86,7 +86,7 @@ extension ServicesFeatureSettingsEditor on ServicesFeature {
             dense: true,
             contentPadding: EdgeInsets.zero,
           ),
-          if (isCapacityGroupsMode)
+          if (supportsRoomRules)
             Padding(
               padding: const EdgeInsets.only(left: 16),
               child: CheckboxListTile(

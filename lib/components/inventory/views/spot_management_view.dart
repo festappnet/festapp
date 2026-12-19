@@ -76,7 +76,8 @@ class SpotManagementViewState extends State<SpotManagementView> {
   @override
   void didUpdateWidget(covariant SpotManagementView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.inventoryPoolId != widget.inventoryPoolId) {
+    if (oldWidget.inventoryPoolId != widget.inventoryPoolId ||
+        oldWidget.canConfigureRooms != widget.canConfigureRooms) {
       _initializeController();
     }
   }

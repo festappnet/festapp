@@ -55,6 +55,7 @@ void main() {
       expect(foodOnly.allowsAccommodation, isFalse);
       expect(foodOnly.allowsFood, isTrue);
       expect(foodOnly.allowsCapacityGroups, isFalse);
+      expect(foodOnly.supportsRoomRules, isFalse);
     });
   });
 
@@ -65,11 +66,13 @@ void main() {
         isEnabled: true,
         allowAccommodation: true,
         allowFood: false,
+        roomRulesEnabled: true,
       );
       final decoded = Feature.fromJson(original.toJson()) as ServicesFeature;
       expect(decoded.mode, FeatureConstants.servicesModeStay);
       expect(decoded.allowAccommodation, isTrue);
       expect(decoded.allowFood, isFalse);
+      expect(decoded.roomRulesEnabled, isTrue);
     });
 
     test('capacity-groups mode omits sub-toggles from JSON', () {
