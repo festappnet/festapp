@@ -195,6 +195,8 @@ Rozložení patří do sdíleného webmailu. Adresu webmailu, značku a případ
 
 Nastavení schránky ukáže její adresu. Osobní volby a společné nastavení správců mají oddělené formuláře s vlastním uložením. Přepnutí zachová rozepsané hodnoty. Uložení podpisu neodešle pravidla ani automatickou odpověď. Souhrn nepřečtených zpráv je osobní volba pro celou organizaci.
 
+V **Nastavení schránky > Nepřítomnost** může správce zapnout nepřítomnost pro celou schránku. Pokud začátek nevyplníte, začne ihned. Bez vyplněného konce trvá do vypnutí. Termín se zadává v časovém pásmu zařízení. Pokud chcete během nepřítomnosti odpovídat na příchozí zprávy, zapněte automatickou odpověď a zadejte její text. Pruh nad zprávami ukazuje aktivní nebo plánovanou nepřítomnost a stav odpovědí. Správce z něj může přejít přímo k úpravě. Po vypnutí nepřítomnosti zůstane text odpovědi uložený pro příště.
+
 Správa pošty uvede název organizace a nabídne Schránky, Přístupy a Provoz pošty. Úprava schránky, změna oprávnění a náhled oznámení vždy nahradí seznam. Výchozí přehled přístupů zobrazuje účty s přidělenou schránkou. Využívá řazení podle přístupu před stránkováním v databázi. Adresář organizace zahrnuje i další účty a sám o sobě nedokládá účast v konkrétním ročníku. Správce před uložením ověří správný účet a rozsah oprávnění.
 
 ## Zpřístupnění schránek

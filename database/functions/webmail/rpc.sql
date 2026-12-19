@@ -5,6 +5,7 @@ DECLARE
  item_id uuid; i mail.webmail_items; result jsonb; attachment jsonb; files jsonb; payload jsonb;
  expected integer; reply_id uuid; thread uuid; ids uuid[]; new_folder text:=p_data->>'folder';
  file_id uuid; assurance text; contact_query text; history_boundary timestamptz;
+ absence jsonb; absence_start timestamptz; absence_end timestamptz;
 BEGIN
  IF p_action IS NULL OR who IS NULL OR jsonb_typeof(p_data) IS DISTINCT FROM 'object' OR octet_length(p_data::text)>2400000
  THEN RAISE EXCEPTION 'webmail_invalid_request'; END IF;
@@ -169,17 +170,44 @@ BEGIN
   END IF;
   RETURN jsonb_build_object('ok',true,'count',expected);
  ELSIF p_action='settings' THEN
-  IF p_data ?| ARRAY['folders','labels','vacation','rules'] THEN
+  IF p_data ?| ARRAY['folders','labels','vacation','rules','absence'] THEN
    IF NOT public.can_manage_webmail(box,who) THEN RAISE EXCEPTION 'webmail_manage_denied'; END IF;
    IF EXISTS(SELECT 1 FROM jsonb_array_elements_text(p_data->'folders') WHERE value IN
      ('inbox','archive','trash','spam','sent','drafts','outbox','starred')) OR jsonb_array_length(p_data->'rules')>100 OR length(p_data->>'vacation')>16000 OR
     EXISTS(SELECT 1 FROM jsonb_array_elements_text(coalesce(p_data->'folders','[]')||coalesce(p_data->'labels','[]'))
       WHERE value IS NULL OR length(value) NOT BETWEEN 1 AND 120) THEN RAISE EXCEPTION 'webmail_invalid_settings'; END IF;
+   IF p_data ? 'absence' THEN
+    absence:=p_data->'absence';
+    IF jsonb_typeof(absence) IS DISTINCT FROM 'object' THEN
+     RAISE invalid_parameter_value USING MESSAGE='webmail_invalid_settings';
+    END IF;
+    IF absence-ARRAY['enabled','startsAt','endsAt','autoReply']<>'{}'::jsonb
+     OR jsonb_typeof(absence->'enabled') IS DISTINCT FROM 'boolean'
+     OR jsonb_typeof(absence->'autoReply') IS DISTINCT FROM 'boolean'
+     OR NOT (absence ?& ARRAY['startsAt','endsAt'])
+     OR EXISTS(SELECT 1 FROM jsonb_each(absence) field
+      WHERE field.key IN ('startsAt','endsAt') AND field.value<>'null'::jsonb
+       AND (jsonb_typeof(field.value)<>'string' OR field.value#>>'{}' !~
+        '^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$'))
+    THEN RAISE invalid_parameter_value USING MESSAGE='webmail_invalid_settings'; END IF;
+    BEGIN
+     absence_start:=(absence->>'startsAt')::timestamptz;
+     absence_end:=(absence->>'endsAt')::timestamptz;
+    EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow OR invalid_time_zone_displacement_value THEN
+     RAISE invalid_parameter_value USING MESSAGE='webmail_invalid_settings';
+    END;
+   END IF;
    UPDATE mail.webmail_boxes SET
     folders=CASE WHEN p_data ? 'folders' THEN ARRAY(SELECT jsonb_array_elements_text(p_data->'folders')) ELSE folders END,
     labels=CASE WHEN p_data ? 'labels' THEN ARRAY(SELECT jsonb_array_elements_text(p_data->'labels')) ELSE labels END,
     rules=coalesce(p_data->'rules',rules),vacation=coalesce(p_data->>'vacation',vacation),
-    vacation_actor=CASE WHEN p_data ? 'vacation' THEN who ELSE vacation_actor END WHERE id=box RETURNING * INTO b;
+    absence_enabled=CASE WHEN absence IS NOT NULL THEN (absence->>'enabled')::boolean ELSE absence_enabled END,
+    absence_starts_at=CASE WHEN absence IS NOT NULL THEN absence_start ELSE absence_starts_at END,
+    absence_ends_at=CASE WHEN absence IS NOT NULL THEN absence_end ELSE absence_ends_at END,
+    absence_auto_reply=CASE WHEN absence IS NOT NULL THEN (absence->>'autoReply')::boolean
+     WHEN p_data->>'vacation' !~ '[^[:space:]]' THEN false ELSE absence_auto_reply END,
+    vacation_actor=CASE WHEN p_data ? 'vacation' OR absence @> '{"enabled":true,"autoReply":true}'
+     THEN who ELSE vacation_actor END WHERE id=box RETURNING * INTO b;
    INSERT INTO mail.webmail_audit(organization,actor,action,mailbox) VALUES(b.organization,who,'settings',box);
   END IF;
   IF p_data ? 'unreadDigest' THEN

@@ -1,3 +1,4 @@
+import { AbsenceBanner } from './AbsencePanel';
 import { clearMobileMailStorage, mobileFestapp, mobileMailBridge, mobileMailResumed, postToMobile } from './mobileFestapp';
 import { dialogBackdrop } from './dialogBackdrop';
 import { MailError, useNotice } from './notice';
@@ -141,6 +142,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
   const pendingDraftRecovery = useEffectEvent(() => unresolvedDrafts);
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [mobile, setMobile] = useState(false);
+  const [openAbsence, setOpenAbsence] = useState(false);
   const [view, setView] = useState<MailRoute['view']>(initialRoute?.view ?? (link.get('view') === 'admin' ? 'admin' : 'mail'));
   const [checked, setChecked] = useState<string[]>([]);
   const [trashSelection, setTrashSelection] = useState<{ ids: string[]; navigation: object }>();
@@ -762,14 +764,14 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
         {value === 'inbox' && <span id={inboxUnreadId}><UnreadCount count={mailboxCounts?.counts?.get(mailbox.id)}
           unavailable={mailboxCounts?.unavailable} /></span>}
       </button>)}</nav>}
-      <nav className="settings-links">{mailbox && <button aria-current={view === 'settings' ? 'page' : undefined} onClick={() => { setView('settings'); setShowFolders(false); }}>{m.mailboxSettings()}</button>}
+      <nav className="settings-links">{mailbox && <button aria-current={view === 'settings' ? 'page' : undefined} onClick={() => { setOpenAbsence(false); setView('settings'); setShowFolders(false); }}>{m.mailboxSettings()}</button>}
       {organization?.admin && <button aria-current={view === 'admin' ? 'page' : undefined} onClick={() => { setView('admin'); setShowFolders(false); }}>{m.mailAdmin()}</button>}</nav>
     </aside>
     <main ref={workspace} className="workspace" tabIndex={0} inert={modalCompose || undefined}>
       {error && <div className="error notice" role="alert">{error}<button className="quiet" onClick={() => setError()}>{m.close()}</button></div>}
       {view === 'admin' && organization?.admin ? <Admin key={organization.id} api={api} organization={organization} userId={userId} change={refreshContext}
         noticeTenant={noticeTenant} noticeSender={noticeSender} /> :
-      view === 'settings' && mailbox ? <MailboxSettings key={mailbox.id} api={api} mailbox={mailbox} change={refreshContext} imageSettings={imageSettings} /> :
+      view === 'settings' && mailbox ? <MailboxSettings openAbsence={openAbsence} key={mailbox.id} api={api} mailbox={mailbox} change={refreshContext} imageSettings={imageSettings} /> :
       !mailbox || !organization?.enabled ? <section className="panel empty"><h1>{m.mail()}</h1>{!context && !error ? <MailSkeleton message={m.loadingMail()} /> : context && <p>{!organization?.enabled ? m.mailDisabled() : m.noMailboxAccess()}</p>}
         {context && organization?.enabled && !mailbox && (organization.admin
           ? <button type="button" className="primary" onClick={() => setView('admin')}>{m.mailAdmin()}</button>
@@ -783,6 +785,9 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
         <MailSkeleton message={m.loadingMessage()} kind="reader" />
       </section> : !readerOpen || !readerMailbox ? <section className="panel messages" aria-label={m.messagesList()}>
           <header className="panel-heading list-heading"><div><h1 ref={listHeading} tabIndex={-1}>{query ? m.searchResults() : folderLabels.get(folder) ?? folder}</h1><p>{globalSearch ? m.allMailboxes() : query ? m.wholeMailbox() : mailbox.address}</p></div></header>
+          {!globalSearch && <AbsenceBanner mailbox={mailbox} edit={() => {
+            setOpenAbsence(true); setView('settings'); setShowFolders(false);
+          }} />}
           <MessageFilters filters={filters} change={changeFilters} editions={Boolean(historyCutoff)} />
           {((!globalSearch && mailboxRows.length > 0) || showPager || total !== undefined) && <div className="actions bulk">
             {!globalSearch && mailboxRows.length > 0 && <label className="check"><input type="checkbox" checked={selectedIds.length === mailboxRows.length} onChange={(event) => setChecked(event.target.checked ? rowIds : [])} />{m.selectAll()}</label>}

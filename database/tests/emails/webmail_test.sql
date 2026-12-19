@@ -9,6 +9,7 @@ DECLARE directory_row jsonb; change_request jsonb; second_box uuid; first_claims
  spam_entry uuid; legacy_spam uuid; other_spam uuid:=gen_random_uuid(); spam_move_time timestamptz;
  read_request jsonb; shared_viewer uuid:=gen_random_uuid(); shared_session uuid:=gen_random_uuid();
  shared_reply uuid:=gen_random_uuid(); shared_thread uuid; shared_item jsonb; shared_search jsonb; unread_before int;
+ absence_case record; absence_result jsonb; received_id uuid; absence_digest text;
 BEGIN
  PERFORM set_config('request.jwt.claim.role','service_role',true);
  PERFORM set_config('festapp.email_wake','scheduled',true);
@@ -949,6 +950,49 @@ BEGIN
   ((SELECT sum(body_bytes+incoming_bytes) FROM mail.webmail_items WHERE mailbox=box AND purged_at IS NULL)
     +(SELECT sum((metadata->>'size')::bigint) FROM mail.webmail_uploads WHERE mailbox=box))::bigint
  THEN RAISE EXCEPTION 'storage counter drift'; END IF;
+ absence_result:=public.webmail('settings',params||'{"vacation":"Děkujeme za zprávu."}');
+ IF NOT absence_result @> '{"absence":null,"absenceReplyAvailable":true}'::jsonb
+  THEN RAISE EXCEPTION 'legacy automatic reply projection changed'; END IF;
+ UPDATE mail.webmail_members SET manage=false WHERE mailbox=box AND actor=person;
+ IF NOT public.webmail('context')->'mailboxes' @>
+  jsonb_build_array(jsonb_build_object('id',box,'manage',false,'absenceReplyAvailable',true))
+  THEN RAISE EXCEPTION 'read-only mailbox member cannot see automatic reply status'; END IF;
+ BEGIN
+  PERFORM public.webmail('settings',params||'{"absence":{"enabled":false,"startsAt":null,"endsAt":null,"autoReply":false}}');
+  RAISE EXCEPTION 'read-only mailbox member changed the absence';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'webmail_manage_denied' THEN RAISE; END IF; END;
+ UPDATE mail.webmail_members SET manage=true WHERE mailbox=box AND actor=person;
+ BEGIN
+  PERFORM public.webmail('settings',params||'{"absence":{"enabled":true,"startsAt":"2026-02-31T12:00:00Z","endsAt":null,"autoReply":true}}');
+  RAISE EXCEPTION 'invalid calendar date accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'webmail_invalid_settings' THEN RAISE; END IF; END;
+ FOR absence_case IN SELECT * FROM (VALUES
+  ('legacy',NULL::boolean,NULL::timestamptz,NULL::timestamptz,true,true),
+  ('upcoming',true,statement_timestamp()+interval '1 hour',NULL,true,false),
+  ('start',true,statement_timestamp(),statement_timestamp()+interval '1 hour',true,true),
+  ('end',true,statement_timestamp()-interval '1 hour',statement_timestamp(),true,false),
+  ('no-reply',true,NULL,NULL,false,false),
+  ('disabled',false,NULL,NULL,true,false)
+ ) AS cases(label,enabled,starts_at,ends_at,auto_reply,expected_reply)
+ LOOP
+  IF absence_case.enabled IS NOT NULL THEN
+   payload:=jsonb_build_object('enabled',absence_case.enabled,'startsAt',absence_case.starts_at,
+    'endsAt',absence_case.ends_at,'autoReply',absence_case.auto_reply);
+   absence_result:=public.webmail('settings',params||jsonb_build_object('absence',payload));
+   IF absence_result->'absence' IS DISTINCT FROM payload OR absence_result->>'vacation' IS DISTINCT FROM 'Děkujeme za zprávu.'
+    THEN RAISE EXCEPTION 'absence setting or saved reply lost in %',absence_case.label; END IF;
+  END IF;
+  absence_digest:=repeat(md5('absence-fixture-'||absence_case.label),2);
+  received_id:=(public.webmail_receive(jsonb_build_object('recipient',address,'digest',absence_digest,
+   'from','absence-'||absence_case.label||'@example.invalid','subject','Dotaz k programu',
+   'rawSize',150,'rawKey','mail/'||box||'/incoming/'||absence_digest||'/'||gen_random_uuid()||'/original.eml',
+   'attachments','[]'::jsonb,'autoReplyAllowed',true))->>'id')::uuid;
+  IF received_id IS NULL OR EXISTS(
+   SELECT 1 FROM mail.webmail_items i JOIN mail.webmail_deliveries d ON (d.mailbox,d.item)=(i.mailbox,i.id)
+   WHERE i.mailbox=box AND i.reply_to_id=received_id AND i.content @> '{"automatic":true,"text":"Děkujeme za zprávu."}'
+  ) IS DISTINCT FROM absence_case.expected_reply
+  THEN RAISE EXCEPTION 'automatic reply window failed in %',absence_case.label; END IF;
+ END LOOP;
  PERFORM public.webmail('member',params||jsonb_build_object('userId',person,'remove',true));
  IF public.webmail_intent_valid_internal(stored) OR public.get_webmail_render_context(stored.message_id,attempt) IS NOT NULL
   THEN RAISE EXCEPTION 'revoked send allowed'; END IF;

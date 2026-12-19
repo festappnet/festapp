@@ -160,6 +160,9 @@ BEGIN
  END IF;
  -- Do not let a bad or rate-limited automatic response roll back inbound mail.
  IF NOT (delivery IS NOT NULL AND silent_recovery) AND p_data->'autoReplyAllowed'='true' AND destination NOT IN ('trash','spam') AND b.vacation<>''
+  AND (b.absence_enabled IS NULL OR (b.absence_enabled AND b.absence_auto_reply
+   AND (b.absence_starts_at IS NULL OR b.absence_starts_at<=statement_timestamp())
+   AND (b.absence_ends_at IS NULL OR b.absence_ends_at>statement_timestamp())))
   AND incoming_from ~ '^[a-z0-9._%+-]+@[a-z0-9.-]+$'
   AND NOT EXISTS(SELECT 1 FROM mail.webmail_addresses WHERE address=incoming_from)
   AND NOT EXISTS(SELECT 1 FROM mail.webmail_items i WHERE i.mailbox=box AND i.changed_at>now()-interval '7 days'

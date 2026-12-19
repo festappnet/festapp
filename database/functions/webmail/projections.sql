@@ -16,7 +16,12 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
   'signatureProfile',CASE WHEN u.id IS NOT NULL AND settings.signature_template<>'off' THEN
    jsonb_build_object('name',nullif(btrim(concat_ws(' ',u.name,u.surname)),''),'organization',org.title) END,
   'manage',m.manage,'labels',b.labels,'folders',b.folders,
-  'rules',b.rules,'vacation',b.vacation)
+  'rules',b.rules,'vacation',b.vacation,
+  'absence',CASE WHEN b.absence_enabled IS NOT NULL THEN
+   jsonb_build_object('enabled',b.absence_enabled,'startsAt',b.absence_starts_at,
+    'endsAt',b.absence_ends_at,'autoReply',b.absence_auto_reply) END,
+  'absenceReplyAvailable',settings.receive AND transport.can_receive AND primary_address.address IS NOT NULL
+   AND public.can_send_webmail(b.id,b.vacation_actor,primary_address.address))
  FROM mail.webmail_members m
  JOIN mail.webmail_settings settings ON settings.organization=b.organization
  JOIN public.organizations org ON org.id=b.organization
@@ -26,7 +31,8 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  LEFT JOIN mail.webmail_mailbox_navigation navigation
   ON navigation.organization=b.organization AND navigation.address=primary_address.address
  CROSS JOIN LATERAL (
-  SELECT coalesce(bool_and(NOT d.receive AND NOT d.send),false) AS disabled
+  SELECT coalesce(bool_and(NOT d.receive AND NOT d.send),false) AS disabled,
+   coalesce(bool_or(d.receive),false) AS can_receive
   FROM mail.webmail_addresses a JOIN mail.webmail_domains d USING(domain) WHERE a.mailbox=b.id
  ) transport
  WHERE m.actor=p_actor AND m.mailbox=b.id AND public.can_read_webmail(b.id,p_actor);
