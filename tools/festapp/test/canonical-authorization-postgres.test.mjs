@@ -687,6 +687,7 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
       "user_permissions/unit_passkeys.sql":["public.unit_passkey_assignments"],
       "user_permissions/account_passkey_replacement.sql":["public.account_passkey_replacement_fences"],
       "user_permissions/account_passkey_recovery.sql":["public.passkey_recovery_grants","public.passkey_recovery_operators","public.passkey_recovery_audit","public.passkey_recovery_requests","public.passkey_recovery_challenges","public.account_passkey_recovery_pending_login"],
+      "user_permissions/organization_passkeys.sql":["public.organization_passkey_recovery_reviewers"],
       "user_permissions/account_mfa_recovery.sql":["public.account_mfa_recovery_approvals","public.account_mfa_recovery_completions"],
       "user_permissions/account_private_image_grants.sql":["public.account_private_image_grants"],
       "units/unit_picker_favorites.sql":["public.unit_picker_favorites"],

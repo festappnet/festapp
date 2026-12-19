@@ -4489,6 +4489,16 @@
       "anon": false,
       "authenticated": true,
       "service_role": false
+    },
+    "public.get_organization_passkeys_v1(bigint,text,uuid)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.set_organization_passkey_reviewer_v1(bigint,uuid,boolean)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
     }
   },
   "extension_client_execute": {
@@ -4599,7 +4609,8 @@
     "database/functions/user_permissions/unit_passkeys.sql",
     "database/functions/user_permissions/account_passkey_replacement.sql",
     "database/functions/user_permissions/my_account_security.sql",
-    "database/functions/user_permissions/account_passkey_recovery.sql"
+    "database/functions/user_permissions/account_passkey_recovery.sql",
+    "database/functions/user_permissions/organization_passkeys.sql"
   ],
   "monitor": "public.get_festapp_monitoring_health_v1(text)",
   "monitor_credential_table": "public.festapp_monitoring_credentials",

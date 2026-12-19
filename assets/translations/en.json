@@ -6010,6 +6010,21 @@
     "ledgerIncomplete": "Payment history is incomplete. The financial state needs verification.",
     "dispute": "Payment dispute"
   },
+  "OrganizationPasskeys": {
+    "title": "Required passkeys",
+    "description": "Find an account by name or email and open its settings.",
+    "disabled": "Managed passkeys are not enabled for this organization.",
+    "search": "Name or email",
+    "loadFailed": "Could not load accounts.",
+    "empty": "No organization requirements or recovery permissions yet. Search for an account to begin.",
+    "noMatch": "No matching accounts.",
+    "required": "Required by the organization",
+    "optional": "No organization requirement",
+    "reviewer": "Can approve account recovery",
+    "more": "More accounts",
+    "reviewerScope": "Explicit permission to approve account recovery across the organization. Reviewers cannot approve their own request.",
+    "impactRemove": "The organization requirement will be removed. Existing passkeys and personal or unit requirements remain in effect."
+  },
   "UnitPasskey": {
     "title": "Passkey",
     "required": "This unit requires a passkey",

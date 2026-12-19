@@ -86,6 +86,16 @@ BEGIN
     OR NOT public.can_manage_organization_settings(p_organization) THEN
     RAISE insufficient_privilege USING MESSAGE = 'passkey_assignment_forbidden';
   END IF;
+  IF public.organization_passkeys_enabled_internal(p_organization) THEN
+    PERFORM 1 FROM public.organization_users
+    WHERE organization=p_organization AND "user"=auth.uid() FOR SHARE;
+    PERFORM 1 FROM public.unit_users membership JOIN public.units unit ON unit.id=membership.unit
+    WHERE unit.organization=p_organization AND membership."user"=auth.uid()
+    ORDER BY membership.unit FOR SHARE OF membership,unit;
+    IF public.organization_passkey_reviewer_eligible_internal(p_organization,auth.uid()) IS NOT TRUE THEN
+      RAISE insufficient_privilege USING MESSAGE = 'passkey_assignment_forbidden';
+    END IF;
+  END IF;
   IF p_organization IS NULL OR p_assign IS NULL OR p_preview IS NULL
     OR coalesce(cardinality(p_users), 0) NOT BETWEEN 1 AND 100
     OR array_position(p_users, NULL) IS NOT NULL
@@ -97,7 +107,12 @@ BEGIN
     user_id := v_user;
     assigned_at := NULL;
     SELECT profile.email_readonly INTO v_email FROM public.user_info profile
-    WHERE profile.id = v_user AND profile.organization = p_organization FOR UPDATE;
+    WHERE profile.id = v_user AND profile.organization = p_organization
+      AND (NOT public.organization_passkeys_enabled_internal(p_organization) OR NOT EXISTS (
+        SELECT FROM public.organization_users membership
+        WHERE membership.organization=p_organization AND membership."user"=v_user AND membership.is_hidden
+      ))
+    FOR UPDATE;
     IF NOT FOUND THEN
       outcome := 'account_not_in_organization';
       RETURN NEXT;

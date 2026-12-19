@@ -24,7 +24,9 @@ void main() {
     (true, true),
   ]) {
     testWidgets(
-      'save commits the active cell draft (new row=$isNewRow, custom=$customAction)',
+      isNewRow
+          ? 'save commits the active cell draft before serializing a new row (custom=$customAction)'
+          : 'save commits the active cell draft when editing an existing row (custom=$customAction)',
       (tester) async {
         late SingleDataGridController<RowModel> controller;
         String? savedValue;

@@ -3996,6 +3996,14 @@
     "f72ad26eddf9cf525e570532eedb008def27a3493a072ab5cc2e8e1a973203e3": {
       "signature": "public.bind_passkey_recovery_v1(uuid,text)",
       "source": "database/functions/user_permissions/account_passkey_recovery.sql"
+    },
+    "c8409764677f85e8745538c5f1031385bfe7302f2e4c3a3481479691dd47384f": {
+      "signature": "public.get_organization_passkeys_v1(bigint,text,uuid)",
+      "source": "database/functions/user_permissions/organization_passkeys.sql"
+    },
+    "b94fb4a85be989298aea8bb66970fc9d0dae33b76b26991a10948a2efb1bf647": {
+      "signature": "public.set_organization_passkey_reviewer_v1(bigint,uuid,boolean)",
+      "source": "database/functions/user_permissions/organization_passkeys.sql"
     }
   }
 }

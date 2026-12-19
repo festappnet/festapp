@@ -9,6 +9,7 @@ import 'package:fstapp/components/occasion/occasion_model.dart';
 import 'package:fstapp/components/unit/unit_model.dart';
 import 'package:fstapp/components/unit/views/occasion_card.dart';
 import 'package:fstapp/components/unit/views/unit_page.dart';
+import 'package:fstapp/components/users/widgets/account_passkey_panel.dart';
 import 'package:fstapp/data_services/rights_service.dart';
 import 'package:fstapp/services/time_helper.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
@@ -16,6 +17,7 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/fixtures/local_app_storage_fixture.dart';
+import '../../support/fixtures/localization_log_fixture.dart';
 import '../../support/fixtures/rights_context_fixture.dart';
 import '../../support/fixtures/root_supabase_fixture.dart';
 import 'unit_sidebar_overlay_cases.dart' as suite0;
@@ -27,6 +29,62 @@ void main() {
   group('unit_sidebar_overlay', suite0.main);
   group('unit_context_switch', suite1.main);
   group('unit_commands', suite2.main);
+
+  testWidgets(
+    'organization passkey change previews an audit reason before saving',
+    (tester) async {
+      final logs = LocalizationLogFixture.install(expectedMissingCatalog: true);
+      addTearDown(logs.dispose);
+      final calls = <(bool, String)>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: DependencyMaterialBridge.builder,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => AccountPasskeyPanel(
+                    alignment: Alignment.center,
+                    scopeLabel: 'Spolek Lípa',
+                    identity: 'Jana Nováková',
+                    organizationScope: true,
+                    recovery: null,
+                    assign: true,
+                    change: (preview, reason) async {
+                      calls.add((preview, reason));
+                      return preview ? 'preview' : 'saved';
+                    },
+                  ),
+                ),
+                child: const Text('Open settings'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open settings'));
+      await tester.pumpAndSettle();
+      final action = find.byType(FilledButton);
+      expect(tester.widget<FilledButton>(action).onPressed, isNull);
+      await tester.enterText(
+        find.byType(TextField),
+        'Ochrana organizačního účtu',
+      );
+      await tester.pump();
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(calls, [(true, 'Ochrana organizačního účtu')]);
+      expect(find.text('Jana Nováková'), findsOneWidget);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(calls, [
+        (true, 'Ochrana organizačního účtu'),
+        (false, 'Ochrana organizačního účtu'),
+      ]);
+      expect(find.byType(AccountPasskeyPanel), findsNothing);
+    },
+  );
 
   group('occasion_catalogue', () {
     setUpAll(TimeHelper.initializeTimeZone);

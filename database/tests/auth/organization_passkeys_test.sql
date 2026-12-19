@@ -1,0 +1,176 @@
+CREATE FUNCTION pg_temp.passkey_admin_session(p_actor uuid,p_age interval DEFAULT interval '1 second')
+RETURNS void LANGUAGE plpgsql SET search_path=public,extensions AS $$
+DECLARE v_session uuid:=gen_random_uuid(); v_time timestamptz:=statement_timestamp()-p_age;
+BEGIN
+ INSERT INTO auth.sessions(id,user_id,created_at,updated_at,aal)
+ VALUES(v_session,p_actor,v_time,v_time,'aal1');
+ INSERT INTO auth.mfa_amr_claims(id,session_id,created_at,updated_at,authentication_method)
+ VALUES(gen_random_uuid(),v_session,v_time,v_time,'password');
+ PERFORM set_config('request.jwt.claims',jsonb_build_object(
+   'role','authenticated','sub',p_actor,'session_id',v_session,'aal','aal1',
+   'exp',floor(extract(epoch FROM statement_timestamp()+interval '1 hour')),
+   'amr',jsonb_build_array(jsonb_build_object(
+     'method','password','timestamp',floor(extract(epoch FROM v_time)))))::text,true);
+END $$;
+
+DO $$
+DECLARE
+ org bigint:=978921;
+ other_org bigint:=978922;
+ owner_id uuid;
+ reviewer1 uuid;
+ reviewer2 uuid;
+ outsider uuid;
+ member_id uuid;
+ hidden_id uuid;
+ admin_only uuid;
+ manager_only uuid;
+ owner_unit bigint;
+ reviewer_unit bigint;
+ request1 uuid:=gen_random_uuid();
+ request2 uuid:=gen_random_uuid();
+ self_request uuid:=gen_random_uuid();
+ result jsonb;
+BEGIN
+ INSERT INTO public.organizations(id,title,data) VALUES
+ (org,'Passkey workshop','{"IS_REGISTRATION_ENABLED":true,"ORGANIZATION_PASSKEYS_ENABLED":true,"DEFAULT_URL":"https://passkeys.example.invalid","DEFAULT_LANGUAGE":"en"}'),
+ (other_org,'Another workshop','{"IS_REGISTRATION_ENABLED":true,"ORGANIZATION_PASSKEYS_ENABLED":true}');
+ owner_id:=public.create_user_in_organization_with_data_pure(org,'owner@example.invalid','fixture-password','{}');
+ reviewer1:=public.create_user_in_organization_with_data_pure(org,'reviewer1@example.invalid','fixture-password','{}');
+ reviewer2:=public.create_user_in_organization_with_data_pure(org,'reviewer2@example.invalid','fixture-password','{}');
+ member_id:=public.create_user_in_organization_with_data_pure(org,'member@example.invalid','fixture-password','{}');
+ hidden_id:=public.create_user_in_organization_with_data_pure(org,'hidden@example.invalid','fixture-password','{}');
+ admin_only:=public.create_user_in_organization_with_data_pure(org,'adminonly@example.invalid','fixture-password','{}');
+ manager_only:=public.create_user_in_organization_with_data_pure(org,'manageronly@example.invalid','fixture-password','{}');
+ outsider:=public.create_user_in_organization_with_data_pure(other_org,'outsider@example.invalid','fixture-password','{}');
+ INSERT INTO public.organization_users(organization,"user",is_admin,is_hidden)
+ VALUES(org,owner_id,true,false),(org,reviewer1,true,false),(org,reviewer2,true,false),
+ (org,hidden_id,true,true),(org,admin_only,true,false),(other_org,outsider,true,false);
+ INSERT INTO public.units(organization,title) VALUES(org,'Organizátor') RETURNING id INTO owner_unit;
+ INSERT INTO public.units(organization,title) VALUES(org,'Druhý pořadatel') RETURNING id INTO reviewer_unit;
+ INSERT INTO public.unit_users(unit,"user",is_manager) VALUES
+   (owner_unit,owner_id,true),(owner_unit,manager_only,true),
+   (reviewer_unit,reviewer1,true),(reviewer_unit,reviewer2,true);
+ INSERT INTO public.external_login_clients(client_id,organization,platform,origin,redirect_uri,provisioned,enabled)
+ VALUES('organization-passkey-fixture',org,'web','https://passkeys.example.invalid','https://passkeys.example.invalid/google-auth',true,true);
+ INSERT INTO public.account_mfa_channel_methods(client_id,method,offer_enabled,registration_enabled,sign_in_enabled)
+ VALUES('organization-passkey-fixture','passkey',true,true,true);
+
+ PERFORM pg_temp.passkey_admin_session(owner_id);
+ PERFORM assert_eq(public.get_organization_passkeys_v1(org)->'accounts','[]'::jsonb,
+   'initial view is limited to accounts with active organization settings');
+ result:=public.get_organization_passkeys_v1(org,'example.invalid');
+ PERFORM assert_eq(jsonb_array_length(result->'accounts'),6,'same-tenant visible accounts including accounts without unit membership');
+ PERFORM assert_eq(public.get_unit_passkeys_v1(owner_unit)->>'enabled','false',
+   'organization-only activation leaves unit passkey administration disabled');
+ PERFORM assert_true(NOT (result->'accounts' @> jsonb_build_array(jsonb_build_object('id',outsider)))
+   AND NOT (result->'accounts' @> jsonb_build_array(jsonb_build_object('id',hidden_id))),'foreign and hidden accounts are absent');
+ PERFORM assert_eq((SELECT outcome FROM public.manage_account_passkey_assignment_v1(org,ARRAY[member_id],true,'fixture',true)),
+ 'would_assign','administrator previews an organization requirement');
+ PERFORM assert_eq((SELECT outcome FROM public.manage_account_passkey_assignment_v1(org,ARRAY[member_id],true,'fixture',false)),
+ 'assigned','administrator assigns member without a unit');
+ PERFORM assert_true(public.get_organization_passkeys_v1(org)->'accounts' @>
+   jsonb_build_array(jsonb_build_object('id',member_id,'required',true)),'assignment is displayed from the server');
+ PERFORM assert_eq((SELECT outcome FROM public.manage_account_passkey_assignment_v1(org,ARRAY[member_id],false,'fixture',false)),
+ 'removed','administrator may remove the assignment');
+ PERFORM assert_eq((SELECT outcome FROM public.manage_account_passkey_assignment_v1(org,ARRAY[outsider],true,'fixture',false)),
+ 'account_not_in_organization','assignment denies a foreign target');
+
+ PERFORM pg_temp.passkey_admin_session(admin_only);
+ PERFORM assert_eq(public.get_organization_passkeys_v1(org,'example.invalid')->>'visible','false',
+   'an organization administrator without a manager role cannot open account management');
+ BEGIN
+   PERFORM public.manage_account_passkey_assignment_v1(org,ARRAY[member_id],true,'fixture',false);
+   RAISE EXCEPTION 'organization administrator without a manager role changed an assignment';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+
+ PERFORM pg_temp.passkey_admin_session(manager_only);
+ BEGIN
+   PERFORM public.get_organization_passkeys_v1(org,'example.invalid');
+   RAISE EXCEPTION 'unit manager without organization administration accessed directory';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+
+ PERFORM pg_temp.passkey_admin_session(member_id);
+ BEGIN
+   PERFORM public.get_organization_passkeys_v1(org,'example.invalid');
+   RAISE EXCEPTION 'member accessed organization directory';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+   PERFORM public.manage_account_passkey_assignment_v1(org,ARRAY[reviewer1],true,'fixture',false);
+   RAISE EXCEPTION 'member changed an organization assignment';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+
+ PERFORM pg_temp.passkey_admin_session(outsider);
+ BEGIN
+   PERFORM public.get_organization_passkeys_v1(org,'example.invalid');
+   RAISE EXCEPTION 'foreign administrator accessed organization directory';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+
+ PERFORM pg_temp.passkey_admin_session(owner_id,interval '10 minutes');
+ BEGIN
+   PERFORM public.set_organization_passkey_reviewer_v1(org,reviewer1,true);
+   RAISE EXCEPTION 'stale proof allowed organization-level grant';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+
+ PERFORM pg_temp.passkey_admin_session(owner_id);
+ BEGIN
+   PERFORM public.set_organization_passkey_reviewer_v1(org,outsider,true);
+   RAISE EXCEPTION 'foreign reviewer was granted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+   PERFORM public.set_organization_passkey_reviewer_v1(org,admin_only,true);
+   RAISE EXCEPTION 'administrator without a manager role became a reviewer';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM public.set_organization_passkey_reviewer_v1(org,reviewer1,true);
+ PERFORM public.set_organization_passkey_reviewer_v1(org,reviewer2,true);
+ PERFORM assert_eq((SELECT count(*) FROM public.local_passkey_reviewers_internal(org,owner_id)
+   WHERE unit IS NULL),2::bigint,'separate organization reviewers are eligible without a common unit');
+
+ INSERT INTO auth.webauthn_credentials(user_id,credential_id,public_key) VALUES
+  (owner_id,'\x01','\x01'),(member_id,'\x02','\x02');
+ INSERT INTO public.passkey_recovery_requests(id,organization,target,recipient,confirmed_at) VALUES
+  (request1,org,owner_id,'owner@example.invalid',clock_timestamp()),
+  (request2,org,member_id,'member@example.invalid',NULL),
+  (self_request,org,reviewer1,'reviewer1@example.invalid',clock_timestamp());
+ BEGIN
+   PERFORM public.approve_passkey_recovery_v1(request2);
+   RAISE EXCEPTION 'organization edit permission gave recovery authority';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+
+ PERFORM pg_temp.passkey_admin_session(outsider);
+ BEGIN
+   PERFORM public.approve_passkey_recovery_v1(request1);
+   RAISE EXCEPTION 'a foreign administrator approved recovery';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+
+ PERFORM pg_temp.passkey_admin_session(reviewer1);
+ PERFORM assert_true(public.get_organization_passkeys_v1(org)->'accounts' @>
+   jsonb_build_array(jsonb_build_object('id',owner_id,'request_id',request1,'can_review',true)),
+   'the assigned organization reviewer sees a confirmed request without a unit');
+ BEGIN
+   PERFORM public.approve_passkey_recovery_v1(self_request);
+   RAISE EXCEPTION 'a reviewer approved their own recovery';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+   PERFORM public.approve_passkey_recovery_v1(request2);
+   RAISE EXCEPTION 'an unconfirmed recovery request was approved';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM public.approve_passkey_recovery_v1(request1);
+ PERFORM assert_true(EXISTS(SELECT FROM public.passkey_recovery_audit WHERE request_id=request1
+   AND actor=reviewer1 AND event='organization_approved'),'one explicitly granted reviewer can approve an administrator');
+ PERFORM pg_temp.passkey_admin_session(reviewer2);
+ UPDATE public.passkey_recovery_requests SET confirmed_at=clock_timestamp() WHERE id=request2;
+ PERFORM public.approve_passkey_recovery_v1(request2);
+ PERFORM assert_true(EXISTS(SELECT FROM public.passkey_recovery_audit WHERE request_id=request2
+   AND actor=reviewer2 AND event='organization_approved'),'a second reviewer can approve independently');
+ PERFORM assert_true(NOT EXISTS(SELECT FROM auth.webauthn_credentials WHERE user_id IN (owner_id,member_id)),
+ 'approved recovery revokes lost credentials');
+ PERFORM assert_true(NOT EXISTS(SELECT FROM auth.sessions WHERE user_id=owner_id),
+   'approved recovery revokes the administrator’s existing sessions');
+ PERFORM assert_true(EXISTS(SELECT FROM public.account_mfa_recovery_holds
+   WHERE user_id=owner_id AND replacement_expires_at>statement_timestamp()),
+   'approval issued the restricted replacement link');
+ PERFORM public.set_organization_passkey_reviewer_v1(org,reviewer1,false);
+ PERFORM assert_true(NOT EXISTS(SELECT FROM public.local_passkey_reviewers_internal(org,owner_id)
+   WHERE reviewer=reviewer1 AND unit IS NULL),'organization grant is revoked immediately');
+END $$;

@@ -4,8 +4,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class UnitRecovery {
-  UnitRecovery._(this.unit, this.actor, this.row);
-  final int unit;
+  UnitRecovery._(this.unit, this.actor, this.row) : organization = null;
+
+  UnitRecovery.organization(this.organization, this.actor, this.row)
+    : unit = null;
+
+  final int? unit;
+  final int? organization;
   final String? actor;
   final Map<String, dynamic> row;
 
@@ -46,20 +51,30 @@ class UnitRecovery {
           });
           try {
             final client = Supabase.instance.client;
-            if (!await showFreshAccountProof(context) || !context.mounted)
+            if (!await showFreshAccountProof(context) || !context.mounted) {
               return;
-            if (actor == null || actor != client.auth.currentUser?.id)
+            }
+            if (actor == null || actor != client.auth.currentUser?.id) {
               throw StateError('Account changed');
+            }
             if (grant == null) {
               await client.rpc(
                 'approve_passkey_recovery_v1',
-                params: {'p_unit': unit, 'p_request': row['request_id']},
+                params: {
+                  if (unit != null) 'p_unit': unit,
+                  'p_request': row['request_id'],
+                },
               );
             } else {
               await client.rpc(
-                'set_passkey_reviewer_v1',
+                unit == null
+                    ? 'set_organization_passkey_reviewer_v1'
+                    : 'set_passkey_reviewer_v1',
                 params: {
-                  'p_unit': unit,
+                  if (unit == null)
+                    'p_organization': organization
+                  else
+                    'p_unit': unit,
                   'p_user': row['user_id'],
                   'p_grant': grant,
                 },
@@ -118,7 +133,11 @@ class UnitRecovery {
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(text('reviewerGrant')),
-                subtitle: Text(text('reviewerScope')),
+                subtitle: Text(
+                  unit == null
+                      ? 'OrganizationPasskeys.reviewerScope'.tr()
+                      : text('reviewerScope'),
+                ),
                 value: row['granted'] == true,
                 onChanged: busy ? null : (value) => save(grant: value),
               ),

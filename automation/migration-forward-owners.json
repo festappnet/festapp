@@ -3820,7 +3820,9 @@
     },
     {
       "migration": "20261219180000_unit_passkey_management.sql",
-      "active": true,
+      "sha256": "aa8ed44871d4c2cbcafabd86b297e4affadaa9099d0f7f05724d7d2428f5c363",
+      "active": false,
+      "checkSources": true,
       "header": "-- Add unit-managed passkey requirements and approved account recovery. Tenant administration defaults off.",
       "sources": [
         "user_permissions/account_passkey_replacement.sql",
@@ -3880,6 +3882,40 @@
         ],
         "user_permissions/account_passkey_sign_in.sql": [
           "public.complete_passkey_sign_in_v2(uuid,text,uuid,uuid,text,text,text)"
+        ]
+      }
+    },
+    {
+      "migration": "20261219213000_organization_passkey_management.sql",
+      "active": true,
+      "header": "-- Add organization-wide passkey administration with explicit recovery reviewer grants.",
+      "sources": [
+        "user_permissions/organization_passkeys.sql",
+        "user_permissions/account_passkey_recovery.sql",
+        "user_permissions/account_passkey_assignments.sql",
+        "user_permissions/account_mfa_recovery.sql",
+        "user_permissions/account_mfa_registration_handoff.sql"
+      ],
+      "selectors": {
+        "user_permissions/account_passkey_recovery.sql": [
+          "passkey_recovery_origin_v1",
+          "send_passkey_recovery_internal",
+          "request_passkey_recovery_v1",
+          "confirm_passkey_recovery_v1",
+          "local_passkey_reviewers_internal",
+          "approve_passkey_recovery_v1",
+          "advance_recovery_passkey_internal",
+          "reserve_passkey_recovery_v1",
+          "bind_passkey_recovery_v1"
+        ],
+        "user_permissions/account_passkey_assignments.sql": [
+          "manage_account_passkey_assignment_v1"
+        ],
+        "user_permissions/account_mfa_recovery.sql": [
+          "get_mfa_recovery_registration_actor_v1"
+        ],
+        "user_permissions/account_mfa_registration_handoff.sql": [
+          "issue_mfa_registration_handoff_v1"
         ]
       }
     }

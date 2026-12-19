@@ -4011,6 +4011,21 @@
     "ledgerIncomplete": "Der Zahlungsverlauf ist unvollständig. Der Finanzstatus muss geprüft werden.",
     "dispute": "Zahlungsstreit"
   },
+  "OrganizationPasskeys": {
+    "title": "Erforderliche Passkeys",
+    "description": "Suchen Sie nach einem Namen oder einer E-Mail-Adresse und öffnen Sie das Konto.",
+    "disabled": "Die Passkey-Verwaltung ist für diese Organisation nicht aktiv.",
+    "search": "Name oder E-Mail-Adresse",
+    "loadFailed": "Konten konnten nicht geladen werden.",
+    "empty": "Noch keine Anforderungen oder Wiederherstellungsrechte. Suchen Sie nach einem Konto.",
+    "noMatch": "Keine passenden Konten.",
+    "required": "Von der Organisation verlangt",
+    "optional": "Keine Vorgabe der Organisation",
+    "reviewer": "Darf Kontowiederherstellung genehmigen",
+    "more": "Weitere Konten",
+    "reviewerScope": "Berechtigung zur Wiederherstellung von Konten in der gesamten Organisation. Eigene Anfragen dürfen nicht genehmigt werden.",
+    "impactRemove": "Die Vorgabe der Organisation wird entfernt. Vorhandene Passkeys sowie persönliche Vorgaben und Vorgaben von Einheiten bleiben gültig."
+  },
   "UnitPasskey": {
     "title": "Passkey",
     "required": "Diese Einheit erfordert einen Passkey",
