@@ -66,4 +66,31 @@ BEGIN
  PERFORM assert_false((pg_temp.prepared_notification_badge(org)->>'unread')::boolean,'removed participants leave no phantom badge');
  PERFORM assert_eq((SELECT count(*) FROM public.notification_center_events WHERE organization=org),2::bigint,'filtering preserves historical event records');
 END $$;
+
+DO $$
+DECLARE org bigint; oc bigint; viewer uuid; member uuid; result jsonb;
+BEGIN
+ FOREACH org IN ARRAY ARRAY[7::bigint,8::bigint] LOOP
+  viewer:=gen_random_uuid();
+  member:=gen_random_uuid();
+  INSERT INTO public.organizations(id,title,data) VALUES(org,'App-enabled test portal','{"IS_APP_SUPPORTED":true}')
+  ON CONFLICT(id) DO UPDATE SET data=coalesce(organizations.data,'{}')||'{"IS_APP_SUPPORTED":true}';
+  INSERT INTO auth.users(id) VALUES(viewer),(member);
+  INSERT INTO public.user_info(id,organization,name) VALUES(viewer,org,'Editor'),(member,org,'New participant');
+  INSERT INTO public.occasions(organization,title,link,start_time,end_time)
+  VALUES(org,'Participants',gen_random_uuid()::text,now(),now()+interval '1 day') RETURNING id INTO oc;
+  INSERT INTO public.occasion_users(occasion,"user",is_editor) VALUES(oc,viewer,true),(oc,member,false);
+  PERFORM public.initialize_notification_center_internal(org);
+  PERFORM public.notification_center_publish_internal(org,oc,'occasion_joined','members:test:'||oc,
+   jsonb_build_object('userId',member),NULL,clock_timestamp());
+  PERFORM public.project_notification_center(500);
+  PERFORM set_config('request.jwt.claim.sub',viewer::text,true);
+  result:=pg_temp.prepared_notification_view(org,oc);
+  PERFORM assert_eq(jsonb_array_length(result->'items'),0,'participant joins stay out of the center for the selected portal');
+  PERFORM assert_false((pg_temp.prepared_notification_badge(org)->>'unread')::boolean,'participant joins do not light the badge');
+  PERFORM assert_true((SELECT public.notification_center_in_center_internal(e,clock_timestamp())
+   FROM public.notification_center_events e WHERE e.organization=org AND e.source_key='members:test:'||oc),
+   'participant activity remains eligible for email');
+ END LOOP;
+END $$;
 ROLLBACK;

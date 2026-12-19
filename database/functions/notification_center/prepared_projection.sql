@@ -104,6 +104,8 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$
    UNION SELECT 'e:'||(x->>'email') FROM jsonb_array_elements(p_privacy) x WHERE x->>'email' IS NOT NULL) hidden USING(subject))
  -- Payment receipts remain financial/email facts, not in-app notices.
  AND e.kind<>'order_payment_received'
+ -- Canonical organizations Hvězda Mořská (7) and Absolventský Velehrad (8) suppress participant joins in the center.
+ AND (e.kind<>'occasion_joined' OR e.organization NOT IN (7,8))
  AND public.notification_center_event_relevant_internal(e,p_anchor);
 $$;
 CREATE OR REPLACE FUNCTION public.notification_center_prepared_apply(e public.notification_center_events,d public.notification_center_deliveries,p_anchor timestamptz DEFAULT clock_timestamp(),p_privacy jsonb DEFAULT NULL)
