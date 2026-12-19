@@ -57,7 +57,7 @@ BEGIN
   JOIN auth.users u ON u.id = s.user_id
   JOIN public.user_info ui ON ui.id = s.user_id
   LEFT JOIN public.account_passkey_requirements voluntary ON voluntary.user_id = ui.id
-  LEFT JOIN public.account_passkey_assignments assignment
+  LEFT JOIN public.effective_passkey_assignments assignment
     ON assignment.user_id = ui.id AND assignment.organization = ui.organization
   WHERE s.id = (v_jwt->>'session_id')::uuid
     AND s.user_id = (v_jwt->>'sub')::uuid
@@ -74,11 +74,14 @@ BEGIN
     RETURN 'account_recovery';
   END IF;
 
-  v_passkey_required := v_session.voluntary_passkey;
+  v_passkey_required := v_session.voluntary_passkey OR EXISTS (
+    SELECT FROM public.account_passkey_recovery_pending_login WHERE user_id=v_session.user_id
+  );
   IF NOT v_passkey_required AND v_session.assigned_at IS NOT NULL
     AND (v_session.created_at IS NULL OR v_session.created_at >= v_session.assigned_at) THEN
     v_passkey_required := EXISTS (
       SELECT FROM auth.webauthn_credentials WHERE user_id = v_session.user_id
+        AND public.passkey_credential_is_active_internal(user_id,id)
     );
     v_enrollment_required := NOT v_passkey_required;
   END IF;
@@ -222,7 +225,8 @@ BEGIN
   END IF;
   IF current_setting('request.path',true) IN (
     '/rpc/get_account_assurance_v1', '/rpc/can_use_existing_mfa_factor_v1',
-    '/rpc/get_passkey_sign_in_actor_v1', '/rpc/get_passkey_registration_actor_v1', '/rpc/get_mfa_recovery_registration_actor_v1'
+    '/rpc/get_passkey_sign_in_actor_v1', '/rpc/get_passkey_registration_actor_v1', '/rpc/get_mfa_recovery_registration_actor_v1',
+    '/rpc/bind_passkey_recovery_v1'
   ) THEN
     v_headers := nullif(current_setting('request.headers',true),'')::jsonb;
     IF coalesce(v_headers->>'content-profile','public') = 'public'

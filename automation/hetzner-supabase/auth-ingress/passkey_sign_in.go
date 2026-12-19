@@ -319,9 +319,10 @@ func (store *channelStore) verifyPasskeySignIn(w http.ResponseWriter, r *http.Re
 	}
 	sealed := base64.RawURLEncoding.EncodeToString(store.passkeySeal.Seal(nil, nil, plaintext, digest[:]))
 	var saved bool
-	err = store.rpc(r.Context(), "complete_passkey_sign_in_v1", store.token, map[string]string{
+	err = store.rpc(r.Context(), "complete_passkey_sign_in_v2", store.token, map[string]string{
 		"p_id": input.ChallengeID, "p_origin": origin, "p_user": actor.UserID, "p_session": actor.SessionID,
 		"p_code_hash": hex.EncodeToString(digest[:]), "p_sealed_session": sealed,
+		"p_credential_hex": hex.EncodeToString(assertion.RawID),
 	}, &saved)
 	if err != nil || !saved {
 		authError(w, http.StatusForbidden, "passkey_sign_in_unavailable")

@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:fstapp/app_config.dart';
+import 'package:fstapp/services/launch_url_service.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/users/password_reset_request.dart';
 import 'package:fstapp/components/users/user_strings.dart';
@@ -25,14 +28,30 @@ Future<bool> showAccountSecuritySettings(
     ) ==
     true;
 
+Future<bool> showFreshAccountProof(BuildContext context) async =>
+    await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AccountSecuritySettings(
+        accountEmail: null,
+        proofOnly: true,
+        openMethods: AccountMfaSettingsService.supportsChannel
+            ? AccountMfaSettingsService.open
+            : null,
+      ),
+    ) ==
+    true;
+
 class AccountSecuritySettings extends StatefulWidget {
   const AccountSecuritySettings({
     super.key,
     required this.accountEmail,
     this.openMethods,
+    this.proofOnly = false,
   });
 
   final String? accountEmail;
+  final bool proofOnly;
   final AccountMfaSettingsService Function()? openMethods;
 
   @override
@@ -46,18 +65,21 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
   List<Factor> _factors = [];
   TotpSetup? _setup;
   Factor? _pendingRemoval;
+  PendingPasskeyReplacement? _replacement;
   Set<String> _registrationMethods = {};
   bool _busy = false;
   bool _loading = false;
   bool _methodsLoadFailed = false;
   bool _confirmPasswordReset = false;
   bool _proofRequired = false;
+  AccountProofOptions? _options;
   String? _notice;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    _proofRequired = widget.proofOnly;
     if (widget.openMethods != null) _refreshMethods();
   }
 
@@ -73,9 +95,12 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
     final service = _service ??= widget.openMethods!();
     final settings = await service.load();
     if (!mounted) return;
-    _registrationMethods = settings.registrationMethods;
+    _options = settings.proof;
+    _registrationMethods = settings.registrationLoaded
+        ? settings.registrationMethods
+        : {};
     _factors = settings.factors;
-    _methodsLoadFailed = !settings.registrationLoaded;
+    _methodsLoadFailed = !settings.registrationLoaded || settings.proof == null;
   }
 
   Future<void> _refreshMethods() async {
@@ -85,6 +110,7 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
       await _load();
     } catch (_) {
       if (mounted) {
+        _options = null;
         _methodsLoadFailed = true;
         _registrationMethods = {};
         _factors = [];
@@ -127,9 +153,17 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
       if (!mounted) return;
       if (error.message == 'proof_required') {
         _proofRequired = true;
+      } else if (error.message == 'registration_unavailable') {
+        _setup = null;
+        _registrationMethods = {};
+        await _load().catchError((Object _) {
+          _methodsLoadFailed = true;
+        });
+        _error = UserStrings.accountSecurity('registrationChanged');
+      } else if (error.message.startsWith('passkey_')) {
+        _error = UserStrings.passkeySignInError(error.message);
       } else {
-        if (error.message == 'invalid_session' ||
-            error.message == 'registration_unavailable') {
+        if (error.message == 'invalid_session') {
           _setup = null;
         }
         if (error.message == 'confirm_disable_mfa') {
@@ -158,18 +192,54 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
   Future<void> _verifyIdentity(Future<void> Function() verify) async {
     await verify();
     if (!mounted) return;
+    if (widget.proofOnly) {
+      Navigator.of(context).pop(true);
+      return;
+    }
     setState(() {
       _proofRequired = false;
       _notice = UserStrings.accountSecurity('verified');
     });
   }
 
+  Future<void> _finishReplacement(
+    PendingPasskeyReplacement pending,
+    String factorId, {
+    String? code,
+  }) => _run(() async {
+    if (!identical(_replacement?.session, pending.session)) return;
+    try {
+      await _service!.finishPasskeyReplacement(pending, factorId, code: code);
+    } finally {
+      // A token may have rotated even if credential creation was cancelled.
+      _replacement = null;
+      _proofRequired = false;
+    }
+    if (!mounted) return;
+    await _load();
+    if (mounted) _notice = UserStrings.accountSecurity('added');
+  });
+
   Widget _proof() {
-    final totp = _factors
+    final options = _options;
+    final replacement = _replacement;
+    final canVerify = replacement == null && options?.canVerifyPasskey == true;
+    final factors =
+        replacement?.factors ??
+        (options != null && !options.passkeyRequired && options.canVerifyFactors
+            ? _factors
+            : const <Factor>[]);
+    final password =
+        replacement == null &&
+        options != null &&
+        !options.passkeyRequired &&
+        options.hasPassword &&
+        _factors.isEmpty;
+    final totp = factors
         .where((factor) => factor.factorType == FactorType.totp)
         .toList();
     final securityKeys = AccountMfaSettingsService.supportsWebAuthnVerification
-        ? _factors
+        ? factors
               .where((factor) => factor.factorType == FactorType.webauthn)
               .toList()
         : const <Factor>[];
@@ -177,25 +247,44 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
       children: [
-        Text(UserStrings.accountSecurity('freshProof')),
+        Text(
+          UserStrings.accountSecurity(
+            replacement == null ? 'freshProof' : 'replacePasskeyMfa',
+          ),
+        ),
+        if (canVerify)
+          FilledButton(
+            onPressed: _busy
+                ? null
+                : () => _run(
+                    () => _verifyIdentity(_service!.reauthenticateWithPasskey),
+                  ),
+            child: Text(UserStrings.accountSecurity('verifyWithPasskey')),
+          ),
         if (totp.isNotEmpty || securityKeys.isNotEmpty)
           AuthenticatorCodeForm(
             factors: totp,
             securityKeys: securityKeys,
-            verify: (factorId, code) => _confirmCode(
-              () => _verifyIdentity(
-                () => _service!.reauthenticateWithTotp(factorId!, code),
-              ),
-            ),
-            verifySecurityKey: (factorId) => _confirmCode(
-              () => _verifyIdentity(
-                () => _service!.reauthenticateWithWebAuthn(
-                  securityKeys.singleWhere((factor) => factor.id == factorId),
-                ),
-              ),
-            ),
+            verify: (factorId, code) => replacement != null
+                ? _finishReplacement(replacement, factorId!, code: code)
+                : _confirmCode(
+                    () => _verifyIdentity(
+                      () => _service!.reauthenticateWithTotp(factorId!, code),
+                    ),
+                  ),
+            verifySecurityKey: (factorId) => replacement != null
+                ? _finishReplacement(replacement, factorId)
+                : _confirmCode(
+                    () => _verifyIdentity(
+                      () => _service!.reauthenticateWithWebAuthn(
+                        securityKeys.singleWhere(
+                          (factor) => factor.id == factorId,
+                        ),
+                      ),
+                    ),
+                  ),
           )
-        else if (_factors.isEmpty) ...[
+        else if (password) ...[
           TextField(
             controller: _password,
             obscureText: true,
@@ -218,12 +307,47 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
                   },
             child: Text(UserStrings.signIn),
           ),
-        ] else
-          Text(UserStrings.accountSecurity('error')),
+        ] else if (!canVerify) ...[
+          Text(UserStrings.accountSecurity('proofUnavailable')),
+          if (_methodsLoadFailed)
+            TextButton(
+              onPressed: _busy ? null : _refreshMethods,
+              child: Text(CommonStrings.retry),
+            ),
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () => _run(() async {
+                    final url = Uri.parse(AppConfig.webLink).resolve('/login');
+                    if (!await LaunchUrlService.openExternalUrl(
+                      url.toString(),
+                      inCurrentWindow: kIsWeb,
+                    )) {
+                      throw const AuthException(
+                        'passkey_operation_unavailable',
+                      );
+                    }
+                  }),
+            child: Text(
+              UserStrings.accountSecurity('passkeyRequiredOpenBrowser'),
+            ),
+          ),
+        ],
         TextButton(
           onPressed: _busy
               ? null
-              : () => setState(() => _proofRequired = false),
+              : () {
+                  _password.clear();
+                  if (widget.proofOnly) {
+                    Navigator.of(context).pop(false);
+                  } else {
+                    setState(() {
+                      _error = null;
+                      _proofRequired = false;
+                      _replacement = null;
+                    });
+                  }
+                },
           child: Text(CommonStrings.cancel),
         ),
       ],
@@ -343,7 +467,9 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
                 Semantics(liveRegion: true, child: Text(_error!)),
               if (_notice != null)
                 Semantics(liveRegion: true, child: Text(_notice!)),
-              if (_proofRequired)
+              if (_proofRequired && _loading)
+                Text(CommonStrings.loading)
+              else if (_proofRequired)
                 _proof()
               else if (setup != null)
                 _enrollment(setup)
@@ -408,8 +534,12 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
                       child: Text(CommonStrings.retry),
                     ),
                   ),
-                ] else if (_factors.isEmpty && _registrationMethods.isEmpty)
+                ] else if (_options?.hasPasskey != true &&
+                    _factors.isEmpty &&
+                    _registrationMethods.isEmpty)
                   Text(UserStrings.accountSecurity('noMethods')),
+                if (!_loading && _options?.hasPasskey == true)
+                  Text(UserStrings.accountSecurity('passkeySaved')),
                 if (!_loading)
                   for (final factor in _factors) _factor(factor),
                 if (!_loading && _registrationMethods.contains('totp'))
@@ -417,6 +547,15 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
                     onPressed: _busy
                         ? null
                         : () => _run(() async {
+                            _registrationMethods = {};
+                            await _load();
+                            if (!mounted) return;
+                            if (!_registrationMethods.contains('totp')) {
+                              _error = UserStrings.accountSecurity(
+                                'registrationChanged',
+                              );
+                              return;
+                            }
                             final setup = await _service!.enrollTotp();
                             if (mounted) _setup = setup;
                           }),
@@ -425,14 +564,32 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
                       textAlign: TextAlign.center,
                     ),
                   ),
+                if (!_loading &&
+                    _registrationMethods.contains('passkey') &&
+                    _options?.hasPasskey == true &&
+                    _options?.canVerifyPasskey == true)
+                  Text(UserStrings.accountSecurity('replacePasskeyHint')),
                 for (final method in const ['webauthn', 'passkey'])
-                  if (!_loading && _registrationMethods.contains(method))
+                  if (!_loading &&
+                      _registrationMethods.contains(method) &&
+                      (method != 'passkey' ||
+                          _options?.hasPasskey == false ||
+                          _options?.canVerifyPasskey == true))
                     OutlinedButton(
                       onPressed: _busy
                           ? null
                           : () => _run(() async {
                               if (method == 'webauthn') {
                                 await _service!.enrollWebAuthn();
+                              } else if (_options!.hasPasskey) {
+                                final pending = await _service!
+                                    .replacePasskey();
+                                if (!mounted) return;
+                                if (pending != null) {
+                                  _replacement = pending;
+                                  _proofRequired = true;
+                                  return;
+                                }
                               } else {
                                 await _service!.enrollPasskey();
                               }
@@ -444,11 +601,21 @@ class _AccountSecuritySettingsState extends State<AccountSecuritySettings> {
                             }),
                       child: Text(
                         UserStrings.accountSecurity(
-                          method == 'webauthn' ? 'addKey' : 'addPasskey',
+                          method == 'webauthn'
+                              ? 'addKey'
+                              : _options!.hasPasskey
+                              ? 'replacePasskey'
+                              : 'addPasskey',
                         ),
                         textAlign: TextAlign.center,
                       ),
                     ),
+                if (!_loading &&
+                    (_registrationMethods.contains('totp') ||
+                        _factors.any(
+                          (factor) => factor.factorType == FactorType.totp,
+                        )))
+                  Text(UserStrings.accountSecurity('totpHint')),
               ],
             ],
           ),

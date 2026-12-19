@@ -4424,6 +4424,71 @@
       "anon": false,
       "authenticated": true,
       "service_role": false
+    },
+    "public.get_unit_passkeys_v1(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.manage_unit_passkey_assignment_v1(bigint,uuid,boolean,text,boolean)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.issue_passkey_replacement_handoff_v1(uuid,uuid,text,bigint,text,text,text,text,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.complete_passkey_sign_in_v2(uuid,text,uuid,uuid,text,text,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.get_my_account_security_v1(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.passkey_recovery_origin_v1(bigint)": {
+      "anon": true,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.request_passkey_recovery_v1(bigint,text)": {
+      "anon": true,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.confirm_passkey_recovery_v1(bigint,text)": {
+      "anon": true,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.set_passkey_reviewer_v1(bigint,uuid,boolean)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.unit_passkey_recoveries_v1(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.approve_passkey_recovery_v1(uuid,bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.reserve_passkey_recovery_v1(bigint,text,text,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.bind_passkey_recovery_v1(uuid,text)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
     }
   },
   "extension_client_execute": {
@@ -4530,7 +4595,11 @@
     "database/functions/cancellation_settlement/preview.sql",
     "database/functions/cancellation_settlement/calculation.sql",
     "database/functions/cancellation_settlement/policy.sql",
-    "database/functions/cancellation_settlement/backfill.sql"
+    "database/functions/cancellation_settlement/backfill.sql",
+    "database/functions/user_permissions/unit_passkeys.sql",
+    "database/functions/user_permissions/account_passkey_replacement.sql",
+    "database/functions/user_permissions/my_account_security.sql",
+    "database/functions/user_permissions/account_passkey_recovery.sql"
   ],
   "monitor": "public.get_festapp_monitoring_health_v1(text)",
   "monitor_credential_table": "public.festapp_monitoring_credentials",

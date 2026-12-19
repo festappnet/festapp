@@ -130,6 +130,13 @@ void main() {
           headers: {'content-type': 'application/json'},
         );
       }
+      if (request.url.path == '/rest/v1/rpc/get_my_account_security_v1') {
+        expect(jsonDecode(request.body)['p_organization'], 8);
+        return reply({
+          'hasPasskey': true, 'hasPassword': false,
+          'passkeyRequired': false, 'canVerifyFactors': true,
+        });
+      }
       if (request.url.path == '/rest/v1/rpc/get_account_assurance_v1') {
         final params = jsonDecode(request.body) as Map;
         expect(params['p_organization'], AppConfig.organization);
@@ -288,6 +295,11 @@ void main() {
     await client.auth.setSession('fixture-refresh');
     final steps = <String>[];
     String? codeChallenge;
+    final originalOrganization = AppConfig.organization;
+    addTearDown(() => AppConfig.organization = originalOrganization);
+    AppConfig.organization = 8;
+    var offer = true;
+    var registration = true;
     final supportCode = 's' * 43;
     final recoveryToken = tokenFor('held-password-proof');
     final broker = MockClient((request) async {
@@ -299,7 +311,8 @@ void main() {
       final result = switch (step) {
         'channel' => {
           'methods': {
-            'totp': {'offer': true, 'registration': true},
+            'totp': {'offer': offer, 'registration': registration},
+            'passkey': {'offer': true, 'signIn': false},
           },
         },
         'start' => {
@@ -369,6 +382,20 @@ void main() {
     final inventory = await settings.load();
     expect(inventory.registrationMethods, {'totp'});
     expect(inventory.factors.single.id, factorId);
+    expect(inventory.proof!.hasPasskey, isTrue);
+    expect(inventory.proof!.canVerifyPasskey, isFalse);
+    expect(inventory.proof!.hasPassword, isFalse);
+    expect((await settings.load()).registrationMethods, {'totp'});
+    registration = false;
+    final disabled = await settings.load();
+    expect(disabled.registrationMethods, isEmpty);
+    expect(disabled.factors.single.id, factorId);
+    offer = false;
+    registration = true;
+    expect((await settings.load()).registrationMethods, isEmpty);
+    offer = true;
+    steps.clear();
+    await settings.load();
     securityProofRequired = true;
     await expectLater(
       settings.enrollTotp(),
@@ -482,6 +509,7 @@ void main() {
     });
     final prompts = <Map>[];
     String? nativeError;
+    var switchOrganization = false;
     final restrictions = [{'type': 'public-key', 'id': 'BAUG'}];
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'isAvailable') return true;
@@ -490,6 +518,7 @@ void main() {
       if (nativeError case final error?) {
         throw PlatformException(code: error, message: 'Provider detail');
       }
+      if (switchOrganization) AppConfig.organization++;
       final id = prompts.length.isOdd ? 'AQID' : 'BAUG';
       return jsonEncode({
         'id': id, 'rawId': id, 'type': 'public-key',
@@ -502,6 +531,9 @@ void main() {
     final broker = MockClient((request) async {
       final step = request.url.pathSegments.last;
       steps.add(step);
+      if (step == 'channel') {
+        return http.Response('{"methods":{"passkey":{"offer":true,"signIn":true}}}', 200);
+      }
       final body = jsonDecode(request.body) as Map;
       expect(body, isNot(contains('email')));
       if (step == 'options') {
@@ -558,6 +590,24 @@ void main() {
       expect(prompts.first['allowCredentials'], isNull);
       expect(prompts.last['allowCredentials'], restrictions);
       expect(prompts.map((prompt) => prompt['userVerification']), ['required', 'required']);
+      final bound = AccountMfaSettingsService(
+        backend, client, broker, 'fixture-native', origin: 'https://app.fixture.invalid',
+      );
+      steps.clear();
+      switchOrganization = true;
+      try {
+        await expectLater(
+          bound.reauthenticateWithPasskey(),
+          throwsA(isA<AuthException>().having(
+            (error) => error.message, 'message', 'invalid_session',
+          )),
+        );
+        expect(steps, ['channel', 'options']);
+        expect(client.auth.currentSession?.accessToken, session.accessToken);
+      } finally {
+        AppConfig.organization = backend.organizationId;
+        switchOrganization = false;
+      }
       await client.auth.signOut(scope: SignOutScope.local);
       for (final (platformCode, visibleCode) in [
         ('passkey_cancelled', 'passkey_cancelled'),

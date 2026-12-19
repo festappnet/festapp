@@ -2029,7 +2029,9 @@
     },
     {
       "migration": "20261212120000_account_passkey_pilot_members.sql",
-      "active": true,
+      "active": false,
+      "checkSources": true,
+      "sha256": "db123ba20a7517d7ad8fa1dba9653706b1aec6015372b7798cc32ff8ec8af9a0",
       "header": "-- Allow specific additional passkey pilot accounts on a provisioned channel.",
       "sources": [
         "user_permissions/account_passkey_pilot_members.sql",
@@ -3365,7 +3367,9 @@
     },
     {
       "migration": "20261216110000_assigned_passkey_requirements.sql",
-      "active": true,
+      "active": false,
+      "checkSources": true,
+      "sha256": "1e8de547baa8fb0eb277c9a932f82dafa0e6d22b3ff7b2c4baae4c966d206ca3",
       "header": "-- Require a passkey on new sessions of explicitly selected accounts.",
       "sources": [
         "user_permissions/account_passkey_assignments.sql",
@@ -3799,6 +3803,71 @@
         ],
         "webmail/transport.sql": [
           "webmail_receive"
+        ]
+      }
+    },
+    {
+      "migration": "20261219180000_unit_passkey_management.sql",
+      "active": true,
+      "header": "-- Add unit-managed passkey requirements and approved account recovery. Tenant administration defaults off.",
+      "sources": [
+        "user_permissions/account_passkey_replacement.sql",
+        "user_permissions/account_passkey_assignments.sql",
+        "user_permissions/unit_passkeys.sql",
+        "user_permissions/account_passkey_recovery.sql",
+        "user_permissions/account_mfa_recovery.sql",
+        "user_permissions/session_assurance.sql",
+        "user_permissions/account_mfa_registration_handoff.sql",
+        "user_permissions/account_passkey_registration.sql",
+        "user_permissions/account_passkey_sign_in.sql",
+        "user_permissions/account_mfa_factor_removal.sql",
+        "user_permissions/account_passkey_required.sql",
+        "users/existing_user_session.sql",
+        "user_permissions/public_auth_operation_policy.sql",
+        "user_permissions/my_account_security.sql"
+      ],
+      "selectors": {
+        "user_permissions/public_auth_operation_policy.sql": [
+          "can_use_existing_mfa_factor_v1"
+        ],
+        "user_permissions/account_passkey_assignments.sql": [
+          "passkey_assignment_error_internal",
+          "manage_account_passkey_assignment_v1"
+        ],
+        "user_permissions/account_mfa_recovery.sql": [
+          "revoke_account_mfa_recovery_sessions_v1",
+          "get_mfa_recovery_registration_actor_v1"
+        ],
+        "user_permissions/session_assurance.sql": [
+          "get_account_assurance_v1",
+          "enforce_account_assurance_request_v1"
+        ],
+        "user_permissions/account_mfa_registration_handoff.sql": [
+          "issue_mfa_registration_handoff_v1"
+        ],
+        "user_permissions/account_passkey_registration.sql": [
+          "advance_passkey_registration_v1"
+        ],
+        "user_permissions/account_passkey_sign_in.sql": [
+          "complete_passkey_sign_in_v2",
+          "exchange_passkey_sign_in_v1"
+        ],
+        "user_permissions/account_mfa_factor_removal.sql": [
+          "begin_account_passkey_removal_v1"
+        ],
+        "user_permissions/account_passkey_required.sql": [
+          "set_account_passkey_required_v1"
+        ],
+        "users/existing_user_session.sql": [
+          "resolve_existing_user_session_v1"
+        ]
+      },
+      "privilegeSelectors": {
+        "user_permissions/account_passkey_assignments.sql": [
+          "public.passkey_assignment_error_internal(bigint,uuid,text,boolean)"
+        ],
+        "user_permissions/account_passkey_sign_in.sql": [
+          "public.complete_passkey_sign_in_v2(uuid,text,uuid,uuid,text,text,text)"
         ]
       }
     }

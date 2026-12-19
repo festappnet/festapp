@@ -9,6 +9,7 @@ const optionsPasskeyRegistrationRoute = publicAuthPrefix + "/festapp/passkey/reg
 const verifyPasskeyRegistrationRoute = publicAuthPrefix + "/festapp/passkey/registration/verify"
 
 type passkeyRegistrationRequest struct {
+	Recovery    bool            `json:"recovery"`
 	Receipt     string          `json:"receipt"`
 	ChallengeID string          `json:"challengeId"`
 	Credential  json.RawMessage `json:"credential"`
@@ -28,7 +29,7 @@ func (store *channelStore) passkeyRegistration(w http.ResponseWriter, r *http.Re
 	if verify && !requireWebAuthnCredential(w, input.Credential, true, origin) {
 		return
 	}
-	actor := store.registrationActor(w, r, nil, false, "passkey")
+	actor := store.registrationActor(w, r, nil, input.Recovery, "passkey")
 	if actor == nil {
 		return
 	}

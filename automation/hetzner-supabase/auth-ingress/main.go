@@ -233,7 +233,7 @@ func main() {
 					listPasskeysRoute, renamePasskeyRoute, removePasskeyRoute,
 					enrollTOTPRouter, verifyTOTPRouter,
 					enrollWebAuthnRoute, challengeWebAuthnRoute, verifyWebAuthnRoute,
-					optionsPasskeyRegistrationRoute, verifyPasskeyRegistrationRoute,
+					optionsPasskeyRegistrationRoute, verifyPasskeyRegistrationRoute, recoverPasskeyRoute,
 					optionsPasskeySignInRoute, verifyPasskeySignInRoute, exchangePasskeySignInRoute:
 					channel.registrationHandoff(w, r)
 					return

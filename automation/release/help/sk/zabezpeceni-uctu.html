@@ -2,12 +2,16 @@
 <p>Kľúč sa uloží do správcu kľúčov alebo na fyzický bezpečnostný kľúč podľa toho, čo vyberiete v dialógu zariadenia. Je určený pre konkrétny web. Odtlačok prsta, snímka tváre ani PIN sa Festappu neposielajú.</p>
 
 <h2 id="dostupnost">Kto si môže pridať kľúč</h2>
-<p>Kľúče sprístupňujeme postupne. Prihláste sa na hlavnom webe a v ponuke profilu otvorte <strong>Prepojenia účtu</strong>. Ak v časti <strong>Zabezpečenie účtu</strong> vidíte tlačidlo <strong>Pridať passkey</strong>, môžete si kľúč nastaviť. Ak tlačidlo chýba, prihlasujte sa ako doteraz. Dostupnosť závisí od účtu a od podpory vo vašom prehliadači.</p>
+<p>Kľúče sprístupňujeme postupne. Prihláste sa na hlavnom webe a v ponuke profilu otvorte <strong>Prepojenia účtu</strong>. Ak v časti <strong>Zabezpečenie účtu</strong> vidíte tlačidlo <strong>Pridať prístupový kľúč</strong>, môžete si kľúč nastaviť. Ak tlačidlo chýba, prihlasujte sa ako doteraz. Dostupnosť závisí od účtu a od podpory vo vašom prehliadači.</p>
 <p><a href="/settings/connections">Otvoriť Prepojenia účtu</a></p>
+
+<h2 id="proof">Overenie pred zmenou zabezpečenia</h2>
+<p>Ak máte uložený kľúč a zariadenie ho podporuje, vyberte <strong>Overiť prístupovým kľúčom</strong>. Potvrďte kľúč toho istého účtu. Ak overenie zrušíte, zmena sa nevykoná. Po overení vyberte požadovanú zmenu znova. Ak tu overenie nie je dostupné, prihláste sa na webe.</p>
+<p>Overovacia aplikácia vytvára šesťmiestne kódy (TOTP). Ide o samostatnú metódu. Aj keď už nemožno pridať novú aplikáciu, existujúcu môžete naďalej používať a spravovať.</p>
 
 <h2 id="pridat-klic">Pridajte kľúč a vyskúšajte prihlásenie</h2>
 <ol class="steps">
-  <li><h3>Vyberte Pridať passkey</h3><p>Ak sa zobrazí výzva na overenie totožnosti, použite ponúknutú metódu. Pri účte bez ďalšej metódy zadajte heslo do Festappu a vyberte <strong>Overiť totožnosť</strong>. Po potvrdení znova kliknite na <strong>Pridať passkey</strong>.</p></li>
+  <li><h3>Vyberte Pridať prístupový kľúč</h3><p>Ak sa zobrazí výzva na overenie totožnosti, použite ponúknutú metódu. Heslo použite, iba ak vám ho stránka ponúkne. Po potvrdení znova kliknite na <strong>Pridať prístupový kľúč</strong>.</p></li>
   <li><h3>Vyberte, kam kľúč uložiť</h3><p>V dialógu zariadenia vyberte správcu kľúčov alebo fyzický bezpečnostný kľúč a potvrďte uloženie. Nový kľúč sa zobrazí v zozname a Festapp potvrdí pridanie spôsobu prihlásenia.</p></li>
   <li><h3>Prihláste sa v samostatnom okne</h3><p>Ponechajte si otvorené existujúce prihlásenie. V súkromnom okne alebo na inom zariadení vyberte <strong>Prihlásiť sa pomocou passkey</strong> a potvrďte použitie kľúča.</p></li>
 </ol>
@@ -16,11 +20,15 @@
 <p>Tlačidlo <strong>Prihlásiť sa pomocou passkey</strong> otvorí správcu kľúčov. Ak máte pre rovnaký e-mail kľúče k viacerým službám, vyberte kľúč označený názvom služby, do ktorej sa prihlasujete.</p>
 <p>Ak sa kľúč nepodarí overiť, otvorte ponuku rovnakým tlačidlom a vyberte kľúč s názvom aktuálnej služby.</p>
 
+<h2 id="replace-passkey">Výmena prístupového kľúča</h2>
+<p>Ak máte funkčný kľúč, v časti <strong>Zabezpečenie účtu</strong> vyberte <strong>Vymeniť prístupový kľúč</strong>. Potvrďte funkčný kľúč, vykonajte prípadné druhé overenie a uložte nový kľúč. Doterajšie kľúče prestanú fungovať po úspešnom overení nového kľúča.</p>
+
 <h2 id="povinne-pouziti">Kedy sa kľúč stane povinným</h2>
-<p>Prvý kľúč je po pridaní voliteľný. Pred nastavením povinného kľúča si pridajte a vyskúšajte druhý kľúč v nezávislom úložisku, napríklad na fyzickom bezpečnostnom kľúči. Potom môžete v časti <strong>Zabezpečenie účtu</strong> vybrať <strong>Vyžadovať passkey</strong> a potvrdiť zmenu prístupovým kľúčom. Od tej chvíle je na prístup do účtu potrebný kľúč.</p>
+<p>Prvý kľúč je po pridaní voliteľný. Pred nastavením povinného kľúča si s ním vyskúšajte nové prihlásenie. Potom môžete v časti <strong>Zabezpečenie účtu</strong> vybrať <strong>Vyžadovať passkey</strong> a potvrdiť zmenu prístupovým kľúčom. Od tej chvíle je na prístup do účtu potrebný kľúč.</p>
 
 <h2 id="assigned-passkey">Povinný kľúč pri novom prihlásení</h2>
 <p>Správca môže pre váš účet vyžadovať prístupový kľúč pri novom prihlásení. Otvorená relácia pokračuje aj po obnovení tokenu. Ak už máte kľúč pre túto službu, použite ho pri prihlásení. Inak sa prihláste heslom, dokončite prípadné ďalšie overenie a vyberte <strong>Vytvoriť prístupový kľúč</strong>. Potom sa prihláste vytvoreným kľúčom.</p>
+<p>Správca s príslušným oprávnením môže v časti <strong>Jednotka → Používatelia</strong> otvoriť ikonu v stĺpci <strong>Prístupový kľúč</strong> a nastaviť povinnosť pre vybraného používateľa. Stĺpec sa zobrazuje v jednotkách s povolenou funkciou.</p>
 <p>Ak aplikácia alebo webmail ponúka odkaz na web, dokončite vytvorenie kľúča tam. Potom sa môžete vrátiť do pôvodnej aplikácie a prihlásiť sa kľúčom. Ak nastavenie prerušíte, po návrate môžete pokračovať alebo sa odhlásiť.</p>
 
 <p>Pri schvaľovaní nového pripojenia MCP alebo REST API potvrďte prístupový kľúč rovnako ako pri prihlásení. Ak používate overovaciu aplikáciu, zadajte aj jej kód.</p>
@@ -29,4 +37,4 @@
 <p>V profile aplikácie otvorte <strong>Zabezpečenie účtu</strong> a vyberte <strong>Zmeniť heslo</strong>. Po potvrdení tlačidlom <strong>Odoslať</strong> dostanete e-mail s odkazom na nastavenie nového hesla.</p>
 
 <h2 id="nove-zarizeni">Nový počítač alebo stratený telefón</h2>
-<p>Na novom počítači sa prihlásite, ak sa doň kľúč synchronizuje zo správcu alebo máte vopred pridaný fyzický kľúč. Ak je prístupový kľúč iba v telefóne, prihlásenie cez QR kód vyžaduje, aby ste ho mali pri sebe. Ak je kľúč voliteľný, môžete sa prihlásiť iným dostupným spôsobom. Ak nemáte prístup k žiadnemu uloženému kľúču a kľúč je pre účet povinný, obráťte sa na <a href="/support/">podporu</a> a požiadajte o obnovenie prístupu.</p>
+<p>Na novom počítači sa prihlásite, ak sa doň kľúč synchronizuje zo správcu alebo máte vopred pridaný fyzický kľúč. Ak je prístupový kľúč iba v telefóne, prihlásenie cez QR kód vyžaduje, aby ste ho mali pri sebe. Ak je kľúč voliteľný, môžete sa prihlásiť iným dostupným spôsobom. Ak ste kľúč stratili a pri prihlásení sa zobrazuje <strong>Obnoviť prístup</strong>, vyberte túto možnosť. Potvrďte odkaz v e-maile a počkajte na schválenie. Oprávnený schvaľovateľ vybaví potvrdenú žiadosť pri ikone kľúča v tabuľke používateľov. Po schválení vám príde odkaz na vytvorenie nového kľúča. Ak máte zapnuté dvojstupňové overovanie, použite aj doterajšiu metódu overenia. Prihláste sa novým kľúčom. Ak táto možnosť nie je dostupná, obráťte sa na <a href="/support/">podporu</a>.</p>

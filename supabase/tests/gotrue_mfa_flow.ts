@@ -1,6 +1,7 @@
 // Child process of the owned-disposable GoTrue integration test.
 // Stdout contains only redacted observations.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.58.0';
+import { qualifyPasskeyRecovery } from './passkey_recovery.ts';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { issueExistingUserSession } from '../functions/_shared/issueExistingUserSession.ts';
@@ -1164,6 +1165,83 @@ async function qualifyRegistrationHandoff(clientId: string, origin: string) {
             await decision(upgraded.access_token) === 'allowed',
             'A fresh passkey can restore the previous sign-in methods');
 
+        const replaceStart = { ...startInfo, replacePasskey: true };
+        ensure((await request('start', replaceStart, upgraded.access_token)).status === 403,
+            'Password and a separate MFA factor cannot authorize replacement of a working passkey');
+        const replacementPrimary = requiredLogin.session.access_token;
+        const replacementFactor = await requireJson(await raw(
+            `factors/${active.factorId}/challenge`, replacementPrimary, {},
+        ), 'Existing MFA challenge for replacement');
+        const replacementAssertion = await ceremony('get', replacementFactor.webauthn.credential_options.publicKey);
+        const replacementProof = await requireJson(await raw(
+            `factors/${active.factorId}/verify`, replacementPrimary, {
+                challenge_id: replacementFactor.id,
+                webauthn: { type: 'request', credential_response: replacementAssertion },
+            },
+        ), 'Existing MFA proof for replacement');
+        const replacementJwt = replacementProof.access_token;
+        ensure(JSON.parse(decodeClaimSet(replacementJwt)).session_id ===
+            JSON.parse(decodeClaimSet(replacementPrimary)).session_id &&
+            (await facts(replacementJwt)).aal === 'aal2',
+            'Provider registration requires the existing MFA on the same passkey-proven session');
+        const replacementRedirect = await request('start', replaceStart, replacementJwt);
+        ensure(replacementRedirect.status === 303, 'A fresh primary passkey authorizes a replacement receipt');
+        const replacementCode = new URL(replacementRedirect.headers.get('location')!).searchParams.get('mfa_code');
+        const replacementReceipt = await requireJson(await request('claim', {
+            ...claim, code: replacementCode,
+        }, replacementJwt), 'Claim replacement receipt');
+        ensure(/^[a-f0-9-]{36}$/.test(replacementReceipt.id), 'Invalid isolated replacement receipt');
+        const replacementMode = await sql(`SELECT replaces_passkeys::text
+            FROM public.account_mfa_registration_handoffs WHERE id='${replacementReceipt.id}'`);
+        ensure(replacementMode === 'true', 'The claimed receipt must retain its replacement mode');
+        const optionsResponse = await passkeyOperation('options', {
+            receipt: replacementReceipt.id,
+        }, replacementJwt);
+        if (!optionsResponse.ok) {
+            const { code } = await optionsResponse.json();
+            const failure = typeof code === 'string' && /^[a-z0-9_]{1,60}$/.test(code) ? code : 'unknown';
+            throw new Error(`Replacement provider options failed with HTTP ${optionsResponse.status} (${failure})`);
+        }
+        const replacementOptions = await optionsResponse.json();
+        const replacementSession = JSON.parse(decodeClaimSet(replacementJwt)).session_id;
+        const replacementUser = user.data.user.id;
+        const stagedCredential = crypto.randomUUID();
+        for (const id of [replacementReceipt.id, replacementOptions.challenge_id, replacementSession, replacementUser]) {
+            ensure(/^[a-f0-9-]{36}$/.test(id), 'Invalid isolated replacement fixture identity');
+        }
+        // Model the provider committing its verified row before the broker
+        // receives the response. The transaction rolls this isolated fixture back.
+        await sql(`BEGIN;
+          SELECT set_config('request.jwt.claim.role', 'service_role', true);
+          DO $$
+          DECLARE
+            receipt uuid := '${replacementReceipt.id}';
+            challenge uuid := '${replacementOptions.challenge_id}';
+            actor uuid := '${replacementUser}';
+            actor_session uuid := '${replacementSession}';
+            old_key uuid := '${passkeyList[0].id}';
+            staged uuid := '${stagedCredential}';
+          BEGIN
+            IF NOT public.advance_passkey_registration_v1(receipt, actor, actor_session,
+              '${origin}', 'verify', challenge) THEN RAISE EXCEPTION 'Replacement reservation failed'; END IF;
+            INSERT INTO auth.webauthn_credentials(id, user_id, credential_id, public_key)
+              VALUES (staged, actor, uuid_send(staged), decode('00', 'hex'));
+            IF NOT public.passkey_credential_is_active_internal(actor, old_key)
+              OR public.passkey_credential_is_active_internal(actor, staged) THEN
+              RAISE EXCEPTION 'A staged key must leave the working key active by itself';
+            END IF;
+            IF public.advance_passkey_registration_v1(receipt, actor, actor_session,
+              '${origin}', 'verify', challenge) THEN RAISE EXCEPTION 'Duplicate verification reservation'; END IF;
+            IF NOT public.advance_passkey_registration_v1(receipt, actor, actor_session,
+              '${origin}', 'finish', challenge, staged) THEN RAISE EXCEPTION 'Replacement commit failed'; END IF;
+            IF NOT public.passkey_credential_is_active_internal(actor, staged)
+              OR public.passkey_credential_is_active_internal(actor, old_key)
+              OR EXISTS (SELECT FROM auth.webauthn_credentials WHERE id = old_key) THEN
+              RAISE EXCEPTION 'Activation must retire previous credentials atomically';
+            END IF;
+          END $$;
+          ROLLBACK;`);
+
         const webClientId = organization + ':web:' + origin;
         const webChannel = await admin.from('external_login_clients').upsert({
             client_id: webClientId, organization, platform: 'web', origin, redirect_uri: redirectUri, provisioned: true,
@@ -1217,6 +1295,14 @@ async function qualifyRegistrationHandoff(clientId: string, origin: string) {
         const additionalPilotLogin = await client(anonKey).auth.signInWithPassword(settingsCredentials);
         ensure(!additionalPilotLogin.error && additionalPilotLogin.data.session, 'Sign in normally after expanding the passkey pilot');
         const additionalPilotToken = additionalPilotLogin.data.session!.access_token;
+        const proofOptions = await requireJson(await rest('rpc/get_my_account_security_v1', additionalPilotToken, {
+            method: 'POST', body: {p_organization: organization},
+        }), 'Read own proof options');
+        ensure(proofOptions.hasPasskey === false && proofOptions.hasPassword === true &&
+            proofOptions.passkeyRequired === false, 'A password-only actor has no passkey proof');
+        ensure((await rest('rpc/get_my_account_security_v1', additionalPilotToken, {
+            method: 'POST', body: {p_organization: organization === 3 ? 8 : 3},
+        })).status === 403, 'Do not expose proof options outside the current organization');
         ensure(await requireJson(await rest('rpc/get_account_passkey_required_v1', additionalPilotToken, {
             method: 'POST', body: {},
         }), 'Check the additional pilot policy') === false, 'Joining the pilot must not require a passkey');
@@ -1557,7 +1643,72 @@ async function qualifyAssignedPasskeyTenants() {
             const refused = await requireJson(await assign([outside.user], true), 'Pilot preview');
             ensure(refused[0]?.outcome === 'passkey_enrollment_channel_unavailable', 'Assignment must respect the registration pilot');
         }
+        const unit = async () => Number(await sql(`INSERT INTO public.units(title,organization)
+            VALUES ('Disposable membership',${id}) RETURNING id;`));
+        const firstUnit = await unit(), secondUnit = await unit();
+        const manager = await signIn(outside);
+        const unitChange = (p_unit: number, p_assign = true, jwt = manager.session.access_token,
+            p_user = assigned.user, p_preview = false) => rest('rpc/manage_unit_passkey_assignment_v1', jwt, {
+                method: 'POST', body: { p_unit, p_user, p_preview, p_assign, p_reason: 'Membership policy' },
+            });
+        const unitStatus = async () => requireJson(await restStatus(), 'Membership policy');
+        function restStatus() {
+            return rest('rpc/get_unit_passkeys_v1', manager.session.access_token, { method: 'POST', body: { p_unit: firstUnit } });
+        }
+        await sql(`INSERT INTO public.unit_users(unit,"user",is_manager) VALUES
+            (${firstUnit},'${outside.user}',true),(${firstUnit},'${assigned.user}',false),
+            (${firstUnit},'${operatorSession.user.id}',false),(${secondUnit},'${assigned.user}',false);`);
+        ensure(!(await unitStatus()).enabled, 'Default policy exposed passkey controls');
+        await expectDenied(await unitChange(firstUnit), 'passkey_assignment_forbidden');
+        await sql(`UPDATE public.organizations SET data=data || '{"UNIT_PASSKEYS_ENABLED":true}' WHERE id=${id};`);
+        await expectDenied(await unitChange(firstUnit, true, existingSession.access_token), 'passkey_assignment_forbidden');
+        await expectDenied(await unitChange(secondUnit), 'passkey_assignment_forbidden');
+        await expectDenied(await unitChange(firstUnit, true, foreign.operatorSession.access_token), 'passkey_assignment_forbidden');
+        await expectDenied(await unitChange(firstUnit, true, undefined, operatorSession.user.id), 'passkey_assignment_forbidden');
+        await expectDenied(await unitChange(firstUnit, true, undefined, foreign.assigned.user), 'passkey_assignment_forbidden');
+        const managerSession = JSON.parse(decodeClaimSet(manager.session.access_token)).session_id;
+        ensure(/^[a-f0-9-]{36}$/.test(managerSession), 'Missing unit manager session');
+        await sql(`UPDATE auth.mfa_amr_claims SET updated_at=updated_at-interval '6 minutes'
+            WHERE session_id='${managerSession}' AND authentication_method='password';`);
+        ensure((await requireJson(await unitChange(firstUnit), 'Stale manager proof')).outcome === 'proof_required',
+            'A stale proof authorized a unit requirement');
+        await sql(`UPDATE auth.mfa_amr_claims SET updated_at=updated_at+interval '6 minutes'
+            WHERE session_id='${managerSession}' AND authentication_method='password';`);
+        if (id === 3) {
+            ensure((await requireJson(await unitChange(firstUnit, true, undefined, outside.user), 'Unit pilot')).outcome ===
+                'passkey_enrollment_channel_unavailable', 'Unit assignment bypassed registration scope');
+        }
+        ensure((await requireJson(await unitChange(firstUnit, true, undefined, assigned.user, true), 'Unit preview')).outcome === 'preview' &&
+            !(await unitStatus()).members[assigned.user].required, 'Unit preview changed membership');
+        await sql(`INSERT INTO public.unit_users(unit,"user",is_manager) VALUES (${secondUnit},'${outside.user}',true);`);
+        for (const target of [firstUnit, secondUnit]) {
+            ensure((await requireJson(await unitChange(target), 'Unit requirement')).required, 'Missing unit requirement');
+        }
+        const restricted = await signIn(assigned);
+        ensure(await decision(existingSession.access_token, false, id) === 'allowed' &&
+            await decision(restricted.session.access_token, false, id) === 'passkey_enrollment_required',
+            'Membership requirement did not distinguish new and existing sessions');
+        ensure(!(await requireJson(await unitChange(firstUnit, false), 'Remove unit requirement')).required &&
+            await decision(restricted.session.access_token, false, id) === 'passkey_enrollment_required',
+            'Removing one membership requirement changed another');
+        await sql(`INSERT INTO public.account_passkey_requirements(user_id) VALUES ('${assigned.user}');
+            DELETE FROM public.unit_users WHERE unit=${secondUnit} AND "user"='${assigned.user}';
+            INSERT INTO public.unit_users(unit,"user") VALUES (${secondUnit},'${assigned.user}');`);
+        ensure(await decision(restricted.session.access_token, false, id) === 'passkey_required',
+            'Ending membership removed the personal passkey requirement');
+        await sql(`DELETE FROM public.account_passkey_requirements WHERE user_id='${assigned.user}';`);
+        ensure(await decision(restricted.session.access_token, false, id) === 'allowed', 'Re-joining revived old policy');
+        ensure(await sql(`SELECT count(*) FROM public.account_passkey_assignment_audit
+            WHERE unit IN (${firstUnit},${secondUnit}) AND actor_id='${outside.user}' AND user_id='${assigned.user}'
+              AND reason='Membership policy';`) === '3', 'Unexpected membership audit');
         const applied = await requireJson(await assign([assigned.user], false), 'Apply assignment');
+        await requireJson(await unitChange(firstUnit), 'Overlapping requirement');
+        await requireJson(await unitChange(firstUnit, false), 'Remove overlapping requirement');
+        ensure(await decision((await signIn(assigned)).session.access_token, false, id) === 'passkey_enrollment_required',
+            'Removing unit requirement removed the organization assignment');
+        await sql(`UPDATE public.organizations SET data=data-'UNIT_PASSKEYS_ENABLED' WHERE id=${id};
+            DELETE FROM public.unit_users WHERE unit IN (${firstUnit},${secondUnit});
+            DELETE FROM public.units WHERE id IN (${firstUnit},${secondUnit});`);
         const repeated = await requireJson(await assign([assigned.user], false), 'Repeat assignment');
         ensure(applied[0]?.outcome === 'assigned' && repeated[0]?.outcome === 'already_assigned' &&
             applied[0]?.assigned_at === repeated[0]?.assigned_at, 'An assignment retry must preserve its initial timestamp');
@@ -1683,6 +1834,15 @@ async function qualifyAssignedPasskeyTenants() {
         ensure(await sql(`SELECT count(*) FROM public.account_passkey_assignment_audit
             WHERE organization = ${id} AND user_id = '${assigned.user}' AND actor_id = '${operatorSession.user.id}';`) === '2',
             'Only assignment and removal may produce audit records');
+        await withCeremonyBrowser(origin, ceremony => qualifyPasskeyRecovery({
+            id, origin, gateway: auth[id], target: assigned.user, email: displayEmail,
+            oldJwt: withKey.session.access_token, manager: outside.user, managerJwt: old.session.access_token,
+            admin: operatorSession.user.id, adminJwt: operatorSession.access_token,
+            fallback: foreign.operatorSession.user.id, fallbackJwt: foreign.operatorSession.access_token,
+            sql, decision, ceremony, codeFor, direct,
+            passwordSignIn: async () => (await signIn(assigned)).session.access_token,
+            rpc: (name, body, jwt = anonKey) => rest('rpc/' + name, jwt, { method: 'POST', body }),
+        }), true);
     }
     return reports;
 }

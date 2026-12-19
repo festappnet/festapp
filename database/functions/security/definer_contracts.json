@@ -3944,6 +3944,58 @@
     "97151bea7d4c5731354d8655e98bd6245485b4d6776a2e391aa0a5fbda31cbb0": {
       "signature": "public.manage_account_passkey_assignment_v1(bigint,uuid[],boolean,text,boolean)",
       "source": "database/functions/user_permissions/account_passkey_assignments.sql"
+    },
+    "21a30300a2679e288536f316995688b2ec1eb023330e08b1595067dd6ed18532": {
+      "signature": "public.get_unit_passkeys_v1(bigint)",
+      "source": "database/functions/user_permissions/unit_passkeys.sql"
+    },
+    "f62a3d0946685d13f488f9d50a116e120816e236ae53cfc9546081d50ffaf891": {
+      "signature": "public.manage_unit_passkey_assignment_v1(bigint,uuid,boolean,text,boolean)",
+      "source": "database/functions/user_permissions/unit_passkeys.sql"
+    },
+    "40c3e71123bf610367f8a778308dfa2383e37a54ec61e40b0acdc0414e070553": {
+      "signature": "public.issue_passkey_replacement_handoff_v1(uuid,uuid,text,bigint,text,text,text,text,text)",
+      "source": "database/functions/user_permissions/account_passkey_replacement.sql"
+    },
+    "c5af9c0fbdc89be0b808edda03acabcb7fa2ceff03664dd415c9617fb10bea04": {
+      "signature": "public.complete_passkey_sign_in_v2(uuid,text,uuid,uuid,text,text,text)",
+      "source": "database/functions/user_permissions/account_passkey_sign_in.sql"
+    },
+    "1555b4b581cc0901b5fbafa98e12a4c5d33b1fd3bbdd64bc7b3d3e1b0ce709b1": {
+      "signature": "public.get_my_account_security_v1(bigint)",
+      "source": "database/functions/user_permissions/my_account_security.sql"
+    },
+    "937e9ba37447b9c4d6c3d5b4bedefebb3f122a57680c7373db8ddfa66a6c7304": {
+      "signature": "public.passkey_recovery_origin_v1(bigint)",
+      "source": "database/functions/user_permissions/account_passkey_recovery.sql"
+    },
+    "9f17767b3de1af9b6fd2b7efa2d38acc17b7e76d7c199ebf658b3635b20d7614": {
+      "signature": "public.request_passkey_recovery_v1(bigint,text)",
+      "source": "database/functions/user_permissions/account_passkey_recovery.sql"
+    },
+    "0c25d788a876c32765d58e522eeac1bb514e1b6765dc90a14cead9fa3f20f976": {
+      "signature": "public.confirm_passkey_recovery_v1(bigint,text)",
+      "source": "database/functions/user_permissions/account_passkey_recovery.sql"
+    },
+    "a39566bc3c31bacb44a15388106373233ccfd0327dc76e9f53828573aec10b17": {
+      "signature": "public.set_passkey_reviewer_v1(bigint,uuid,boolean)",
+      "source": "database/functions/user_permissions/account_passkey_recovery.sql"
+    },
+    "1b60d8911e93739aab3af2b96070050ee57ef7534604cbd6e4f999e2f1d988cb": {
+      "signature": "public.unit_passkey_recoveries_v1(bigint)",
+      "source": "database/functions/user_permissions/account_passkey_recovery.sql"
+    },
+    "6cf4b3420fd3afbafc1ed789213917e7b3420f708096fd936a86092ffb6ec3c0": {
+      "signature": "public.approve_passkey_recovery_v1(uuid,bigint)",
+      "source": "database/functions/user_permissions/account_passkey_recovery.sql"
+    },
+    "ac3ddc167573a729e8833270e4923aba510cb715d94644cbc08bf85db0117818": {
+      "signature": "public.reserve_passkey_recovery_v1(bigint,text,text,text)",
+      "source": "database/functions/user_permissions/account_passkey_recovery.sql"
+    },
+    "f72ad26eddf9cf525e570532eedb008def27a3493a072ab5cc2e8e1a973203e3": {
+      "signature": "public.bind_passkey_recovery_v1(uuid,text)",
+      "source": "database/functions/user_permissions/account_passkey_recovery.sql"
     }
   }
 }

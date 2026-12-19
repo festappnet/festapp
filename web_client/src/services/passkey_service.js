@@ -152,11 +152,12 @@ export class PasskeyService {
         }
     }
 
-    static async registrationReceipt(method, settings, recoveryCode) {
+    static async registrationReceipt(method, settings, recoveryCode, { replacePasskey = false } = {}) {
         const channel = this.channel();
         const { codeVerifier, codeChallenge } = await this.pkce();
         const { callback } = await this.request('festapp/mfa/registration/start', {
             ...channel, method, codeChallenge, inPlace: true, ...(recoveryCode ? { recoveryCode } : {}),
+            ...(replacePasskey ? { replacePasskey: true } : {}),
         }, settings);
         const code = this.callbackCode(callback, channel, 'mfa_code');
         const receipt = await this.request('festapp/mfa/registration/claim', {

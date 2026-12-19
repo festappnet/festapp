@@ -3,8 +3,16 @@
 CREATE OR REPLACE FUNCTION public.can_use_existing_mfa_factor_v1(p_factor uuid)
 RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = public, extensions AS $$
+DECLARE v_decision text := public.get_account_assurance_v1();
 BEGIN
-  IF public.get_account_assurance_v1() NOT IN ('allowed', 'mfa_required', 'proof_required') THEN
+  IF v_decision='account_recovery' THEN
+    RETURN public.get_mfa_recovery_registration_actor_v1(NULL)
+        @> '{"decision":"mfa_required","passkeyRecovery":true}'::jsonb IS TRUE
+      AND EXISTS (SELECT FROM auth.mfa_factors
+        WHERE id=p_factor AND user_id=auth.uid() AND status='verified'
+          AND factor_type IN ('totp','webauthn'));
+  END IF;
+  IF v_decision IS NULL OR v_decision NOT IN ('allowed', 'mfa_required', 'proof_required') THEN
     RETURN false;
   END IF;
   RETURN EXISTS (

@@ -74,17 +74,20 @@ BEGIN
   PERFORM public.require_service_role();
   SELECT * INTO v_profile FROM public.user_info WHERE id = p_user FOR UPDATE;
   IF NOT FOUND OR EXISTS (SELECT FROM public.account_mfa_recovery_holds WHERE user_id = p_user)
-    OR NOT EXISTS (SELECT FROM auth.webauthn_credentials WHERE id = p_credential AND user_id = p_user)
+    OR NOT EXISTS (SELECT 1 WHERE public.passkey_credential_is_active_internal(p_user, p_credential))
     OR NOT EXISTS (SELECT FROM auth.sessions WHERE id = p_session AND user_id = p_user
       AND (not_after IS NULL OR not_after > clock_timestamp())) THEN
     RETURN jsonb_build_object('state', 'refused');
   END IF;
-  IF EXISTS (SELECT FROM public.account_mfa_factor_removals WHERE user_id = p_user) THEN
+  IF EXISTS (SELECT FROM public.account_mfa_factor_removals WHERE user_id = p_user)
+    OR EXISTS (SELECT FROM public.account_mfa_registration_handoffs h WHERE h.user_id = p_user
+      AND h.method = 'passkey' AND h.verifying AND h.expires_at > clock_timestamp()) THEN
     RETURN jsonb_build_object('state', 'busy');
   END IF;
-  IF NOT EXISTS (SELECT FROM auth.webauthn_credentials WHERE user_id = p_user AND id <> p_credential) THEN
+  IF NOT EXISTS (SELECT FROM auth.webauthn_credentials c WHERE c.user_id = p_user AND c.id <> p_credential
+    AND public.passkey_credential_is_active_internal(p_user, c.id)) THEN
     IF EXISTS (SELECT FROM public.account_passkey_requirements WHERE user_id = p_user)
-      OR EXISTS (SELECT FROM public.account_passkey_assignments
+      OR EXISTS (SELECT FROM public.effective_passkey_assignments
         WHERE user_id = p_user AND organization = v_profile.organization) THEN
       RETURN jsonb_build_object('state', 'last_passkey_required');
     END IF;

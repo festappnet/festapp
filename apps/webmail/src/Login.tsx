@@ -9,6 +9,22 @@ import { GoogleSignIn, clearGoogleCallback, offersGoogle, startGoogle, type Goog
 import { MailBrandLabel } from './brand';
 import { exactAppOrigin } from './festappSession';
 
+function RecoverAccess({ connection, organization }: { connection: Connection; organization: number }) {
+  const [available, setAvailable] = useState<number>();
+  const tenant = connection.organizations.find(({ id }) => id === organization);
+  const origin = tenant?.appOrigin && exactAppOrigin(tenant.appOrigin);
+  useEffect(() => {
+    let live = true;
+    setAvailable(undefined);
+    if (origin) void connection.client.rpc('passkey_recovery_origin_v1', { p_organization: organization })
+      .then(({ data, error }) => { if (live && !error && data === origin) setAvailable(organization); });
+    return () => { live = false; };
+  }, [connection, organization, origin]);
+  return origin && available === organization
+    ? <a href={new URL('/login#recover-key', origin).href} target="_blank" rel="noopener noreferrer">{m.recoverKey()}</a>
+    : null;
+}
+
 export function Login({ connection, callback }: { connection: Connection; callback: GoogleCallback | null }) {
   const dedicatedOrganization = connection.tenant;
   const [organizationId, setOrganizationId] = useState(dedicatedOrganization?.id ??
@@ -152,6 +168,7 @@ export function Login({ connection, callback }: { connection: Connection; callba
             </>}
           {error && <p className="error" role="alert">{error}</p>}
           <button className="primary" disabled={busy}>{googleStep ? m.verify() : m.signIn()}</button>
+          {!googleStep && <RecoverAccess connection={connection} organization={organizationId} />}
           {googleStep && <button className="quiet" type="button" onClick={stopGoogle}>{m.backToSignIn()}</button>}
         </> : <p>{m.setupRequired()}</p>}
         <div className="login-language"><LanguagePicker /></div>
@@ -201,6 +218,7 @@ export function PasskeyVerification({ connection, userId, email, signOut }: { co
     finally { setBusy(false); }
   }
   return <main className="login-wrap"><div className="panel login"><LanguagePicker /><MailBrandLabel /><h1>{m.verifyPasskey()}</h1><p>{m.passkeyAccountRequired()}</p>
+    {defaultOrganization && <RecoverAccess connection={connection} organization={defaultOrganization} />}
     <div className="actions"><button className="primary" disabled={busy || !defaultOrganization} onClick={() => void approve()}>{m.passkey()}</button><button onClick={signOut}>{m.signOut()}</button></div>
     {error && <p className="error" role="alert">{error}</p>}
   </div></main>;

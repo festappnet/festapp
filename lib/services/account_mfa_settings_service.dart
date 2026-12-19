@@ -32,6 +32,19 @@ class TotpSetup {
   final bool recovery;
 }
 
+typedef PendingPasskeyReplacement = ({
+  Session session,
+  List<Factor> factors,
+});
+
+typedef AccountProofOptions = ({
+  bool hasPasskey,
+  bool canVerifyPasskey,
+  bool canVerifyFactors,
+  bool hasPassword,
+  bool passkeyRequired,
+});
+
 class AccountMfaSettingsService {
   static ResolvedBackend? _backend;
 
@@ -214,9 +227,10 @@ class AccountMfaSettingsService {
       Set<String> registrationMethods,
       List<Factor> factors,
       bool registrationLoaded,
+      AccountProofOptions? proof,
     })
   >
-  load() async {
+  load({bool recovery = false}) async {
     final session = _session();
     final user = await _client.auth
         .getUser(session.accessToken)
@@ -227,17 +241,49 @@ class AccountMfaSettingsService {
         .where((factor) => factor.status == FactorStatus.verified)
         .toList();
     final registrationMethods = <String>{};
+    AccountProofOptions? proof;
+    if (!recovery) {
+      try {
+        final state = await _client.rpc(
+          'get_my_account_security_v1',
+          params: {'p_organization': _organization},
+        );
+        _session(session);
+        proof = (
+          hasPasskey: state['hasPasskey'] as bool,
+          hasPassword: state['hasPassword'] as bool,
+          canVerifyFactors: state['canVerifyFactors'] as bool,
+          passkeyRequired: state['passkeyRequired'] as bool,
+          canVerifyPasskey: false,
+        );
+      } catch (_) {
+        _session(session);
+      }
+    }
     var registrationLoaded = false;
     try {
       final channel = await _channel(session: session);
       for (final method in [
         'totp',
-        if (supportsWebAuthnCreation) ...['webauthn', 'passkey'],
+        if (supportsWebAuthnCreation) 'webauthn',
+        if (supportsWebAuthnCreation && proof != null) 'passkey',
       ]) {
         final flags = channel['methods']?[method];
         if (flags?['offer'] == true && flags?['registration'] == true) {
           registrationMethods.add(method);
         }
+      }
+      final key = channel['methods']?['passkey'];
+      if (proof != null && proof.hasPasskey &&
+          key?['offer'] == true && key?['signIn'] == true &&
+          await _supportsPasskeySignIn()) {
+        proof = (
+          hasPasskey: true,
+          hasPassword: proof.hasPassword,
+          canVerifyFactors: proof.canVerifyFactors,
+          passkeyRequired: proof.passkeyRequired,
+          canVerifyPasskey: true,
+        );
       }
       registrationLoaded = true;
     } catch (_) {
@@ -249,6 +295,7 @@ class AccountMfaSettingsService {
       registrationMethods: registrationMethods,
       factors: factors,
       registrationLoaded: registrationLoaded,
+      proof: proof,
     );
   }
 
@@ -393,6 +440,26 @@ class AccountMfaSettingsService {
     throw const AuthException('invalid_session');
   }
 
+  Future<void> reauthenticateWithPasskey() async {
+    final original = _session();
+    final channel = await _channel(session: original);
+    final key = channel['methods']?['passkey'];
+    if (key?['offer'] != true || key?['signIn'] != true) {
+      throw const AuthException('passkey_operation_unavailable');
+    }
+    final installed = await signInWithPasskey(
+      replacingSession: original,
+      isActive: () => !_disposed,
+    );
+    _session(installed);
+    await _fresh();
+    _session(installed);
+    if (!await AuthService.authorizePrivateCache()) {
+      throw const AuthException('invalid_session');
+    }
+    _session(installed);
+  }
+
   Future<void> reauthenticateWithPassword(String password) async {
     final session = _session();
     final email = session.user.email;
@@ -431,6 +498,7 @@ class AccountMfaSettingsService {
     String method, {
     String? recoveryCode,
     Session? pendingEnrollment,
+    bool replacePasskey = false,
   }) async {
     final recovery = recoveryCode != null;
     if (recoveryCode != null &&
@@ -451,6 +519,7 @@ class AccountMfaSettingsService {
         'method': method,
         'codeChallenge': proof.challenge,
         'inPlace': true,
+        if (replacePasskey) 'replacePasskey': true,
         if (recovery) 'recoveryCode': recoveryCode,
       },
     );
@@ -566,11 +635,70 @@ class AccountMfaSettingsService {
     Session? pendingEnrollment,
     bool Function()? isActive,
   }) async {
+    return _enrollPasskey(pendingEnrollment: pendingEnrollment, isActive: isActive);
+  }
+
+  Future<PendingPasskeyReplacement?> replacePasskey() async {
+    await reauthenticateWithPasskey();
+    final primary = _session();
+    // GoTrue requires AAL2 for credential management when the account
+    // has an independent verified factor. Read it on the new session.
+    final user = await _client.auth
+        .getUser(primary.accessToken)
+        .timeout(const Duration(seconds: 12));
+    _session(primary);
+    if (user.user?.id != _actor) throw const AuthException('invalid_session');
+    final factors = (user.user!.factors ?? [])
+        .where((factor) => factor.status == FactorStatus.verified)
+        .toList(growable: false);
+    if (factors.isNotEmpty) return (session: primary, factors: factors);
+    await _enrollPasskey(replace: true);
+    return null;
+  }
+
+  Future<void> finishPasskeyReplacement(
+    PendingPasskeyReplacement pending,
+    String factorId, {
+    String? code,
+  }) async {
+    final primary = _session(pending.session);
+    final factor = pending.factors.singleWhere((f) => f.id == factorId);
+    if (factor.factorType == FactorType.totp && code != null) {
+      await reauthenticateWithTotp(factor.id, code);
+    } else if (factor.factorType == FactorType.webauthn &&
+        supportsWebAuthnVerification && code == null) {
+      await reauthenticateWithWebAuthn(factor);
+    } else {
+      throw const AuthException('passkey_operation_unavailable');
+    }
+
+    // MFA rotates the token. Bind the continuation to the same session ID;
+    // the broker independently enforces the live primary proof.
+    Map claims(Session session) {
+      final payload = session.accessToken.split('.')[1];
+      return jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(payload)))) as Map;
+    }
+    final before = claims(primary);
+    final after = claims(_session());
+    if (before['session_id'] is! String || before['session_id'] == '' ||
+        before['session_id'] != after['session_id'] ||
+        before['sub'] != _actor || after['sub'] != _actor ||
+        after['aal'] != 'aal2') {
+      throw const AuthException('invalid_session');
+    }
+    await _enrollPasskey(replace: true);
+  }
+
+  Future<void> _enrollPasskey({
+    Session? pendingEnrollment,
+    bool Function()? isActive,
+    bool replace = false,
+  }) async {
     if (!supportsWebAuthnCreation) {
       throw const AuthException('invalid_webauthn_challenge');
     }
     final registration = await _registrationReceipt(
-      'passkey', pendingEnrollment: pendingEnrollment,
+      'passkey', pendingEnrollment: pendingEnrollment, replacePasskey: replace,
     );
     final session = registration.session;
     final scope = {'receipt': registration.receipt};

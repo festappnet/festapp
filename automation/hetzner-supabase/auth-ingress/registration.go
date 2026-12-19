@@ -40,13 +40,14 @@ type registrationActor struct {
 }
 
 type beginRegistration struct {
-	ClientID     string `json:"clientId"`
-	Organization int64  `json:"organization"`
-	RedirectURI  string `json:"redirectUri"`
-	Method       string `json:"method"`
-	Challenge    string `json:"codeChallenge"`
-	RecoveryCode string `json:"recoveryCode"`
-	InPlace      bool   `json:"inPlace"`
+	ClientID       string `json:"clientId"`
+	Organization   int64  `json:"organization"`
+	RedirectURI    string `json:"redirectUri"`
+	Method         string `json:"method"`
+	Challenge      string `json:"codeChallenge"`
+	RecoveryCode   string `json:"recoveryCode"`
+	InPlace        bool   `json:"inPlace"`
+	ReplacePasskey bool   `json:"replacePasskey"`
 }
 
 type claimRegistration struct {
@@ -180,6 +181,8 @@ func (store *channelStore) registrationHandoff(w http.ResponseWriter, r *http.Re
 		store.totpRegistration(w, r, origin)
 	case enrollWebAuthnRoute, challengeWebAuthnRoute, verifyWebAuthnRoute:
 		store.webAuthnRegistration(w, r, origin)
+	case recoverPasskeyRoute:
+		store.recoverPasskey(w, r, origin)
 	case optionsPasskeyRegistrationRoute, verifyPasskeyRegistrationRoute:
 		store.passkeyRegistration(w, r, origin)
 	case optionsPasskeySignInRoute, verifyPasskeySignInRoute, exchangePasskeySignInRoute:
@@ -197,7 +200,8 @@ func (store *channelStore) startRegistration(w http.ResponseWriter, r *http.Requ
 		destination.RawQuery != "" || destination.Fragment != "" || len(input.RedirectURI) > 2048 ||
 		input.Organization <= 0 || len(input.ClientID) == 0 || len(input.ClientID) > 128 ||
 		!opaqueCode.MatchString(input.Challenge) ||
-		(input.RecoveryCode != "" && !opaqueCode.MatchString(input.RecoveryCode)) {
+		(input.RecoveryCode != "" && !opaqueCode.MatchString(input.RecoveryCode)) ||
+		(input.ReplacePasskey && (input.Method != "passkey" || input.RecoveryCode != "")) {
 		authError(w, http.StatusBadRequest, "invalid_mfa_registration")
 		return
 	}
@@ -219,7 +223,11 @@ func (store *channelStore) startRegistration(w http.ResponseWriter, r *http.Requ
 		recovery := sha256.Sum256([]byte(input.RecoveryCode))
 		args["p_recovery_hash"] = hex.EncodeToString(recovery[:])
 	}
-	err = store.rpc(r.Context(), "issue_mfa_registration_handoff_v1", store.token, args, &issued)
+	procedure := "issue_mfa_registration_handoff_v1"
+	if input.ReplacePasskey {
+		procedure = "issue_passkey_replacement_handoff_v1"
+	}
+	err = store.rpc(r.Context(), procedure, store.token, args, &issued)
 	if err != nil {
 		authError(w, http.StatusServiceUnavailable, "mfa_channel_unavailable")
 		return
