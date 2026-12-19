@@ -160,8 +160,8 @@ $$;
 REVOKE ALL ON FUNCTION public.is_passkey_reviewer_admin_internal(bigint,uuid,boolean)
  FROM PUBLIC,anon,authenticated,service_role;
 
--- Local authority is explicitly organization-wide. A common readable unit
--- and a live administrative role are required independently of the grant.
+-- Unit grants require a common readable unit. An explicit organization grant
+-- requires a live organization administrator and has no unit dependency.
 CREATE OR REPLACE FUNCTION public.local_passkey_reviewers_internal(p_org bigint,p_user uuid)
 RETURNS TABLE(reviewer uuid,unit bigint) LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
  SELECT g.reviewer,u.id FROM public.passkey_recovery_grants g
@@ -175,6 +175,13 @@ RETURNS TABLE(reviewer uuid,unit bigint) LANGUAGE sql STABLE SECURITY INVOKER SE
  AND NOT EXISTS (SELECT FROM public.organization_users o WHERE o.organization=p_org AND o."user"=p_user AND o.is_hidden)
  AND public.unit_users_read_rule(m.is_manager,m.is_editor,m.is_editor_view)
  AND public.is_passkey_reviewer_admin_internal(p_org,g.reviewer,m.is_manager)
+ AND NOT EXISTS (SELECT FROM public.account_mfa_recovery_holds h WHERE h.user_id=g.reviewer)
+ UNION ALL
+ SELECT g.reviewer,NULL::bigint FROM public.organization_passkey_recovery_reviewers g
+ WHERE g.organization=p_org AND g.reviewer<>p_user
+ AND public.organization_passkey_reviewer_eligible_internal(p_org,g.reviewer)
+ AND EXISTS (SELECT FROM public.user_info i WHERE i.id=p_user AND i.organization=p_org)
+ AND NOT EXISTS (SELECT FROM public.organization_users o WHERE o.organization=p_org AND o."user"=p_user AND o.is_hidden)
  AND NOT EXISTS (SELECT FROM public.account_mfa_recovery_holds h WHERE h.user_id=g.reviewer);
 $$;
 
@@ -236,6 +243,7 @@ END $$;
 CREATE OR REPLACE FUNCTION public.approve_passkey_recovery_v1(p_request uuid,p_unit bigint DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE r public.passkey_recovery_requests%rowtype; v_actor uuid:=auth.uid(); v_org bigint; v_case uuid;
+ v_organization_reviewer boolean:=false;
 BEGIN
  SELECT * INTO r FROM public.passkey_recovery_requests WHERE id=p_request;
  IF NOT FOUND OR r.target=v_actor OR v_actor IS NULL THEN RAISE insufficient_privilege; END IF;
@@ -244,6 +252,8 @@ BEGIN
  PERFORM 1 FROM public.user_info WHERE id=r.target AND organization=r.organization FOR UPDATE;
  IF NOT FOUND THEN RAISE insufficient_privilege; END IF;
  PERFORM 1 FROM public.unit_users WHERE unit=p_unit AND "user" IN (v_actor,r.target) FOR SHARE;
+ PERFORM 1 FROM public.organization_users WHERE organization=r.organization
+   AND "user" IN (v_actor,r.target) ORDER BY "user" FOR SHARE;
  SELECT * INTO r FROM public.passkey_recovery_requests WHERE id=p_request FOR UPDATE;
  IF r.confirmed_at IS NULL OR r.confirmed_at<=clock_timestamp()-interval '24 hours'
    OR r.approved_at IS NOT NULL OR r.superseded_at IS NOT NULL OR r.completed_at IS NOT NULL
@@ -259,9 +269,15 @@ BEGIN
         AND verifying AND expires_at>clock_timestamp())
  THEN RAISE insufficient_privilege; END IF;
  IF p_unit IS NULL THEN
-   IF NOT EXISTS (SELECT FROM public.passkey_recovery_operators WHERE organization=r.organization AND reviewer=v_actor)
-      OR EXISTS (SELECT FROM public.local_passkey_reviewers_internal(r.organization,r.target))
-   THEN RAISE insufficient_privilege; END IF;
+   v_organization_reviewer:=EXISTS (
+     SELECT FROM public.local_passkey_reviewers_internal(r.organization,r.target)
+     WHERE reviewer=v_actor AND unit IS NULL AND v_org=r.organization
+   );
+   IF NOT v_organization_reviewer THEN
+     IF NOT EXISTS (SELECT FROM public.passkey_recovery_operators WHERE organization=r.organization AND reviewer=v_actor)
+        OR EXISTS (SELECT FROM public.local_passkey_reviewers_internal(r.organization,r.target))
+     THEN RAISE insufficient_privilege; END IF;
+   END IF;
  ELSIF v_org IS DISTINCT FROM r.organization OR public.can_read_unit_users(p_unit) IS NOT TRUE
     OR NOT EXISTS (SELECT FROM public.local_passkey_reviewers_internal(r.organization,r.target)
       WHERE reviewer=v_actor AND unit=p_unit) THEN RAISE insufficient_privilege;
@@ -279,7 +295,9 @@ BEGIN
  DELETE FROM auth.webauthn_credentials WHERE user_id=r.target;
  PERFORM public.send_passkey_recovery_internal(r.organization,r.target,r.recipient,v_case);
  INSERT INTO public.passkey_recovery_audit(organization,target,actor,request_id,event)
-   VALUES(r.organization,r.target,v_actor,r.id,CASE WHEN p_unit IS NULL THEN 'operator_approved' ELSE 'approved' END);
+   VALUES(r.organization,r.target,v_actor,r.id,
+     CASE WHEN v_organization_reviewer THEN 'organization_approved'
+          WHEN p_unit IS NULL THEN 'operator_approved' ELSE 'approved' END);
 END $$;
 
 -- The enclosing service-only broker already locked the user and validated

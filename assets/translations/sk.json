@@ -4289,6 +4289,21 @@
     "ledgerIncomplete": "História platieb nie je úplná. Finančný stav treba overiť.",
     "dispute": "Platobný spor"
   },
+  "OrganizationPasskeys": {
+    "title": "Povinné prístupové kľúče",
+    "description": "Vyhľadajte účet podľa mena alebo e-mailu a otvorte jeho nastavenia.",
+    "disabled": "Správa povinných kľúčov pre túto organizáciu zatiaľ nie je aktívna.",
+    "search": "Meno alebo e-mail",
+    "loadFailed": "Účty sa nepodarilo načítať.",
+    "empty": "Zatiaľ tu nie sú požiadavky ani oprávnenia na obnovenie. Vyhľadajte účet.",
+    "noMatch": "Nenašli sa žiadne účty.",
+    "required": "Povinný v organizácii",
+    "optional": "Bez požiadavky organizácie",
+    "reviewer": "Môže schvaľovať obnovenie účtu",
+    "more": "Ďalšie účty",
+    "reviewerScope": "Oprávnenie na schválenie obnovenia účtu v celej organizácii. Vlastnú žiadosť nemožno schváliť.",
+    "impactRemove": "Požiadavka organizácie sa odstráni. Existujúce kľúče, osobné požiadavky aj požiadavky jednotiek zostanú v platnosti."
+  },
   "UnitPasskey": {
     "title": "Prístupový kľúč",
     "required": "Jednotka vyžaduje kľúč",

@@ -2316,6 +2316,7 @@
     },
     "seat-sign-in-email": {
       "filters": [
+        "database/tests/auth/organization_passkeys_test.sql",
         "database/tests/auth/sign_in_email_policy_test.sql",
         "database/tests/organization/gmail_account_merge_test.sql",
         "database/tests/auth/registration_db_test.sql",
@@ -2501,6 +2502,7 @@
       "database/tests/app_config/get_app_config_test.sql",
       "database/tests/app_config_unit_tenant_scope_test.sql",
       "database/tests/auth/registration_db_test.sql",
+      "database/tests/auth/organization_passkeys_test.sql",
       "database/tests/auth/sign_in_email_policy_test.sql",
       "database/tests/authorize_image_deletion_test.sql",
       "database/tests/bank_account_creator_is_admin_test.sql",
@@ -3097,6 +3099,7 @@
     "database/tests/app_config/get_app_config_test.sql",
     "database/tests/app_config_unit_tenant_scope_test.sql",
     "database/tests/auth/registration_db_test.sql",
+    "database/tests/auth/organization_passkeys_test.sql",
     "database/tests/auth/sign_in_email_policy_test.sql",
     "database/tests/authorize_image_deletion_test.sql",
     "database/tests/bank_account_creator_is_admin_test.sql",

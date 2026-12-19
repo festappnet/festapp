@@ -33,3 +33,18 @@ Ve veřejných hlášeních se efekt vlastní odpovědi liší. Jedno popisuje p
 Kontrolovaný pokus v Gmailu použil výhradně interní zkušební adresy. A dorazilo v 14:22:38 a B v 14:22:44. Odpověď v A v 14:23:34 zůstala ve stejném vlákně. Po odebrání štítku Inbox ze samotné odpovědi vrátil dotaz na zprávy v Inboxu dál pořadí B, A se stejnými časy. Dvě samostatné zprávy se stejným předmětem a různými adresními aliasy získaly samostatná vlákna. Odpověď do prvního z těchto vláken se štítkem Inbox se ocitla v seznamu zpráv před druhým vláknem. Časy jsou místní pro Prahu.
 
 Ve webovém Gmailu otevřely přímé odkazy obě konverzace. A zobrazilo zprávy v pořadí 14:22 a 14:23, B jednu zprávu v 14:22. Řádky A a B se nepodařilo oba zobrazit v prohlížených kartách Inboxu, takže jejich vzájemné pořadí v grafickém seznamu zůstává bez přímého ověření. Festapp používá nejnovější příchozí zprávu jako rozhodující pro datum a pozici řádku podle dokumentovaného výchozího řazení a výsledku kontrolovaného pokusu přes Gmail API. Odeslání aktualizuje indikátor a přidá odpověď do otevřeného vlákna.
+
+## Potvrzení ve výchozí Doručené poště
+
+Nový kontrolovaný pokus v testovací schránce vytvořil dvě oddělené
+konverzace A a B se stejným předmětem. Hlavičky odpovědi A2 odkazovaly na
+A1 a Gmail ji přidal do konverzace A. Po odebrání štítku Inbox pouze ze
+zprávy A2 zůstala v běžné kartě Primární konverzace B nad A. Vyhledávání
+`in:inbox` přitom zobrazilo A nad B. Pro pořadí ve Festappu je rozhodující
+běžná Doručená pošta.
+
+Když další testovací odpověď A3 přišla do Inboxu, konverzace A se přesunula
+nad B a její zobrazený čas se změnil z 21:20 na 21:21. V detailu byly tři
+zprávy od nejstarší po nejnovější. Zprávy se dvěma různými odesílateli
+pokrývá databázový test Festappu. Desktopový a mobilní scénář Festappu
+prošel v prohlížeči. Pro uzavření issue bylo schváleno simulované ověření.

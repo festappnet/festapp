@@ -6015,6 +6015,21 @@
     "ledgerIncomplete": "Historie plateb není úplná. Finanční stav je potřeba ověřit.",
     "dispute": "Platební spor"
   },
+  "OrganizationPasskeys": {
+    "title": "Povinné přístupové klíče",
+    "description": "Vyhledejte účet podle jména nebo e-mailu a otevřete jeho nastavení.",
+    "disabled": "Správa povinných klíčů pro tuto organizaci zatím není aktivní.",
+    "search": "Jméno nebo e-mail",
+    "loadFailed": "Účty se nepodařilo načíst.",
+    "empty": "Zatím tu nejsou žádné požadavky ani oprávnění k obnově. Účet najdete vyhledáváním.",
+    "noMatch": "Vyhledávání nenašlo žádný účet.",
+    "required": "Povinný za organizaci",
+    "optional": "Bez požadavku organizace",
+    "reviewer": "Schvaluje obnovu účtu",
+    "more": "Další účty",
+    "reviewerScope": "Výslovné oprávnění schvalovat obnovu účtů v celé organizaci. Vlastní žádost schválit nelze.",
+    "impactRemove": "Odebere se požadavek organizace. Existující klíče i osobní požadavky a požadavky jednotek zůstanou v platnosti."
+  },
   "UnitPasskey": {
     "title": "Přístupový klíč",
     "required": "Jednotka vyžaduje klíč",

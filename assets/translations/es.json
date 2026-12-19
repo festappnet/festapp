@@ -5893,6 +5893,21 @@
     "ledgerIncomplete": "El historial de pagos está incompleto. Hay que verificar la situación financiera.",
     "dispute": "Disputa de pago"
   },
+  "OrganizationPasskeys": {
+    "title": "Llaves de acceso obligatorias",
+    "description": "Busca una cuenta por nombre o correo electrónico y abre su configuración.",
+    "disabled": "La gestión de llaves de acceso no está habilitada para esta organización.",
+    "search": "Nombre o correo electrónico",
+    "loadFailed": "No se pudieron cargar las cuentas.",
+    "empty": "Todavía no hay requisitos ni permisos de recuperación. Busca una cuenta para empezar.",
+    "noMatch": "No se encontraron cuentas.",
+    "required": "Obligatoria en la organización",
+    "optional": "Sin requisito de la organización",
+    "reviewer": "Puede aprobar la recuperación de cuentas",
+    "more": "Más cuentas",
+    "reviewerScope": "Permiso para aprobar recuperaciones en toda la organización. No permite aprobar solicitudes propias.",
+    "impactRemove": "Se elimina el requisito de la organización. Se mantienen las llaves existentes y los requisitos personales o de las unidades."
+  },
   "UnitPasskey": {
     "title": "Clave de acceso",
     "required": "Esta unidad exige una clave de acceso",

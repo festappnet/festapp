@@ -6,6 +6,7 @@ import '../../unit/verification/verification_strings.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:fstapp/app_config.dart';
 import 'organization_webmail_settings.dart';
+import 'organization_passkey_settings.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/components/organization/db_organizations.dart';
@@ -304,6 +305,13 @@ class _OrganizationEditPageState extends State<OrganizationEditPage> {
                             if (kIsWeb && AppConfig.webmailEnabled &&
                                 orgId == AppConfig.organization)
                               OrganizationWebmailSettings(organizationId: orgId),
+                            const SizedBox(height: 24),
+                            OrganizationPasskeySettings(
+                              key: ValueKey(orgId),
+                              organizationId: orgId,
+                              organizationTitle:
+                                  _organization?.title ?? orgId.toString(),
+                            ),
                             const SizedBox(height: 24),
                             Text("Organization Settings",
                                 style:

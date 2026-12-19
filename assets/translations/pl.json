@@ -4013,6 +4013,21 @@
     "ledgerIncomplete": "Historia płatności jest niepełna. Stan finansowy wymaga weryfikacji.",
     "dispute": "Spór płatniczy"
   },
+  "OrganizationPasskeys": {
+    "title": "Wymagane klucze dostępu",
+    "description": "Wyszukaj konto według nazwy lub adresu e-mail i otwórz ustawienia.",
+    "disabled": "Zarządzanie kluczami dostępu w tej organizacji jest nieaktywne.",
+    "search": "Nazwa lub adres e-mail",
+    "loadFailed": "Nie udało się wczytać kont.",
+    "empty": "Nie ma jeszcze wymagań ani uprawnień do odzyskiwania. Wyszukaj konto.",
+    "noMatch": "Brak pasujących kont.",
+    "required": "Wymagany przez organizację",
+    "optional": "Brak wymogu organizacji",
+    "reviewer": "Może zatwierdzać odzyskiwanie kont",
+    "more": "Więcej kont",
+    "reviewerScope": "Uprawnienie do zatwierdzania odzyskiwania kont w całej organizacji. Nie można zatwierdzać własnych wniosków.",
+    "impactRemove": "Wymóg organizacji zostanie usunięty. Istniejące klucze oraz wymagania osobiste i wymagania jednostek nadal obowiązują."
+  },
   "UnitPasskey": {
     "title": "Klucz dostępu",
     "required": "Ta jednostka wymaga klucza",
