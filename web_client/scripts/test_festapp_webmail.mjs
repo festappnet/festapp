@@ -1025,6 +1025,18 @@ try {
     await received.waitFor();
     await page.getByRole('button', { name: 'Zpět na zprávy' }).click();
     await arrivingRow.waitFor({ state: 'hidden' });
+    assert.equal(newMail[0].read, false);
+    const markConversationRead = page.waitForResponse((response) => {
+      if (!response.ok() || !response.url().endsWith('/rpc/webmail')) return false;
+      const request = response.request().postDataJSON();
+      return request?.p_action === 'update' && request.p_data?.read === true;
+    });
+    await page.getByRole('button', { name: /Podklady k programu/ }).click();
+    const readConversation = (await markConversationRead).request().postDataJSON().p_data;
+    assert.equal(readConversation.mailboxId, second.id);
+    assert.deepEqual(readConversation.ids, [liveReply.id]);
+    assert.equal(newMail[0].read, true);
+    await page.getByRole('button', { name: 'Zpět na zprávy' }).click();
     await page.context().setOffline(true);
     await page.waitForFunction(() => !navigator.onLine);
     newMail = [nextMail];

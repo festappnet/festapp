@@ -75,10 +75,9 @@ BEGIN
  JOIN mail.webmail_boxes b ON b.organization=s.organization AND b.id=mailbox_id
  JOIN mail.webmail_members m ON m.mailbox=b.id AND m.actor=n.user_id AND m.notify
  JOIN mail.webmail_items i ON i.mailbox=b.id AND i.id=message_id
- LEFT JOIN mail.webmail_flags f ON f.mailbox=i.mailbox AND f.item=i.id AND f.actor=n.user_id
  WHERE s.organization=n.organization AND s.enabled AND (s.mobile_ios OR s.mobile_android)
  AND i.kind='received' AND i.deleted_at IS NULL AND i.folder NOT IN ('spam','trash')
- AND NOT coalesce(f.seen,(i.content->>'initialRead')::boolean,false)
+ AND NOT coalesce(i.seen,(i.content->>'initialRead')::boolean,false)
  AND public.can_read_webmail(b.id,n.user_id);
  IF NOT FOUND THEN RETURN '{"allowed":false,"discarded":true}'::jsonb; END IF;
  IF NOT public.abuse_charge_v1(public.abuse_effective_rules_v1('push.dispatch',NULL,n.organization),

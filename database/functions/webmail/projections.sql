@@ -38,12 +38,11 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  SELECT jsonb_agg(jsonb_build_object('mailboxId',counts.mailbox,'count',counts.unread) ORDER BY counts.mailbox)
  FROM (
   SELECT m.mailbox,count(x.id) FILTER (
-    WHERE NOT coalesce(f.seen,(x.content->>'initialRead')::boolean,x.kind<>'received')
+    WHERE NOT coalesce(x.seen,(x.content->>'initialRead')::boolean,x.kind<>'received')
   ) AS unread
   FROM mail.webmail_members m JOIN mail.webmail_boxes other ON other.id=m.mailbox
   LEFT JOIN mail.webmail_items x ON x.mailbox=m.mailbox AND x.folder IN ('inbox','archive') AND x.deleted_at IS NULL
    AND public.webmail_inbox_item(p_cutoff,x)
-  LEFT JOIN mail.webmail_flags f ON f.mailbox=x.mailbox AND f.item=x.id AND f.actor=p_actor
   WHERE other.organization=p_organization AND m.actor=p_actor AND public.can_read_webmail(m.mailbox,p_actor)
   GROUP BY m.mailbox
  ) counts;
@@ -90,7 +89,7 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
     SELECT nullif(btrim(concat_ws(' ',u.name,u.surname)),'') FROM public.user_info u
     JOIN mail.webmail_boxes b ON b.organization=u.organization WHERE b.id=i.mailbox AND u.id=i.author) END,
   'folder',s.folder,
-  'labels',i.labels,'read',coalesce(f.seen,(i.content->>'initialRead')::boolean,i.kind<>'received'),'starred',coalesce(f.starred,(i.content->>'initialStarred')::boolean,false),
+  'labels',i.labels,'read',coalesce(i.seen,(i.content->>'initialRead')::boolean,i.kind<>'received'),'starred',coalesce(f.starred,(i.content->>'initialStarred')::boolean,false),
   'date',i.changed_at,'revision',i.revision,'replyToId',i.reply_to_id,'sendAt',i.send_at,
   'status',CASE WHEN i.kind='outgoing' THEN s.status WHEN i.content->'archivedSource'='true' THEN 'imported' ELSE i.kind END,'delivery',s.recipients)
  FROM public.webmail_delivery_internal(i.mailbox,i.id,i.revision,i.send_at,i.folder) s

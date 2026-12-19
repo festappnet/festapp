@@ -43,8 +43,7 @@ BEGIN
   FROM requested x
   JOIN mail.webmail_boxes mb ON mb.id=x.mailbox AND mb.organization=(p_data->>'organization')::bigint
   JOIN mail.webmail_items push_item ON push_item.mailbox=mb.id AND push_item.id=x.message AND push_item.kind='received' AND push_item.deleted_at IS NULL
-  LEFT JOIN mail.webmail_flags f ON f.mailbox=push_item.mailbox AND f.item=push_item.id AND f.actor=who
-  WHERE public.can_read_webmail(mb.id,who) AND coalesce(f.seen,(push_item.content->>'initialRead')::boolean,false);
+  WHERE public.can_read_webmail(mb.id,who) AND coalesce(push_item.seen,(push_item.content->>'initialRead')::boolean,false);
   RETURN result;
  END IF;
  IF p_action='search_mailboxes' THEN
@@ -107,7 +106,6 @@ BEGIN
   -- need message content beyond the fields used for filtering.
   WITH matches AS NOT MATERIALIZED (
    SELECT x.id,x.changed_at FROM mail.webmail_items x
-   LEFT JOIN mail.webmail_flags f ON f.mailbox=x.mailbox AND f.item=x.id AND f.actor=who
    CROSS JOIN LATERAL (SELECT CASE WHEN x.folder='outbox' THEN
      (SELECT d.folder FROM public.webmail_delivery_internal(x.mailbox,x.id,x.revision,x.send_at,x.folder) d)
     ELSE x.folder END AS folder) visible
@@ -127,7 +125,7 @@ BEGIN
     AND (nullif(p_data->>'query','') IS NULL OR strpos(lower((x.content-'html')::text),lower(p_data->>'query'))>0)
     AND (p_data->>'after' IS NULL OR x.changed_at>=(p_data->>'after')::timestamptz)
     AND (p_data->>'before' IS NULL OR x.changed_at<(p_data->>'before')::timestamptz)
-    AND (NOT coalesce((p_data->>'unread')::boolean,false) OR NOT coalesce(f.seen,(x.content->>'initialRead')::boolean,x.kind<>'received'))
+    AND (NOT coalesce((p_data->>'unread')::boolean,false) OR NOT coalesce(x.seen,(x.content->>'initialRead')::boolean,x.kind<>'received'))
     AND (NOT coalesce((p_data->>'hasAttachments')::boolean,false) OR jsonb_array_length(x.content->'attachments')>0)
   ), page_ids AS (
    SELECT id FROM matches ORDER BY changed_at DESC,id LIMIT greatest(1,least(coalesce((p_data->>'limit')::int,200),500))
@@ -218,12 +216,15 @@ BEGIN
   PERFORM 1 FROM mail.webmail_items WHERE mailbox=box AND id=ANY(ids) AND deleted_at IS NULL ORDER BY id FOR UPDATE;
   GET DIAGNOSTICS expected=ROW_COUNT;
   IF expected<>cardinality(ids) THEN RAISE EXCEPTION 'webmail_missing_item'; END IF;
-  IF p_data ?| ARRAY['read','starred'] THEN
-   INSERT INTO mail.webmail_flags AS existing_flags(mailbox,item,actor,seen,starred)
-    SELECT box,x.id,who,coalesce((p_data->>'read')::boolean,(x.content->>'initialRead')::boolean,x.kind<>'received'),coalesce((p_data->>'starred')::boolean,(x.content->>'initialStarred')::boolean,false)
-    FROM mail.webmail_items x WHERE x.mailbox=box AND x.id=ANY(ids)
-    ON CONFLICT(mailbox,item,actor) DO UPDATE SET seen=coalesce((p_data->>'read')::boolean,existing_flags.seen),
-     starred=coalesce((p_data->>'starred')::boolean,existing_flags.starred);
+  IF p_data->>'read' IS NOT NULL THEN
+   UPDATE mail.webmail_items SET seen=(p_data->>'read')::boolean
+    WHERE mailbox=box AND id=ANY(ids) AND seen IS DISTINCT FROM (p_data->>'read')::boolean;
+  END IF;
+  IF p_data->>'starred' IS NOT NULL THEN
+   INSERT INTO mail.webmail_flags(mailbox,item,actor,starred)
+    SELECT box,id,who,(p_data->>'starred')::boolean
+    FROM mail.webmail_items WHERE mailbox=box AND id=ANY(ids)
+    ON CONFLICT(mailbox,item,actor) DO UPDATE SET starred=excluded.starred;
   END IF;
   IF p_data ?| ARRAY['folder','labels'] THEN
    IF new_folder IS NOT NULL AND EXISTS (SELECT 1 FROM mail.webmail_items x WHERE x.mailbox=box AND x.id=ANY(ids)

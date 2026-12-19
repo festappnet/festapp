@@ -3175,7 +3175,8 @@
     },
     {
       "migration": "20261215121000_webmail_push_preview_sender.sql",
-      "active": true,
+      "active": false,
+      "sha256": "b12900f404959a560fe412147d3844ce93991b2cd2d5b5ecc85d186396a88921",
       "header": "-- Project bounded sender and message text for authorized mail push previews.",
       "sources": [
         "webmail/push.sql"
@@ -3451,7 +3452,8 @@
     },
     {
       "migration": "20261216181000_webmail_spam_retention.sql",
-      "active": true,
+      "active": false,
+      "sha256": "0552ead482b5da684ae62ce93eebef58a73d30708ce4e90b9a12f32f1755eb39",
       "header": "-- Add opt-in Spam retention and a fast allowlist for paid registration contacts.",
       "sources": [
         "webmail/spam_retention_schema.sql",
@@ -3644,6 +3646,37 @@
         "eshop_discounts/quote.sql",
         "eshop/finalize_ticket_order.sql"
       ]
+    },
+    {
+      "migration": "20261219110000_webmail_shared_read.sql",
+      "active": true,
+      "header": "-- Store read state on each mailbox item and keep stars personal.",
+      "sources": [
+        "webmail/shared_read_schema.sql",
+        "webmail/projections.sql",
+        "webmail/search.sql",
+        "webmail/unread_digest.sql",
+        "webmail/push.sql",
+        "webmail/rpc.sql"
+      ],
+      "selectors": {
+        "webmail/projections.sql": [
+          "webmail_unread_counts_internal",
+          "webmail_item_internal"
+        ],
+        "webmail/search.sql": [
+          "webmail_search_mailboxes_internal"
+        ],
+        "webmail/unread_digest.sql": [
+          "webmail_digest_snapshot_internal"
+        ],
+        "webmail/push.sql": [
+          "admit_webmail_push_internal"
+        ],
+        "webmail/rpc.sql": [
+          "webmail"
+        ]
+      }
     }
   ]
 }

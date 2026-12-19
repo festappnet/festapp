@@ -71,6 +71,12 @@ function messageButton(pane: HTMLElement, mailboxId: string, id: string) {
   return pane.querySelector<HTMLButtonElement>(`.message-open[data-mailbox-id="${CSS.escape(mailboxId)}"][data-message-id="${CSS.escape(id)}"]`);
 }
 
+function visibleThread(messages: Message[], mailboxId?: string, selected?: string) {
+  return messages.filter((item) => item.mailboxId === mailboxId &&
+    !(item.status === 'draft' && ((item.folder === 'drafts' && !item.archivedSource) ||
+      (item.folder === 'trash' && item.id !== selected))));
+}
+
 const MessageSnippet = memo(function MessageSnippet({ text, html }: Pick<Message, 'text' | 'html'>) {
   return <span>{messagePreview(text, html)}</span>;
 });
@@ -175,9 +181,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
   // A result owns its reader and replies, without replacing the saved folder.
   const readerMailbox = globalSearch && thread.length ? byId.get(thread[0].mailboxId) : mailbox;
   const readerMailboxId = readerMailbox?.id;
-  const mailboxThread = thread.filter((item) => item.mailboxId === readerMailboxId &&
-    !(item.status === 'draft' && ((item.folder === 'drafts' && !item.archivedSource) ||
-      (item.folder === 'trash' && item.id !== selected))));
+  const mailboxThread = visibleThread(thread, readerMailboxId, selected);
   const readerOpen = mailboxThread.length > 0;
   useLayoutEffect(() => {
     if (thread.length && !readerOpen) { setThread([]); setSelected(''); }
@@ -554,6 +558,15 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
     } catch (reason) { if (currentNavigation.current === navigation) reportError(reason); }
   }
 
+  async function showThread(messages: Message[], ownerId: string, selectedId = '') {
+    const visible = visibleThread(messages, ownerId, selectedId);
+    setSelected(selectedId);
+    setThread(visible);
+    setPendingReader(undefined);
+    const unreadIds = visible.filter((item) => !item.read).map((item) => item.id);
+    if (unreadIds.length) await update(unreadIds, { read: true }, false, ownerId);
+  }
+
   async function open(message: Pick<Message, 'id' | 'mailboxId'>, linked = false) {
     if (!linked) { setTarget(null); setLinkedId(null); }
     const ownerId = message.mailboxId;
@@ -574,10 +587,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
       if (detail.folder === 'drafts' && !detail.archivedSource) { compose(detail); return; }
       const messages = detail.threadId ? await api.call<Message[]>('thread', { mailboxId: ownerId, threadId: detail.threadId }) : [detail];
       if (currentNavigation.current !== navigation || request !== openSequence.current) return;
-      setSelected(message.id);
-      setThread(messages.filter((item) => item.mailboxId === ownerId));
-      setPendingReader(undefined);
-      if (!detail.read) await update([detail.id], { read: true }, false, ownerId);
+      await showThread(messages, ownerId, message.id);
       if (currentNavigation.current === navigation && request === openSequence.current) return detail;
     } catch (reason) {
       if (currentNavigation.current === navigation && request === openSequence.current) {
@@ -608,7 +618,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
         try {
           const messages = await api.call<Message[]>('thread', { mailboxId, threadId: next.threadId });
           if (request === openSequence.current && currentNavigation.current === navigation) {
-            setThread(messages.filter((item) => item.mailboxId === mailboxId));
+            await showThread(messages, mailboxId);
           }
         } catch (reason) {
           if (request === openSequence.current && currentNavigation.current === navigation) reportError(reason);
