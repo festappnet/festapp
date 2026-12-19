@@ -1412,6 +1412,7 @@
     "signInFrom": "Sie können sich ab {time} anmelden."
   },
   "PersonFields": {
+    "birthDateCalendar": "Datum aus dem Kalender auswählen",
     "birthDate": "Geburtsdatum",
     "birthYear": "Geburtsjahr",
     "city": "Stadt",

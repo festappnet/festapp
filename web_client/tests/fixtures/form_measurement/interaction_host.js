@@ -5,7 +5,6 @@ import { FormRenderer } from '../../../src/components/forms/form_renderer.js';
 // trusted first interaction still protects the draft, so it is recorded here.
 const policy = {enabled:true, organization_allowed:true, runtime_supported:true, eligible:true, valid_for_seconds:60};
 window.resetFixture = ({consent = true, restored = false} = {}) => {
-    document.querySelectorAll('input.flatpickr-input').forEach(input => input._flatpickr?.destroy());
     const fields = [
         {id: 1, type: 'email'},
         {id: 5, type: 'birth_date'},
@@ -131,6 +130,7 @@ window.openWeekendRegistration = async () => {
         import('../../../../test/fixtures/multipage_weekend_form.json'),
     ]);
     LocalizationService.translations = catalog;
+    LocalizationService.currentLocale = 'cs';
     const {FormNetwork} = await import('../../../src/components/forms/form_network.js');
     window.weekendSubmissions = [];
     FormNetwork.submitOrder = async payload => {
@@ -147,7 +147,13 @@ window.openWeekendRegistration = async () => {
     };
     const page = new FormPage(document.querySelector('main'));
     page.startMeasurement = () => null;
-    page.renderForm(new FormModel(definition), false);
+    const birthDates = [
+        {id: 103, type: 'birth_date', title: 'Datum narození objednatele',
+            page_id: definition.pages[0].id, is_required: true, order: 2},
+        {id: 204, type: 'birth_date', title: 'Datum narození účastníka',
+            is_ticket_field: true, order: 4},
+    ];
+    page.renderForm(new FormModel({...definition, fields: [...definition.fields, ...birthDates]}), false);
     window.multipage = page;
 };
 

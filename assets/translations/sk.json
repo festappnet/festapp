@@ -1639,6 +1639,7 @@
     "signInFrom": "Môžeš sa prihlásiť od času {time}."
   },
   "PersonFields": {
+    "birthDateCalendar": "Vybrať dátum z kalendára",
     "birthDate": "Dátum narodenia",
     "birthYear": "Rok narodenia",
     "city": "Mesto",

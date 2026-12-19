@@ -4065,6 +4065,7 @@
     "web_client/tests/discount_code.test.js",
     "web_client/tests/forms/application_container_visibility.test.js",
     "web_client/tests/forms/barion_connector.test.js",
+    "web_client/tests/forms/birth_date_field.test.js",
     "web_client/tests/forms/card_payment_controller.test.js",
     "web_client/tests/forms/card_payment_status.test.js",
     "web_client/tests/forms/communication_tone.test.js",

@@ -1468,3 +1468,47 @@ fieldset.product-customization-field {
     content: "✓" / "";
     margin-inline-end: .375em;
 }
+
+.birth-date-entry {
+    display: flex;
+    align-items: stretch;
+    position: relative;
+}
+
+.birth-date-entry .form-control {
+    min-width: 0;
+    flex: 1;
+}
+
+.birth-date-calendar-button {
+    display: grid;
+    place-items: center;
+    flex: 0 0 44px;
+    min-height: 44px;
+    padding: 0;
+    color: var(--text-color, inherit);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+}
+
+.birth-date-entry .flatpickr-wrapper {
+    position: static;
+}
+
+.birth-date-entry .flatpickr-calendar.static {
+    inset-inline-start: 0;
+    width: min(307.875px, 100%);
+}
+
+.birth-date-entry .flatpickr-rContainer,
+.birth-date-entry .flatpickr-days,
+.birth-date-entry .dayContainer {
+    width: 100%;
+    min-width: 0;
+}
+
+.birth-date-warning:not(:empty) {
+    margin-top: 4px;
+    font-size: 0.85em;
+}
