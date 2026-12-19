@@ -6,6 +6,8 @@ Festapp Mail consists of a static Expo web app and a Cloudflare Worker that rece
 
 When someone opens a conversation in a shared mailbox, the messages shown are marked as read for everyone with access to that mailbox. **Mark as unread** also applies to everyone. New replies arrive unread. Stars are personal.
 
+A delivered mobile notification is cleared when its recipient reads the message and the app synchronizes. Other members' notifications stay on their devices until they read the message themselves. The same personal read state suppresses queued notifications.
+
 ## Sender profile and Sent
 
 Click **Sender profile** on an incoming message to see the sender's events and roles. The server looks up the address from the stored message in the selected mailbox. It shows a profile only if it finds a unique match within the mailbox's organization, and lists only events where you can read contacts and manage participants. Sharing a mailbox does not grant those permissions. An address match does not verify who wrote the message.

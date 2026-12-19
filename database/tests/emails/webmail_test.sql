@@ -5,7 +5,7 @@ DECLARE directory_row jsonb; change_request jsonb; second_box uuid; first_claims
  upload uuid:=gen_random_uuid(); domain_name text; address text; params jsonb; msg jsonb; inbound jsonb; sent jsonb;
  sess uuid; claims jsonb; jobs jsonb; extra uuid:=gen_random_uuid(); archive_data jsonb; archived jsonb; receipts jsonb; next_item jsonb; stored public.email_messages; attempt uuid:=gen_random_uuid(); payload jsonb;
  search_hidden uuid; search_first uuid:=gen_random_uuid(); search_second uuid:=gen_random_uuid(); search_draft uuid:=gen_random_uuid(); first_org bigint; search_results jsonb;
- contacts_unit bigint; private_contacts_unit bigint; contacts_event bigint; push_id uuid; push_delivery jsonb;
+ contacts_unit bigint; private_contacts_unit bigint; contacts_event bigint; push_id uuid; shared_push_id uuid; push_delivery jsonb;
  spam_entry uuid; legacy_spam uuid; other_spam uuid:=gen_random_uuid(); spam_move_time timestamptz;
  read_request jsonb; shared_viewer uuid:=gen_random_uuid(); shared_session uuid:=gen_random_uuid();
  shared_reply uuid:=gen_random_uuid(); shared_thread uuid; shared_item jsonb; shared_search jsonb; unread_before int;
@@ -153,6 +153,12 @@ BEGIN
     THEN RAISE EXCEPTION 'in-flight classification after disable'; END IF;
    RAISE SQLSTATE 'Z0001';
   EXCEPTION WHEN SQLSTATE 'Z0001' THEN NULL; END;
+  IF idx=1 THEN
+   INSERT INTO auth.users(id,email) VALUES(shared_viewer,public.format_auth_email(org,'shared-viewer@test.invalid'));
+   INSERT INTO auth.sessions(id,user_id,aal) VALUES(shared_session,shared_viewer,'aal1');
+   INSERT INTO public.user_info(id,organization,email_readonly) VALUES(shared_viewer,org,'shared-viewer@test.invalid');
+   INSERT INTO mail.webmail_members(mailbox,actor) VALUES(box,shared_viewer);
+  END IF;
   msg:=public.webmail_receive(inbound);
   IF NOT public.webmail('list_snapshot',params||'{"folder":"inbox"}')->'rows'
     @> '[{"fromName":"Alice Nováková","from":"person@test.invalid","sentByViewer":false}]'::jsonb
@@ -217,29 +223,36 @@ BEGIN
   IF idx=1 THEN
    IF public.admit_notification_delivery_v1(push_id)->'discarded' IS DISTINCT FROM 'true'::jsonb THEN
     RAISE EXCEPTION 'queued push for read mail was admitted'; END IF;
-   INSERT INTO auth.users(id,email) VALUES(shared_viewer,public.format_auth_email(org,'shared-viewer@test.invalid'));
-   INSERT INTO auth.sessions(id,user_id,aal) VALUES(shared_session,shared_viewer,'aal1');
-   INSERT INTO public.user_info(id,organization,email_readonly) VALUES(shared_viewer,org,'shared-viewer@test.invalid');
-   INSERT INTO mail.webmail_members(mailbox,actor) VALUES(box,shared_viewer);
+   SELECT id INTO STRICT shared_push_id FROM public.log_notifications
+   WHERE organization=org AND "to"=to_jsonb(shared_viewer)
+    AND data=jsonb_build_object('kind','webmail_incoming','mailbox',box,'message',msg->>'id');
+   IF public.admit_notification_delivery_v1(shared_push_id)->'allowed' IS DISTINCT FROM 'true'::jsonb THEN
+    RAISE EXCEPTION 'a shared reader suppressed a different recipient push'; END IF;
    PERFORM set_config('request.jwt.claim.sub',shared_viewer::text,true);
    PERFORM set_config('request.jwt.claims',(claims||jsonb_build_object('sub',shared_viewer,'session_id',shared_session))::text,true);
    shared_item:=jsonb_build_object('id',msg->>'id');
    shared_search:=jsonb_build_object('organization',org,'query','Reply','unread',true);
-   IF NOT public.webmail('get',params||shared_item) @> '{"read":true,"starred":false}'
-    OR public.webmail('read_push_items',read_request) IS DISTINCT FROM jsonb_build_array(read_request->'items'->0)
+   IF NOT public.webmail('get',params||shared_item) @> '{"read":true,"readByViewer":false,"starred":false}'
+    OR public.webmail('read_push_items',read_request) IS DISTINCT FROM '[]'::jsonb
     OR public.webmail('list',params||'{"folder":"inbox","unread":true}') @> jsonb_build_array(shared_item)
     OR public.webmail('search_mailboxes',shared_search) @> jsonb_build_array(shared_item)
     THEN RAISE EXCEPTION 'shared read or personal star was not respected'; END IF;
    unread_before:=(public.webmail('unread_counts',params)#>>'{inboxUnread,0,count}')::int;
+   PERFORM public.webmail('update',params||jsonb_build_object('ids',jsonb_build_array(msg->>'id'),'read',true));
+   IF NOT public.webmail('get',params||shared_item) @> '{"read":true,"readByViewer":true,"starred":false}'
+    OR public.webmail('read_push_items',read_request) IS DISTINCT FROM jsonb_build_array(read_request->'items'->0)
+    OR public.admit_notification_delivery_v1(shared_push_id)->'discarded' IS DISTINCT FROM 'true'::jsonb
+    OR (public.webmail('unread_counts',params)#>>'{inboxUnread,0,count}')::int IS DISTINCT FROM unread_before
+    THEN RAISE EXCEPTION 'opening shared-read mail did not update only the recipient receipt'; END IF;
    PERFORM public.webmail('update',params||jsonb_build_object('ids',jsonb_build_array(msg->>'id'),'read',false));
    PERFORM set_config('request.jwt.claim.sub',person::text,true);
    PERFORM set_config('request.jwt.claims',claims::text,true);
-   IF NOT public.webmail('get',params||shared_item) @> '{"read":false,"starred":true}'
-    OR public.webmail('read_push_items',read_request) IS DISTINCT FROM '[]'::jsonb
+   IF NOT public.webmail('get',params||shared_item) @> '{"read":false,"readByViewer":true,"starred":true}'
+    OR public.webmail('read_push_items',read_request) IS DISTINCT FROM jsonb_build_array(read_request->'items'->0)
     OR NOT public.webmail('list',params||'{"folder":"inbox","unread":true}') @> jsonb_build_array(shared_item)
     OR NOT public.webmail('search_mailboxes',shared_search) @> jsonb_build_array(shared_item)
     OR (public.webmail('unread_counts',params)#>>'{inboxUnread,0,count}')::int IS DISTINCT FROM unread_before+1
-    THEN RAISE EXCEPTION 'shared unread did not update the folder, search, push and count'; END IF;
+    THEN RAISE EXCEPTION 'shared unread did not update the folder, search and count independently of the first reader notification'; END IF;
    PERFORM public.webmail('update',params||jsonb_build_object('ids',jsonb_build_array(msg->>'id'),'read',true));
    INSERT INTO mail.webmail_items(mailbox,id,thread_id,kind,folder,content)
     SELECT mailbox,shared_reply,thread_id,'received','inbox','{"subject":"New reply"}'

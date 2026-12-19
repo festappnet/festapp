@@ -3649,7 +3649,8 @@
     },
     {
       "migration": "20261219110000_webmail_shared_read.sql",
-      "active": true,
+      "active": false,
+      "sha256": "6b399fe7535f6897d5d742dc0cac4cfa7e041fc8a208ecb3406a1320b9c643ab",
       "header": "-- Store read state on each mailbox item and keep stars personal.",
       "sources": [
         "webmail/shared_read_schema.sql",
@@ -3669,6 +3670,28 @@
         ],
         "webmail/unread_digest.sql": [
           "webmail_digest_snapshot_internal"
+        ],
+        "webmail/push.sql": [
+          "admit_webmail_push_internal"
+        ],
+        "webmail/rpc.sql": [
+          "webmail"
+        ]
+      }
+    },
+    {
+      "migration": "20261219140000_webmail_recipient_read.sql",
+      "active": true,
+      "header": "-- Preserve shared mailbox read state and scope mail push read receipts to each recipient.",
+      "sources": [
+        "webmail/recipient_read_schema.sql",
+        "webmail/projections.sql",
+        "webmail/push.sql",
+        "webmail/rpc.sql"
+      ],
+      "selectors": {
+        "webmail/projections.sql": [
+          "webmail_item_internal"
         ],
         "webmail/push.sql": [
           "admit_webmail_push_internal"

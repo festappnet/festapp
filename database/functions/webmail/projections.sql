@@ -89,7 +89,9 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
     SELECT nullif(btrim(concat_ws(' ',u.name,u.surname)),'') FROM public.user_info u
     JOIN mail.webmail_boxes b ON b.organization=u.organization WHERE b.id=i.mailbox AND u.id=i.author) END,
   'folder',s.folder,
-  'labels',i.labels,'read',coalesce(i.seen,(i.content->>'initialRead')::boolean,i.kind<>'received'),'starred',coalesce(f.starred,(i.content->>'initialStarred')::boolean,false),
+  'labels',i.labels,'read',coalesce(i.seen,(i.content->>'initialRead')::boolean,i.kind<>'received'),
+  'readByViewer',CASE WHEN i.kind='received' THEN coalesce(f.read_by_actor,(i.content->>'initialRead')::boolean,false) END,
+  'starred',coalesce(f.starred,(i.content->>'initialStarred')::boolean,false),
   'date',i.changed_at,'revision',i.revision,'replyToId',i.reply_to_id,'sendAt',i.send_at,
   'status',CASE WHEN i.kind='outgoing' THEN s.status WHEN i.content->'archivedSource'='true' THEN 'imported' ELSE i.kind END,'delivery',s.recipients)
  FROM public.webmail_delivery_internal(i.mailbox,i.id,i.revision,i.send_at,i.folder) s

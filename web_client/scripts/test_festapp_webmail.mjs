@@ -463,6 +463,7 @@ const server = createServer(async (request, response) => {
             const changes = ['read', 'starred', 'folder', 'labels']
               .filter((key) => key in data).map((key) => [key, data[key]]);
             openedMail = { ...openedMail, ...Object.fromEntries(changes) };
+            if (typeof data.read === 'boolean') openedMail.readByViewer = data.read;
           }
           const draft = drafts.get(id);
           if (draft && draft.mailboxId === data.mailboxId && draft.folder === 'trash' && data.folder === 'inbox') {
@@ -1026,6 +1027,7 @@ try {
     await page.getByRole('button', { name: 'Zpět na zprávy' }).click();
     await arrivingRow.waitFor({ state: 'hidden' });
     assert.equal(newMail[0].read, false);
+    openedMail = { ...openedMail, read: true, readByViewer: false };
     const markConversationRead = page.waitForResponse((response) => {
       if (!response.ok() || !response.url().endsWith('/rpc/webmail')) return false;
       const request = response.request().postDataJSON();
@@ -1034,7 +1036,8 @@ try {
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
     const readConversation = (await markConversationRead).request().postDataJSON().p_data;
     assert.equal(readConversation.mailboxId, second.id);
-    assert.deepEqual(readConversation.ids, [liveReply.id]);
+    assert.deepEqual(readConversation.ids, [liveReply.id, incoming.id]);
+    assert.equal(openedMail.readByViewer, true);
     assert.equal(newMail[0].read, true);
     await page.getByRole('button', { name: 'Zpět na zprávy' }).click();
     await page.context().setOffline(true);
