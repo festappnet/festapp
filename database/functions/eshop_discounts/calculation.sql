@@ -17,10 +17,9 @@ BEGIN
  ranked AS (SELECT *,floor(exact) units,row_number() OVER(ORDER BY exact-floor(exact) DESC,n) rank,
   target-sum(floor(exact)) OVER() remaining FROM source),
  allocated AS (SELECT *, (units+CASE WHEN rank<=remaining THEN 1 ELSE 0 END)/scale discount FROM ranked)
- SELECT jsonb_build_object('base',sum(base),'discount',sum(discount),'net',sum(base-discount),'lines',
+ SELECT jsonb_build_object('base',sum(base),'discount',sum(discount),'net',sum(base-discount),
+  'deposit',sum(least(coalesce((l->>'deposit')::numeric,0),base-discount)),'lines',
   jsonb_agg(l||jsonb_build_object('discount',discount,'net',base-discount) ORDER BY n)) INTO result FROM allocated;
- IF EXISTS(SELECT 1 FROM jsonb_array_elements(result->'lines') l WHERE (l->>'deposit')::numeric>0 AND (l->>'net')::numeric<=(l->>'deposit')::numeric) THEN
-  RAISE EXCEPTION 'DISCOUNT_DEPOSIT_CONFLICT'; END IF;
  RETURN result;
 END $$;
 REVOKE ALL ON FUNCTION public.calculate_order_discount_internal(jsonb,text,numeric,integer) FROM PUBLIC,anon,authenticated,service_role;

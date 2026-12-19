@@ -486,7 +486,7 @@ export class OrderPreview {
 
 
         // Deposit logic: check if any selected ticket product has deposit data
-        const depositInfo = formModel.registrationMode === 'waitlist' ? null : OrderPreview._getDepositInfo(payload, formModel, totalPriceData.currency);
+        const depositInfo = formModel.registrationMode === 'waitlist' ? null : OrderPreview._getDepositInfo(payload, formModel, totalPriceData);
 
         // Visual-only meta surcharge sums per currency (e.g. on-site EUR doplatek).
         // Never added to totalPrice — surcharge doesn't go through the bank.
@@ -518,10 +518,15 @@ export class OrderPreview {
      * Mirrors Flutter's _hasDepositProducts + _calculateDepositTotal + isDepositChoiceAvailable.
      * Returns { hasDeposit, depositTotal, depositFeature, currency } or null.
      */
-    static _getDepositInfo(payload, formModel, currency) {
+    static _getDepositInfo(payload, formModel, {currency, totalPrice, discount}) {
         const features = formModel.occasionFeatures;
         if (!FeatureService.isFeatureEnabled(FeatureService.FeatureConstants.deposit, features)) return null;
         if (!FeatureService.isDepositChoiceAvailable(features, formModel.occasionStartTime)) return null;
+
+        if (typeof discount?.deposit === 'number') {
+            if (discount.deposit <= 0 || discount.deposit >= totalPrice) return null;
+            return {hasDeposit: true, depositTotal: discount.deposit, depositFeature: FeatureService.getDepositFeature(features), currency};
+        }
 
         // Build map: product ID → deposit amount from FormOptionModel instances
         // (sub.options are FormOptionModel with .id and .data.deposit.amount)
@@ -662,8 +667,9 @@ export class OrderPreview {
         // Deposit Section
         if (data.deposit) {
             const dep = data.deposit;
-            const depositPrice = formatPrice(dep.depositTotal, dep.currency, 0, 'cs-CZ');
-            const fullPrice = formatPrice(data.totalPrice, data.currency, data.contribution ? 2 : 0, LocalizationService.currentLocale);
+            const decimals = data.discount || data.contribution ? 2 : 0;
+            const depositPrice = formatPrice(dep.depositTotal, dep.currency, decimals, LocalizationService.currentLocale);
+            const fullPrice = formatPrice(data.totalPrice, data.currency, decimals, LocalizationService.currentLocale);
             const isOnSite = dep.depositFeature && dep.depositFeature.deposit_deadline === 'on_site';
             const infoText = isOnSite
                 ? PublicOrderStrings.depositInfoOnSite

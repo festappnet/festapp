@@ -6388,7 +6388,7 @@
     "uses": "Počet použití",
     "saved": "Kód byl uložen.",
     "conflict": "Kód mezitím někdo upravil. Načtěte aktuální verzi.",
-    "restriction": "Jedna sleva na objednávku. Cena po slevě musí být vyšší než kladná záloha. Storno ani refundace použití nevrací.",
+    "restriction": "Jedna sleva na objednávku. Záloha za položku nemůže být vyšší než její cena po slevě. Storno ani refundace použití nevrací.",
     "save": "Uložit",
     "cancel": "Zrušit",
     "history": "Celková přiznaná sleva",

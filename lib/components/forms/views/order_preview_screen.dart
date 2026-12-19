@@ -177,7 +177,7 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
 
                         // Payment type choice (deposit vs full), only for on-site deposit
                         if (!widget.joinsWaitlist &&
-                            _hasDepositProducts() &&
+                            _hasSplitPayment &&
                             FeatureService.isDepositChoiceAvailable())
                           _buildDepositSection(context),
 
@@ -678,9 +678,16 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
     );
   }
 
+  bool get _hasSplitPayment {
+    if (!FeatureService.isFeatureEnabled(FeatureConstants.deposit)) return false;
+    final quotedDeposit = widget.discount?['deposit'];
+    if (quotedDeposit is num) {
+      return quotedDeposit > 0 && quotedDeposit < widget.totalPrice;
+    }
+    return _hasDepositProducts();
+  }
+
   bool _hasDepositProducts() {
-    if (!FeatureService.isFeatureEnabled(FeatureConstants.deposit))
-      return false;
     final ticketHolder = widget.formHolder.fields.firstWhereOrNull(
       (field) => field.fieldType == FormMetadata.fieldTypeTicket,
     ) as TicketHolder?;
@@ -729,7 +736,10 @@ class _OrderPreviewScreenState extends State<OrderPreviewScreen> {
   }
 
   Widget _buildDepositSection(BuildContext context) {
-    final depositTotal = _calculateDepositTotal();
+    final quotedDeposit = widget.discount?['deposit'];
+    final depositTotal = quotedDeposit is num
+        ? quotedDeposit.toDouble()
+        : _calculateDepositTotal();
     final currencyCode = _quotedCurrency;
     final depositFeature = FeatureService.getDepositFeature();
     final isOnSite = depositFeature?.depositDeadline == "on_site";

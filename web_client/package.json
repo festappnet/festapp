@@ -1,6 +1,6 @@
 {
   "name": "festapp-web-client",
-  "version": "0.20.777",
+  "version": "0.20.778",
   "description": "Standalone Web Client for Festapp",
   "type": "module",
   "scripts": {

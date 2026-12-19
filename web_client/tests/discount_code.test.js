@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
 import {DiscountCode} from '../src/components/forms/discount_code.js';
 import {analyticsPayload} from '../src/components/forms/form_measurement_contract.js';
 
@@ -49,4 +50,25 @@ test('waitlist discount recovery reuses its committed request and cannot create 
  assert.equal((await commands.accept(scope,[1],payload,{reusePendingOnly:true})).order.id,42);
  assert.deepEqual(sent[1],sent[0]);
  await assert.rejects(commands.accept(scope,[1],payload,{reusePendingOnly:true}),/RECOVERY_REQUIRED/);assert.equal(sent.length,2);
+});
+
+test('checkout uses the quoted deposit and hides a duplicate full-payment choice', async t => {
+    const dom = new JSDOM('', {url: 'https://tickets.invalid/form/example'});
+    globalThis.window = dom.window;
+    globalThis.document = dom.window.document;
+    t.after(() => {
+        dom.window.close();
+        delete globalThis.window;
+        delete globalThis.document;
+    });
+    const {OrderPreview} = await import('../src/components/forms/order_preview.js');
+    const form = {occasionFeatures: [{code: 'deposit', is_enabled: true, deposit_deadline: 'on_site'}]};
+    assert.equal(OrderPreview._getDepositInfo({}, form, {
+        currency: 'CZK', totalPrice: 2050, discount: {deposit: 1800},
+    })?.depositTotal, 1800);
+    for (const totalPrice of [1800, 0]) {
+        assert.equal(OrderPreview._getDepositInfo({}, form, {
+            currency: 'CZK', totalPrice, discount: {deposit: totalPrice},
+        }), null);
+    }
 });
