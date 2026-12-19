@@ -3744,7 +3744,8 @@
     },
     {
       "migration": "20261219160100_webmail_absence.sql",
-      "active": true,
+      "sha256": "840c8a12df3f9c7328720c84b38db8871d1af793cd670179ad0006e2d2568cc0",
+      "checkSources": true,
       "header": "-- Schedule mailbox absence and scope optional automatic replies to its window.",
       "sources": [
         "webmail/absence_schema.sql",
@@ -3777,6 +3778,27 @@
         ],
         "others/get_ticket_layout_write_contract_v1.sql": [
           "get_ticket_layout_write_contract_v1"
+        ]
+      }
+    },
+    {
+      "migration": "20261219170100_webmail_conversations.sql",
+      "active": true,
+      "header": "-- Group Inbox conversations and project confirmed mailbox replies.",
+      "sources": [
+        "webmail/projections.sql",
+        "webmail/rpc.sql",
+        "webmail/transport.sql"
+      ],
+      "selectors": {
+        "webmail/projections.sql": [
+          "webmail_item_internal"
+        ],
+        "webmail/rpc.sql": [
+          "webmail"
+        ],
+        "webmail/transport.sql": [
+          "webmail_receive"
         ]
       }
     }

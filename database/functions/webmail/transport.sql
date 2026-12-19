@@ -59,7 +59,7 @@ REVOKE ALL ON FUNCTION public.webmail_reference_data_internal(jsonb) FROM PUBLIC
 CREATE OR REPLACE FUNCTION public.webmail_receive(p_data jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE box uuid; b mail.webmail_boxes; new_id uuid:=gen_random_uuid(); parent uuid; original uuid; original_key text; stored_size bigint;
- fingerprint text:=p_data->>'digest'; header_ids text[]; rule jsonb; destination text:='inbox';
+ fingerprint text:=p_data->>'digest'; parent_subject text; rule jsonb; destination text:='inbox';
  tags text[]:='{}'; content_data jsonb; reply mail.webmail_items; sender text; incoming_from text:=lower(p_data->>'from');
  delivery text:=p_data->>'deliveryId'; raw_hash text:=p_data->>'rawHash'; receipt mail.webmail_inbound_receipts;
  delivery_result jsonb; silent_recovery boolean:=coalesce(p_data->'recoverySilent'='true',false);
@@ -105,18 +105,28 @@ BEGIN
   END IF;
   RETURN delivery_result;
  END IF;
- header_ids:=ARRAY[trim(both '<>' FROM p_data->>'inReplyTo')]||
-  ARRAY(SELECT trim(both '<>' FROM value) FROM jsonb_array_elements_text(p_data->'references'));
- SELECT i.thread_id INTO parent FROM mail.webmail_items i WHERE i.mailbox=box AND i.internet_id=ANY(header_ids)
- ORDER BY array_position(header_ids,i.internet_id),changed_at DESC LIMIT 1;
- IF parent IS NULL THEN
-  SELECT i.thread_id INTO parent FROM mail.webmail_items i JOIN mail.webmail_deliveries d
-   ON (d.mailbox,d.item,d.revision)=(i.mailbox,i.id,i.revision)
-   JOIN public.email_messages q ON q.message_id=d.queue_id
-   WHERE i.mailbox=box AND q.provider_message_id IN
-    (SELECT split_part(h,'@',1) FROM unnest(header_ids) h WHERE h LIKE '%amazonses.com')
-   ORDER BY i.changed_at DESC LIMIT 1;
- END IF;
+ -- Prefer the explicit parent, then walk References from newest to oldest.
+ -- Resolve SES identifiers in that same order because SES rewrites Message-ID.
+ WITH headers AS (
+  SELECT trim(both '<>' FROM p_data->>'inReplyTo') AS internet_id,0::bigint AS priority
+  UNION ALL
+  SELECT trim(both '<>' FROM value),-ord
+  FROM jsonb_array_elements_text(p_data->'references') WITH ORDINALITY AS refs(value,ord)
+ ), candidates AS (
+  SELECT h.priority,0 AS source,i.id,i.changed_at,i.thread_id,i.content->>'subject' AS subject
+  FROM headers h JOIN mail.webmail_items i ON i.mailbox=box AND i.internet_id=h.internet_id
+  UNION ALL
+  SELECT h.priority,1,i.id,i.changed_at,i.thread_id,i.content->>'subject'
+  FROM headers h JOIN public.email_messages q ON q.provider_message_id=split_part(h.internet_id,'@',1)
+  JOIN mail.webmail_deliveries d ON d.queue_id=q.message_id AND d.mailbox=box
+  JOIN mail.webmail_items i ON (i.mailbox,i.id,i.revision)=(d.mailbox,d.item,d.revision)
+  WHERE split_part(h.internet_id,'@',2)='amazonses.com' OR h.internet_id LIKE '%@%.amazonses.com'
+ )
+ SELECT thread_id,subject INTO parent,parent_subject FROM candidates
+ ORDER BY (priority=0) DESC,priority,source,changed_at DESC,id LIMIT 1;
+ IF lower(regexp_replace(btrim(coalesce(parent_subject,'')),'^((re|aw|sv)[[:space:]]*:[[:space:]]*)+','','i'))
+  <> lower(regexp_replace(btrim(coalesce(p_data->>'subject','')),'^((re|aw|sv)[[:space:]]*:[[:space:]]*)+','','i'))
+ THEN parent:=NULL; END IF;
  -- A mailbox's explicit folder rules win over automatic filing.
  IF p_data ? 'classification' THEN
   BEGIN

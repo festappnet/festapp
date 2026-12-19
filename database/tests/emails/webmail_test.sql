@@ -673,7 +673,8 @@ BEGIN
   RAISE EXCEPTION 'unauthorized alias allowed';
  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_send_denied' THEN RAISE; END IF; END;
  PERFORM public.webmail_register_upload(params||jsonb_build_object('id',upload,'userId',person,'name','doc.pdf','type','application/pdf','size',42));
- payload:=params||jsonb_build_object('id',draft,'revision',0,'replyToId',msg->>'id','from',address,'to',jsonb_build_array('one@test.invalid'),
+ payload:=params||jsonb_build_object('id',draft,'revision',0,'replyToId',msg->>'id','subject','Re: Reply',
+  'from',address,'to',jsonb_build_array('one@test.invalid'),
   'bcc',jsonb_build_array('hidden@test.invalid'),'attachments',jsonb_build_array(jsonb_build_object('id',upload,'name','fake')));
  BEGIN
   PERFORM public.webmail('save',payload||jsonb_build_object('attachments',jsonb_build_array(jsonb_build_object('id',gen_random_uuid()))));
@@ -685,6 +686,8 @@ BEGIN
    IS DISTINCT FROM 'mail/'||box||'/uploads/'||upload THEN RAISE EXCEPTION 'upload path'; END IF;
  IF jsonb_array_length(public.webmail('thread',params||jsonb_build_object('threadId',msg->>'threadId')))<>2
    THEN RAISE EXCEPTION 'mailbox thread projection'; END IF;
+ IF public.webmail('get',params||jsonb_build_object('id',msg->>'replyToId'))->'replied' IS DISTINCT FROM 'false'::jsonb
+  THEN RAISE EXCEPTION 'draft shown as a sent reply'; END IF;
  IF msg#>>'{attachments,0,name}' IS DISTINCT FROM 'doc.pdf' OR public.webmail('save',payload)->>'conflict' IS DISTINCT FROM 'true'
   THEN RAISE EXCEPTION 'attachment integrity or stale write'; END IF;
  PERFORM public.webmail_register_upload(params||jsonb_build_object('id',extra,'userId',person,'name','unused.pdf','type','application/pdf','size',42));
@@ -730,6 +733,7 @@ BEGIN
  BEGIN
   UPDATE mail.webmail_items SET folder='inbox' WHERE mailbox=box AND id=(msg->>'replyToId')::uuid;
   IF public.webmail('list_snapshot',params||'{"folder":"inbox"}')#>'{rows,0,threadParticipants}' IS NOT NULL
+   OR public.webmail('get',params||jsonb_build_object('id',msg->>'replyToId'))->'replied' IS DISTINCT FROM 'false'::jsonb
    THEN RAISE EXCEPTION 'pending reply shown as sent'; END IF;
   UPDATE public.email_messages SET workflow_state='accepted',accepted_at=now(),lease_until=NULL,lease_token=NULL
    WHERE message_id=stored.message_id;
@@ -744,6 +748,54 @@ BEGIN
     OR (SELECT public.webmail_item_internal(i,first_actor)->'sentByViewer' FROM mail.webmail_items i
      WHERE i.mailbox=box AND i.id=draft) IS DISTINCT FROM 'false'::jsonb
    THEN RAISE EXCEPTION 'thread participant scope or sender ownership'; END IF;
+  DECLARE
+   original_id uuid:=(msg->>'replyToId')::uuid;
+   thread_id uuid:=(msg->>'threadId')::uuid;
+   other_id uuid; changed_id uuid; reply_id uuid; snapshot jsonb;
+   inbox jsonb:=params||'{"folder":"inbox","conversations":true,"limit":1}';
+   -- Isolate thread ordering from unrelated inbox fixtures.
+   receive jsonb:=inbound||'{"autoReplyAllowed":false,"references":[],"inReplyTo":null}';
+  BEGIN
+   UPDATE mail.webmail_items SET changed_at=now()-interval '2 hours' WHERE mailbox=box AND id=original_id;
+   other_id:=(public.webmail_receive(receive||jsonb_build_object('digest',repeat('1',64),'messageId','<same@example.invalid>',
+    'rawKey','mail/'||box||'/incoming/'||repeat('1',64)||'/'||gen_random_uuid()||'/original.eml'))->>'id')::uuid;
+   UPDATE mail.webmail_items SET changed_at=now()-interval '1 hour' WHERE mailbox=box AND id=other_id;
+   UPDATE public.email_messages SET workflow_state='dead',accepted_at=NULL WHERE message_id=stored.message_id;
+   IF public.webmail('get',params||jsonb_build_object('id',original_id))->'replied' IS DISTINCT FROM 'false'::jsonb
+    OR public.webmail('list_snapshot',inbox)#>>'{rows,0,id}' IS DISTINCT FROM other_id::text
+    THEN RAISE EXCEPTION 'failed reply affected Inbox activity'; END IF;
+   UPDATE public.email_messages SET workflow_state='accepted',accepted_at=now(),provider_message_id='reply-fixture'
+    WHERE message_id=stored.message_id;
+   UPDATE mail.webmail_items SET content=content||'{"automatic":true}' WHERE mailbox=box AND id=draft;
+   IF public.webmail('get',params||jsonb_build_object('id',original_id))->'replied' IS DISTINCT FROM 'false'::jsonb
+    THEN RAISE EXCEPTION 'automatic reply marked the message as answered'; END IF;
+   UPDATE mail.webmail_items SET content=content-'automatic' WHERE mailbox=box AND id=draft;
+   snapshot:=public.webmail('list_snapshot',inbox||'{"offset":1}');
+   IF NOT snapshot @> jsonb_build_object('total',2,'rows',jsonb_build_array(
+    jsonb_build_object('id',original_id,'replied',true,'date',now()-interval '2 hours')))
+    OR public.webmail('list_snapshot',inbox)#>>'{rows,0,id}' IS DISTINCT FROM other_id::text
+    THEN RAISE EXCEPTION 'accepted reply changed Inbox order or did not mark the original: %', snapshot; END IF;
+   reply_id:=(public.webmail_receive(receive||jsonb_build_object('digest',repeat('2',64),'messageId','<reply@example.invalid>',
+    'from','someone-else@example.invalid','subject','Re: Reply','inReplyTo','<reply-fixture@email.amazonses.com>',
+    'references',jsonb_build_array('<same@example.invalid>'),
+    'rawKey','mail/'||box||'/incoming/'||repeat('2',64)||'/'||gen_random_uuid()||'/original.eml'))->>'id')::uuid;
+   UPDATE mail.webmail_items SET changed_at=now()+interval '1 minute' WHERE mailbox=box AND id=reply_id;
+   snapshot:=public.webmail('list_snapshot',inbox);
+   IF NOT snapshot @> jsonb_build_object('total',2,'rows',jsonb_build_array(
+    jsonb_build_object('id',reply_id,'replied',false,'conversationRead',false,'date',now()+interval '1 minute')))
+    OR public.webmail('thread',params||jsonb_build_object('threadId',thread_id))#>>'{0,id}' IS DISTINCT FROM original_id::text
+    OR public.webmail('thread',params||jsonb_build_object('threadId',thread_id))->-1->>'id' IS DISTINCT FROM reply_id::text
+    THEN RAISE EXCEPTION 'incoming reply was split, misplaced or marked as answered'; END IF;
+   UPDATE mail.webmail_items SET seen=(id=reply_id) WHERE mailbox=box AND id IN (original_id,reply_id);
+   IF NOT public.webmail('list_snapshot',inbox) @> jsonb_build_object('rows',jsonb_build_array(
+    jsonb_build_object('id',reply_id,'read',true,'conversationRead',false)))
+    THEN RAISE EXCEPTION 'Inbox ignored an older unread message in the group'; END IF;
+   changed_id:=(public.webmail_receive(receive||jsonb_build_object('digest',repeat('3',64),'messageId','<changed@example.invalid>',
+    'subject','Different subject','inReplyTo','<hello@example.invalid>',
+    'rawKey','mail/'||box||'/incoming/'||repeat('3',64)||'/'||gen_random_uuid()||'/original.eml'))->>'id')::uuid;
+   IF public.webmail('get',params||jsonb_build_object('id',changed_id))->>'threadId' IS DISTINCT FROM changed_id::text
+    THEN RAISE EXCEPTION 'changed subject merged into old thread'; END IF;
+  END;
   RAISE SQLSTATE 'Z0001';
  EXCEPTION WHEN SQLSTATE 'Z0001' THEN NULL; END;
  PERFORM public.webmail('update',params||jsonb_build_object('ids',jsonb_build_array(msg->>'replyToId'),'folder','trash'));

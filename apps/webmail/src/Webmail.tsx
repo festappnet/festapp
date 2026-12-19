@@ -78,6 +78,10 @@ function visibleThread(messages: Message[], mailboxId?: string, selected?: strin
       (item.folder === 'trash' && item.id !== selected))));
 }
 
+function RepliedIndicator() {
+  return <span className="replied-indicator"><MailIcon name="reply" />{m.repliedIndicator()}</span>;
+}
+
 const MessageSnippet = memo(function MessageSnippet({ text, html }: Pick<Message, 'text' | 'html'>) {
   return <span>{messagePreview(text, html)}</span>;
 });
@@ -326,7 +330,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
     date.setDate(date.getDate() + 1);
     return date.toISOString();
   };
-  const listScope = query ? { organization: organizationId, query } : { folder };
+  const listScope = query ? { organization: organizationId, query } : { folder, ...(folder === 'inbox' ? { conversations: true } : {}) };
   const after = edition === 'current' ? historyCutoff : filters.after && new Date(filters.after + 'T00:00:00').toISOString();
   const before = edition === 'previous' ? historyCutoff : filters.before && dayAfter(filters.before);
   const listInput = { ...(globalSearch ? {} : { mailboxId }), ...listScope,
@@ -446,7 +450,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
       finally { if (!signal.aborted && currentNavigation.current === navigation) setLoading(false); }
     });
 
-  const readerMessage = mailboxThread.find((item) => item.id === selected) ?? mailboxThread[0];
+  const readerMessage = mailboxThread.find((item) => item.id === selected) ?? mailboxThread.at(-1);
   const readerThreadId = readerMessage?.threadId;
   const readerMessageId = readerThreadId ? undefined : readerMessage?.id;
   const readerScope = useMemo(() => readerThreadId || readerMessageId ? {} : null,
@@ -783,7 +787,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
           <button ref={readerLoadingBack} type="button" className="quiet" onClick={closeReader}><MailIcon name="back" />{m.backToMail()}</button>
         </header>
         <MailSkeleton message={m.loadingMessage()} kind="reader" />
-      </section> : !readerOpen || !readerMailbox ? <section className="panel messages" aria-label={m.messagesList()}>
+      </section> : !readerMessage || !readerMailbox ? <section className="panel messages" aria-label={m.messagesList()}>
           <header className="panel-heading list-heading"><div><h1 ref={listHeading} tabIndex={-1}>{query ? m.searchResults() : folderLabels.get(folder) ?? folder}</h1><p>{globalSearch ? m.allMailboxes() : query ? m.wholeMailbox() : mailbox.address}</p></div></header>
           {!globalSearch && <AbsenceBanner mailbox={mailbox} edit={() => {
             setOpenAbsence(true); setView('settings'); setShowFolders(false);
@@ -829,10 +833,11 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
               const isSentList = folder === 'sent' && !query;
               const correspondent = isSentList ? row.to.join(', ') : senders.map(senderLabel).join(', ');
               const correspondentDetails = isSentList ? correspondent : senders.map(senderDetails).join(', ');
+              const read = row.conversationRead ?? row.read;
               const fullDate = date(row.date);
               const rowDate = fullDate && <time dateTime={row.date} title={fullDate} aria-label={fullDate}>{date(row.date, true)}</time>;
               const resultAddress = globalSearch && byId.get(row.mailboxId)?.address;
-              return <tr className={`message-row ${row.read ? '' : 'unread'} ${checked.includes(row.id) ? 'selected' : ''}`} key={`${row.mailboxId}/${row.id}`}
+              return <tr className={`message-row ${read ? '' : 'unread'} ${checked.includes(row.id) ? 'selected' : ''}`} key={`${row.mailboxId}/${row.id}`}
                 onClick={(event) => { if (event.target instanceof Element && !event.target.closest('button,input,label')) void open(row); }}>
                 {!globalSearch && <td className="message-control"><label className="message-select"><input aria-label={row.subject ? m.selectMessage({ subject: row.subject }) : m.selectUntitled()} type="checkbox" checked={checked.includes(row.id)} onChange={(event) => setChecked(event.target.checked ? [...checked, row.id] : checked.filter((id) => id !== row.id))} />
                   <span aria-hidden="true">{initials(correspondent)}</span></label></td>}
@@ -848,11 +853,14 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
                     event.preventDefault();
                     next?.querySelector<HTMLButtonElement>('.message-open')?.focus();
                   }} onClick={() => void open(row)}><span className="mobile-correspondent"><span dir="auto" title={correspondentDetails}>{correspondent}</span>{rowDate}</span>
-                  {!row.read && <span className="mail-sr-only">{m.unread()}</span>}
+                  {!read && <span className="mail-sr-only">{m.unread()}</span>}
                   {resultAddress && <span className="result-mailbox" title={resultAddress}>{resultAddress}</span>}
                   {row.folder === 'drafts' && !row.archivedSource &&
                     <span className="draft-row-status">{m.draftIndicator()}</span>}
-                  <strong title={row.subject}>{row.subject || m.noSubject()}</strong>
+                  <span className="message-subject">
+                    <strong title={row.subject}>{row.subject || m.noSubject()}</strong>
+                    {row.replied && <RepliedIndicator />}
+                  </span>
                   <span className="message-preview">
                     <MessageSnippet text={row.text} html={row.html} />
                     {row.attachments.length > 0 && <span className="message-attachment" title={m.attachment()}>
@@ -879,6 +887,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
               <MessageHeader api={api} mail={mail} mailbox={readerMailbox} timestamp={date(mail.date)} copying={copying}
                 reply={(mode) => replyTo(readerMailbox, mail, mode)} forward={() => void copyDraft(mail, true)}
                 download={() => void download(api, mail, { id: 'original', name: `${mail.id}.eml`, size: 0, type: 'message/rfc822' }).catch((reason) => reportError(reason))} />
+              {mail.replied && <p className="message-replied"><RepliedIndicator /></p>}
               {mail.author && mail.status && SENT_STATUSES.has(mail.status) && <p className="message-author">{m.author({ name: mail.author })}</p>}
               {mail.status === 'draft' && mail.folder === 'trash' && <p className="message-delivery-status">{m.discardedDraft()}</p>}
               {mail.status && DELIVERY.has(mail.status) && <p className="message-delivery-status">{DELIVERY.get(mail.status)?.()}</p>}

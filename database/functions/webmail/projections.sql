@@ -103,6 +103,14 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
   'folder',s.folder,
   'labels',i.labels,'read',coalesce(i.seen,(i.content->>'initialRead')::boolean,i.kind<>'received'),
   'readByViewer',CASE WHEN i.kind='received' THEN coalesce(f.read_by_actor,(i.content->>'initialRead')::boolean,false) END,
+  'replied',i.kind='received' AND EXISTS (
+   SELECT 1 FROM mail.webmail_items reply
+   JOIN mail.webmail_deliveries d ON (d.mailbox,d.item,d.revision)=(reply.mailbox,reply.id,reply.revision)
+   JOIN public.email_messages q ON q.message_id=d.queue_id
+   WHERE reply.mailbox=i.mailbox AND reply.thread_id=i.thread_id AND reply.reply_to_id=i.id
+    AND reply.kind='outgoing' AND reply.deleted_at IS NULL AND reply.content->'automatic' IS DISTINCT FROM 'true'::jsonb
+    AND (q.workflow_state='accepted' OR q.delivered_at IS NOT NULL)
+    AND q.bounced_at IS NULL AND q.complained_at IS NULL),
   'starred',coalesce(f.starred,(i.content->>'initialStarred')::boolean,false),
   'date',i.changed_at,'revision',i.revision,'replyToId',i.reply_to_id,'sendAt',i.send_at,
   'status',CASE WHEN i.kind='outgoing' THEN s.status WHEN i.content->'archivedSource'='true' THEN 'imported' ELSE i.kind END,'delivery',s.recipients)

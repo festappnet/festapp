@@ -234,8 +234,8 @@ textarea { min-height: 80px; resize: vertical; }
 .message-list tr.unread { background: color-mix(in srgb, var(--focus) 12%, var(--surface)); }
 .message-list tr.selected { background: var(--selected); }
 .message-row { cursor: pointer; font-size: 14px; }
-.message-row .message-open > strong { font-weight: 400; }
-.message-row.unread :is(.message-sender, .mobile-correspondent, .message-open > strong, time) { font-weight: 700; color: var(--ink); }
+.message-row .message-subject > strong { font-weight: 400; }
+.message-row.unread :is(.message-sender, .mobile-correspondent, .message-subject > strong, time) { font-weight: 700; color: var(--ink); }
 .message-row.unread td:first-child { box-shadow: inset 3px 0 var(--focus); }
 .message-row .message-open:hover { background: transparent; }
 .message-open:focus-visible { outline-offset: -2px; }
@@ -253,8 +253,12 @@ textarea { min-height: 80px; resize: vertical; }
 .message-list .star { padding: 5px; color: var(--muted); border: 0; background: transparent; font-size: 19px; }
 .message-list .star[aria-pressed="true"] { color: var(--star-ink); }
 .message-open { border: 0; border-radius: 0; display: grid; width: 100%; min-height: 46px; grid-template-columns: minmax(0, 1fr); align-content: center; text-align: start; gap: 2px; padding: 5px 0; background: transparent; }
-.message-open > strong, .message-open > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.message-subject > strong, .message-open > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .message-open > span { color: var(--muted); font-size: 12px; }
+.message-open > .message-subject { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ink); font-size: inherit; }
+.replied-indicator { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--link); font-size: 12px; font-weight: 600; }
+.replied-indicator svg { width: 14px; height: 14px; }
+.message-replied { margin: 8px 0; }
 .message-open > .draft-row-status { color: var(--link); font-weight: 650; }
 .message-open > .result-mailbox, .thread > .result-mailbox {
   color: var(--ink); font-size: 12px; font-weight: 600; white-space: normal; overflow-wrap: anywhere;

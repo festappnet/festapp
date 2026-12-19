@@ -102,8 +102,8 @@ test('submitted reply replaces a hidden draft only in its thread and preserves n
   const parent = { ...message(mailboxA, 1), folder: 'inbox', threadId: 'conversation' };
   const draft = { ...message(mailboxA, 2), status: 'draft', threadId: parent.threadId, replyToId: parent.id };
   const queued = { ...draft, folder: 'outbox', status: 'queued' };
-  assert.deepEqual(insertSubmittedReply([parent], queued), [queued, parent]);
-  assert.deepEqual(insertSubmittedReply([draft, parent], queued), [queued, parent]);
+  assert.deepEqual(insertSubmittedReply([parent], queued), [parent, queued]);
+  assert.deepEqual(insertSubmittedReply([draft, parent], queued), [parent, queued]);
   const delivered = [{ ...queued, folder: 'sent', status: 'delivered' }, parent];
   assert.equal(insertSubmittedReply(delivered, queued), delivered);
   for (const other of [[], [{ ...parent, mailboxId: mailboxB }], [{ ...parent, threadId: 'other' }], [{ ...parent, id: 'other' }]]) {

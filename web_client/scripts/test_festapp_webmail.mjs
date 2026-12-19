@@ -66,7 +66,7 @@ const otherSearchResult = { ...incoming, mailboxId: first.id, threadId: undefine
   subject: 'Program registrací', fromName: undefined, attachments: [], labels: [], html: '<p>Seznam hostů je připravený.</p>',
   text: 'Seznam hostů je připravený.' };
 const liveReply = { ...incoming, id: '9171b929-3fe0-440d-a4b3-e556c6f3e651', subject: 'Doplnění k programu',
-  html: '<p>Doplněné informace.</p>', text: 'Doplněné informace.', attachments: [], read: false };
+  html: '<p>Doplněné informace.</p>', text: 'Doplněné informace.', attachments: [], date: '2026-12-13T10:01:00Z', read: false };
 const discardedReply = { ...liveReply, id: '9171b929-3fe8-440d-a4b3-e556c6f3e659',
   from: second.address, fromName: undefined, author: ownUser.name, folder: 'trash',
   status: 'draft', replyToId: incoming.id, subject: 'Zahozený koncept odpovědi' };
@@ -81,6 +81,10 @@ let unavailableDraftRead = '';
 let copyBarrier;
 let threadBarrier;
 let submittedReplies = [];
+function projectReplyStatus(mail) {
+  const reply = submittedReplies.find((item) => item.replyToId === mail.id && item.status === 'sent');
+  return reply ? { ...mail, replied: true } : mail;
+}
 let contextMailboxes = [first, second];
 let unreadOverride;
 function unreadSnapshot() {
@@ -428,7 +432,7 @@ const server = createServer(async (request, response) => {
           ? [...drafts.values()].filter((item) => item.mailboxId === data.mailboxId && item.folder === data.folder)
           : [];
         if (data.mailboxId === second.id && openedMail.folder === data.folder) rows.push(data.folder === 'inbox' ? {
-          ...openedMail, threadParticipants: [
+          ...projectReplyStatus(openedMail), threadParticipants: [
             { from: second.address, sentByViewer: true },
             { from: 'program@example.org', fromName: 'Tým programu' },
             { from: 'hoste@example.org', fromName: 'Hosté' },
@@ -442,7 +446,8 @@ const server = createServer(async (request, response) => {
       }
       if (action === 'thread' && data.mailboxId === second.id && data.threadId === incoming.threadId) {
         if (threadBarrier) await threadBarrier;
-        return json(response, [...submittedReplies, discardedReply, ...newMail.filter((mail) => mail.threadId === data.threadId), openedMail]);
+        return json(response, [projectReplyStatus(openedMail), discardedReply,
+          ...newMail.filter((mail) => mail.threadId === data.threadId), ...submittedReplies]);
       }
       if (action === 'get') {
         if (data.id === incoming.id) await pendingMessageRead?.promise;
@@ -1080,7 +1085,7 @@ try {
     newMail = [liveReply];
     await page.clock.runFor(16_000);
     await page.locator('.thread-mail').nth(1).waitFor();
-    const received = page.locator('.thread-mail iframe').first().contentFrame().getByText('Doplněné informace.', { exact: true });
+    const received = page.locator('.thread-mail iframe').last().contentFrame().getByText('Doplněné informace.', { exact: true });
     await received.waitFor();
     await page.getByRole('button', { name: 'Zpět na zprávy' }).click();
     await arrivingRow.waitFor({ state: 'hidden' });
@@ -1094,7 +1099,7 @@ try {
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
     const readConversation = (await markConversationRead).request().postDataJSON().p_data;
     assert.equal(readConversation.mailboxId, second.id);
-    assert.deepEqual(readConversation.ids, [liveReply.id, incoming.id]);
+    assert.deepEqual(readConversation.ids, [incoming.id, liveReply.id]);
     assert.equal(openedMail.readByViewer, true);
     assert.equal(newMail[0].read, true);
     await page.getByRole('button', { name: 'Zpět na zprávy' }).click();
@@ -1258,10 +1263,11 @@ try {
     try {
       await reply.getByRole('button', { name: 'Odeslat', exact: true }).click();
       await reply.waitFor({ state: 'hidden' });
-      const submitted = page.locator('.thread-mail').first();
+      const submitted = page.locator('.thread-mail').last();
       await submitted.getByText('Čeká na odeslání', { exact: true }).waitFor({ timeout: 3000 });
       assert.equal(await submitted.locator('.reader-sender strong').textContent(), 'Já');
       assert.equal(await submitted.locator('.message-author').count(), 0);
+      assert.equal(await page.getByText('Odpovězeno', { exact: true }).count(), 0);
       await submitted.locator('iframe').contentFrame().getByText('V sobotu se uvidíme.', { exact: true }).waitFor();
       assert.equal(await page.locator('.thread-mail').count(), 2);
       submittedReplies = [{ ...sends.at(-1), author: ownUser.name, folder: 'sent', status: 'sent', read: true }];
@@ -1269,13 +1275,25 @@ try {
       threadBarrier = undefined;
       releaseThread.resolve();
     }
-    await page.locator('.thread-mail').first().getByText('Přijato službou SES', { exact: true }).waitFor();
-    await page.locator('.thread-mail').first().getByText('Odeslal/a Petr Dvořák', { exact: true }).waitFor();
+    await page.locator('.thread-mail').last().getByText('Přijato službou SES', { exact: true }).waitFor();
+    await page.locator('.thread-mail').last().getByText('Odeslal/a Petr Dvořák', { exact: true }).waitFor();
     assert.equal(await page.locator('.thread-mail').count(), 2);
+    await page.locator('.thread-mail').first().getByText('Odpovězeno', { exact: true }).waitFor();
+    assert.equal(await page.locator('.thread-mail').last().getByText('Odpovězeno', { exact: true }).count(), 0);
+
+    const refreshedInbox = page.waitForRequest((request) => {
+      if (!request.url().endsWith('/rpc/webmail')) return false;
+      const body = request.postDataJSON();
+      return body?.p_action === 'list_snapshot' && body.p_data?.folder === 'inbox' && body.p_data?.conversations === true;
+    });
+    await backToMessages.click();
+    await refreshedInbox;
+    const answeredRow = page.getByRole('button', { name: /Podklady k programu.*Odpovězeno/ });
+    await answeredRow.waitFor();
+    if (desktop) await answeredRow.click();
     submittedReplies = [];
 
     const activeEditor = page.locator('.draft-window.docked:visible');
-    if (!desktop) await backToMessages.click();
     await page.getByRole('button', { name: 'Napsat zprávu' }).click();
     await activeEditor.getByLabel('Předmět').fill('Poznámky k programu');
     await activeEditor.getByLabel('Text zprávy').fill('Podklady pro sobotní setkání.');

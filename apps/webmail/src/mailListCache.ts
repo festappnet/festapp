@@ -37,8 +37,10 @@ export class MailListCache {
   updateRead(mailboxId: string, ids: string[], read: boolean) {
     this.version++;
     for (const [key, page] of this.pages) {
-      // A read filter can change membership, page boundaries and totals.
-      if (page.unreadOnly) {
+      // An unread filter can change membership and totals. A conversation's
+      // read state can also change when a different message in its row is read.
+      if (page.unreadOnly || page.snapshot.rows.some((row) =>
+        row.mailboxId === mailboxId && row.conversationRead !== undefined)) {
         this.pages.delete(key);
       } else {
         const { snapshot } = page;
