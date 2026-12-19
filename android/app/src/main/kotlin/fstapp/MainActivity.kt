@@ -1,4 +1,4 @@
-package fstapp.fstapp
+package fstapp.hvezdamorska
 
 import android.os.Build
 import android.os.CancellationSignal
