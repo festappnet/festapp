@@ -255,10 +255,10 @@ try {
     assert.equal(await minus.isDisabled(), true);
     await plus.click();
     await plus.click();
-    assert.equal(await quantity.inputValue(), '3');
+    assert.equal(await quantity.textContent(), '3');
     assert.equal(await plus.isDisabled(), true);
     await minus.click();
-    assert.equal(await quantity.inputValue(), '2');
+    assert.equal(await quantity.textContent(), '2');
     await firstGiftTicket.getByRole('group', {name: 'Festival T-shirt'}).getByLabel('Dedication').fill('For Anna <3');
     await page.locator('.btn-add-ticket').click();
     const secondGiftTicket = page.locator('.ticket-item').nth(1);
@@ -275,7 +275,7 @@ try {
     await firstShirt.uncheck();
     await firstShirt.check();
     assert.equal(await firstGiftTicket.getByRole('group', {name: 'Festival T-shirt'}).getByLabel('Dedication').inputValue(), '');
-    assert.equal(await firstGiftTicket.getByLabel('Quantity').inputValue(), '1');
+    assert.equal(await quantity.textContent(), '1');
     assert.equal(await firstGiftTicket.getByLabel('Size').inputValue(), '');
     assert.equal(await secondGiftTicket.getByRole('group', {name: 'Candle'}).getByLabel('Dedication').inputValue(), 'For Alex');
     console.log('PASS: five-gift UI, quantities, independent answers and removal');

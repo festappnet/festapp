@@ -116,12 +116,8 @@ class ProductBuyerInputs extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 12,
     children: [
-      for (final field in fields)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: _answer(field),
-        ),
       if (quantityLimit > 1)
         FormBuilderField<int>(
           name: '$scope:quantity',
@@ -143,7 +139,7 @@ class ProductBuyerInputs extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  IconButton.outlined(
+                  IconButton(
                     tooltip: productBuyerText('removeUnit'),
                     onPressed: state.enabled && quantity > 1
                         ? () => field.didChange(quantity - 1)
@@ -159,7 +155,7 @@ class ProductBuyerInputs extends StatelessWidget {
                       child: Text('$quantity', textAlign: TextAlign.center),
                     ),
                   ),
-                  IconButton.outlined(
+                  IconButton(
                     tooltip: productBuyerText('addUnit'),
                     onPressed: state.enabled && quantity < quantityLimit
                         ? () => field.didChange(quantity + 1)
@@ -171,6 +167,7 @@ class ProductBuyerInputs extends StatelessWidget {
             );
           },
         ),
+      for (final field in fields) _answer(field),
     ],
   );
 
