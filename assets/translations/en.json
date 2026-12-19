@@ -187,6 +187,7 @@
     }
   },
   "EmailDomainSuffix": {
+    "suggestion": "Use @{domain}",
     "warning": "We do not recognize the domain suffix .{suffix}. Check the email address.",
     "warningInformal": "We do not recognize the domain suffix .{suffix}. Check your email address.",
     "confirm": "The address is correct"

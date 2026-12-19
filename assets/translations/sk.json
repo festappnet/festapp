@@ -385,6 +385,7 @@
     "description": "Pravidlá storna nastavíte pre každý formulár v záložke Nastavenia - Zákaznícka samoobsluha. Samotné zapnutie storno nepovoľuje. Zákazník neupravuje odoslané odpovede."
   },
   "EmailDomainSuffix": {
+    "suggestion": "Použiť @{domain}",
     "warning": "Koncovku domény .{suffix} nepoznáme. Skontrolujte e-mailovú adresu.",
     "warningInformal": "Koncovku domény .{suffix} nepoznáme. Skontroluj e-mailovú adresu.",
     "confirm": "Adresa je správna"

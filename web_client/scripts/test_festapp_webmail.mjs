@@ -372,6 +372,10 @@ const server = createServer(async (request, response) => {
       }
       if (['settings', 'configure', 'mailbox'].includes(action)) {
         writes.push({ action, data });
+        if (action === 'settings' && Object.hasOwn(data, 'signatureHtml')) {
+          contextMailboxes = contextMailboxes.map((item) => item.id === data.mailboxId ?
+            { ...item, signature: data.signature, signatureHtml: data.signatureHtml } : item);
+        }
         return json(response, { ok: true });
       }
       if (action === 'admin') return json(response, { domains: [{ domain: 'example.org', receive: true, send: true }],
@@ -1598,7 +1602,18 @@ try {
     };
     await page.getByRole('button', { name: 'Nastavení schránky', exact: true }).click();
     const personal = page.locator('.mailbox-settings');
-    await personal.getByLabel('Podpis').fill('Jana');
+    const signatureEditor = personal.getByRole('textbox', { name: 'Podpis', exact: true });
+    await signatureEditor.fill('Jana');
+    await signatureEditor.press('ControlOrMeta+a');
+    await personal.getByRole('button', { name: 'Tučně', exact: true }).click();
+    await personal.locator('input[accept^="image/png"]').setInputFiles({
+      name: 'detail.png', mimeType: 'image/png', buffer: Buffer.from(preview, 'base64'),
+    });
+    await signatureEditor.locator('img').waitFor();
+    await personal.getByRole('button', { name: 'Náhled podpisu' }).click();
+    const signaturePreview = personal.getByRole('region', { name: 'Náhled podpisu' });
+    await signaturePreview.locator('img[src^="data:image/png"]').waitFor();
+    await signaturePreview.locator('strong').getByText('Jana').waitFor();
     await personal.getByLabel('Delší úryvek').check();
     await settingsShot('moje-nastaveni');
     await personal.getByRole('button', { name: 'Pro všechny' }).click();
@@ -1612,8 +1627,30 @@ try {
     await personal.getByRole('button', { name: 'Uložit nastavení' }).click();
     await personal.getByText(/Nastavení je uložené/).waitFor();
     assert.equal(writes.at(-1).data.signature, 'Jana');
+    assert.match(writes.at(-1).data.signatureHtml, /<strong>Jana<\/strong>/);
+    assert.match(writes.at(-1).data.signatureHtml, /data:image\/png;base64,/);
     assert.equal(writes.at(-1).data.extendedPreview, true);
     assert.ok(!('folders' in writes.at(-1).data));
+    if (!desktop) await page.getByRole('button', { name: 'Složky', exact: true }).click();
+    await page.getByRole('button', { name: 'Napsat zprávu' }).click();
+    assert.equal(await body.locator('strong').getByText('Jana', { exact: true }).count(), 1);
+    await body.locator('img[src^="data:image/png"]').waitFor();
+    await body.press('ControlOrMeta+Home');
+    await page.keyboard.type('Dobrý den,');
+    await to.fill('jana@example.org');
+    await to.press('Enter');
+    await activeEditor.getByLabel('Předmět').fill('Potvrzení programu');
+    await activeEditor.getByRole('button', { name: 'Odeslat', exact: true }).click();
+    await activeEditor.waitFor({ state: 'hidden' });
+    const signed = sends.at(-1);
+    assert.match(signed.html, /Dobrý den,[\s\S]*<strong>Jana<\/strong>[\s\S]*src="cid:/);
+    assert.doesNotMatch(signed.html, /data:image/);
+    assert.equal(signed.attachments.length, 1);
+    assert.ok(signed.html.includes(`cid:${signed.attachments[0].cid}`));
+    assert.match(signed.text, /Dobrý den,[\s\S]*Jana/);
+    drafts.delete(signed.id);
+    contextMailboxes = [first, second];
+
     if (!desktop) await page.getByRole('button', { name: 'Složky', exact: true }).click();
     await page.getByRole('button', { name: 'Správa pošty' }).click();
     const admin = page.locator('.admin-settings');

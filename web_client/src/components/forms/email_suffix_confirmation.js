@@ -1,7 +1,7 @@
 import { isEmbed } from '../../services/embed_context.js';
 import { revealEmbedStep } from '../../services/embed_bridge.js';
 import { isValidEmail } from '../../logic/email_address.js';
-import { classifyEmailDomainSuffix } from '../../logic/email_domain_suffix.js';
+import { classifyEmailDomainSuffix, suggestedEmailDomain } from '../../logic/email_domain_suffix.js';
 import { FormStrings } from './form_strings.js';
 
 // One map per session, separate from payload and blocking validation errors.
@@ -31,7 +31,9 @@ export class EmailSuffixConfirmation {
         if (state.value !== input.value) { state.value = input.value; state.confirmed = false; }
         if (show) state.visible = true;
         const result = classifyEmailDomainSuffix(input.value);
-        const needsConfirmation = this.eligible(input, eligibility) && input.value.trim() !== '' && syntaxValid(input) && result.status === 'unrecognizedSuffix' && !state.confirmed;
+        const valid = this.eligible(input, eligibility) && input.value.trim() !== '' && syntaxValid(input);
+        const suggestion = valid && suggestedEmailDomain(input.value);
+        const needsConfirmation = valid && result.status === 'unrecognizedSuffix' && !state.confirmed;
         let warning = input.parentElement.querySelector('[data-email-suffix-warning]');
         if (!warning) {
             warning = input.ownerDocument.createElement('div');
@@ -43,12 +45,17 @@ export class EmailSuffixConfirmation {
             const confirm = input.ownerDocument.createElement('button');
             confirm.type = 'button';
             confirm.className = 'btn btn-secondary';
-            confirm.textContent = FormStrings.emailSuffixConfirm;
             confirm.addEventListener('click', () => {
                 // Re-read the value so a stale UI never confirms a newer value.
                 const current = states.get(this.key(input, session));
                 if (current?.value !== input.value || !this.eligible(input)) { this.refresh(input, states, session, false, syntaxValid); return; }
-                current.confirmed = true;
+                const domain = suggestedEmailDomain(input.value);
+                if (domain) {
+                    input.value = input.value.slice(0, input.value.lastIndexOf('@') + 1) + domain;
+                    input.dispatchEvent(new input.ownerDocument.defaultView.Event('input', { bubbles: true }));
+                } else {
+                    current.confirmed = true;
+                }
                 this.refresh(input, states, session, false, syntaxValid);
                 input.focus({preventScroll: true});
             });
@@ -58,9 +65,11 @@ export class EmailSuffixConfirmation {
             descriptions.add(warning.id);
             input.setAttribute('aria-describedby', [...descriptions].join(' '));
         }
-        const visible = needsConfirmation && state.visible;
+        const visible = Boolean(suggestion) || (needsConfirmation && state.visible);
+        const label = suggestion ? FormStrings.emailDomainSuggestion(suggestion) : FormStrings.emailSuffixConfirm;
+        if (warning.lastElementChild.textContent !== label) warning.lastElementChild.textContent = label;
         if (warning.hidden !== !visible) warning.hidden = !visible;
-        const message = visible ? FormStrings.emailSuffixWarning(result.suffix, session?.formModel?.communicationTone === 'informal') : '';
+        const message = visible && !suggestion ? FormStrings.emailSuffixWarning(result.suffix, session?.formModel?.communicationTone === 'informal') : '';
         if (warning.firstElementChild.textContent !== message) warning.firstElementChild.textContent = message;
         return needsConfirmation;
     }

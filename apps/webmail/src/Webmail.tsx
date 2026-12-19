@@ -643,7 +643,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
       const copies = await api.copyAttachments(source);
       const body = source.html ? copyMailMarkup(source.html, source.attachments, copies) : textMarkup(source.text);
       const html = forward
-        ? `<p></p>${mailbox.signature ? textMarkup(mailbox.signature) : ''}<blockquote>${textMarkup(m.forwardAttribution({ sender: source.from }))}${body}</blockquote>`
+        ? `${next.html || '<p></p>'}<blockquote>${textMarkup(m.forwardAttribution({ sender: source.from }))}${body}</blockquote>`
         : body;
       const saved = await api.call<Message | { conflict: true }>('save', { ...next, html, attachments: [...copies.values()] });
       if ('conflict' in saved) throw new MailError(m.copyFailed);

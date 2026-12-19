@@ -9,6 +9,7 @@ import 'package:festapp_core/forms.dart';
 import '../sale_opening_commands.dart';
 import '../sale_opening_strings.dart';
 import '../form_strings.dart';
+import 'email_suffix_confirmation.dart';
 
 class SaleOpeningNotification extends StatefulWidget {
   const SaleOpeningNotification({
@@ -184,6 +185,14 @@ class _SaleOpeningNotificationState extends State<SaleOpeningNotification> {
                             },
                             onSubmitted: (_) => submit(),
                           ),
+                        ),
+                      if (!done && !busy && !widget.preview && widget.operation == null)
+                        EmailDomainSuggestion(
+                          value: email.text,
+                          onSelected: (value) => setState(() {
+                            email.text = value;
+                            confirmation.update(value);
+                          }),
                         ),
                       if (suffix) ...[
                         Text(

@@ -1,14 +1,16 @@
 import type { Delivery } from './delivery';
 import { MailError } from './notice';
-import { replyContent } from './markup';
+import { replyContent, signatureMarkup, templateSignature, textMarkup } from './markup';
+import type { SignatureProfile, SignatureTemplate } from './signature';
 import { m } from './paraglide/messages.js';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-export type Organization = { id: number; name: string; enabled: boolean; receive: boolean; admin: boolean; digestAgeHours?: number | null; digestIntervalHours?: number | null; mobileIos?: boolean; mobileAndroid?: boolean; mailboxQuotaBytes?: number; trashRetentionDays?: number; historyCutoff?: string | null };
+export type Organization = { id: number; name: string; enabled: boolean; receive: boolean; admin: boolean; digestAgeHours?: number | null; digestIntervalHours?: number | null; mobileIos?: boolean; mobileAndroid?: boolean; mailboxQuotaBytes?: number; trashRetentionDays?: number; historyCutoff?: string | null; signatureTemplate?: SignatureTemplate };
 export type Mailbox = {
   id: string; organization: number; name: string; address: string; aliases: string[]; sendAs: string[];
   folders: string[]; labels: string[]; signature: string; notify: boolean; unreadDigest?: boolean | null; extendedPreview?: boolean; manage: boolean;
   vacation: string; rules: Rule[]; usedBytes?: number; hasImportedHistory?: boolean; transportDisabled?: boolean;
+  signatureUseTemplate?: boolean | null; signatureHtml?: string | null; signaturePhoto?: string | null; signatureTemplate?: SignatureTemplate; signatureProfile?: SignatureProfile | null;
   navigationGroup?: 'main' | 'service' | 'archive';
 };
 export type Rule = { field: 'from' | 'subject'; contains: string; folder?: string; label?: string };
@@ -160,10 +162,19 @@ export function addresses(value: string) {
   return [...new Set(value.split(/[\s,;]+/).map((part) => part.trim()).filter(Boolean))];
 }
 
-export function blankDraft(mailbox: Mailbox): Message {
+export function mailboxSignature(mailbox: Mailbox) {
+  const text = mailbox.signature || '';
+  const useTemplate = mailbox.signatureUseTemplate ?? (mailbox.signatureHtml == null && !text);
+  if (useTemplate && mailbox.signatureTemplate && mailbox.signatureTemplate !== 'off' && mailbox.signatureProfile) {
+    return templateSignature(mailbox.signatureTemplate, mailbox.signatureProfile, mailbox.address, mailbox.signaturePhoto);
+  }
+  return { text, html: mailbox.signatureHtml ? signatureMarkup(mailbox.signatureHtml) : text ? textMarkup(text) : '' };
+}
+
+export function blankDraft(mailbox: Mailbox, signature = mailboxSignature(mailbox)): Message {
   return { id: crypto.randomUUID(), mailboxId: mailbox.id, revision: 0, folder: 'drafts',
-    from: mailbox.sendAs[0] ?? '', to: [], cc: [], bcc: [], subject: '', text: mailbox.signature || '',
-    html: '', attachments: [], labels: [], read: true, starred: false };
+    from: mailbox.sendAs[0] ?? '', to: [], cc: [], bcc: [], subject: '', text: signature.text,
+    html: signature.html ? '<p></p>' + signature.html : '', attachments: [], labels: [], read: true, starred: false };
 }
 
 export function importedDraft(mailbox: Mailbox, source: Message): Message {
@@ -193,7 +204,8 @@ export function replyRecipients(mailbox: Mailbox, message: Message) {
 }
 
 export function replyDraft(mailbox: Mailbox, message: Message, mode: 'reply' | 'all' | 'forward'): Message {
-  const draft = blankDraft(mailbox);
+  const signature = mailboxSignature(mailbox);
+  const draft = blankDraft(mailbox, signature);
   const targets = replyRecipients(mailbox, message);
   const to = mode === 'forward' ? [] : targets.to;
   const cc = mode === 'all' ? targets.cc : [];
@@ -202,7 +214,7 @@ export function replyDraft(mailbox: Mailbox, message: Message, mode: 'reply' | '
   return { ...draft, to, cc, subject: new RegExp(`^${prefix}:`, 'i').test(message.subject) ? message.subject : `${prefix}: ${message.subject}`,
     replyToId: mode === 'forward' ? undefined : message.id, threadId: mode === 'forward' ? undefined : message.threadId,
     ...(mode === 'forward'
-      ? { text: `${mailbox.signature || ''}\n\n${attribution}\n${message.text || ''}` }
-      : replyContent(mailbox.signature, attribution, message)),
+      ? { text: `${signature.text}\n\n${attribution}\n${message.text || ''}` }
+      : replyContent(signature, attribution, message)),
   };
 }

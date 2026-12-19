@@ -379,6 +379,7 @@
     "description": "Legen Sie Stornierungsregeln für jedes Formular unter Einstellungen - Kunden-Selbstbedienung fest. Das Aktivieren allein erlaubt keine Stornierungen. Kunden können abgesendete Antworten nicht bearbeiten."
   },
   "EmailDomainSuffix": {
+    "suggestion": "@{domain} verwenden",
     "warning": "Die Domainendung .{suffix} ist uns unbekannt. Prüfen Sie die E-Mail-Adresse.",
     "warningInformal": "Die Domainendung .{suffix} ist uns unbekannt. Prüfe deine E-Mail-Adresse.",
     "confirm": "Die Adresse ist korrekt"

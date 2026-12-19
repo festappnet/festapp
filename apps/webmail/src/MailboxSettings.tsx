@@ -1,16 +1,23 @@
 import { useId, useState, type FormEvent } from 'react';
-import { useNotice } from './notice';
+import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import type { MailApi, Mailbox, Rule } from './api';
 import { SettingsNav } from './SettingsNav';
 import { AppVersion } from './AppVersion';
+import { SignatureSettings, type SignatureDraft } from './SignatureSettings';
+import { signatureMarkup } from './markup';
+import { SIGNATURE_HTML_BYTES } from './signature';
 import type { MailImageSettings, RemoteImagePreference } from './mailImagePreferences';
 
 export function MailboxSettings({ api, mailbox, change, imageSettings }: {
   api: MailApi; mailbox: Mailbox; change: () => Promise<void>; imageSettings: MailImageSettings;
 }) {
   const imagePreferenceLabel = useId();
-  const [signature, setSignature] = useState(mailbox.signature ?? '');
+  const [signature, setSignature] = useState<SignatureDraft>(() => ({
+    text: mailbox.signature ?? '', html: mailbox.signatureHtml ?? null, photo: mailbox.signaturePhoto ?? null,
+    custom: mailbox.signatureUseTemplate == null ? !!mailbox.signature || mailbox.signatureHtml != null : !mailbox.signatureUseTemplate,
+  }));
+  const [signatureChanged, setSignatureChanged] = useState(false);
   const [vacation, setVacation] = useState(mailbox.vacation ?? '');
   const [notify, setNotify] = useState(mailbox.notify);
   const [unreadDigest, setUnreadDigest] = useState(mailbox.unreadDigest);
@@ -35,17 +42,24 @@ export function MailboxSettings({ api, mailbox, change, imageSettings }: {
     try {
       const names = (value: string) => value.split(',').map((item) => item.trim()).filter(Boolean);
       // Never rewrite another manager's shared settings when saving a personal preference.
+      const signatureFields = () => {
+        if (!signatureChanged) return {};
+        const html = signature.html === null ? null : signatureMarkup(signature.html);
+        if (html !== null && new TextEncoder().encode(html).length > SIGNATURE_HTML_BYTES) throw new MailError(m.signatureTooLarge);
+        return { signature: signature.text, signatureHtml: html, signaturePhoto: signature.photo, signatureUseTemplate: !signature.custom };
+      };
       const fields = shared ? {
         folders: names(folders), labels: names(labels),
         rules: rules.filter((rule) => rule.contains.trim() && (rule.folder || rule.label)),
         ...(vacation !== mailbox.vacation ? { vacation } : {}),
       } : {
-        signature, notify,
+        ...signatureFields(), notify,
         ...(typeof unreadDigest === 'boolean' && unreadDigest !== mailbox.unreadDigest ? { unreadDigest } : {}),
         ...(supportsExtendedPreview ? { extendedPreview } : {}),
       };
       await api.call('settings', { mailboxId: mailbox.id, ...fields });
       setDirty((previous) => ({ ...previous, [scope]: false }));
+      if (!shared) setSignatureChanged(false);
       await change();
       setStatus(m.settingsSaved);
     } catch (reason) { reportStatus(reason); }
@@ -70,7 +84,11 @@ export function MailboxSettings({ api, mailbox, change, imageSettings }: {
         </label>
         <p className="help">{m.remoteImagePreferenceScope()} {m.remoteImagePrivacy()}</p>
       </fieldset>
-      <label>{m.signature()}<textarea value={signature} onChange={(event) => setSignature(event.target.value)} /></label>
+      <SignatureSettings mailbox={mailbox} value={signature} change={(patch) => {
+        setSignature((current) => ({ ...current, ...patch }));
+        setSignatureChanged(true);
+        markDirty();
+      }} />
       <fieldset><legend>{m.mailAlertPreferences()}</legend>
       <label className="check"><input type="checkbox" checked={notify} onChange={(event) => setNotify(event.target.checked)} />{m.notifications()}</label>
       {supportsExtendedPreview && <label className="check"><input type="checkbox" checked={extendedPreview} disabled={!notify}

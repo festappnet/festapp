@@ -27,6 +27,7 @@ export class FormStrings {
     }
     static get updateRequired() { return LocalizationService.tr('FormPages.update'); }
     static get definitionChanged() { return LocalizationService.tr('FormPages.changed'); }
+    static emailDomainSuggestion(domain) { return LocalizationService.tr('EmailDomainSuffix.suggestion', { domain }); }
     static emailSuffixWarning(suffix, informal = false) { return LocalizationService.tr(`EmailDomainSuffix.${informal ? 'warningInformal' : 'warning'}`, { suffix }); }
     static get emailSuffixConfirm() { return LocalizationService.tr('EmailDomainSuffix.confirm'); }
 

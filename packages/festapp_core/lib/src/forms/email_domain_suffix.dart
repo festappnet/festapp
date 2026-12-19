@@ -20,6 +20,19 @@ class EmailDomainSuffix {
   }
 }
 
+/// Exact matches only. A suggested domain never changes suffix validation.
+String? suggestedEmailDomain(String email) {
+  const corrections = {
+    'gmail.cz': 'gmail.com',
+    'gmial.com': 'gmail.com',
+    'gmal.com': 'gmail.com',
+    'gmai.com': 'gmail.com',
+    'seznm.cz': 'seznam.cz',
+    'sezanm.cz': 'seznam.cz',
+  };
+  return corrections[email.split('@').last.toLowerCase()];
+}
+
 /// In-memory state for one field in one form session. Never serialize this state.
 class EmailSuffixConfirmation {
   String _value = '';

@@ -7,3 +7,17 @@ export function classifyEmailDomainSuffix(email) {
     const suffix = domain.slice(domain.lastIndexOf('.') + 1).toLowerCase();
     return { suffix, status: emailTlds.has(suffix) ? 'knownSuffix' : 'unrecognizedSuffix' };
 }
+
+// Exact matches only. A suggested domain never changes suffix validation.
+const domainCorrections = new Map([
+    ['gmail.cz', 'gmail.com'],
+    ['gmial.com', 'gmail.com'],
+    ['gmal.com', 'gmail.com'],
+    ['gmai.com', 'gmail.com'],
+    ['seznm.cz', 'seznam.cz'],
+    ['sezanm.cz', 'seznam.cz'],
+]);
+
+export function suggestedEmailDomain(email) {
+    return domainCorrections.get(email.slice(email.lastIndexOf('@') + 1).toLowerCase());
+}

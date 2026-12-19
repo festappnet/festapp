@@ -10,12 +10,13 @@ import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { isEditableDraft, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type Message } from './api';
-import { asDataUrl, composedMarkup, mailMarkup, splitReply, textMarkup } from './markup';
+import { asDataUrl, composedMarkup, draftMarkup, pendingSignatureImage, splitReply, textMarkup } from './markup';
 import { MessageFrame } from './MessageFrame';
 import { RecipientInput } from './RecipientInput';
 import { ScheduleSendPanel } from './ScheduleSendPanel';
 import { resolveScheduleTimeZone } from './scheduleTime';
 import { imageContentType } from './raster';
+import { signatureFile, signatureImageAttribute } from './signature';
 import type { DraftMode, OpenDraftMode } from './draftWindows';
 import { parseRecipients, recipientFields, recipientIssue, validRecipient, type RecipientField, type RecipientIssue } from './recipients';
 
@@ -25,6 +26,10 @@ const LocalImage = Image.extend({
       default: null,
       parseHTML: (element: HTMLElement) => element.getAttribute('data-attachment-id'),
       renderHTML: (attributes: { attachmentId?: string }) => attributes.attachmentId ? { 'data-attachment-id': attributes.attachmentId } : {},
+    }, signatureImage: {
+      default: null,
+      parseHTML: (element: HTMLElement) => element.getAttribute(signatureImageAttribute),
+      renderHTML: (attributes: { signatureImage?: string }) => attributes.signatureImage === '1' ? { [signatureImageAttribute]: '1' } : {},
     } };
   },
 });
@@ -248,7 +253,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [StarterKit.configure({ link: { openOnClick: false } }), LocalImage.configure({ allowBase64: true })],
-    content: parts.body.html ? mailMarkup(parts.body.html, new Map(), false) : textMarkup(parts.body.text),
+    content: parts.body.html ? draftMarkup(parts.body.html, imagePreviews.current) : textMarkup(parts.body.text),
     editorProps: {
       attributes: { 'aria-label': m.messageBody() },
       handlePaste(_view, event) {
@@ -393,6 +398,30 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     else void send(null);
   }
 
+  async function attachSignatureImage() {
+    const signature = pendingSignatureImage(latest.current.html);
+    if (!signature) return;
+    if (!editor || editor.isDestroyed) throw new MailError(m.imagesUnavailable);
+    const files = latest.current.attachments;
+    if (files.length >= MAX_ATTACHMENTS ||
+        files.reduce((total, file) => total + file.size, signature.data.bytes.length) > MAX_ATTACHMENT_BYTES) {
+      throw new MailError(m.attachmentLimit);
+    }
+    const attachment = await api.upload(mailbox.id, signatureFile(signature.data, signature.alt), true);
+    if (!isActive()) return;
+    if (!attachment.cid) throw new MailError(m.uploadFailed);
+    imagePreviews.current.set(attachment.cid, signature.src);
+    const transaction = editor.state.tr;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'image' && node.attrs.signatureImage === '1' && node.attrs.src === signature.src) {
+        transaction.setNodeMarkup(pos, undefined, { ...node.attrs, signatureImage: null, attachmentId: attachment.id });
+      }
+    });
+    if (!transaction.docChanged) throw new MailError(m.imagesUnavailable);
+    editor.view.dispatch(transaction.setMeta('preventUpdate', true).setMeta('addToHistory', false));
+    editBody(editor.getHTML(), editor.getText(), [...files, attachment]);
+  }
+
   async function send(sendAt: Date | null) {
     if (terminal.current || uploadInProgress.current || confirmingDiscard || discardRevision.current !== null || conflict || missingDraft ||
         !canSendFrom) return;
@@ -420,6 +449,8 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       if (issue === 'limit') throw new MailError(m.recipientLimit);
       if (issue === 'duplicate') throw new MailError(m.recipientDuplicate);
       if (!recipients.every(validRecipient)) throw new MailError(m.recipientInvalid);
+      await attachSignatureImage();
+      if (!isActive()) return;
       if (revision.current === 0) dirty.current = true;
       await save();
       if (!isActive()) return;
@@ -468,7 +499,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
         try { recovery.clear(); } catch { /* The server version is available. */ }
         const server = splitReply(conflict);
         setParts(server);
-        editor?.commands.setContent(server.body.html ? mailMarkup(server.body.html, imagePreviews.current, false) : textMarkup(server.body.text), { emitUpdate: false });
+        editor?.commands.setContent(server.body.html ? draftMarkup(server.body.html, imagePreviews.current) : textMarkup(server.body.text), { emitUpdate: false });
         setStatus(m.saved);
       }
       setError();

@@ -21,6 +21,34 @@ void main() {
               as Map<String, dynamic>));
 
   for (final card in [false, true]) {
+    testWidgets('design $card: domain suggestion can be ignored or applied',
+        (tester) async {
+      final key = GlobalKey<_HarnessState>();
+      await environment.pumpWidget(
+          tester,
+          MaterialApp(
+              builder: DependencyMaterialBridge.builder,
+              home: _Harness(key: key, card: card)));
+      final input = find.byType(TextField);
+      await tester.enterText(input, 'Buyer+tag@GMAIL.CZ');
+      await tester.pumpAndSettle();
+      expect(find.text('Použít @gmail.com'), findsOneWidget);
+      await tester.tap(find.text('Submit'));
+      await tester.pumpAndSettle();
+      expect(key.currentState!.requests, 1);
+      final form = key.currentState!.formKey.currentState!;
+      expect(form.value['1'], 'Buyer+tag@GMAIL.CZ');
+      await tester.enterText(input, 'Buyer+tag@seznm.cz');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Použít @seznam.cz'));
+      await tester.pumpAndSettle();
+      expect(key.currentState!.requests, 1);
+      expect(tester.widget<TextField>(input).controller!.text, 'Buyer+tag@seznam.cz');
+      expect(find.text('Použít @seznam.cz'), findsNothing);
+      await tester.enterText(input, 'a@club.gmail.cz');
+      await tester.pumpAndSettle();
+      expect(find.text('Použít @gmail.com'), findsNothing);
+    });
     testWidgets('design $card: email errors wait for blur, including corrections', (tester) async {
       final key = GlobalKey<_HarnessState>();
       await environment.pumpWidget(tester,
