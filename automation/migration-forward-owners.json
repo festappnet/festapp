@@ -2649,7 +2649,8 @@
     },
     {
       "migration": "20261213221000_shared_email_composition.sql",
-      "active": true,
+      "sha256": "3fbe957d6a50531a0e130bbe1244904709202046f716056a94d8d37e733225c7",
+      "checkSources": true,
       "header": "-- Authorize structured email drafts and resolve public links within their stored tenant.",
       "sources": [
         "emails/composition.sql",
@@ -3722,6 +3723,22 @@
         "webmail/rpc.sql": [
           "webmail"
         ]
+      }
+    },
+    {
+      "migration": "20261219160000_buyer_email_history.sql",
+      "active": true,
+      "header": "-- Show scoped buyer email delivery outcomes and retain the accepted email snapshot for the address retention window.",
+      "sources": [
+        "buyer_email/history.sql",
+        "buyer_email/commands.sql",
+        "buyer_email/maintenance.sql"
+      ],
+      "selectors": {
+        "buyer_email/commands.sql": ["buyer_email_command"]
+      },
+      "privilegeSelectors": {
+        "buyer_email/commands.sql": ["public.buyer_email_command(uuid,bigint,text,jsonb)"]
       }
     }
   ]

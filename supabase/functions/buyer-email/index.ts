@@ -1,6 +1,10 @@
 import { buyerNoticeSender } from "../_shared/buyerEmail.ts";
 import { buyerEmailHandler } from "./handler.ts";
-import { emailPayloadHash, sealEmail } from "../_shared/emailPayload.ts";
+import {
+  emailPayloadHash,
+  openEmail,
+  sealEmail,
+} from "../_shared/emailPayload.ts";
 import { getSupabaseUser, supabaseAdmin } from "../_shared/supabaseUtil.ts";
 
 Deno.serve(buyerEmailHandler({
@@ -10,4 +14,5 @@ Deno.serve(buyerEmailHandler({
   command: async (args) => await supabaseAdmin.rpc("buyer_email_command", args),
   hash: emailPayloadHash,
   seal: sealEmail,
+  open: openEmail,
 }));

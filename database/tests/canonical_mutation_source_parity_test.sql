@@ -270,8 +270,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.blueprint_write_rule(boolean,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='0c68680b6879b48966f2bf3bc0210d37'),'current SQL source parity: public.blueprint_write_rule(boolean,boolean)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.build_occasion_setup_configuration(bigint,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='ba8eb304d2f71a0943eaa269ee880e07'),'current SQL source parity: public.build_occasion_setup_configuration(bigint,uuid)');
--- supabase/migrations/20261213221000_shared_email_composition.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.buyer_email_command(uuid,bigint,text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='a6fea1483bb261c97c7324201c09dd1c'),'current SQL source parity: public.buyer_email_command(uuid,bigint,text,jsonb)');
+-- supabase/migrations/20261219160000_buyer_email_history.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.buyer_email_command(uuid,bigint,text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='7e50b2c96f2a0a13a1b386a951920be3'),'current SQL source parity: public.buyer_email_command(uuid,bigint,text,jsonb)');
 -- supabase/migrations/20261202140000_buyer_email.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.buyer_email_counts_internal(uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='8450ad8fa6c2d95bbb57556cbd9d5be1'),'current SQL source parity: public.buyer_email_counts_internal(uuid)');
 -- supabase/migrations/20261202140000_buyer_email.sql

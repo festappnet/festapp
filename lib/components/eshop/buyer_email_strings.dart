@@ -23,6 +23,11 @@ class BuyerEmailStrings {
   static String get test => _text('test');
   static String get testUnavailable => _text('testUnavailable');
   static String get history => _text('history');
+  static String get historyDetail => _text('historyDetail');
+  static String get sentMessage => _text('sentMessage');
+  static String get sentMessageUnavailable => _text('sentMessageUnavailable');
+  static String get historyRecipientsUnavailable =>
+      _text('historyRecipientsUnavailable');
   static String get older => _text('older');
   static String get refresh => _text('refresh');
   static String get purpose => _text('purpose');

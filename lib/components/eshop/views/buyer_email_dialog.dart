@@ -25,6 +25,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../buyer_email_strings.dart';
+import 'buyer_email_history_detail.dart';
 import 'email_recipient_list.dart';
 
 typedef BuyerEmailCommand = Future<Map<String, dynamic>> Function(
@@ -484,6 +485,22 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
     },
   );
 
+  void _openHistoryDetail(Map<String, dynamic> batch) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => ListenableBuilder(
+        listenable: RightsService.occasionLinkModelNotifier,
+        builder: (_, _) => BuyerEmailHistoryDetail(
+          createdAt: batch['createdAt'] as String,
+          allowed: () => mounted && _enabled,
+          load: () =>
+              widget.command({'action': 'detail', 'batchId': batch['id']}),
+          refreshRights: widget.refreshRights,
+        ),
+      ),
+    );
+  }
+
   Widget _summary(Map<String, dynamic> batch) {
     final date = DateTime.parse(batch['createdAt'] as String).toLocal();
     final counts = batch['counts'] as Map;
@@ -783,7 +800,18 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
                           const Divider(),
                           if (_history.isEmpty)
                             Text(BuyerEmailStrings.emptyHistory),
-                          for (final batch in _history) _summary(batch),
+                          for (final batch in _history) ...[
+                            _summary(batch),
+                            Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: TextButton(
+                                onPressed: canAct
+                                    ? () => _openHistoryDetail(batch)
+                                    : null,
+                                child: Text(BuyerEmailStrings.historyDetail),
+                              ),
+                            ),
+                          ],
                           if (_moreHistory)
                             TextButton(
                               onPressed: canAct

@@ -6474,6 +6474,10 @@
   },
   "BuyerEmail": {
     "editRecipients": "Ver y editar destinatarios",
+    "historyDetail": "Detalles del envío",
+    "sentMessage": "Contenido del correo enviado",
+    "sentMessageUnavailable": "El contenido del correo no está disponible.",
+    "historyRecipientsUnavailable": "Las direcciones de los destinatarios ya no están disponibles.",
     "hideRecipients": "Ocultar destinatarios",
     "findRecipient": "Buscar destinatario",
     "selectAllRecipients": "Seleccionar a todos",
