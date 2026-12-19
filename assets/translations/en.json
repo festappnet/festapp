@@ -6383,7 +6383,7 @@
     "uses": "Uses",
     "saved": "Code saved.",
     "conflict": "Someone changed this code. Reload the current version.",
-    "restriction": "One discount per order. The net price must exceed a positive deposit. Cancellation and refunds do not restore uses.",
+    "restriction": "One discount per order. An item’s deposit is capped at its discounted price. Cancellation and refunds do not restore uses.",
     "save": "Save",
     "cancel": "Cancel",
     "history": "Total discount granted",

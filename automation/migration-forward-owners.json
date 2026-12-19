@@ -3634,6 +3634,16 @@
       "sources": [
         "eshop_bank_accounts/get_bank_accounts_for_unit_management.sql"
       ]
+    },
+    {
+      "migration": "20261219100000_cap_discounted_order_deposit.sql",
+      "active": true,
+      "header": "-- Cap a discounted item's checkout deposit at its final price.",
+      "sources": [
+        "eshop_discounts/calculation.sql",
+        "eshop_discounts/quote.sql",
+        "eshop/finalize_ticket_order.sql"
+      ]
     }
   ]
 }

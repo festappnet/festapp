@@ -40,7 +40,8 @@ BEGIN
  IF c.kind='fixed' AND c.currency_code IS DISTINCT FROM currency THEN RAISE EXCEPTION 'DISCOUNT_CURRENCY_MISMATCH'; END IF;
  digits:=CASE WHEN currency IN ('JPY','KRW','VND','CLP','ISK','BIF','DJF','GNF','KMF','PYG','RWF','UGX','VUV','XAF','XOF','XPF') THEN 0 ELSE 2 END;
  result:=public.calculate_order_discount_internal(lines,c.kind,c.value,digits)||jsonb_build_object('currency',currency,'code',c.normalized_code,'codeId',c.id,'revision',c.revision);
- RETURN result||jsonb_build_object('fingerprint',encode(extensions.digest(convert_to(jsonb_build_object('quote',result,'policy',policy,'form',f.id,'selection',public.without_product_customization_internal(p_input->'ticket'))::text,'UTF8'),'sha256'),'hex'));
+ -- The deposit is derived from the fingerprinted lines. Keep existing fingerprints valid.
+ RETURN result||jsonb_build_object('fingerprint',encode(extensions.digest(convert_to(jsonb_build_object('quote',result-'deposit','policy',policy,'form',f.id,'selection',public.without_product_customization_internal(p_input->'ticket'))::text,'UTF8'),'sha256'),'hex'));
 END $$;
 -- Public analytics groups by the immutable coupon identity, without exposing
 -- either the redeemable text or the internal discount table ID.

@@ -263,6 +263,7 @@ BEGIN
         IF input_data ? 'discount' THEN
           v_discount:=public.apply_order_discount_internal(order_id,input_data,ticket_details);
           calculated_price:=(v_discount->>'price')::numeric;
+          v_total_deposit:=(v_discount#>>'{discount,deposit}')::numeric;
           ticket_details:=v_discount->'tickets';
         END IF;
 
@@ -381,7 +382,8 @@ BEGIN
         PERFORM public.recalculate_order_payment_status(order_id);
 
         -- Queue deposit reminder if deposit exists and deadline is days-based (not "on site")
-        IF v_total_deposit > 0 AND v_payment_policy->>'mode'<>'none' THEN
+        IF v_total_deposit > 0 AND v_total_deposit < calculated_price
+           AND input_data->>'payment_type' IS DISTINCT FROM 'full' AND v_payment_policy->>'mode'<>'none' THEN
             DECLARE
                 v_occ_start_time TIMESTAMPTZ;
                 v_deposit_deadline_days INT;
@@ -457,7 +459,7 @@ BEGIN
                     'creditor_reference', generated_creditor_reference,
                     'creditor_name', creditor_name,
                     'amount', calculated_price,
-                    'deposit_amount', NULLIF(v_total_deposit, 0),
+                    'deposit_amount', (SELECT deposit_amount FROM eshop.payment_info WHERE id = payment_info_id),
                     'deposit_deadline', (SELECT deposit_deadline FROM eshop.payment_info WHERE id = payment_info_id),
                     'deadline', deadline,
                     'account_number', account_number,
