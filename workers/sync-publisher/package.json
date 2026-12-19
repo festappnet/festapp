@@ -8,15 +8,15 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1188.0"
+    "@aws-sdk/client-s3": "^3.1192.0"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261208.1",
-    "@types/node": "^24.19.4",
-    "tsx": "^4.23.15",
+    "@cloudflare/workers-types": "^5.20261214.1",
+    "@types/node": "^24.19.5",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
-    "wrangler": "^4.172.1"
+    "wrangler": "^4.175.0"
   },
   "packageManager": "pnpm@11.24.0",
   "engines": {
