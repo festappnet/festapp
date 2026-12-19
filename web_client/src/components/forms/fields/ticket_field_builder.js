@@ -39,10 +39,10 @@ export class TicketFieldBuilder {
          }
     }
 
-    static _mountProductCustomizations(component, scopedDef, ticketId, fieldId, index) {
+    static _mountProductCustomizations(component, scopedDef, ticketId, fieldId, index, onInteraction) {
         for (const input of component.querySelectorAll('input.form-check-input')) {
             const product = (scopedDef.options ?? []).find(option => String(option.id) === input.value);
-            addProductCustomization(input.nextElementSibling, {product, fieldId, ticketId, index, input});
+            addProductCustomization(input.nextElementSibling, {product, fieldId, ticketId, index, input, onInteraction});
         }
     }
 
@@ -126,7 +126,7 @@ export class TicketFieldBuilder {
                 });
                 
                 if (scopedDef.type === 'product_type' && formModel.registrationMode !== 'waitlist') {
-                    TicketFieldBuilder._mountProductCustomizations(subComp, scopedDef, field.id, subDef.id, 0);
+                    TicketFieldBuilder._mountProductCustomizations(subComp, scopedDef, field.id, subDef.id, 0, onInteraction);
                 }
                 container.appendChild(subComp);
             });
@@ -325,7 +325,7 @@ export class TicketFieldBuilder {
                         summary.textContent = `${product.title} · ${formatPrice(product.price, currency)}`;
                         ticketItem.appendChild(summary);
                         if (!subFields.some(sub => String(sub.id) === String(value._subFieldId))) {
-                            addProductCustomization(ticketItem, {product, fieldId: value._subFieldId, ticketId: field.id, index});
+                            addProductCustomization(ticketItem, {product, fieldId: value._subFieldId, ticketId: field.id, index, onInteraction});
                         }
                     }
                 }
@@ -427,7 +427,7 @@ export class TicketFieldBuilder {
                                 
                                 displayContainer.appendChild(displayDiv);
                                 ticketItem.appendChild(displayContainer);
-                                addProductCustomization(displayContainer, {product, fieldId: 'spot', ticketId: field.id, index});
+                                addProductCustomization(displayContainer, {product, fieldId: 'spot', ticketId: field.id, index, onInteraction});
                                 
                                 return; 
                             }
@@ -451,7 +451,7 @@ export class TicketFieldBuilder {
                         });
             
                         if (scopedDef.type === 'product_type' && formModel.registrationMode !== 'waitlist') {
-                            TicketFieldBuilder._mountProductCustomizations(subComp, scopedDef, field.id, subDef.id, index);
+                            TicketFieldBuilder._mountProductCustomizations(subComp, scopedDef, field.id, subDef.id, index, onInteraction);
                         }
                         ticketItem.appendChild(subComp);
                     });

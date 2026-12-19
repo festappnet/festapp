@@ -91,6 +91,8 @@
     "invalid": "Uzupełnij wszystkie nazwy i dodaj co najmniej jedną opcję.",
     "editAnswers": "Edytuj odpowiedzi dotyczące produktu",
     "quantity": "Liczba sztuk",
+    "addUnit": "Dodaj sztukę",
+    "removeUnit": "Usuń sztukę",
     "allowMultiple": "Zezwól na zakup kilku sztuk",
     "purchaseLimit": "Maksymalna liczba sztuk na uczestnika",
     "choose": "Wybierz opcję",

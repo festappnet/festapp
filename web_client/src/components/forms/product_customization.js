@@ -37,7 +37,7 @@ export function productAnswerRows(product, answers = {}) {
 
 const groups = new WeakMap();
 
-export function addProductCustomization(host, {product, fieldId, ticketId, index, input}) {
+export function addProductCustomization(host, {product, fieldId, ticketId, index, input, onInteraction}) {
     const fields = product?.buyer_fields ?? [];
     const maximum = product?.max_per_participant ?? 1;
     if (!fields.length && maximum <= 1) return;
@@ -143,21 +143,45 @@ export function addProductCustomization(host, {product, fieldId, ticketId, index
         }
         addControl(name, field.label, control, field.required);
     }
+    let quantityButtons;
     if (maximum > 1) {
         const quantity = document.createElement('select');
         for (let value = 1; value <= maximum; value++) quantity.add(new Option(String(value), String(value)));
         const hint = fields.length ? productBuyerText('quantityAnswersHint') : undefined;
         addControl('quantity', productBuyerText('quantity'), quantity, false, hint);
+        const stepper = document.createElement('div');
+        stepper.className = 'product-quantity-stepper';
+        quantity.before(stepper);
+        const stepButton = (symbol, label, step) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = symbol;
+            button.setAttribute('aria-label', productBuyerText(label));
+            button.addEventListener('click', event => {
+                const next = quantity.selectedIndex + step;
+                if (quantity.matches(':disabled') || next < 0 || next >= quantity.options.length) return;
+                if (event.isTrusted) onInteraction?.();
+                quantity.selectedIndex = next;
+                quantity.dispatchEvent(new Event('input', {bubbles: true}));
+                if (button.disabled) quantity.focus();
+            });
+            return button;
+        };
+        quantityButtons = {
+            minus: stepButton('−', 'removeUnit', -1),
+            plus: stepButton('+', 'addUnit', 1)
+        };
+        stepper.append(quantityButtons.minus, quantity, quantityButtons.plus);
     }
 
-    groups.set(group, {key, input, product});
+    groups.set(group, {key, input, product, quantityButtons});
     host.append(group);
     syncProductCustomization(host);
 }
 
 export function syncProductCustomization(host, ticket, index) {
     for (const group of host.querySelectorAll('[data-product-customization]')) {
-        const {key, input, product} = groups.get(group);
+        const {key, input, product, quantityButtons} = groups.get(group);
         const selected = !input || (input.checked && !input.disabled);
         group.hidden = group.disabled = !selected;
         const state = ticket?.productCustomizations?.[key];
@@ -173,6 +197,10 @@ export function syncProductCustomization(host, ticket, index) {
                 ? String(Math.min(product.max_per_participant ?? 1, state?.quantity ?? 1))
                 : typeof answer === 'string' ? answer : '';
             if (control.value !== value) control.value = value;
+            if (name === 'quantity') {
+                quantityButtons.minus.disabled = control.selectedIndex <= 0;
+                quantityButtons.plus.disabled = control.selectedIndex >= control.options.length - 1;
+            }
         }
     }
 }

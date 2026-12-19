@@ -123,20 +123,53 @@ class ProductBuyerInputs extends StatelessWidget {
           child: _answer(field),
         ),
       if (quantityLimit > 1)
-        FormBuilderDropdown<int>(
+        FormBuilderField<int>(
           name: '$scope:quantity',
           initialValue: 1,
-          decoration: InputDecoration(
-            labelText: productBuyerText('quantity'),
-            helperText: fields.isEmpty
-                ? null
-                : productBuyerText('quantityAnswersHint'),
-            helperMaxLines: 3,
-          ),
-          items: [
-            for (var quantity = 1; quantity <= quantityLimit; quantity++)
-              DropdownMenuItem(value: quantity, child: Text('$quantity')),
-          ],
+          builder: (field) {
+            final state =
+                field as FormBuilderFieldState<FormBuilderField<int>, int>;
+            final quantity = (field.value ?? 1).clamp(1, quantityLimit);
+            final label = productBuyerText('quantity');
+            return InputDecorator(
+              decoration: InputDecoration(
+                labelText: label,
+                floatingLabelBehavior: FloatingLabelBehavior.always,
+                helperText: fields.isEmpty
+                    ? null
+                    : productBuyerText('quantityAnswersHint'),
+                helperMaxLines: 3,
+                enabled: state.enabled,
+              ),
+              child: Row(
+                children: [
+                  IconButton.outlined(
+                    tooltip: productBuyerText('removeUnit'),
+                    onPressed: state.enabled && quantity > 1
+                        ? () => field.didChange(quantity - 1)
+                        : null,
+                    icon: const Icon(Icons.remove),
+                  ),
+                  SizedBox(
+                    width: 48,
+                    child: Semantics(
+                      liveRegion: true,
+                      label: '$label: $quantity',
+                      excludeSemantics: true,
+                      child: Text('$quantity', textAlign: TextAlign.center),
+                    ),
+                  ),
+                  IconButton.outlined(
+                    tooltip: productBuyerText('addUnit'),
+                    onPressed: state.enabled && quantity < quantityLimit
+                        ? () => field.didChange(quantity + 1)
+                        : null,
+                    icon: const Icon(Icons.add),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
     ],
   );

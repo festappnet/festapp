@@ -89,6 +89,8 @@
     "invalid": "Füllen Sie alle Bezeichnungen aus und fügen Sie mindestens eine Option hinzu.",
     "editAnswers": "Produktangaben bearbeiten",
     "quantity": "Menge",
+    "addUnit": "Ein Stück hinzufügen",
+    "removeUnit": "Ein Stück entfernen",
     "allowMultiple": "Mehrere Einheiten erlauben",
     "purchaseLimit": "Höchstmenge pro Person",
     "choose": "Option auswählen",

@@ -1090,6 +1090,36 @@ body.festapp-consent-space :is(input,button,select,textarea,a[href],[tabindex]) 
     min-inline-size: 0;
 }
 
+.product-quantity-stepper {
+    display: grid;
+    grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
+    align-items: stretch;
+    gap: .375rem;
+    max-inline-size: 13rem;
+}
+
+.product-quantity-stepper button {
+    min-block-size: 2.75rem;
+    padding: 0;
+    border: 1px solid currentColor;
+    border-radius: .375rem;
+    color: inherit;
+    background: transparent;
+    font: inherit;
+    font-size: 1.25rem;
+    cursor: pointer;
+}
+
+.product-quantity-stepper button:disabled {
+    opacity: .45;
+    cursor: default;
+}
+
+.product-quantity-stepper button:focus-visible {
+    outline: 2px solid var(--primary-color, #1565c0);
+    outline-offset: 2px;
+}
+
 .product-customization > legend {
     clip-path: inset(50%);
     block-size: 1px;
