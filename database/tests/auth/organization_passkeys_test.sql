@@ -69,6 +69,41 @@ BEGIN
    'preview','organization administrator can preview a passkey assignment in their managed unit');
  PERFORM assert_true(NOT EXISTS(SELECT FROM public.unit_passkey_recoveries_v1(owner_unit)),
    'organization activation leaves unit recovery grants disabled');
+
+ PERFORM assert_true(public.get_unit_passkeys_v1(owner_unit)->'members'->manager_only::text
+   @> '{"required":false,"requiredElsewhere":false}', 'account without a requirement is optional');
+
+ INSERT INTO public.account_passkey_requirements(user_id) VALUES(manager_only);
+ PERFORM assert_true(public.get_unit_passkeys_v1(owner_unit)->'members'->manager_only::text
+   @> '{"required":false,"requiredElsewhere":true}', 'personal requirement applies without a unit setting');
+ DELETE FROM public.account_passkey_requirements WHERE user_id=manager_only;
+
+ INSERT INTO public.account_passkey_assignments(organization,user_id,assigned_at)
+   VALUES(org,manager_only,statement_timestamp());
+ PERFORM assert_true(public.get_unit_passkeys_v1(owner_unit)->'members'->manager_only::text
+   @> '{"required":false,"requiredElsewhere":true}', 'organization requirement applies without a unit setting');
+ INSERT INTO public.unit_passkey_assignments(unit,user_id,assigned_at)
+   VALUES(owner_unit,manager_only,statement_timestamp());
+ PERFORM assert_true(public.get_unit_passkeys_v1(owner_unit)->'members'->manager_only::text
+   @> '{"required":true,"requiredElsewhere":true}', 'unit and organization requirements can coexist');
+ PERFORM assert_eq(public.manage_unit_passkey_assignment_v1(owner_unit,manager_only,false,'fixture',false)->>'outcome',
+   'saved','administrator can remove the local requirement');
+ PERFORM assert_true(public.get_unit_passkeys_v1(owner_unit)->'members'->manager_only::text
+   @> '{"required":false,"requiredElsewhere":true}', 'removing the local requirement keeps the organization requirement visible');
+ DELETE FROM public.account_passkey_assignments WHERE organization=org AND user_id=manager_only;
+
+ INSERT INTO public.unit_users(unit,"user") VALUES(reviewer_unit,manager_only);
+ INSERT INTO public.unit_passkey_assignments(unit,user_id,assigned_at)
+   VALUES(reviewer_unit,manager_only,statement_timestamp());
+ PERFORM assert_true(public.get_unit_passkeys_v1(owner_unit)->'members'->manager_only::text
+   @> '{"required":false,"requiredElsewhere":true}', 'another unit requirement applies to sign-in for this unit');
+ DELETE FROM public.unit_users WHERE unit=reviewer_unit AND "user"=manager_only;
+
+ INSERT INTO public.unit_passkey_assignments(unit,user_id,assigned_at)
+   VALUES(owner_unit,manager_only,statement_timestamp());
+ PERFORM assert_true(public.get_unit_passkeys_v1(owner_unit)->'members'->manager_only::text
+   @> '{"required":true,"requiredElsewhere":false}', 'local-only requirement is not also counted as external');
+ DELETE FROM public.unit_passkey_assignments WHERE unit=owner_unit AND user_id=manager_only;
  PERFORM assert_true(NOT (result->'accounts' @> jsonb_build_array(jsonb_build_object('id',outsider)))
    AND NOT (result->'accounts' @> jsonb_build_array(jsonb_build_object('id',hidden_id))),'foreign and hidden accounts are absent');
  PERFORM assert_eq((SELECT outcome FROM public.manage_account_passkey_assignment_v1(org,ARRAY[member_id],true,'fixture',true)),

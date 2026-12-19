@@ -78,6 +78,16 @@ BEGIN
   RETURN jsonb_build_object('enabled', true, 'members', coalesce((
     SELECT jsonb_object_agg(m."user", jsonb_build_object(
       'required', a.assigned_at IS NOT NULL,
+      'requiredElsewhere', EXISTS (
+        SELECT FROM public.account_passkey_requirements personal WHERE personal.user_id = m."user"
+      ) OR EXISTS (
+        SELECT FROM public.account_passkey_assignments org
+        WHERE org.user_id = m."user" AND org.organization = v_org
+      ) OR EXISTS (
+        SELECT FROM public.unit_passkey_assignments other
+        JOIN public.units other_unit ON other_unit.id = other.unit AND other_unit.organization = v_org
+        WHERE other.user_id = m."user" AND other.unit <> p_unit
+      ),
       'canManage', public.can_assign_unit_passkey_internal(p_unit,v_org,m."user"),
       'identity', concat_ws(' ', nullif(btrim(concat_ws(' ',i.name,i.surname)),''), '(' || i.email_readonly || ')')))
     FROM public.unit_users m JOIN public.user_info i ON i.id = m."user" AND i.organization = v_org

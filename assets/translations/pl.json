@@ -4032,6 +4032,7 @@
     "title": "Klucz dostępu",
     "required": "Ta jednostka wymaga klucza",
     "optional": "Ta jednostka nie wymaga klucza",
+    "requiredElsewhere": "Ustawienie spoza tej jednostki wymaga klucza dostępu.",
     "pending": "Odzyskiwanie czeka na zatwierdzenie",
     "approved": "Odzyskiwanie zatwierdzone",
     "add": "Wymagaj klucza",
