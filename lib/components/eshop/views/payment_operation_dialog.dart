@@ -418,7 +418,7 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(_cashRefundDetail(request)),
+              Text(_refundRecordDetail(request)),
               const SizedBox(height: 12),
               TextField(
                 controller: reason,
@@ -589,7 +589,7 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
     );
   }
 
-  String _cashRefundDetail(Map request) {
+  String _refundRecordDetail(Map request) {
     final createdAt = DateTime.tryParse(request['createdAt']?.toString() ?? '');
     final transaction = request['transactionId'];
     return [
@@ -607,7 +607,7 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
       TextButton(
         onPressed: locked ? null : () => _correct(request),
         child: Text(
-          '${PaymentOperationStrings.text('correctRefund')}: ${_cashRefundDetail(request)}',
+          '${PaymentOperationStrings.text('correctRefund')}: ${_refundRecordDetail(request)}',
         ),
       ),
   ];
@@ -624,7 +624,9 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
           widget.refund
               ? (_additional
                     ? CancellationStrings.text(context, 'refundAdditional')
-                    : PaymentOperationStrings.text('refund'))
+                    : PaymentOperationStrings.refundAction(
+                        historyOnly: widget.historyOnly,
+                      ))
               : OrdersStrings.addCashPaymentTitle,
         ),
         content: SizedBox(
@@ -641,7 +643,19 @@ class _PaymentOperationDialogState extends State<PaymentOperationDialog> {
                 else if (_otherOperationPending)
                   Text(CancellationStrings.text(context, 'refundOtherPending'))
                 else if (widget.historyOnly) ...[
-                  Text(CancellationStrings.text(context, 'refundNothingAvailable')),
+                  for (final request in _context.requests.reversed)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(_refundRecordDetail(request)),
+                      subtitle: Text(switch (request['status']) {
+                        'succeeded' => CommonStrings.success,
+                        'cancelled' => CommonStrings.cancelled,
+                        'failed' => PaymentOperationStrings.text('refundFailed'),
+                        'processing' => PaymentOperationStrings.text('processing'),
+                        'pending' => PaymentOperationStrings.text('pending'),
+                        _ => PaymentOperationStrings.text('refundUnconfirmed'),
+                      }),
+                    ),
                   ..._refundCorrections(locked),
                 ] else
                   Form(

@@ -475,15 +475,17 @@ class GetTransactionsForOrderResponse {
       t.createdBy = userMap[t.createdById];
     }
 
+    final actions = OrderPaymentActions.fromJson(
+      json['actions'] as Map? ?? const {},
+    );
     return GetTransactionsForOrderResponse(
       orderState: json['order_state'] as String?,
       ledgerComplete: json['ledgerComplete'] == true,
       paymentOperations: PaymentOperationContext.fromJson(
         json['paymentOperations'] as Map? ?? const {},
+        legacyPairingAccountId: actions.pairingAccountId,
       ),
-      actions: OrderPaymentActions.fromJson(
-        json['actions'] as Map? ?? const {},
-      ),
+      actions: actions,
       paymentInfo: json['payment_info'] != null
           ? PaymentInfoModel.fromJson(json['payment_info'])
           : null,
