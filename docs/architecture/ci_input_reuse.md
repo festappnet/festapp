@@ -21,6 +21,14 @@ checks whose exact-input execution evidence remains valid. Selected commands and
 resource claims control Flutter, SQL and browser provisioning; missing preparation
 flags default conservatively and invalid flags fail before execution.
 
+To review which tests a change invalidates, run
+`python3 automation/ci/run.py impact BASE HEAD`. It lists changed input
+paths per unit, registry and CI definition changes, requirements that run
+with a changed unit, and unchanged units. Use `impact --current-policy BASE HEAD`
+when reviewing a proposed dependency-map change against two existing source
+commits. This report answers what inputs changed. The hosted selector still
+checks for usable direct evidence for each unchanged unit.
+
 The registry JSON is hashed as a canonical projection of the lane/unit command,
 input map, resources, preparation dependencies and relevant registered test paths,
 instead of its entire raw blob. Shared policy fields, including SQL group policy,
@@ -122,15 +130,25 @@ whose complete provenance verification already finished. All unresolved units
 and their preparation dependencies execute. A timeout during a unit's own
 verification never admits that unit. Selection still walks newest runs first;
 the retained proofs are rechecked with fresh GitHub status before the workflow
-chooses which tools to provision. After confirming the run's current attempt,
-the recheck reads job status and artifact provenance concurrently under the
-same deadline. If the recheck fails or times out, the lane
+chooses which tools to provision. The recheck fetches the latest run, the
+attempt's jobs and the exact artifact ID in a bounded pool shared across
+origins. It checks the current attempt, job, artifact bindings and archive
+before it accepts coverage. If the recheck fails or times out, the lane
 provisions and executes all its units.
 Selection logs keep lookup counters and elapsed time and report revalidation
 outcome, counters and elapsed time separately.
 Timeout before any proof is verified still runs the full lane. This avoids
 discarding valid coverage while searching older history for newly changed units.
 Run discovery pages newest workflow history while the lookup budget permits.
+A pushed checkout with disjoint inputs needs no run-detail query. For a
+candidate whose workflow listing identifies a usable or active attempt, the
+selector reads run status and attempt jobs together. It discards the job list
+if the refreshed attempt changed. Canonical jobs initially materialize the CI
+scripts and their manifests. Blobless full history provides Git trees and
+ancestry for inventory, fingerprinting and the growth guard. A job that
+executes any tests restores the complete working tree before provisioning.
+A job with fully verified reuse keeps its sparse checkout and binds its
+coverage receipt to the clean Git tree and each original execution.
 Freshness is measured from the direct job's completion, including successful
 reruns of older workflows. Upload retention uses the same configured limit.
 An expired or missing artifact cannot supply evidence. The selector can still
@@ -184,7 +202,9 @@ archives may be retained within the hosted job under their GitHub SHA-256. Their
 digest is verified again on every read during provenance verification.
 
 Wix has quick contracts/build, PHP adapter smoke and an installed Joomla,
-Wix and generated HTML unit. The installed WordPress suite has its own required
+Wix and generated HTML unit. The quick contracts retain the Edge order RPC
+adapter and shared modules. Database schema, migration and SQL fixture changes
+invalidate the installed suite without invalidating the two lightweight units. The installed WordPress suite has its own required
 job. Each installed suite starts only its CMS platforms and browser engines,
 using a separate disposable Supabase PostgreSQL instance and the pinned
 PostgREST image. PostgreSQL starts through the canonical local runtime's pinned
