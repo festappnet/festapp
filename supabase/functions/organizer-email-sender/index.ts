@@ -1,6 +1,6 @@
 import { authorizeRequest, AuthError } from "../_shared/auth.ts";
 import { createUserClient, supabaseAdmin } from "../_shared/supabaseUtil.ts";
-import { provisionOrganizerEmailSender } from "./provision.ts";
+import { organizerGatewayPolicyName, provisionOrganizerEmailSender } from "./provision.ts";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -35,7 +35,10 @@ async function checkSender(id: string, domain: string, challenge: string) {
   if (!staged.data) return "inactive";
   if (result.status !== "verified") return result.status;
 
-  const verified = await supabaseAdmin.rpc("verify_organizer_email_sender", args);
+  const verified = await supabaseAdmin.rpc("verify_organizer_email_sender", {
+    ...args,
+    p_policy_name: organizerGatewayPolicyName,
+  });
   if (verified.error?.code === "PT409") return "domain_in_use";
   if (verified.error) throw verified.error;
   return verified.data ? "verified" : "inactive";

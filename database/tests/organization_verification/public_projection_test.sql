@@ -401,8 +401,15 @@ BEGIN
     next_dns_check_at=now()-interval '1 second' WHERE id=sender_id;
    PERFORM assert_true(EXISTS(SELECT 1 FROM public.claim_organizer_sender_dns_checks() due WHERE due.id=sender_id),
      'the pending sender can still be retried after 72 hours');
-   PERFORM assert_true(public.verify_organizer_email_sender(sender_id,challenge),'trusted verification promotes the sender');
-   PERFORM assert_true(public.verify_organizer_email_sender(sender_id,challenge),'a repeated verification is idempotent');
+   PERFORM assert_false(public.verify_organizer_email_sender(sender_id,challenge,NULL),'verification requires SES sending authorization');
+   PERFORM assert_true(public.verify_organizer_email_sender(sender_id,challenge,'FestappOrganizerGateway'),'trusted verification promotes the sender');
+   PERFORM assert_true(public.verify_organizer_email_sender(sender_id,challenge,'FestappOrganizerGateway'),'a repeated verification is idempotent');
+   UPDATE public.organizer_email_senders SET sender_policy_synced_at=NULL,next_dns_check_at=now()-interval '1 second'
+    WHERE id=sender_id;
+   PERFORM assert_true(EXISTS(SELECT 1 FROM public.claim_organizer_sender_dns_checks() due WHERE due.id=sender_id),
+    'already verified legacy sender is claimed for authorization reconciliation');
+   PERFORM assert_true(public.verify_organizer_email_sender(sender_id,challenge,'FestappOrganizerGateway'),
+    'legacy sender authorization reconciles without re-verifying the address');
    PERFORM assert_eq((SELECT count(*) FROM public.email_messages
     WHERE code='ORGANIZER_SENDER_VERIFIED' AND data->>'senderId'=sender_id::text),1::bigint,
     'verification queues only one confirmation email');
