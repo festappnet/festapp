@@ -4030,6 +4030,7 @@
     "title": "Passkey",
     "required": "Diese Einheit erfordert einen Passkey",
     "optional": "Diese Einheit erfordert keinen Passkey",
+    "requiredElsewhere": "Eine Einstellung außerhalb dieser Einheit erfordert einen Passkey",
     "pending": "Wiederherstellung wartet auf Genehmigung",
     "approved": "Wiederherstellung genehmigt",
     "add": "Passkey verlangen",

@@ -5912,6 +5912,7 @@
     "title": "Clave de acceso",
     "required": "Esta unidad exige una clave de acceso",
     "optional": "Esta unidad no exige clave de acceso",
+    "requiredElsewhere": "Una configuración ajena a esta unidad exige una clave de acceso",
     "pending": "Recuperación pendiente de aprobación",
     "approved": "Recuperación aprobada",
     "add": "Exigir clave de acceso",

@@ -13,6 +13,7 @@ class AccountPasskeyPanel extends StatefulWidget {
     required this.identity,
     required this.recovery,
     this.organizationScope = false,
+    this.requiredElsewhere = false,
     required this.assign,
     required this.change,
     super.key,
@@ -22,6 +23,7 @@ class AccountPasskeyPanel extends StatefulWidget {
   final String identity;
   final WidgetBuilder? recovery;
   final bool organizationScope;
+  final bool requiredElsewhere;
   final bool assign;
   final Future<String> Function(bool preview, String reason)? change;
 
@@ -89,6 +91,7 @@ class _PasskeyPanelState extends State<AccountPasskeyPanel> {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               Text(widget.scopeLabel),
+              if (widget.requiredElsewhere) Text(_text('requiredElsewhere')),
               if (!confirming && widget.recovery != null)
                 IgnorePointer(
                   ignoring: busy,

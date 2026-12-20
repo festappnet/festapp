@@ -86,16 +86,23 @@ class UnitPasskeys extends ChangeNotifier {
           return const SizedBox.shrink();
         }
         final recovery = _recovery[user];
-        final required = member['required'] == true;
+        final unitRequiresPasskey = member['required'] == true;
+        final requiredElsewhere = member['requiredElsewhere'] == true;
         final badge = recovery?.badge;
         final label = [
-          _text(required ? 'required' : 'optional'),
+          _text(unitRequiresPasskey ? 'required' : 'optional'),
+          if (requiredElsewhere) _text('requiredElsewhere'),
           if (badge != null) _text(badge),
         ].join('. ');
         final icon = Stack(
           clipBehavior: Clip.none,
           children: [
-            Icon(required ? Icons.vpn_key : Icons.vpn_key_outlined, size: 22),
+            Icon(
+              unitRequiresPasskey || requiredElsewhere
+                  ? Icons.vpn_key
+                  : Icons.vpn_key_outlined,
+              size: 22,
+            ),
             if (badge != null)
               Positioned(
                 right: -7,
@@ -173,6 +180,7 @@ class UnitPasskeys extends ChangeNotifier {
         alignment: alignment,
         scopeLabel: title,
         identity: member['identity'],
+        requiredElsewhere: member['requiredElsewhere'] == true,
         recovery: recovery == null
             ? null
             : (context) => recovery.panel(context, member['identity'], refresh),

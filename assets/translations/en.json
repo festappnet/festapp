@@ -6029,6 +6029,7 @@
     "title": "Passkey",
     "required": "This unit requires a passkey",
     "optional": "This unit does not require a passkey",
+    "requiredElsewhere": "A setting outside this unit requires a passkey",
     "pending": "Recovery awaiting approval",
     "approved": "Recovery approved",
     "add": "Require a passkey",
