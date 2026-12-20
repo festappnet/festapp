@@ -4207,7 +4207,8 @@
       "sources": [
         "emails/queue_payment_reminders.sql",
         "eshop_forms/update_form.sql",
-        "others/update_occasion.sql"
+        "others/update_occasion.sql",
+        "others/get_ticket_layout_write_contract_v1.sql"
       ],
       "selectors": {
         "eshop_forms/update_form.sql": [
