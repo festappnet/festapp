@@ -4114,6 +4114,20 @@
       "sources": [
         "inventory/save_inventory_resource_internal.sql"
       ]
+    },
+    {
+      "migration": "20261221000000_newsletter_mail_workspace.sql",
+      "active": true,
+      "header": "-- Allow a scoped organizer rollout to retire the legacy newsletter client.",
+      "sources": [
+        "newsletter/mail_workspace.sql",
+        "newsletter/commands.sql"
+      ],
+      "selectors": {
+        "newsletter/commands.sql": [
+          "newsletter_command_internal"
+        ]
+      }
     }
   ]
 }

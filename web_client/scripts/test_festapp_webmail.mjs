@@ -551,6 +551,7 @@ try {
       await page.getByRole('menuitemradio', { name: new RegExp(target.name) }).click();
     };
     await selectedMailbox.getByText('99+', { exact: true }).waitFor();
+    if (viewport === desktopViewport) await assertNewsletters(browser, page);
     await switcher.press('ArrowDown');
     const firstOption = page.getByRole('menuitemradio', { name: /Registrace/ });
     assert.equal(await firstOption.getAttribute('aria-checked'), 'true');
@@ -1846,6 +1847,100 @@ try {
 } finally {
   await browser?.close();
   await Promise.all([server, festappSource].map((listener) => new Promise((done) => listener.close(done))));
+}
+
+async function assertNewsletters(browser, signedIn) {
+  const page = await browser.newPage({ viewport: desktopViewport, colorScheme: 'light', storageState: await signedIn.context().storageState() });
+  page.setDefaultTimeout(8000);
+  const calls = [];
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  let allowed = false;
+  let campaign;
+  let preview;
+  await page.route('**/rest/v1/rpc/get_operator_access_v1', route => route.fulfill({ json: {
+    units: [{ id: 21, title: 'Velehrad' }, { id: 22, title: 'Hosté' }],
+  } }));
+  await page.route('**/rest/v1/rpc/can_open_unit_newsletters', route =>
+    route.fulfill({ json: allowed && route.request().postDataJSON().p_unit === 21 }));
+  await page.route('**/functions/v1/newsletter', route => {
+    const data = route.request().postDataJSON();
+    calls.push(data);
+    const reply = json => route.fulfill({ json });
+    switch (data.action) {
+      case 'list': return reply({ available: true, campaigns: campaign ? [campaign] : [],
+        forms: [{ id: 45, title: 'Registrace', occasionTitle: 'Letní setkání' }], senders: [],
+        preferredSenderId: null, defaultFrom: first.address, externalCount: 0, compositionKinds: [], compositionTargets: [] });
+      case 'renderDraft':
+        preview = { html: '<p>Letní program</p>', text: 'Letní program', subject: data.draft.subject,
+          from: first.address, replyTo: first.address, imageSources: [] };
+        return reply({ preview });
+      case 'save':
+        campaign = { ...data, id: data.campaignId, revision: 1, state: 'draft', counts: {}, canStop: false };
+        return reply(campaign);
+      case 'preview': return reply({ preview, count: 2, maxRecipients: 10, testAvailable: false,
+        recipientList: ['ada@example.org', 'petr@example.org'], recipientNames: ['Ada', 'Petr'], previewKey: 'fixture-preview' });
+      case 'confirm':
+        campaign = { ...campaign, state: 'queued', counts: { queued: 1 } };
+        return reply(campaign);
+      case 'status': return reply(campaign);
+      case 'deliveryPage': return reply({ rows: [], next: null });
+      default: return route.fulfill({ status: 400 });
+    }
+  });
+  const start = loopback(server) + '/?organization=8';
+  const unavailable = page.getByText('V této organizaci nemáte přístup k newsletterovým kampaním.');
+  const deniedLink = loopback(server) + '/?view=newsletters&organization=8&unit=22';
+
+  const mailboxAccessChecked = Promise.all([21, 22].map(unit => page.waitForResponse(response =>
+    response.url().endsWith('/rpc/can_open_unit_newsletters') && response.request().postDataJSON().p_unit === unit)));
+  await page.goto(start);
+  await page.getByRole('button', { name: /Doručené/ }).first().waitFor();
+  await Promise.all((await mailboxAccessChecked).map(response => response.finished()));
+  assert.equal(await page.getByRole('link', { name: 'Newslettery' }).count(), 0);
+
+  await page.goto(deniedLink);
+  await unavailable.waitFor().catch(async error => {
+    throw new Error('Newsletter access check failed: ' + (errors.join(', ') || (await page.locator('body').innerText()).slice(0, 160)), { cause: error });
+  });
+  assert.deepEqual(calls, []);
+  allowed = true;
+  await page.goto(deniedLink);
+  await unavailable.waitFor();
+  assert.deepEqual(calls, []);
+
+  await page.goto(start);
+  await page.getByRole('link', { name: 'Newslettery' }).click();
+  const button = name => page.getByRole('button', { name, exact: true });
+  await button('Nový newsletter').click();
+  assert.deepEqual(await page.locator('.newsletter-unit option').allTextContents(), ['Velehrad']);
+  await page.getByLabel('Název kampaně').fill('Letní setkání');
+  await page.getByRole('checkbox', { name: /Registrace/ }).check();
+  await button('Bulletin').click();
+  await page.getByLabel('Předmět', { exact: true }).fill('Letní program');
+  await page.getByLabel('Nadpis', { exact: true }).fill('Program');
+  await page.getByLabel('Úvod', { exact: true }).fill('Vítejte na Velehradě.');
+  await button('Přidat blok').click();
+  await page.locator('.newsletter-section').getByLabel('Nadpis').fill('Sobota');
+  await page.locator('.newsletter-section').getByLabel('Text zprávy').fill('Večerní koncert');
+  await page.locator('.newsletter-preview strong').filter({ hasText: 'Letní program' }).waitFor();
+  await button('Zkontrolovat příjemce').click();
+  await page.getByRole('checkbox', { name: /petr@example.org/ }).uncheck();
+  assert.deepEqual(campaign.formIds, [45]);
+  assert.deepEqual(campaign.draft.edition, { style: 'bulletin', heading: 'Program', sections: [{ heading: 'Sobota', body: 'Večerní koncert' }] });
+  await button('Odeslat').click();
+  await button('Potvrdit odeslání').waitFor();
+  assert.equal(calls.some(row => row.action === 'confirm'), false);
+  await button('Potvrdit odeslání').click();
+  await page.getByText('Newsletter byl zařazen do fronty.').waitFor();
+  assert.ok(calls.every(row => row.unitId === 21 && row.workspace === 'mail'));
+  const confirmations = calls.filter(row => row.action === 'confirm');
+  assert.equal(confirmations.length, 1);
+  assert.equal(confirmations[0].previewKey, 'fixture-preview');
+  assert.equal(confirmations[0].confirmedCount, 1);
+  assert.equal(confirmations[0].excludedRecipientMask, '02');
+  assert.deepEqual(errors, []);
+  await page.close();
 }
 
 async function assertWebmailOrigins(browser) {

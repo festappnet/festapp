@@ -61,3 +61,46 @@ BEGIN
   PERFORM assert_false(has_function_privilege(actor,'public.get_verified_unit_identity_internal(bigint)','EXECUTE'),'public helper execute denied');
  END LOOP;
 END $$;
+
+DO $$
+DECLARE
+ x jsonb:=pg_temp.legal_fixture();
+ org bigint:=(x->>'organization')::bigint;
+ un bigint:=(x->>'unit')::bigint;
+ manager uuid:=(x->>'manager')::uuid;
+ editor uuid:=(x->>'editor')::uuid;
+ action text;
+BEGIN
+ PERFORM public.save_unit_legal_profile(un,0,pg_temp.legal_data());
+ PERFORM public.submit_unit_verification(un,1);
+ PERFORM set_config('request.jwt.claim.sub',x->>'admin',true);
+ PERFORM public.review_unit_verification(un,2,'approve',NULL,NULL,'source');
+ INSERT INTO public.newsletter_delivery_activation(organization,default_from,max_recipients,max_daily)
+ VALUES(org,'news@news.example.invalid',5,10);
+ PERFORM set_config('request.jwt.claim.sub',editor::text,true);
+ PERFORM assert_false(public.can_open_unit_newsletters(un),'editing access never exposes newsletters');
+ PERFORM set_config('request.jwt.claim.sub',manager::text,true);
+ PERFORM assert_true(public.can_open_unit_newsletters(un),'the verified organizer manager can open newsletters');
+ PERFORM assert_false(public.can_open_unit_newsletters((x->>'spare')::bigint),'an unverified organizer is unavailable');
+ PERFORM set_config('request.jwt.claim.role','service_role',true);
+ PERFORM assert_true((public.newsletter_unit_command(manager,un,'list','{}')->>'available')::boolean,
+  'legacy clients remain available to an organization before its cutover');
+
+ UPDATE public.newsletter_delivery_activation SET mail_workspace_only=true WHERE organization=org;
+ FOREACH action IN ARRAY ARRAY['list','renderDraft','save','preview','test','confirm'] LOOP
+  BEGIN
+   PERFORM public.newsletter_unit_command(manager,un,action,'{}');
+   RAISE EXCEPTION 'retired client still accesses newsletters';
+  EXCEPTION WHEN SQLSTATE 'PT403' THEN
+   PERFORM assert_eq(SQLERRM,'newsletter_moved'::text,'legacy command is retired for the selected organization');
+  END;
+ END LOOP;
+ BEGIN
+  PERFORM public.newsletter_unit_command(editor,un,'list','{"workspace":"mail"}');
+  RAISE EXCEPTION 'mail workspace bypassed organizer manager permission';
+ EXCEPTION WHEN SQLSTATE 'PT403' THEN
+  PERFORM assert_eq(SQLERRM,'newsletter_forbidden'::text,'mail workspace preserves organizer authorization');
+ END;
+ PERFORM assert_true((public.newsletter_unit_command(manager,un,'list','{"workspace":"mail"}')->>'available')::boolean,
+  'the authorized Mail workspace opens the same campaign catalog after cutover');
+END $$;

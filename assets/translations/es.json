@@ -6427,6 +6427,7 @@
     "footer": "Los datos del organizador se añaden automáticamente. El enlace para darse de baja solo funciona en el correo que recibe cada destinatario."
   },
   "NewsletterCampaign": {
+    "mailOpenFailed": "No se pudo abrir Festapp Mail. Permite las pestañas nuevas e inténtalo de nuevo.",
     "layoutPhotoHint": "Añade una foto para ver su posición en la vista previa.",
     "livePreview": "Vista previa en directo",
     "expandLivePreview": "Ampliar vista previa",

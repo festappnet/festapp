@@ -219,6 +219,9 @@ BEGIN
  END IF;
  identity:=public.get_verified_unit_identity_internal(u.id);
  SELECT * INTO a FROM public.newsletter_delivery_activation WHERE organization=u.organization FOR SHARE;
+ IF a.mail_workspace_only AND p_input->>'workspace' IS DISTINCT FROM 'mail' THEN
+  RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_moved';
+ END IF;
  IF p_action IN ('contacts','exportContacts','saveContacts','importContacts','updateContactNames','removeContact') THEN
   IF identity IS NULL OR (o.id IS NOT NULL AND NOT public.newsletter_collection_enabled_internal(o.features)) THEN
    RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_unavailable';

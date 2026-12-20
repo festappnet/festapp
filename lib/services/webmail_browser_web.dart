@@ -9,15 +9,17 @@ import 'package:fstapp/services/webmail_session.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:web/web.dart' as web;
 
-void openWebmail(
+bool openWebmail(
   int organization, {
   bool admin = false,
   String? userId,
   String? colorMode,
+  int? newsletterUnit,
+  int? newsletterForm,
 }) {
   if (!AppConfig.webmailEnabled ||
       organization != AppConfig.backendActivationCanonicalOrganizationId) {
-    return;
+    return false;
   }
   final auth = Supabase.instance.client.auth;
   final owner = auth.currentUser?.id;
@@ -25,7 +27,7 @@ void openWebmail(
   if (owner == null ||
       sessionId == null ||
       (userId != null && userId != owner)) {
-    return;
+    return false;
   }
 
   // Open synchronously from the click. Only this WindowProxy can request tokens.
@@ -35,11 +37,17 @@ void openWebmail(
     queryParameters: {
       'festapp': '1',
       'theme': ?colorMode,
-      if (admin) 'view': 'admin',
+      if (newsletterUnit != null) ...{
+        'view': 'newsletters',
+        'organization': '$organization',
+        'unit': '$newsletterUnit',
+        if (newsletterForm != null) 'form': '$newsletterForm',
+      } else if (admin)
+        'view': 'admin',
     },
   );
   final popup = web.window.open(url.toString(), '_blank');
-  if (popup == null) return;
+  if (popup == null) return false;
 
   late final StreamSubscription<web.MessageEvent> requests;
   late final StreamSubscription<AuthState> changes;
@@ -97,4 +105,5 @@ void openWebmail(
   changes = auth.onAuthStateChange.listen((state) {
     if (state.event == AuthChangeEvent.signedOut || !sameSession()) stop();
   }, onError: (Object _) => stop());
+  return true;
 }

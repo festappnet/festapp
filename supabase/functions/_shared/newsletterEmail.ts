@@ -23,6 +23,11 @@ type NewsletterLayout = keyof typeof layouts;
 type NewsletterImage = { url: string; alt: string };
 type NewsletterAction = { label: string; url: string };
 
+type NewsletterEdition = {
+  style: "digest" | "feature" | "bulletin";
+  heading: string;
+  sections: { heading: string; body: string }[];
+};
 export type NewsletterDraft = {
   subject: string;
   body: string;
@@ -30,6 +35,7 @@ export type NewsletterDraft = {
   images?: NewsletterImage[];
   action?: NewsletterAction;
   composition?: EmailComposition;
+  edition?: NewsletterEdition;
 };
 export type NewsletterContext = {
   title: string;
@@ -120,6 +126,12 @@ export function normalizeNewsletterDraft(
     }
     draft.action = { label: label.trim(), url: link.href };
   }
+  const edition = (value as Record<string, unknown>).edition;
+  if (edition != null) {
+    const normalized = normalizeEdition(edition, live);
+    if (!normalized || Object.hasOwn(value, "composition")) return null;
+    draft.edition = normalized;
+  }
   if (Object.hasOwn(value, "composition")) {
     const composition = normalizeComposition(
       (value as Record<string, unknown>).composition,
@@ -143,6 +155,28 @@ export function normalizeNewsletterDraft(
     draft.composition = composition;
   }
   return draft;
+}
+
+function normalizeEdition(value: unknown, live: boolean): NewsletterEdition | null {
+  if (!value || typeof value !== "object") return null;
+  const { style, heading, sections } = value as Record<string, unknown>;
+  if (
+    (style !== "digest" && style !== "feature" && style !== "bulletin") ||
+    typeof heading !== "string" || !validLabel(heading, 120) ||
+    (!live && !heading.trim()) || !Array.isArray(sections) || sections.length > 6
+  ) return null;
+  const normalized: NewsletterEdition = { style, heading: heading.trim(), sections: [] };
+  for (const section of sections) {
+    if (!section || typeof section !== "object") return null;
+    const { heading, body } = section;
+    if (
+      typeof heading !== "string" || !validLabel(heading, 120) ||
+      typeof body !== "string" || !validLabel(body.replace(/\r?\n/g, ""), 1200) ||
+      (!live && (!heading.trim() || !body.trim()))
+    ) return null;
+    normalized.sections.push({ heading: heading.trim(), body: body.trim() });
+  }
+  return normalized;
 }
 
 function validLabel(text: string, limit: number): boolean {
@@ -207,6 +241,32 @@ function withNewsletterColorScheme(html: string): string {
   }>${html}</body></html>`;
 }
 
+function editionHtml(draft: NewsletterDraft, content: string, cta: string): string {
+  const { style, heading, sections } = draft.edition!;
+  const images = draft.images ?? [];
+  const themes = {
+    digest: { hero: "#1d3841", card: "#edf5f2", ink: "#25454b", serif: true },
+    feature: { hero: "#473450", card: "#f6edf6", ink: "#493450", serif: true },
+    bulletin: { hero: "#28395c", card: "#edf2fc", ink: "#293d63", serif: false },
+  };
+  const theme = themes[style];
+  const titleFont = theme.serif ? "Georgia,serif" : "Arial,sans-serif";
+  const hero = `<tr><td bgcolor="${theme.hero}" style="color:#ffffff;padding:30px 24px;font-family:${titleFont}"><h1 style="font-size:32px;line-height:1.15;margin:0">${escapeEmailHtml(heading)}</h1></td></tr>`;
+  const lead = images[0] ? `<tr><td>${newsletterImage(images[0], 600)}</td></tr>` : "";
+  const intro = `<tr><td style="padding:24px 20px 12px">${content}${style === "feature" ? cta : ""}</td></tr>`;
+  const rows = sections.map((section, index) => {
+    const photo = images[index + 1];
+    const image = photo ? `<div style="margin-bottom:16px">${newsletterImage(photo, 540)}</div>` : "";
+    const title = `<h2 style="margin:0 0 8px;font:700 23px/1.2 ${titleFont}">${escapeEmailHtml(section.heading)}</h2>`;
+    const body = escapeEmailHtml(section.body).replaceAll("\n", "<br>");
+    const card = style === "bulletin" ? "" : `bgcolor="${theme.card}" style="background-color:${theme.card};color:${theme.ink};"`;
+    return `<tr><td style="padding:6px 12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td ${card}><div style="padding:16px">${image}${title}<p style="font-size:16px;line-height:1.55;margin:0">${body}</p></div></td></tr></table></td></tr>`;
+  }).join("");
+  const remaining = images.slice(sections.length + 1).map((photo) => `<tr><td style="padding:10px 12px">${newsletterImage(photo, 560)}</td></tr>`).join("");
+  const closingAction = style !== "feature" && cta ? `<tr><td style="padding:2px 20px 16px">${cta}</td></tr>` : "";
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto">${style === "feature" ? lead + hero : hero + lead}${intro}${rows}${remaining}${closingAction}</table>`;
+}
+
 function newsletterLayoutHtml(
   draft: NewsletterDraft,
   content: string,
@@ -224,6 +284,7 @@ function newsletterLayoutHtml(
       )
     }>${escapeEmailHtml(draft.action.label)}</a></p>`
     : "";
+  if (draft.edition) return editionHtml(draft, content, cta);
   const lead = layout === "featured" && images[0]
     ? `<div style="margin:0 0 16px">${newsletterImage(images[0], 600)}</div>`
     : "";
@@ -338,7 +399,9 @@ export function renderNewsletter(
         [linkHtml, unsubscribeHtml].filter(Boolean).join(" · ")
       }</p></div></div>`;
   const text = [
+    ...(draft.edition ? [draft.edition.heading] : []),
     blocks?.text ?? substituteEmailSubject(draft.body, values),
+    ...(draft.edition?.sections.map(({ heading, body }) => `${heading}\n${body}`) ?? []),
     ...(draft.action ? [`${draft.action.label}: ${draft.action.url}`] : []),
     `${context.organizer}\n${context.replyTo}`,
     ...privacyUrls.map((url) => `${privacy}: ${url}`),

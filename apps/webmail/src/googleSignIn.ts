@@ -1,3 +1,4 @@
+import { newsletterUrl, positiveId } from './newsletterApi';
 import { mailHash, parseMailHash } from './mailRoute';
 import type { Connection } from './api';
 import { MailError } from './notice';
@@ -8,7 +9,7 @@ const STORAGE_KEY = 'festapp-mail/google-attempt-v1';
 const OPAQUE = /^[A-Za-z0-9_-]{43}$/;
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
-type Pending = { attempt: string; organization: number; verifier: string; expires: number; mailHash?: string };
+type Pending = { attempt: string; organization: number; verifier: string; expires: number; mailHash?: string; newsletter?: { unit?: number; form?: number } };
 export type GoogleCallback = { organization: number; pending?: Pending; code?: string; cancelled: boolean };
 export type GoogleStep = {
   status: 'needs_account_proof'; continuation: string; email: string;
@@ -58,7 +59,12 @@ export async function startGoogle(connection: Connection, organization: number) 
       destination.pathname !== '/functions/v1/google-auth-start' || destination.username || destination.password ||
       destination.searchParams.get('attempt') !== result.attempt) throw new MailError(m.googleFailed);
   const route = parseMailHash(location.hash, organization);
+  const query = new URLSearchParams(location.search);
+  const newsletter = query.get('view') === 'newsletters' &&
+    (connection.tenant?.id ?? positiveId(query.get('organization'))) === organization
+    ? { unit: positiveId(query.get('unit')), form: positiveId(query.get('form')) } : undefined;
   sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
+    newsletter,
     mailHash: route ? mailHash(route) : undefined,
     attempt: result.attempt, organization, verifier, expires: Date.now() + 600_000,
   } satisfies Pending));
@@ -125,7 +131,10 @@ export class GoogleSignIn {
         throw new MailError(m.invalidLogin);
       }
       const route = parseMailHash(this.pending.mailHash ?? '', organization);
-      history.replaceState(history.state, '', route ? '/' + mailHash(route) : '/');
+      const newsletter = this.pending.newsletter;
+      history.replaceState(history.state, '', newsletter
+        ? newsletterUrl(organization, positiveId(String(newsletter.unit)), positiveId(String(newsletter.form)))
+        : route ? '/' + mailHash(route) : '/');
       return null;
     }
     if ((result.status !== 'needs_account_proof' && result.status !== 'needs_mfa') || !OPAQUE.test(result.continuation)) {

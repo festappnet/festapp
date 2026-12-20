@@ -4299,6 +4299,7 @@
     "footer": "Die Angaben zum Veranstalter werden automatisch ergänzt. Der Abmeldelink ist erst in der zugestellten E-Mail aktiv."
   },
   "NewsletterCampaign": {
+    "mailOpenFailed": "Festapp Mail konnte nicht geöffnet werden. Erlauben Sie neue Tabs und versuchen Sie es erneut.",
     "layoutPhotoHint": "Fügen Sie ein Foto hinzu, um seine Position in der Vorschau zu sehen.",
     "livePreview": "Live-Vorschau",
     "expandLivePreview": "Vorschau vergrößern",

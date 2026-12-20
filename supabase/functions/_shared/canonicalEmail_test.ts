@@ -775,6 +775,44 @@ Deno.test("newsletter layout uses trusted uploaded images and an inert-preview a
   assert(authored.html.includes('<body style="margin:8px">'));
 });
 
+Deno.test("editorial newsletter presets preserve sections and unsubscribe in HTML and text", () => {
+  const input = {
+    subject: "Novinky souboru",
+    body: "Zveme vás do koncertního sálu.",
+    layout: "gallery",
+    images: [{ url: "https://img.festapp.net/images/concert-01.jpg", alt: "Scéna" }],
+    edition: {
+      style: "digest",
+      heading: "Co nás čeká",
+      sections: [{ heading: "Koncert & setkání", body: "Přehled programu\nDalší termíny" }],
+    },
+  };
+  const draft = normalizeNewsletterDraft(input);
+  assert(draft);
+  assertEquals(draft.edition, input.edition);
+  assertEquals(normalizeNewsletterDraft({ ...input, edition: { ...input.edition, heading: "{{greeting}}" } }), null);
+  const context = {
+    title: "Koncert v zahradě", locale: "cs", tone: "formal",
+    organizer: "Komorní orchestr", from: prepared.from, replyTo: prepared.replyTo,
+    privacyUrls: [], wrapperHtml: "<main>{{content}}</main>",
+  };
+  const unsubscribe = "https://api.example.invalid/newsletter-unsubscribe";
+  const variants = ["digest", "feature", "bulletin"].map((style) => {
+    const variant = normalizeNewsletterDraft({ ...input, edition: { ...input.edition, style } });
+    assert(variant);
+    const preview = renderNewsletter(variant, context, "", null);
+    const delivery = renderNewsletter(variant, context, "reader@example.invalid", unsubscribe);
+    const test = renderNewsletter(variant, context, "editor@example.invalid", null, true);
+    assertEquals(preview.html, test.html);
+    assert(preview.html.includes("Koncert &amp; setkání") && preview.html.includes("Přehled programu<br>Další termíny"));
+    assert(delivery.html.includes(unsubscribe));
+    assert(delivery.text?.includes("Koncert & setkání\nPřehled programu\nDalší termíny"));
+    assert(delivery.text?.includes(unsubscribe));
+    return preview.html;
+  });
+  assertEquals(new Set(variants).size, 3);
+});
+
 Deno.test("newsletter uses the verified custom From, its SES set and one-click headers", async () => {
   const challenge = "d".repeat(48);
   const newsletterConfig = {

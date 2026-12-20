@@ -1,3 +1,4 @@
+import { positiveId } from './newsletterApi';
 import { dialogBackdrop } from './dialogBackdrop';
 import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
@@ -28,7 +29,10 @@ function RecoverAccess({ connection, organization }: { connection: Connection; o
 export function Login({ connection, callback }: { connection: Connection; callback: GoogleCallback | null }) {
   const dedicatedOrganization = connection.tenant;
   const [organizationId, setOrganizationId] = useState(dedicatedOrganization?.id ??
-    connection.organizations.find(({ id }) => id === callback?.organization)?.id ?? connection.organizations[0]?.id ?? 0);
+    connection.organizations.find(({ id }) => id === (
+      callback?.organization ?? (new URLSearchParams(location.search).get('view') === 'newsletters'
+        ? positiveId(new URLSearchParams(location.search).get('organization')) : undefined)
+    ))?.id ?? connection.organizations[0]?.id ?? 0);
   const dialog = useRef<HTMLDialogElement>(null);
   const emailField = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState('');

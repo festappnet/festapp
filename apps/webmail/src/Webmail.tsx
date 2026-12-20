@@ -1,3 +1,5 @@
+import { NewsletterStudio } from './NewsletterStudio';
+import { newsletterUnits, newsletterUrl, positiveId } from './newsletterApi';
 import { AbsenceBanner } from './AbsencePanel';
 import { clearMobileMailStorage, mobileFestapp, mobileMailBridge, mobileMailResumed, postToMobile } from './mobileFestapp';
 import { dialogBackdrop } from './dialogBackdrop';
@@ -130,6 +132,16 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
   const [initialRoute] = useState(() => readMailRoute(userId, requestedOrganization ?? undefined));
   const notificationReply = !initialRoute && link.get('action') === 'reply' && link.get('festapp') === '1' && !!mobileFestapp();
   const [organizationId, setOrganizationId] = useState<number | null>(initialRoute?.organization ?? requestedOrganization);
+  const [newsletterOrganization, setNewsletterOrganization] = useState<number>();
+  useEffect(() => {
+    if (!organizationId) return;
+    const controller = new AbortController();
+    void newsletterUnits(api, organizationId, controller.signal).then((units) => {
+      if (!controller.signal.aborted) setNewsletterOrganization(units.length ? organizationId : undefined);
+    }).catch(() => { if (!controller.signal.aborted) setNewsletterOrganization(undefined); });
+    return () => controller.abort();
+  }, [api, organizationId]);
+
   const [position, setPosition] = useState<MailLocation>({
     mailboxId: initialRoute?.mailboxId ?? link.get('mailbox') ?? '', folder: initialRoute?.folder ?? '', edition: initialRoute?.edition,
   });
@@ -774,7 +786,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
         {value === 'inbox' && <span id={inboxUnreadId}><UnreadCount count={mailboxCounts?.counts?.get(mailbox.id)}
           unavailable={mailboxCounts?.unavailable} /></span>}
       </button>)}</nav>}
-      <nav className="settings-links">{mailbox && <button aria-current={view === 'settings' ? 'page' : undefined} onClick={() => { setOpenAbsence(false); setView('settings'); setShowFolders(false); }}>{m.mailboxSettings()}</button>}
+      <nav className="settings-links">{newsletterOrganization && newsletterOrganization === organizationId && !mobileFestapp() &&
+        <a className="newsletter-nav" href={newsletterUrl(newsletterOrganization)}>{m.newsletters()}</a>}{mailbox && <button aria-current={view === 'settings' ? 'page' : undefined} onClick={() => { setOpenAbsence(false); setView('settings'); setShowFolders(false); }}>{m.mailboxSettings()}</button>}
       {organization?.admin && <button aria-current={view === 'admin' ? 'page' : undefined} onClick={() => { setView('admin'); setShowFolders(false); }}>{m.mailAdmin()}</button>}</nav>
     </aside>
     <main ref={workspace} className="workspace" tabIndex={0} inert={modalCompose || undefined}>
@@ -1065,6 +1078,7 @@ function FestappMailSession({ connection, organization }: {
   connection: Connection; organization: number;
 }) {
   const mobile = mobileFestapp();
+  const newsletters = !mobile && new URLSearchParams(location.search).get('view') === 'newsletters';
   const [offlineImages, setOfflineImages] = useState<boolean>();
   const relay = useMemo(() => festappSession(connection.organizations, organization, setOfflineImages),
     [connection, organization]);
@@ -1091,11 +1105,16 @@ function FestappMailSession({ connection, organization }: {
       if (error?.status === 401 || error?.status === 403 || error?.status === 404) throw new FestappSessionDenied();
       if (error) throw error;
       if (!data.user) throw new FestappSessionDenied();
-      const assurance = await api.client.rpc('get_account_assurance_v1').abortSignal(signal);
+      const assurance = await api.client.rpc('get_account_assurance_v1', newsletters ? { p_organization: organization } : {}).abortSignal(signal);
       if (signal.aborted) return;
       if (assurance.status === 401 || assurance.status === 403) throw new FestappSessionDenied();
       if (assurance.error) throw assurance.error;
       if (assurance.data !== 'allowed') throw new FestappSessionDenied();
+      if (newsletters) {
+        setUser(data.user);
+        setReconnecting(false);
+        return;
+      }
       const context = await api.call<Context>('context', {}, signal);
       if (signal.aborted) return;
       const access = context.organizations.find((item) => item.id === organization && item.enabled);
@@ -1141,21 +1160,25 @@ function FestappMailSession({ connection, organization }: {
 
   if ((!api || unavailable) && mobile) return <SessionStatus message={m.mobileSessionUnavailable()} action={m.reload()} activate={() => location.reload()} />;
   if (!api || unavailable) return <SessionStatus message={m.festappSessionUnavailable()} action={m.signIn()} activate={exitFestappSession} />;
+  function signOut() {
+    if (user) {
+      clearRecoveries(user.id);
+      clearDraftWorkspace(user.id);
+    }
+    if (mobile) {
+      clearMobileMailStorage();
+      postToMobile({ type: 'close' });
+    } else {
+      window.opener = null;
+    }
+    setUnavailable(true);
+  }
+  if (newsletters && user) return <NewsletterStudio key={user.id} api={api} organization={organization} signOut={signOut} />;
   return <>
     {reconnecting && <SessionStatus message={m.mobileSessionReconnecting()} action={m.reload()} activate={verify} />}
     {!user && !reconnecting && <SessionStatus message={m.verifying()} />}
     {user && <div hidden={reconnecting}><Desk key={user.id} api={api} userId={user.id} tenant={connection.tenant?.id}
-      offlineImages={offlineImages} configuredOrganizations={connection.organizations} signOut={() => {
-      clearRecoveries(user.id);
-      clearDraftWorkspace(user.id);
-      if (mobile) {
-        clearMobileMailStorage();
-        postToMobile({ type: 'close' });
-      } else {
-        window.opener = null;
-      }
-      setUnavailable(true);
-    }} /></div>}
+      offlineImages={offlineImages} configuredOrganizations={connection.organizations} signOut={signOut} /></div>}
   </>;
 }
 
@@ -1164,7 +1187,11 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
   const callbackUsed = useRef(false);
   const [checked, setChecked] = useState<{ token: string; decision: string }>();
   const token = session?.access_token;
-  const organization = connection.tenant?.id;
+  const params = new URLSearchParams(location.search);
+  const scope = connection.tenant?.id ?? positiveId(params.get('organization'));
+  const newsletterOrganization = params.get('view') === 'newsletters' &&
+    connection.organizations.some(({ id }) => id === scope) ? scope : undefined;
+  const organization = newsletterOrganization ?? connection.tenant?.id;
   const assurance = checked?.token === token ? checked?.decision : undefined;
   const api = useMemo(() => new MailApi(connection.client), [connection]);
 
@@ -1197,6 +1224,9 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
   if (assurance === 'mfa_required' || assurance === 'proof_required') return <Verification connection={connection} signOut={signOut} />;
   if (!assurance) return <SessionStatus message={m.verifying()} />;
   if (assurance !== 'allowed') return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1><MailBrandLabel /></h1><p>{m.verificationRequired()}</p><button onClick={signOut}>{m.signOut()}</button></div></main>;
+  if (newsletterOrganization) {
+    return <NewsletterStudio key={session.user.id} api={api} organization={newsletterOrganization} signOut={signOut} />;
+  }
   return <Desk key={session.user.id} api={api} userId={session.user.id} tenant={connection.tenant?.id}
     configuredOrganizations={connection.organizations} signOut={signOut} />;
 }
