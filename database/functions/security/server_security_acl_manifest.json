@@ -4260,6 +4260,11 @@
       "authenticated": false,
       "service_role": true
     },
+    "public.webmail_reserve_classification(uuid,text,text,text,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
     "public.webmail_reserve_classification(uuid,text,text,text)": {
       "anon": false,
       "authenticated": false,
