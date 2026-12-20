@@ -4028,6 +4028,7 @@
   },
   "UnitPasskey": {
     "title": "Passkey",
+    "columnHelp": "Ein ausgefülltes Symbol kennzeichnet einen erforderlichen Passkey, ein Umrisssymbol einen optionalen. Der Hinweis in der Zeile zeigt die Einstellung dieser Einheit und etwaige Anforderungen von außerhalb der Einheit.",
     "required": "Diese Einheit erfordert einen Passkey",
     "optional": "Diese Einheit erfordert keinen Passkey",
     "requiredElsewhere": "Eine Einstellung außerhalb dieser Einheit erfordert einen Passkey",

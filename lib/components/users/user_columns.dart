@@ -65,6 +65,7 @@ class UserColumns {
         UNIT_MANAGER: UserStrings.unitAdministratorHelp,
         UNIT_EDITOR: UserStrings.unitEditorHelp,
         UNIT_EDITOR_VIEW: UserStrings.unitReadOnlyHelp,
+        unitPasskey: UserStrings.unitPasskeyHelp,
         APPROVER: UserStrings.approverHelp,
         APPROVED: UserStrings.approvedHelp,
         RECEPTIONIST: UserStrings.receptionistHelp,
