@@ -169,6 +169,14 @@ sequence and tenant separately before applying production changes.
 
 ## Newsletter delivery
 
+On the canonical self-hosted backend, use `install-organizer-sender-recovery.sh`
+from the reviewed release tree with the verified `FESTAPP_RUNTIME_DATABASE` and
+`FESTAPP_ORGANIZER_SENDER_INSTALL_ACK=install-canonical-organizer-sender-recovery`.
+Pause and drain email first. The script applies the three pinned sender and
+newsletter migrations together and registers the DNS check every five minutes
+in the `postgres` control database. The application database retains its cron
+stubs. Install and restart the matching Functions bundle before resuming mail.
+
 The default sending identity is `newsletter@news.vstupenky.online` in SES
 `eu-central-1`. The queue worker uses `EMAIL_SES_NEWSLETTER_SET=festapp-marketing`
 and `EMAIL_SES_NEWSLETTER_FROM=newsletter@news.vstupenky.online`.
