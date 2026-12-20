@@ -171,15 +171,6 @@ BEGIN
    v_result:=public.storno_order_client_sync_v1(p_order,v_child);
  ELSIF p_action='update' THEN
    IF p_changes - ARRAY['responses','note','tickets','paymentDeadline']::text[]<>'{}'::jsonb OR p_changes='{}' THEN RAISE invalid_parameter_value USING MESSAGE='invalid order changes'; END IF;
-   IF p_changes ? 'paymentDeadline' THEN
-     IF v_pi.id IS NULL OR public.payment_method_is_online_internal(v_pi.payment_method)
-       OR jsonb_typeof(p_changes->'paymentDeadline') NOT IN ('null','string') THEN
-       RAISE invalid_parameter_value USING MESSAGE='payment deadline unavailable'; END IF;
-     PERFORM public.check_order_is_mutable(p_order);
-     PERFORM public.set_payment_deadline(v_pi.id,(p_changes->>'paymentDeadline')::timestamptz);
-     INSERT INTO eshop.orders_history("order",data,state,price,currency_code)
-     VALUES(p_order,v_order.data||jsonb_build_object('payment',public.customer_order_payment_internal(p_order)),v_order.state,v_order.price,v_order.currency_code);
-   END IF;
    IF p_changes ? 'responses' THEN PERFORM public.update_order_responses(p_order,p_changes->'responses'); END IF;
    IF p_changes ? 'note' THEN
      v_result:=public.update_order_note_hidden(p_order,p_changes->>'note');
@@ -194,6 +185,16 @@ BEGIN
      END IF;
      IF (v_result->>'code')::int<>200 THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='ticket products rejected'; END IF;
    END LOOP;
+   IF p_changes ? 'paymentDeadline' THEN
+     IF v_pi.id IS NULL OR public.payment_method_is_online_internal(v_pi.payment_method)
+       OR jsonb_typeof(p_changes->'paymentDeadline') NOT IN ('null','string') THEN
+       RAISE invalid_parameter_value USING MESSAGE='payment deadline unavailable'; END IF;
+     PERFORM public.check_order_is_mutable(p_order);
+     PERFORM public.set_payment_deadline(v_pi.id,(p_changes->>'paymentDeadline')::timestamptz);
+     INSERT INTO eshop.orders_history("order",data,state,price,currency_code)
+     SELECT p_order,o.data||jsonb_build_object('payment',public.customer_order_payment_internal(p_order)),o.state,o.price,o.currency_code
+     FROM eshop.orders o WHERE o.id=p_order;
+   END IF;
  ELSIF p_action='mark_paid' THEN
    v_result:=public.update_order_and_tickets_to_paid_ws(p_order);
    IF (v_result->>'code')::int<>200 THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='payment state rejected'; END IF;

@@ -34,7 +34,7 @@ DECLARE
     bank_account_val     BIGINT;       -- Bank account from input_data
     bank_account_unit    BIGINT;       -- Unit of the bank account, must match occasion_unit
 
-    v_seconds_before_deadline BIGINT; -- For calling the reminder queue function
+    v_previous_reminder_interval bigint;
 
     ----------------------------------------------------------------------------
     -- Since product_type data is now inside form_fields, we no longer read from
@@ -127,6 +127,9 @@ BEGIN
           RAISE invalid_parameter_value USING MESSAGE='choose settings patch or released metadata, not both'; END IF;
         SELECT data INTO form_metadata FROM public.forms WHERE id=form_id;
         previous_form_metadata:=form_metadata;
+        IF NOT availability_new THEN
+          v_previous_reminder_interval:=public.form_payment_reminder_lead_internal(form_id);
+        END IF;
         -- Preserve explicit reset intent before legacy presale ingress turns a
         -- settings patch into a full metadata candidate with removed keys.
         analytics_write_requested:=CASE WHEN input_data ? 'settings' THEN
@@ -719,20 +722,16 @@ BEGIN
         ORDER BY pool.id FOR UPDATE;
         PERFORM public.assert_room_form_internal(form_id);
 
-        ----------------------------------------------------------------------------
-        -- After updating the form, requeue payment reminders for the whole occasion
-        -- as the form's settings (e.g., is_reminder_enabled) might have changed.
-        ----------------------------------------------------------------------------
-        -- First, find the 'seconds_before_deadline' setting from the occasion's 'form' feature.
-        SELECT (elem->>'reminder_interval_seconds')::BIGINT
-          INTO v_seconds_before_deadline
-          FROM public.occasions, jsonb_array_elements(features) AS elem
-         WHERE id = occasion_id
-           AND elem->>'code' = 'form'
-         LIMIT 1;
-
-        -- If the setting is found, call the function to rebuild the reminder queue.
-        PERFORM public.queue_payment_reminders(occasion_id, COALESCE(v_seconds_before_deadline,86400));
+        -- Stored order deadlines and the event schedule stay fixed in a form save.
+        IF NOT availability_new AND public.form_payment_reminder_lead_internal(form_id)
+          IS DISTINCT FROM v_previous_reminder_interval THEN
+          PERFORM public.queue_payment_reminders_for_payments_internal(occasion_id, ARRAY(
+            SELECT DISTINCT o.payment_info FROM eshop.orders o
+            JOIN eshop.payment_info p ON p.id=o.payment_info
+            WHERE o.form=form_id AND o.occasion=occasion_id AND p.payment_method='bank'
+              AND p.data#>>'{payment_policy,mode}' IS DISTINCT FROM 'none'
+          ));
+        END IF;
 
         ----------------------------------------------------------------------------
         -- Prepare a success response

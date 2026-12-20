@@ -86,7 +86,6 @@ BEGIN
  UPDATE eshop.payment_info SET amount=v_price WHERE id=v_payment;
  UPDATE eshop.orders SET data=v_data,price=v_price,updated_at=clock_timestamp() WHERE id=p_order;
  PERFORM public.reconcile_order_payment_internal_v1(p_order,'product_edit');
- PERFORM public.refresh_order_payment_deadline_internal(p_order);
  INSERT INTO eshop.orders_history("order",data,state,price,currency_code,created_by)
  SELECT id,data,state,price,currency_code,v_actor FROM eshop.orders WHERE id=p_order;
 
