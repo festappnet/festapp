@@ -59,6 +59,7 @@ BEGIN
   INSERT INTO eshop.spots(occasion,product) VALUES (occ,prod) RETURNING id INTO spot_id;
   result := public.get_form_for_edit(link);
   PERFORM assert_eq(result->'data'->'products'->0->>'delete_blocked_reason','blueprint','Blueprint usage exposed to UI');
+  PERFORM assert_eq(result->'data'->'products'->0->>'allows_quantity','true','An unbound spot does not limit quantity');
   result := public.update_form_internal_v1(payload || jsonb_build_object('deleted_field_ids',jsonb_build_array(group_field)));
   PERFORM assert_eq(result->>'message','FORM_DELETE_blueprint','Removing a whole group cannot bypass usage');
   DELETE FROM eshop.spots WHERE id=spot_id;
@@ -76,6 +77,9 @@ BEGIN
   PERFORM assert_eq(result->>'message','FORM_DELETE_shared','Other forms protect shared products');
   DELETE FROM public.form_fields WHERE form=other_form;
   INSERT INTO eshop.order_product_ticket("order",product) VALUES (order_id,prod);
+  result := public.get_form_for_edit(link);
+  PERFORM assert_eq(result->'data'->'products'->0->>'delete_blocked_reason','orders','Cancelled orders still block editor deletion');
+  PERFORM assert_eq(result->'data'->'products'->0->>'ordered_count','0','Cancelled items are excluded from the count');
   result := public.update_form_internal_v1(payload || jsonb_build_object('deleted_product_ids',jsonb_build_array(prod)));
   PERFORM assert_eq(result->>'message','FORM_DELETE_orders','Cancelled orders protect products too');
   DELETE FROM eshop.order_product_ticket WHERE product=prod;

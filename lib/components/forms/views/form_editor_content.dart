@@ -47,6 +47,7 @@ const double kHiddenOpacity = 0.5;
 class FormEditorContent extends StatefulWidget {
   final String formLink;
   final Future<FormEditBundle?> Function(String)? loadBundle;
+  final FormEditBundle? Function()? takeInitialBundle;
   final Future<FormEditorDraft> Function(FormEditorDraft)? saveForm;
   final ValueChanged<FormDefinition>? onSaved;
   final FormEditBundle? prototypeBundle;
@@ -58,6 +59,7 @@ class FormEditorContent extends StatefulWidget {
     required this.formLink,
     this.onSaved,
     this.loadBundle,
+    this.takeInitialBundle,
     this.saveForm,
   }) : prototypeBundle = null,
        onPrototypeSave = null,
@@ -70,11 +72,12 @@ class FormEditorContent extends StatefulWidget {
     required this.onPrototypeSave,
     this.onPrototypeHydrated,
     this.embedded = false,
-  })  : loadBundle = null,
-        saveForm = null,
-        formLink = '',
-        onSaved = null,
-        prototypeBundle = bundle;
+  }) : loadBundle = null,
+       takeInitialBundle = null,
+       saveForm = null,
+       formLink = '',
+       onSaved = null,
+       prototypeBundle = bundle;
 
   @override
   _FormEditorContentState createState() => _FormEditorContentState();
@@ -163,18 +166,21 @@ class _FormEditorContentState extends State<FormEditorContent>
     final newFormLink = widget.formLink;
     if (newFormLink != _formLink) {
       _formLink = newFormLink;
-      loadData();
+      loadData(initialBundle: widget.takeInitialBundle?.call());
     }
   }
 
-  Future<void> loadData() async {
+  Future<void> loadData({FormEditBundle? initialBundle}) async {
     if (_formLink == null) return;
     final link = _formLink!;
     setState(() => _loadFailed = false);
-    final bundle = await ExceptionHandler.guard<FormEditBundle?>(
-      context,
-      futureFunction: () => (widget.loadBundle ?? DbForms.getFormForEdit)(link),
-    );
+    final bundle =
+        initialBundle ??
+        await ExceptionHandler.guard<FormEditBundle?>(
+          context,
+          futureFunction: () =>
+              (widget.loadBundle ?? DbForms.getFormForEdit)(link),
+        );
     if (!mounted || link != _formLink) return;
     setState(() {
       _bundle = bundle;

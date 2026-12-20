@@ -92,18 +92,82 @@ BEGIN
     WHERE pt.occasion = v_occasion_id
       AND (NOT p_related_only OR pt.id IN (SELECT product_type FROM public.form_fields WHERE form=v_form_id));
 
-    -- Materialize occasion history once rather than scanning it for every
-    -- product and every field. Only current orders and current references determine eligibility.
-    WITH occasion_orders AS MATERIALIZED (
-      SELECT id, data FROM eshop.orders WHERE occasion = v_occasion_id
-    ), snapshots AS MATERIALIZED (
-      SELECT data FROM occasion_orders
-    ), used_products AS MATERIALIZED (
-      SELECT opt.product::text AS product FROM eshop.order_product_ticket opt
-      JOIN eshop.products p ON p.id = opt.product WHERE p.occasion = v_occasion_id
-      UNION
-      SELECT value #>> '{}' FROM snapshots s
-      CROSS JOIN LATERAL jsonb_path_query(s.data, '$.tickets[*].products[*].id') ids(value)
+    -- Compute each source of product usage at its own granularity, then join
+    -- once per product. Historical references still block deletion after storno.
+    WITH selected_products AS MATERIALIZED (
+      SELECT p.*, pt.type AS catalog_type
+      FROM eshop.products p
+      JOIN eshop.product_types pt ON pt.id = p.product_type AND pt.occasion = v_occasion_id
+      WHERE p.occasion = v_occasion_id
+        AND (NOT p_related_only OR EXISTS (
+          SELECT 1 FROM public.form_fields f WHERE f.form = v_form_id AND f.product_type = p.product_type
+        ))
+    ), selected_types AS MATERIALIZED (
+      SELECT DISTINCT product_type FROM selected_products
+    ), order_usage AS MATERIALIZED (
+      SELECT item.product, count(*) FILTER (WHERE o.state <> 'storno') AS ordered_count
+      FROM eshop.order_product_ticket item
+      JOIN selected_products p ON p.id = item.product
+      LEFT JOIN eshop.orders o ON o.id = item."order"
+      GROUP BY item.product
+    ), historical_products AS MATERIALIZED (
+      SELECT DISTINCT ids.value #>> '{}' AS product
+      FROM eshop.orders o
+      CROSS JOIN LATERAL jsonb_path_query(o.data, '$.tickets[*].products[*].id') ids(value)
+      WHERE o.occasion = v_occasion_id
+    ), spot_usage AS MATERIALIZED (
+      SELECT s.product, bool_or(b.spot IS NOT NULL) AS has_bound_seat
+      FROM eshop.spots s
+      JOIN selected_products p ON p.id = s.product
+      LEFT JOIN eshop.blueprint_seat_bindings b ON b.spot = s.id
+      GROUP BY s.product
+    ), bound_areas AS MATERIALIZED (
+      SELECT DISTINCT b.product
+      FROM eshop.blueprint_area_bindings b JOIN selected_products p ON p.id = b.product
+    ), inventory_links AS MATERIALIZED (
+      SELECT i.product, i.quantity, c.inventory_pool
+      FROM eshop.product_inventory_contexts i
+      JOIN selected_products p ON p.id = i.product
+      LEFT JOIN public.inventory_contexts c ON c.id = i.inventory_context
+    ), room_pools AS MATERIALIZED (
+      SELECT pools.inventory_pool, public.room_rules_apply_to_pool_internal(pools.inventory_pool) AS requires_answer
+      FROM (SELECT DISTINCT inventory_pool FROM inventory_links WHERE quantity > 0 AND inventory_pool IS NOT NULL) pools
+    ), inventory_usage AS MATERIALIZED (
+      SELECT i.product, bool_or(i.quantity > 0 AND r.requires_answer) AS requires_answer
+      FROM inventory_links i LEFT JOIN room_pools r USING (inventory_pool)
+      GROUP BY i.product
+    ), field_refs AS MATERIALIZED (
+      SELECT f.product_type, count(*) AS fields
+      FROM public.form_fields f JOIN selected_types t USING (product_type)
+      GROUP BY f.product_type
+    ), sibling_visibility AS MATERIALIZED (
+      SELECT p.product_type,
+        count(*) FILTER (WHERE NOT p.is_hidden) AS visible,
+        min(p.id) FILTER (WHERE NOT p.is_hidden) AS first_visible
+      FROM eshop.products p JOIN selected_types t USING (product_type)
+      GROUP BY p.product_type
+    ), product_usage AS MATERIALIZED (
+      SELECT p.id, coalesce(o.ordered_count, 0) AS ordered_count,
+        p.catalog_type IS DISTINCT FROM 'spot' AND b.product IS NULL
+          AND NOT coalesce(s.has_bound_seat, false)
+          AND NOT coalesce(i.requires_answer, false) AS allows_quantity,
+        CASE
+          WHEN p.catalog_type = 'spot' AND f.fields > 0
+            AND (siblings.visible = 0 OR (siblings.visible = 1 AND siblings.first_visible = p.id))
+            THEN 'primary_product'
+          WHEN o.product IS NOT NULL OR h.product IS NOT NULL THEN 'orders'
+          WHEN s.product IS NOT NULL THEN 'blueprint'
+          WHEN i.product IS NOT NULL THEN 'inventory'
+          WHEN f.fields > 1 THEN 'shared'
+        END AS reason
+      FROM selected_products p
+      LEFT JOIN order_usage o ON o.product = p.id
+      LEFT JOIN historical_products h ON h.product = p.id::text
+      LEFT JOIN spot_usage s ON s.product = p.id
+      LEFT JOIN bound_areas b ON b.product = p.id
+      LEFT JOIN inventory_usage i ON i.product = p.id
+      LEFT JOIN field_refs f USING (product_type)
+      LEFT JOIN sibling_visibility siblings USING (product_type)
     )
     SELECT COALESCE(jsonb_agg(
         jsonb_build_object(
@@ -119,36 +183,52 @@ BEGIN
             'is_hidden', p.is_hidden,
             'order', p."order",
             'product_type', p.product_type,
-            'ordered_count', (
-                SELECT count(*)
-                FROM eshop.order_product_ticket opt
-                JOIN eshop.orders o ON opt."order" = o.id
-                WHERE opt.product = p.id AND o.state <> 'storno'
-            ),
+            'ordered_count', usage.ordered_count,
             'maximum', p.maximum,
-            'data', p.data,'buyer_fields',coalesce(p.buyer_fields,'[]'),'max_per_participant',p.max_per_participant,'allows_quantity',public.product_allows_quantity_internal(p.id,p.product_type)
+            'data', p.data, 'buyer_fields', coalesce(p.buyer_fields, '[]'),
+            'max_per_participant', p.max_per_participant, 'allows_quantity', usage.allows_quantity
         ) ORDER BY COALESCE(p."order", 0)
     ), '[]'::jsonb)
     INTO productsData
-    FROM eshop.products p
-    CROSS JOIN LATERAL (SELECT CASE
-      WHEN public.primary_product_delete_blocked_internal(p.id) THEN 'primary_product'
-      WHEN EXISTS (SELECT 1 FROM used_products u WHERE u.product = p.id::text) THEN 'orders'
-      WHEN EXISTS (SELECT 1 FROM eshop.spots s WHERE s.product = p.id) THEN 'blueprint'
-      WHEN EXISTS (SELECT 1 FROM eshop.product_inventory_contexts pic WHERE pic.product = p.id) THEN 'inventory'
-      WHEN (SELECT count(*) FROM public.form_fields ref WHERE ref.product_type = p.product_type) > 1 THEN 'shared'
-    END AS reason) usage
-    WHERE p.occasion=v_occasion_id AND p.product_type IN (SELECT id FROM eshop.product_types WHERE occasion = v_occasion_id)
-      AND (NOT p_related_only OR p.product_type IN (SELECT product_type FROM public.form_fields WHERE form=v_form_id));
+    FROM selected_products p JOIN product_usage usage ON usage.id = p.id;
 
+    -- Expand each response once. A linked ticket and a retained order snapshot
+    -- can each be the only remaining evidence that an answer exists.
     WITH form_orders AS MATERIALIZED (
       SELECT id, data FROM eshop.orders WHERE form = v_form_id
-    ), form_snapshots AS MATERIALIZED (
-      SELECT data FROM form_orders
+    ), form_order_tickets AS MATERIALIZED (
+      SELECT DISTINCT item.ticket
+      FROM form_orders o JOIN eshop.order_product_ticket item ON item."order" = o.id
+      WHERE item.ticket IS NOT NULL
     ), form_tickets AS MATERIALIZED (
-      SELECT t.note FROM eshop.order_product_ticket opt
-      JOIN form_orders o ON o.id = opt."order"
-      JOIN eshop.tickets t ON t.id = opt.ticket
+      SELECT t.note, t.data
+      FROM form_order_tickets item JOIN eshop.tickets t ON t.id = item.ticket
+    ), answer_sources AS (
+      SELECT data FROM form_orders
+      UNION ALL
+      SELECT data FROM form_tickets
+    ), answered_fields AS MATERIALIZED (
+      SELECT DISTINCT field.key
+      FROM answer_sources source
+      CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(source.data->'fields') = 'array' THEN source.data->'fields' ELSE '[]'::jsonb END
+      ) answer(value)
+      CROSS JOIN LATERAL jsonb_each(
+        CASE WHEN jsonb_typeof(answer.value) = 'object' THEN answer.value ELSE '{}'::jsonb END
+      ) field
+      WHERE field.value NOT IN ('null'::jsonb, '""'::jsonb, '[]'::jsonb, '{}'::jsonb)
+    ), ticket_responses AS MATERIALIZED (
+      SELECT EXISTS (SELECT 1 FROM form_order_tickets)
+          OR EXISTS (SELECT 1 FROM form_orders WHERE jsonb_path_exists(data, '$.tickets[*]')) AS has_ticket,
+        EXISTS (SELECT 1 FROM form_tickets WHERE nullif(note, '') IS NOT NULL)
+          OR EXISTS (SELECT 1 FROM form_orders WHERE jsonb_path_exists(data, '$.tickets[*] ? (@.note != null && @.note != "")')) AS has_note
+    ), blocked_types AS MATERIALIZED (
+      SELECT DISTINCT ON (p->>'product_type')
+        (p->>'product_type')::bigint AS product_type, (p->>'id')::bigint AS product,
+        p->>'delete_blocked_reason' AS reason
+      FROM jsonb_array_elements(productsData) p
+      WHERE p->>'delete_blocked_reason' IS NOT NULL
+      ORDER BY p->>'product_type', (p->>'id')::bigint
     )
     SELECT COALESCE(jsonb_agg(
         jsonb_build_object(
@@ -170,31 +250,25 @@ BEGIN
     ), '[]'::jsonb)
     INTO formFieldsData
     FROM public.form_fields ff
+    CROSS JOIN ticket_responses responses
+    LEFT JOIN answered_fields answer ON answer.key = ff.id::text
     CROSS JOIN LATERAL (SELECT CASE
-      WHEN EXISTS(SELECT 1 FROM eshop.product_types pt WHERE pt.id=ff.product_type AND pt.type='spot')
-        OR (ff.type='ticket' AND EXISTS(SELECT 1 FROM public.form_fields child
-          JOIN eshop.product_types pt ON pt.id=child.product_type
-          WHERE child.form=ff.form AND child.is_ticket_field AND pt.type='spot')) THEN 'primary_product'
-      WHEN EXISTS (
-      SELECT 1 FROM form_snapshots s WHERE
-        EXISTS (SELECT 1 FROM jsonb_array_elements(
-          CASE WHEN jsonb_typeof(s.data->'fields') = 'array' THEN s.data->'fields' ELSE '[]'::jsonb END) answer
-          WHERE answer ? ff.id::text AND answer->(ff.id::text) NOT IN ('null'::jsonb, '""'::jsonb, '[]'::jsonb, '{}'::jsonb))
-        OR (ff.type = 'ticket' AND jsonb_path_exists(s.data, '$.tickets[*]'))
-        OR (ff.type = 'note' AND ff.is_ticket_field AND jsonb_path_exists(s.data, '$.tickets[*] ? (@.note != null && @.note != "")'))
-    ) OR (ff.type = 'ticket' AND EXISTS (SELECT 1 FROM form_tickets))
-      OR (ff.type = 'note' AND ff.is_ticket_field AND EXISTS (SELECT 1 FROM form_tickets WHERE NULLIF(note, '') IS NOT NULL))
-      OR EXISTS(SELECT 1 FROM eshop.tickets person CROSS JOIN LATERAL jsonb_array_elements(
-        CASE WHEN jsonb_typeof(person.data->'fields')='array' THEN person.data->'fields' ELSE '[]' END) answer
-        WHERE EXISTS(SELECT 1 FROM eshop.order_product_ticket x JOIN eshop.orders q ON q.id=x."order" WHERE x.ticket=person.id AND q.form=ff.form) AND answer ? ff.id::text AND answer->(ff.id::text) NOT IN ('null'::jsonb,'""'::jsonb,'[]'::jsonb,'{}'::jsonb))
-      OR (ff.type='ticket' AND EXISTS(SELECT 1 FROM eshop.order_product_ticket x JOIN eshop.orders q ON q.id=x."order" WHERE x.ticket IS NOT NULL AND q.form=ff.form))
-    THEN 'responses' ELSE (
-      SELECT p->>'delete_blocked_reason' FROM public.form_fields member
-      JOIN jsonb_array_elements(productsData) p ON (p->>'product_type')::bigint = member.product_type
-      WHERE (member.id = ff.id OR (ff.type = 'ticket' AND member.form = ff.form AND member.is_ticket_field))
-        AND p->>'delete_blocked_reason' IS NOT NULL
-      ORDER BY (p->>'id')::bigint LIMIT 1
-    ) END AS reason) usage
+      WHEN EXISTS (SELECT 1 FROM eshop.product_types pt WHERE pt.id = ff.product_type AND pt.type = 'spot')
+        OR (ff.type = 'ticket' AND EXISTS (
+          SELECT 1 FROM public.form_fields child
+          JOIN eshop.product_types pt ON pt.id = child.product_type
+          WHERE child.form = ff.form AND child.is_ticket_field AND pt.type = 'spot'
+        )) THEN 'primary_product'
+      WHEN answer.key IS NOT NULL
+        OR (ff.type = 'ticket' AND responses.has_ticket)
+        OR (ff.type = 'note' AND ff.is_ticket_field AND responses.has_note) THEN 'responses'
+      ELSE (
+        SELECT b.reason
+        FROM public.form_fields member JOIN blocked_types b ON b.product_type = member.product_type
+        WHERE member.form = v_form_id AND (member.id = ff.id OR (ff.type = 'ticket' AND member.is_ticket_field))
+        ORDER BY b.product LIMIT 1
+      )
+    END AS reason) usage
     WHERE ff.form = v_form_id;
 
     availableBankAccountsData:=CASE WHEN p_related_only THEN '[]'::jsonb
