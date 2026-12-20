@@ -90,7 +90,7 @@ error rather than an unrelated Flutter/catalogue shell. This preserves the newer
 production streaming fix introduced after the original search-growth plan.
 
 `festapp-en` retains the existing English content/media and recording gate with
-explicit profile selection; no English tenant is activated. A synthetic EN fixture
+explicit profile selection for Festapp Tickets. A synthetic EN fixture
 proves an optional topic and empty reference behavior. Missing profile, locale,
 media, duplicate/reserved paths or required text fail before accepting documents.
 References are dated examples, while `/events` owns current listings.
@@ -138,6 +138,19 @@ and `poster`/`mobilePoster` at the same files instead of committing copies.
 The Czech `seat-select` chapter shares one portrait video and poster in both
 layouts. Historical storyboard references resolve against their recorded Git
 revision and retain the original export filenames.
+
+## English seat picker
+
+The illustrated Festapp Tickets homepage links to `/#seat-picker`. The English
+profile supplies the demo copy, and the shared picker uses the same sample hall
+as the regional demos. The English text fixture contains the localized labels
+and prepared glyph paths for the hall decorations. Its requests use the same
+geometry and font face as the corresponding Czech text requests in
+`seat_demo_layout.json`, with the text replaced before preparation through
+`prepareLayoutTextResources`. The picker loads on request and keeps the selected
+seats in memory. Narrow screens open with the plan zoomed in; **Show full hall**
+restores the overview. Publish and verify the English homepage before making its
+demo link public in the repository README.
 
 ## Media page
 

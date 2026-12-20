@@ -57,6 +57,7 @@ export function renderLandingContent(content, manifest, page = {id: "home"}, pag
   return { TOPIC_LINKS: renderTopicLinks(pages), REFERENCE_STRIP: referenceStrip, REFERENCES_SECTION: referencesSection,
     GETTING_STARTED: isRegionalHome ? renderGettingStarted(projection) : '',
     PRICING_FACTS: isRegionalHome ? renderPricingFacts(projection.pricingFacts) : '',
+    SEAT_PICKER: page.id === 'home' && projection.seatPicker ? renderSeatPicker(projection.seatPicker) : '',
     PRODUCT_PROOF: isRegionalHome ? renderProductProof(projection.productProof, player, regional?.seatDemo) : '',
     PRODUCT_OVERVIEW: isRegionalHome ? renderProductOverview(regional?.overview ?? pages, regional?.overviewHeading) : '',
     REFERENCE_CASE: isRegionalHome ? renderReferenceCase(projection.referenceCase) : '',
@@ -95,12 +96,8 @@ function renderOrganizerContact(copy = {}) {
     </section>`;
 }
 
-function renderProductProof(cards = [], player, copy = null) {
-  if (!cards.length && !copy) return '';
-  const text = copy ?? {};
+function renderSeatDemo(text, poster) {
   return `
-    <section id="ukazka-nakupu" class="wrap product-proof" aria-labelledby="product-proof-title">
-      <h2 id="product-proof-title">${escape(text.heading ?? 'Vyzkoušejte si výběr míst')}</h2>
       <div class="seat-demo" data-seat-demo>
         <div class="seat-demo-copy">
           <h3>${escape(text.event ?? 'Ples pod hvězdami')}</h3>
@@ -122,10 +119,30 @@ function renderProductProof(cards = [], player, copy = null) {
           <p data-seat-load-status role="status"></p>
         </div>
         <div class="seat-demo-stage">
-          <img data-seat-poster src="${copy ? '/organizers-media/layout-sal-s-parketem-wood.svg' : '/organizers-media/scout-reference-plan.webp'}" width="688" height="688" alt="${escape(text.posterAlt ?? 'Plánek stolů kolem tanečního parketu')}" loading="lazy">
+          ${poster ? `<img data-seat-poster src="${publicUrl(poster)}" width="688" height="688" alt="${escape(text.posterAlt ?? 'Plánek stolů kolem tanečního parketu')}" loading="lazy">` : ''}
           <div class="seat-demo-map" data-seat-map hidden></div>
         </div>
-      </div>
+      </div>`;
+}
+
+function renderSeatPicker(copy) {
+  return `
+    <section id="seat-picker" class="wrap seat-picker" aria-labelledby="seat-picker-title" tabindex="-1">
+      <h2 id="seat-picker-title">${escape(copy.heading)}</h2>
+      ${renderSeatDemo(copy)}
+      <noscript><p>${escape(copy.noScript)}</p></noscript>
+      <a class="text-link" href="https://github.com/festappnet/festapp">${escape(copy.sourceLabel)}</a>
+    </section>`;
+}
+
+function renderProductProof(cards = [], player, copy = null) {
+  if (!cards.length && !copy) return '';
+  const text = copy ?? {};
+  const poster = copy ? '/organizers-media/layout-sal-s-parketem-wood.svg' : '/organizers-media/scout-reference-plan.webp';
+  return `
+    <section id="ukazka-nakupu" class="wrap product-proof" aria-labelledby="product-proof-title">
+      <h2 id="product-proof-title">${escape(text.heading ?? 'Vyzkoušejte si výběr míst')}</h2>
+      ${renderSeatDemo(text, poster)}
       ${cards.length ? `<details class="product-proof-details">
       <summary>Jak vypadá výběr na telefonu a přehled platby</summary>
       <div class="product-proof-grid">${cards.map(card => {
