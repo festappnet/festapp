@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -9,8 +10,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/app_router.gr.dart';
 import 'package:fstapp/components/_shared/app_panel_helper.dart';
+import 'package:fstapp/components/forms/views/form_editor_content.dart';
+import 'package:fstapp/components/forms/views/form_tab.dart';
+import 'package:fstapp/data_services/authorization_capabilities.dart';
 import 'package:fstapp/components/occasion/occasion_link_model.dart';
 import 'package:fstapp/components/occasion/occasion_model.dart';
+import 'package:fstapp/components/organization/organization_model.dart';
 import 'package:fstapp/components/unit/unit_model.dart';
 import 'package:fstapp/components/users/occasion_user_model.dart';
 import 'package:fstapp/components/users/user_info_model.dart';
@@ -20,6 +25,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'object_route_access_cases.dart' show ObjectFixture, mount;
 
 class _Strings extends AssetLoader {
   const _Strings();
@@ -80,6 +87,8 @@ void main() {
   final previousPreferences = SharedPreferencesAsyncPlatform.instance;
   final remoteFavorites = <String, Set<int>>{};
   final requests = <String>[];
+  final editorReads = <String>[];
+  final delayedEditorResponses = <String, Completer<void>>{};
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     SharedPreferencesAsyncPlatform.instance =
@@ -91,8 +100,35 @@ void main() {
       httpClient: MockClient((request) async {
         requests.add(request.url.path);
         expect(request.method, 'POST');
-        expect(request.url.path, '/rest/v1/rpc/set_unit_picker_favorite');
         final args = jsonDecode(request.body) as Map<String, dynamic>;
+        if (request.url.path == '/rest/v1/rpc/get_form_for_edit') {
+          final link = args['form_link'] as String;
+          editorReads.add(link);
+          final pending = delayedEditorResponses.remove(link);
+          if (pending != null) await pending.future;
+          return http.Response(
+            jsonEncode({
+              'code': 200,
+              'data': {
+                'form': {
+                  'id': link == 'first' ? 1 : 2,
+                  'link': link,
+                  'occasion': 1,
+                  'title': link == 'first' ? 'First' : 'Second',
+                },
+                'pages': [],
+                'form_fields': [],
+                'product_types': [],
+                'products': [],
+                'available_bank_accounts': [],
+              },
+            }),
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        expect(request.url.path, '/rest/v1/rpc/set_unit_picker_favorite');
         final account = args['p_user_id'] as String;
         final favorites = remoteFavorites.putIfAbsent(account, () => {});
         final unitId = args['p_unit_id'] as int;
@@ -110,6 +146,95 @@ void main() {
     SharedPreferencesAsyncPlatform.instance = previousPreferences;
     await Supabase.instance.dispose();
   });
+  testWidgets(
+    'form switch reuses the catalog and discards a late editor response',
+    (tester) async {
+      final previous = RightsService.occasionLinkModel;
+      final previousLink = RightsService.currentLink;
+      RightsService.currentLink = 'occasion-a';
+      RightsService.occasionLinkModelNotifier.value = OccasionLinkModel(
+        occasion: OccasionModel(
+          id: 1,
+          link: 'occasion-a',
+          isOpen: true,
+          isHidden: false,
+          isPromoted: false,
+        ),
+        capabilities: const {AuthorizationCapabilities.formsCatalogRead: true},
+      );
+      addTearDown(() {
+        RightsService.currentLink = previousLink;
+        RightsService.occasionLinkModelNotifier.value = previous;
+        editorReads.clear();
+        delayedEditorResponses.clear();
+      });
+
+      final router = ObjectFixture()
+        ..formEditorBuilder = () => const FormEditorPage();
+      final listForms = router.forms;
+      var catalogReads = 0;
+      router.forms = (link) {
+        catalogReads++;
+        return listForms(link);
+      };
+      await mount(
+        tester,
+        router,
+        '/occasion-a/reservations/forms/first/responses',
+      );
+
+      final lateSecond = delayedEditorResponses['second'] = Completer<void>();
+      await tester.tap(find.text('First'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Second'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(editorReads, ['second']);
+      expect(catalogReads, 1);
+      expect(find.byType(FormEditorContent), findsNothing);
+
+      await tester.tap(find.text('Second'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.widgetWithText(PopupMenuItem<Object>, 'First'));
+      await tester.pumpAndSettle();
+      expect(router.currentUrl, '/occasion-a/reservations/forms/first/editor');
+      expect(
+        tester
+            .widget<FormEditorContent>(find.byType(FormEditorContent))
+            .formLink,
+        'first',
+      );
+
+      lateSecond.complete();
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<FormEditorContent>(find.byType(FormEditorContent))
+            .formLink,
+        'first',
+      );
+      final activeEditor = tester.state(find.byType(FormEditorContent));
+      RightsService.occasionLinkModelNotifier.value = RightsService
+          .occasionLinkModel!.copyWith(organization: OrganizationModel(title: 'New name'));
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(FormEditorContent)), same(activeEditor));
+      expect(editorReads, ['second', 'first']);
+      expect(catalogReads, 1);
+
+      final access = RightsService.occasionLinkModel!;
+      RightsService.occasionLinkModelNotifier.value =
+          access.copyWith(capabilities: const {});
+      RightsService.occasionLinkModelNotifier.value = access.copyWith(
+        capabilities: const {AuthorizationCapabilities.ordersRead: true},
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(FormEditorContent), findsNothing);
+      expect(find.text('Not found or access denied'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets(
     'nested administration shows its action and opens the app from its menu',
     (tester) async {

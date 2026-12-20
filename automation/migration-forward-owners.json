@@ -3970,6 +3970,24 @@
         "webmail/transport.sql": ["webmail_receive"],
         "webmail/rpc.sql": ["webmail"]
       }
+    },
+    {
+      "migration": "20261220130000_form_editor_read_performance.sql",
+      "active": true,
+      "header": "-- Aggregate editor product and response usage once per form read.",
+      "sources": [
+        "eshop_forms/get_form_for_edit.sql"
+      ],
+      "selectors": {
+        "eshop_forms/get_form_for_edit.sql": [
+          "get_form_editor_bundle_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "eshop_forms/get_form_for_edit.sql": [
+          "public.get_form_editor_bundle_internal(bigint,boolean)"
+        ]
+      }
     }
   ]
 }

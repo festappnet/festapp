@@ -24,6 +24,7 @@ import 'package:fstapp/data_services/rights_service.dart';
 
 class ObjectFixture extends RootStackRouter {
   bool realBankGeneral = false;
+  Widget Function()? formEditorBuilder;
   Widget Function()? poolListBuilder;
   Widget Function()? poolSettingsBuilder;
   WidgetBuilder? bankListBuilder;
@@ -75,8 +76,9 @@ class ObjectFixture extends RootStackRouter {
                         children: [
                           page(FormTabsRoute.name, '', (_) => const FormTab(),
                               children: [
-                                text(FormEditorRoute.name, 'editor',
-                                    'FORM EDITOR'),
+                                page(FormEditorRoute.name, 'editor',
+                                    (_) => formEditorBuilder?.call() ??
+                                        const Text('FORM EDITOR')),
                                 text(FormSettingsRoute.name, 'settings',
                                     'FORM SETTINGS'),
                                 text(FormDesignRoute.name, 'design',
