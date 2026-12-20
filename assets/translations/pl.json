@@ -1541,6 +1541,10 @@
     "removePlace": "Usuń przypisanie miejsca"
   },
   "Administration": {
+    "buyerEmailTitle": "Wysyłka zbiorcza do klientów i zapisanych osób",
+    "buyerEmailActive": "Aktywna w tym portalu.",
+    "buyerEmailInactive": "Nieaktywna. Poproś administratora platformy Festapp o aktywację.",
+    "buyerEmailUnknown": "Stan aktywacji jest niedostępny.",
     "findOccasionHint": "Szukaj wydarzenia…",
     "gmailMergeEmail": "Adres Gmail",
     "gmailMergeSearch": "Szukaj",

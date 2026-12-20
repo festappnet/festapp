@@ -1537,6 +1537,10 @@
     "removePlace": "Ortszuweisung entfernen"
   },
   "Administration": {
+    "buyerEmailTitle": "Rundmails an Käufer und Angemeldete",
+    "buyerEmailActive": "Für dieses Portal aktiv.",
+    "buyerEmailInactive": "Inaktiv. Wenden Sie sich für die Aktivierung an die Festapp-Plattformverwaltung.",
+    "buyerEmailUnknown": "Der Aktivierungsstatus ist nicht verfügbar.",
     "findOccasionHint": "Veranstaltung suchen …",
     "gmailMergeEmail": "Gmail-Adresse",
     "gmailMergeSearch": "Suchen",

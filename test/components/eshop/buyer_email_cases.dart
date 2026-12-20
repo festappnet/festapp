@@ -22,6 +22,7 @@ import 'package:fstapp/components/newsletter/newsletter_dialog.dart';
 import 'package:fstapp/components/newsletter/newsletter_layout_strings.dart';
 import 'package:fstapp/components/newsletter/newsletter_contacts_dialog.dart';
 import 'package:fstapp/components/organizer_email/sender_dns_guide.dart';
+import 'package:fstapp/components/unit/verification/db_unit_verification.dart';
 import 'package:fstapp/components/unit/verification/verification_strings.dart';
 import 'package:fstapp/components/single_data_grid/data_grid_strings.dart';
 import 'package:fstapp/components/single_data_grid/single_table_data_grid.dart';
@@ -449,13 +450,28 @@ void main() {
       },
     });
     rights.value = organizer;
+    var status = 'verified';
+    final verification = DbUnitVerification(
+      rpc: (name, params) async {
+        expect(name, 'get_unit_legal_profile');
+        expect(params, {'p_unit': 7});
+        return {
+          'code': 200,
+          'profile': {'unitId': 7, 'revision': 1, 'status': status},
+        };
+      },
+    );
     final router = RootStackRouter.build(
       routes: [
         AutoRoute(
           page: PageInfo(
             'Orders',
-            builder: (_) =>
-                const Scaffold(body: BuyerEmailAction(occasionId: 42)),
+            builder: (_) => Scaffold(
+              body: BuyerEmailAction(
+                occasionId: 42,
+                verification: verification,
+              ),
+            ),
           ),
           path: '/',
         ),
@@ -483,6 +499,14 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+    await tap(tester, BuyerEmailStrings.open);
+    expect(find.text(BuyerEmailStrings.unavailable), findsOneWidget);
+    expect(find.text(BuyerEmailStrings.verificationRequired), findsNothing);
+    expect(find.text(VerificationStrings.text('title')), findsNothing);
+    await router.maybePop();
+    await tester.pumpAndSettle();
+
+    status = 'unverified';
     await tap(tester, BuyerEmailStrings.open);
     expect(find.text(BuyerEmailStrings.verificationRequired), findsOneWidget);
     expect(find.byType(BuyerEmailDialog), findsNothing);

@@ -15,7 +15,7 @@ DECLARE
     v_org_id bigint;
 BEGIN
     INSERT INTO public.organizations (title, data)
-    VALUES ('Test Org', '{"APP_NAME": "Original", "ONESIGNAL_REST_API_KEY": "legacy-secret"}'::jsonb)
+    VALUES ('Test Org', '{"APP_NAME": "Original", "ONESIGNAL_REST_API_KEY": "legacy-secret", "BUYER_EMAIL_ACTIVATED": true}'::jsonb)
     RETURNING id INTO v_org_id;
 
     -- Pass org_id forward via session var (SET LOCAL would not survive role switches)
@@ -66,9 +66,22 @@ BEGIN
     SELECT * INTO org_record FROM get_organization_admin(current_setting('test.aa_org_id')::bigint);
     PERFORM assert_eq(org_record.title, 'Test Org', 'Admin should be able to fetch org details');
     PERFORM assert_jsonb_contains(org_record.data, '{"APP_NAME": "Original"}', 'Admin should retrieve correct data');
+    PERFORM assert_jsonb_contains(org_record.data, '{"BUYER_EMAIL_ACTIVATED": false}',
+      'Stored organization settings cannot override a missing activation');
     PERFORM assert_false(org_record.data ? 'ONESIGNAL_REST_API_KEY',
       'Admin response must not contain the server-only OneSignal credential');
 END $$;
+
+SET ROLE postgres;
+INSERT INTO public.buyer_email_activation(organization)
+VALUES (current_setting('test.aa_org_id')::bigint);
+SET LOCAL ROLE authenticated;
+
+SELECT assert_jsonb_contains(
+    (SELECT data FROM public.get_organization_admin(current_setting('test.aa_org_id')::bigint)),
+    '{"BUYER_EMAIL_ACTIVATED": true}',
+    'The activation row is visible to the organization administrator'
+);
 
 SET ROLE postgres;
 SELECT set_config('request.jwt.claim.sub', get_user_id('regular_user_aa')::text, false);
@@ -80,7 +93,7 @@ BEGIN
     RAISE EXCEPTION 'Regular user should not be able to call get_organization_admin';
 EXCEPTION WHEN OTHERS THEN
     IF SQLERRM NOT LIKE '%Access Denied%' THEN
-        RAISE NOTICE 'Caught unexpected error: %', SQLERRM;
+        RAISE;
     END IF;
 END $$;
 
