@@ -1,9 +1,20 @@
 -- The provisioning worker calls this after checking the exact DNS proof and SES identity.
 CREATE OR REPLACE FUNCTION public.verify_organizer_email_sender(p_sender uuid,p_challenge text)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE s public.organizer_email_senders;
+DECLARE
+ s public.organizer_email_senders;
+ identity jsonb;
+ organization_id bigint;
+ recipient text;
+ locale text;
+ verified_time timestamptz;
+ message jsonb;
 BEGIN
  PERFORM public.require_service_role();
+ SELECT unit_id INTO s.unit_id FROM public.organizer_email_senders WHERE id=p_sender;
+ IF NOT FOUND THEN RETURN false; END IF;
+ SELECT organization INTO organization_id FROM public.units WHERE id=s.unit_id FOR UPDATE;
+ PERFORM 1 FROM public.unit_legal_profiles WHERE unit_id=s.unit_id FOR SHARE;
  SELECT * INTO s FROM public.organizer_email_senders WHERE id=p_sender FOR UPDATE;
  IF NOT FOUND OR s.challenge IS DISTINCT FROM p_challenge OR s.disabled_at IS NOT NULL THEN RETURN false; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended('newsletter-sender:'||s.domain,0));
@@ -11,8 +22,23 @@ BEGIN
    WHERE d.domain=s.domain AND d.unit_id<>s.unit_id AND d.verified_at IS NOT NULL AND d.disabled_at IS NULL) THEN
   RAISE SQLSTATE 'PT409' USING MESSAGE='newsletter_sender_domain_in_use';
  END IF;
- IF public.get_verified_unit_identity_internal(s.unit_id) IS NULL THEN RETURN false; END IF;
- UPDATE public.organizer_email_senders SET verified_at=clock_timestamp() WHERE id=s.id;
+ identity:=public.get_verified_unit_identity_internal(s.unit_id);
+ IF identity IS NULL THEN RETURN false; END IF;
+ IF s.verified_at IS NOT NULL THEN RETURN true; END IF;
+ IF jsonb_array_length(s.dkim_records)<>3 THEN RETURN false; END IF;
+ verified_time:=clock_timestamp();
+ UPDATE public.organizer_email_senders SET verified_at=verified_time WHERE id=s.id;
+
+ -- Send from the platform to the current verified organizer's contact address.
+ recipient:=public.normalize_order_email_contact(identity->>'contactEmail');
+ IF public.email_address_is_valid(recipient) IS TRUE THEN
+  SELECT data->>'DEFAULT_LANGUAGE' INTO locale FROM public.organizations WHERE id=organization_id;
+  message:=public.enqueue_email('custom',jsonb_build_object('organization',organization_id,'unit',s.unit_id),
+   recipient,jsonb_build_object('senderId',s.id,'address',s.address,'verifiedAt',verified_time,'lang',locale),
+   'organizer-sender-verified:'||s.id||':'||extract(epoch FROM verified_time),
+   'ORGANIZER_SENDER_VERIFIED',now(),now()+interval '30 days');
+  UPDATE public.email_messages SET tracking_policy='disabled' WHERE message_id=(message->>'message_id')::uuid;
+ END IF;
  RETURN true;
 END $$;
 REVOKE ALL ON FUNCTION public.verify_organizer_email_sender(uuid,text) FROM PUBLIC,anon,authenticated,service_role;

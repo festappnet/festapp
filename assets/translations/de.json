@@ -4460,7 +4460,7 @@
     "verified": "Verifiziert",
     "verifyDns": "DNS prüfen",
     "txtPending": "1. Fügen Sie den TXT-Eintrag hinzu und wählen Sie „DNS prüfen“, um die CNAME-Einträge anzuzeigen.",
-    "dkimPending": "2. Behalten Sie den TXT-Eintrag bei, fügen Sie alle CNAME-Einträge hinzu und wählen Sie erneut „DNS prüfen“.",
+    "dkimPending": "2. Lassen Sie den TXT-Eintrag bestehen und fügen Sie alle CNAME-Einträge hinzu. Festapp prüft die Einträge automatisch. Amazon SES kann bis zu 72 Stunden benötigen. Nach der Bestätigung erhält der verifizierte Veranstalter eine E-Mail an seine Kontaktadresse.",
     "dnsRecords": "DNS-Einträge",
     "dnsName": "Name",
     "dnsValue": "Wert",

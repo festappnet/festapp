@@ -188,6 +188,14 @@ BEGIN
      SELECT 1 FROM public.unit_users uu
      WHERE uu.unit=u.id AND uu."user"=p_message.recipient_user AND uu.is_manager))));
  END IF;
+ IF p_message.message_kind='custom' AND p_message.code='ORGANIZER_SENDER_VERIFIED' THEN
+  RETURN EXISTS(SELECT 1 FROM public.organizer_email_senders s JOIN public.units u ON u.id=s.unit_id
+   WHERE s.id::text=p_message.data->>'senderId' AND s.unit_id=p_message.unit
+    AND u.organization=p_message.organization AND s.disabled_at IS NULL
+    AND s.verified_at=(p_message.data->>'verifiedAt')::timestamptz AND s.address=p_message.data->>'address'
+    AND public.normalize_order_email_contact(
+     public.get_verified_unit_identity_internal(s.unit_id)->>'contactEmail')=p_message.recipient);
+ END IF;
  IF p_message.message_kind='custom' AND p_message.code='ORDER_OVERVIEW' THEN RETURN false; END IF;
  IF p_message.message_kind='sale_opening_confirmation' THEN RETURN false; END IF;
  IF p_message.message_kind='sale_opening_opened' THEN

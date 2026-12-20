@@ -4143,6 +4143,27 @@
           "google_auth_transition_v1"
         ]
       }
+    },
+    {
+      "migration": "20261221001900_organizer_sender_dns_recovery.sql",
+      "active": true,
+      "header": "-- Verify pending sender domains and notify the verified organizer through the email queue.\n\nALTER TABLE public.organizer_email_senders ADD COLUMN next_dns_check_at timestamptz NOT NULL DEFAULT now();\nCREATE INDEX organizer_email_senders_due_dns_idx ON public.organizer_email_senders(next_dns_check_at,id)\n  WHERE verified_at IS NULL AND disabled_at IS NULL AND dkim_records <> '[]'::jsonb;",
+      "sources": [
+        "organizer_email/settings.sql",
+        "organizer_email/provisioning.sql",
+        "organizer_email/dns_recovery.sql",
+        "emails/email_queue.sql",
+        "abuse/email.sql",
+        "seed/crons.sql"
+      ],
+      "selectors": {
+        "emails/email_queue.sql": [
+          "email_intent_valid"
+        ],
+        "abuse/email.sql": [
+          "email_admission_class_v1"
+        ]
+      }
     }
   ]
 }

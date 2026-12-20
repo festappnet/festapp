@@ -385,13 +385,36 @@ BEGIN
      RAISE EXCEPTION 'unverified sender was selectable';
    EXCEPTION WHEN SQLSTATE 'PT400' THEN NULL;
    END;
+   PERFORM assert_false(EXISTS(SELECT 1 FROM public.claim_organizer_sender_dns_checks() due WHERE due.id=sender_id),
+     'automatic DNS checks require staged DKIM records');
    PERFORM assert_true(public.stage_organizer_email_sender_dkim(sender_id,challenge,
       (SELECT jsonb_agg(jsonb_build_object(
         'name',repeat(prefix,24)||'._domainkey.example.invalid',
         'value',repeat(prefix,24)||'.dkim.eu-central-1.amazonses.com'))
        FROM unnest(ARRAY['a','b','c']) AS prefix)),
       'regional Easy DKIM records can be staged');
+   PERFORM assert_true(EXISTS(SELECT 1 FROM public.claim_organizer_sender_dns_checks() due WHERE due.id=sender_id),
+     'staged sender is claimed without another organizer action');
+   PERFORM assert_false(EXISTS(SELECT 1 FROM public.claim_organizer_sender_dns_checks() due WHERE due.id=sender_id),
+     'the lease prevents repeated automatic verification during the retry interval');
+   UPDATE public.organizer_email_senders SET created_at=now()-interval '4 days',
+    next_dns_check_at=now()-interval '1 second' WHERE id=sender_id;
+   PERFORM assert_true(EXISTS(SELECT 1 FROM public.claim_organizer_sender_dns_checks() due WHERE due.id=sender_id),
+     'the pending sender can still be retried after 72 hours');
    PERFORM assert_true(public.verify_organizer_email_sender(sender_id,challenge),'trusted verification promotes the sender');
+   PERFORM assert_true(public.verify_organizer_email_sender(sender_id,challenge),'a repeated verification is idempotent');
+   PERFORM assert_eq((SELECT count(*) FROM public.email_messages
+    WHERE code='ORGANIZER_SENDER_VERIFIED' AND data->>'senderId'=sender_id::text),1::bigint,
+    'verification queues only one confirmation email');
+   SELECT * INTO STRICT queued FROM public.email_messages
+    WHERE code='ORGANIZER_SENDER_VERIFIED' AND data->>'senderId'=sender_id::text;
+   PERFORM assert_eq(queued.recipient,
+    public.normalize_order_email_contact(public.get_verified_unit_identity_internal(un)->>'contactEmail'),
+    'confirmation targets the organizer contact, not the configured sender');
+   PERFORM assert_true(public.email_intent_valid(queued),'the organizer confirmation passes the send fence');
+   PERFORM assert_eq(queued.admission_class,'transactional'::text,'confirmation preserves the marketing allowance');
+   PERFORM assert_false(EXISTS(SELECT 1 FROM public.claim_organizer_sender_dns_checks() due WHERE due.id=sender_id),
+     'verification stops the automatic checks');
    PERFORM public.manage_organizer_email_senders(un,'order_default',jsonb_build_object('senderId',sender_id));
    INSERT INTO public.organizer_email_senders(unit_id,address,verified_at)
      VALUES(un,'aaa@example.invalid',clock_timestamp()) RETURNING id INTO alternate;

@@ -539,6 +539,10 @@
       "signature": "public.manage_organizer_email_senders(bigint,text,jsonb)",
       "source": "database/functions/organizer_email/settings.sql"
     },
+    "225a994bfce5f348c36743c88c0e96cc5b6dc3b7c7f356d55fc3c98357a0011e": {
+      "signature": "public.claim_organizer_sender_dns_checks()",
+      "source": "database/functions/organizer_email/dns_recovery.sql"
+    },
     "0e2a19278636da861275f05b189281aceef6adb5f1fba51c43040f4b7f529571": {
       "signature": "public.stage_organizer_email_sender_dkim(uuid,text,jsonb)",
       "source": "database/functions/organizer_email/provisioning.sql"

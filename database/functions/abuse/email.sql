@@ -13,6 +13,11 @@ BEGIN
  IF m.message_kind='admin_notification_digest' AND m.organization IS NULL AND m.recipient_user IS NOT NULL
   AND EXISTS(SELECT 1 FROM public.notification_center_email_dispatches d WHERE d.id=m.notification_dispatch_id AND d.recipient=m.recipient_user) THEN RETURN 'notification'; END IF;
 
+ -- Sender verification confirmations use transactional capacity only while
+ -- their organizer, contact and exact verified sender still match.
+ IF m.message_kind='custom' AND m.code='ORGANIZER_SENDER_VERIFIED'
+  AND public.email_intent_valid(m) THEN RETURN 'transactional'; END IF;
+
  IF m.message_kind IN ('order_tickets','order_payment_notice','order_storno') AND m.order_id IS NOT NULL THEN
   SELECT * INTO o FROM eshop.orders WHERE id=m.order_id;
   commitment:=((m.message_kind IN ('order_tickets','order_payment_notice') AND o.state IN ('paid','sent')) OR (m.message_kind='order_storno' AND o.state='storno')) AND o.occasion=m.occasion AND o.email_payment_version=m.source_version

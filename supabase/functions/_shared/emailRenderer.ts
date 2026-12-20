@@ -13,6 +13,7 @@ import { paymentRegistry } from "./payments/runtime.ts";
 import { renderSaleOpeningEmail } from "./saleOpeningEmail.ts";
 import { escapeEmailHtml, overviewRequiredLinks } from "./emailActionLink.ts";
 import {
+  organizerSenderVerifiedEmail,
   unitVerificationApprovedEmail,
   unitVerificationEmail,
 } from "./unitVerificationEmail.ts";
@@ -286,6 +287,16 @@ export async function renderQueuedEmail(
       : unitVerificationEmail;
     return {
       prepared: render(
+        row.recipient,
+        row.data,
+        Deno.env.get("DEFAULT_EMAIL") ?? "",
+      ),
+      postAction: { tracking_policy: "disabled" },
+    };
+  }
+  if (row.message_kind === "custom" && row.code === "ORGANIZER_SENDER_VERIFIED") {
+    return {
+      prepared: organizerSenderVerifiedEmail(
         row.recipient,
         row.data,
         Deno.env.get("DEFAULT_EMAIL") ?? "",
