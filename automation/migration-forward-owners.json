@@ -2543,7 +2543,8 @@
     },
     {
       "migration": "20261213054000_operator_order_contribution.sql",
-      "active": true,
+      "checkSources": true,
+      "sha256": "2bff553ac0b96d6cbc0a4f64ce1a00ac3fe6aae027923e62d65d4363603c8a1e",
       "header": "-- Expose order contributions through the scoped operator projection and canonical mutation.",
       "sources": [
         "eshop_orders/update_order_contribution.sql",
@@ -3778,7 +3779,8 @@
     },
     {
       "migration": "20261219170000_stay_room_occupancy_rules.sql",
-      "active": true,
+      "checkSources": true,
+      "sha256": "4a5b2d1cdc5213cea0beb1cd5149f8a142a9f0eca4d8218f6101d65e7e4e2bca",
       "header": "-- Support occupancy rules in historical accommodation pools without converting the event mode.",
       "sources": [
         "inventory/room_capacity.sql",
@@ -4093,7 +4095,8 @@
     },
     {
       "migration": "20261220220000_registration_without_organizer_unit.sql",
-      "active": true,
+      "checkSources": true,
+      "sha256": "61c00e8e335472c10a168b8dfb0664f4bdc43b0ebfeb4ec0cc6840e13713507d",
       "header": "-- Create participant accounts without provisioning organizer units.\nDROP FUNCTION public.initialize_registration_unit_v1(uuid,bigint,text,text) RESTRICT;",
       "sources": [
         "users/create_user_from_registration.sql",
@@ -4196,6 +4199,65 @@
         "organizer_email/provisioning.sql",
         "organizer_email/dns_recovery.sql"
       ]
+    },
+    {
+      "migration": "20261221003000_scope_form_payment_reminders.sql",
+      "active": true,
+      "header": "-- Refresh payment reminders when their effective form or event schedule changes.",
+      "sources": [
+        "emails/queue_payment_reminders.sql",
+        "eshop_forms/update_form.sql",
+        "others/update_occasion.sql"
+      ],
+      "selectors": {
+        "eshop_forms/update_form.sql": [
+          "update_form_internal_v1"
+        ],
+        "others/update_occasion.sql": [
+          "update_occasion_internal_v1"
+        ]
+      }
+    },
+    {
+      "migration": "20261221004000_renew_bank_deadline_on_order_edit.sql",
+      "active": true,
+      "header": "-- Renew the ordinary bank payment deadline when an order is changed.",
+      "sources": [
+        "payment_providers/payment_policy.sql",
+        "eshop_orders/recalculate_order_payment_status.sql",
+        "eshop_orders/storno_tickets_bulk.sql",
+        "eshop_orders/update_ticket_products_ws.sql",
+        "eshop_orders/order_admission_change.sql",
+        "eshop_orders/update_order_contribution.sql",
+        "blueprint/apply_seat_swap_internal.sql",
+        "eshop_orders/operator_orders.sql"
+      ],
+      "selectors": {
+        "payment_providers/payment_policy.sql": [
+          "refresh_order_payment_deadline_internal"
+        ],
+        "eshop_orders/recalculate_order_payment_status.sql": [
+          "reconcile_order_payment_internal_v1"
+        ],
+        "eshop_orders/storno_tickets_bulk.sql": [
+          "cancel_ticket_selection_domain_internal"
+        ],
+        "eshop_orders/update_ticket_products_ws.sql": [
+          "update_ticket_products_wsv2"
+        ],
+        "eshop_orders/order_admission_change.sql": [
+          "confirm_order_admission_change_v1"
+        ],
+        "eshop_orders/update_order_contribution.sql": [
+          "update_order_contribution_client_sync_v1"
+        ],
+        "blueprint/apply_seat_swap_internal.sql": [
+          "apply_blueprint_seat_swap_internal"
+        ],
+        "eshop_orders/operator_orders.sql": [
+          "manage_operator_order_v1"
+        ]
+      }
     }
   ]
 }

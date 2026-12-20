@@ -28,26 +28,48 @@ BEGIN
  RETURN public.resolve_payment_policy_internal(f.data,f.deadline_duration_seconds,feature,p_method);
 END $$;
 
--- The sole bounded legacy interpretation. New snapshots retain absolute dates.
+-- An actual order edit renews a timed bank payment that still has a balance.
+-- The authorized mutation owns locking, reminder replacement and email delivery.
 CREATE OR REPLACE FUNCTION public.refresh_order_payment_deadline_internal(p_order bigint)
 RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$
-DECLARE o eshop.orders; pi eshop.payment_info; feature jsonb;
+DECLARE o eshop.orders; pi eshop.payment_info; policy jsonb; event_feature jsonb;
+ net_received numeric; next_deadline timestamptz; renewal_xid text;
 BEGIN
  SELECT * INTO STRICT o FROM eshop.orders WHERE id=p_order;
- SELECT * INTO STRICT pi FROM eshop.payment_info WHERE id=o.payment_info;
- IF public.payment_method_is_online_internal(pi.payment_method) THEN RETURN; END IF;
- IF pi.data ? 'payment_policy' THEN
-  IF pi.data#>>'{payment_policy,mode}'='none' THEN
-   UPDATE eshop.payment_info SET deadline=NULL,deposit_deadline=NULL WHERE id=pi.id;
-  END IF;
+ SELECT * INTO pi FROM eshop.payment_info WHERE id=o.payment_info FOR UPDATE;
+ IF pi.id IS NULL OR public.payment_method_is_online_internal(pi.payment_method) THEN RETURN; END IF;
+ IF pi.data#>>'{payment_policy,mode}'='none' THEN
+  UPDATE eshop.payment_info SET deadline=NULL,deposit_deadline=NULL WHERE id=pi.id
+    AND (deadline IS NOT NULL OR deposit_deadline IS NOT NULL);
   RETURN;
  END IF;
- SELECT elem INTO feature FROM public.occasions oc CROSS JOIN LATERAL jsonb_array_elements(oc.features) elem
- WHERE oc.id=o.occasion AND elem->>'code'='form';
- -- Historical orders alone retain the former product-editor calculation.
- UPDATE eshop.payment_info SET deadline=CASE WHEN o.price>0 THEN now()+make_interval(secs=>coalesce((feature->>'deadline_duration_seconds')::bigint,604800)) END
- WHERE id=pi.id;
- PERFORM public.queue_payment_reminders_internal(o.occasion,pi.id);
+ IF pi.payment_method IS DISTINCT FROM 'bank' OR o.state NOT IN ('created','ordered','paid','sent')
+    OR pi.amount<=0 OR public.cancellation_has_pending_allocation_internal(pi.id) THEN RETURN; END IF;
+ -- Several ticket changes can be saved as one order update.
+ renewal_xid:=pg_current_xact_id()::text;
+ IF pi.data->>'deadline_renewed_xid'=renewal_xid THEN RETURN; END IF;
+ SELECT coalesce(fin.net_received,0)+public.cancellation_participation_delta_internal(pi.id)
+ INTO net_received FROM public.payment_financial_totals_bulk_internal(ARRAY[pi.id]) fin
+ WHERE NOT coalesce(fin.invalid_identity,true) AND coalesce(fin.disputed,0)=0;
+ IF NOT FOUND OR pi.amount<=net_received
+    OR (pi.deposit_amount IS NOT NULL AND net_received>=pi.deposit_amount) THEN RETURN; END IF;
+
+ IF o.form IS NOT NULL THEN
+  policy:=public.resolve_form_payment_policy_internal(o.form,'bank');
+ END IF;
+ IF policy->>'mode'='none' AND pi.deadline IS NULL THEN RETURN; END IF;
+ IF policy->>'durationSeconds' IS NULL THEN
+  -- A previously issued timed payment can outlive a form's switch to no deadline.
+  SELECT jsonb_path_query_first(features,'$[*] ? (@.code == "form")') INTO event_feature
+  FROM public.occasions WHERE id=o.occasion;
+  policy:=public.resolve_payment_policy_internal('{}',NULL,event_feature,'bank');
+ END IF;
+ IF policy->>'mode'='none' AND pi.deadline IS NULL THEN RETURN; END IF;
+
+ next_deadline:=greatest(pi.deadline,now())+make_interval(secs=>coalesce((policy->>'durationSeconds')::bigint,604800));
+ UPDATE eshop.payment_info SET deadline=next_deadline,
+   data=coalesce(data,'{}')||jsonb_build_object('current_version_reminded',false,'deadline_renewed_xid',renewal_xid)
+ WHERE id=pi.id AND deadline IS DISTINCT FROM next_deadline;
 END $$;
 
 CREATE OR REPLACE FUNCTION public.check_payment_client_capabilities_internal(p_policy jsonb,p_method text,p_capabilities jsonb)

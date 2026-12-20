@@ -3,11 +3,14 @@ DO $$
 DECLARE x jsonb:=pg_temp.payment_fixture(); f bigint:=(x->>'form')::bigint; result jsonb; oid bigint; pi eshop.payment_info;
  payload jsonb; command uuid:=gen_random_uuid(); session uuid:=gen_random_uuid(); original_deadline timestamptz;
 BEGIN
- -- A timed snapshot retains its absolute deadline after changing the event policy.
+ -- Changing the event default alone leaves previously issued deadlines in place.
  SELECT deadline INTO original_deadline FROM eshop.payment_info WHERE id=(x->>'payment')::bigint;
  UPDATE public.occasions SET features='[{"code":"form","is_enabled":true,"deadline_duration_seconds":100}]' WHERE id=(x->>'occasion')::bigint;
+ PERFORM assert_eq((SELECT deadline FROM eshop.payment_info WHERE id=(x->>'payment')::bigint),original_deadline,
+   'The event default alone does not move an existing deadline');
  PERFORM pg_temp.payment_edit(x,1100);
- PERFORM assert_eq((SELECT deadline FROM eshop.payment_info WHERE id=(x->>'payment')::bigint),original_deadline,'new timed snapshot retains absolute deadline');
+ PERFORM assert_eq((SELECT deadline FROM eshop.payment_info WHERE id=(x->>'payment')::bigint),original_deadline+interval '100 seconds',
+   'An order edit extends the existing deadline by the inherited event duration');
  UPDATE public.forms SET data='{"payments":{"bankEnabled":false,"cashEnabled":true,"cashInstructions":"Uhraďte u vstupu.","providerConnections":{}},"payment_deadline":{"mode":"none"}}',bank_account=NULL WHERE id=f;
  DELETE FROM eshop.unit_bank_accounts WHERE bank_account=(x->>'bank')::bigint;
  PERFORM public.validate_form_payment_configuration_internal(f);

@@ -17,6 +17,7 @@ DECLARE
     v_product_elem JSONB;
     v_removed_price NUMERIC(10, 2);
     v_current_price NUMERIC(10, 2);
+    v_reminders_rebuilt boolean;
 BEGIN
     PERFORM public.lock_blueprint_scope_internal(ARRAY(SELECT DISTINCT occasion FROM eshop.tickets WHERE id=ANY(p_ticket_ids)));
     PERFORM public.check_blueprint_selection_units_internal(ARRAY(SELECT s.id FROM eshop.spots s JOIN eshop.order_product_ticket opt ON opt.id=s.order_product_ticket WHERE opt.ticket=ANY(p_ticket_ids)));
@@ -129,14 +130,23 @@ BEGIN
                 updated_at = NOW()
             WHERE id = v_order_id;
 
-            IF EXISTS(SELECT 1 FROM eshop.cancellation_cases c
-             WHERE c.order_id=v_order_id AND c.admission_xid=pg_current_xact_id_if_assigned()) THEN
-                PERFORM public.reconcile_order_payment_internal_v1(v_order_id,'payment_fact');
-            END IF;
-            -- Refresh only this order's existing reminder schedule for its new amount.
-            PERFORM public.set_payment_deadline(pi.id,pi.deadline)
+            -- Preserve the existing guards for partial cancellation with a timed payment.
+            PERFORM public.check_bank_account_writable(pi.bank_account),
+                public.check_payment_info_is_mutable(pi.id)
             FROM eshop.payment_info pi JOIN eshop.orders o ON o.payment_info=pi.id
             WHERE o.id=v_order_id AND o.state='ordered' AND pi.deadline IS NOT NULL;
+            PERFORM public.refresh_order_payment_deadline_internal(v_order_id);
+            v_reminders_rebuilt := false;
+            IF EXISTS(SELECT 1 FROM eshop.cancellation_cases c
+             WHERE c.order_id=v_order_id AND c.admission_xid=pg_current_xact_id_if_assigned()) THEN
+                v_reminders_rebuilt := (public.reconcile_order_payment_internal_v1(v_order_id,'payment_fact')
+                    ->>'eligibility_changed')::boolean;
+            END IF;
+            IF NOT v_reminders_rebuilt THEN
+                PERFORM public.queue_payment_reminders_internal(o.occasion,pi.id)
+                FROM eshop.payment_info pi JOIN eshop.orders o ON o.payment_info=pi.id
+                WHERE o.id=v_order_id AND o.state IN ('ordered','paid') AND pi.payment_method='bank';
+            END IF;
 
             -- Existing delivery policy prepares the surviving tickets if their
             -- paid order has not finished sending yet; sent orders stay untouched.

@@ -464,8 +464,18 @@ BEGIN
   'contentHash',repeat('f',64),'sealed',jsonb_build_object('ciphertext','sealed-test-double')),gen_random_uuid());
  overview:=jsonb_build_object('token',token,'order_id',oid,'client_capabilities','["cash_reservations","no_payment_deadline"]'::jsonb);
  UPDATE public.form_fields SET is_hidden=true,title='New label' WHERE id=gift;
+ UPDATE public.forms SET deadline_duration_seconds=259200 WHERE id=f;
+ UPDATE eshop.payment_info SET deadline=now()-interval '1 day'
+ WHERE id=(SELECT payment_info FROM eshop.orders WHERE id=oid);
+ UPDATE eshop.bank_accounts SET account_number='CZ6508000000192000145399'
+ WHERE id=(SELECT pi.bank_account FROM eshop.payment_info pi JOIN eshop.orders o ON o.payment_info=pi.id WHERE o.id=oid);
  PERFORM public.cancel_ticket_selection_domain_internal(ARRAY[ids[1]],false);
  r:=public.get_customer_order_overview(overview);
+ PERFORM assert_eq(r#>>'{orders,0,payment,instructionsAvailable}','true','Removing one ticket restores collection on the overdue bank order');
+ PERFORM assert_eq((SELECT pi.deadline FROM eshop.payment_info pi JOIN eshop.orders o ON o.payment_info=pi.id WHERE o.id=oid),
+   now()+interval '3 days','Partial cancellation renews the deadline using the form settings');
+ PERFORM assert_eq(public.get_order_details_for_email(oid)#>>'{data,payment_info,collectionAction,allowed}','true',
+   'The update email receives the same renewed collection decision');
  PERFORM assert_eq(r#>>'{orders,0,contribution,title}','Event support','Historical label survives form edits');
  PERFORM assert_eq((r#>>'{orders,0,payment,dueNow}')::numeric,108::numeric,'Partial cancellation keeps original contribution');
  PERFORM public.cancel_ticket_selection_domain_internal(ARRAY[ids[2]],false);
