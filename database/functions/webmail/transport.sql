@@ -64,7 +64,7 @@ DECLARE box uuid; b mail.webmail_boxes; new_id uuid:=gen_random_uuid(); parent u
  delivery text:=p_data->>'deliveryId'; raw_hash text:=p_data->>'rawHash'; receipt mail.webmail_inbound_receipts;
  delivery_result jsonb; silent_recovery boolean:=coalesce(p_data->'recoverySilent'='true',false);
  spam_allowlisted boolean:=coalesce(p_data->'spamAllowlisted'='true'::jsonb,false);
- spam_verdict text;
+ spam_verdict text; shared_spam boolean;
  spam_fingerprint text:=p_data->>'spamFingerprint';
 BEGIN
  PERFORM public.require_service_role();
@@ -131,12 +131,17 @@ BEGIN
  THEN parent:=NULL; END IF;
  IF silent_recovery OR spam_allowlisted OR coalesce(spam_fingerprint,'') !~ '^[0-9a-f]{64}$' THEN
   spam_fingerprint:=NULL;
+ ELSE
+  SELECT f.spam INTO shared_spam
+  FROM mail.webmail_spam_feedback f JOIN mail.webmail_settings s USING(organization)
+  WHERE f.organization=b.organization AND f.fingerprint=spam_fingerprint
+   AND f.expires_at>now() AND s.spam_enabled;
  END IF;
  -- A mailbox's explicit folder rules win over automatic filing.
  IF p_data ? 'classification' THEN
   BEGIN
    IF public.webmail_settle_classification_internal(b.organization,box,fingerprint,p_data->'classification')
-    AND NOT spam_allowlisted AND NOT silent_recovery THEN
+    AND NOT spam_allowlisted AND NOT silent_recovery AND shared_spam IS DISTINCT FROM false THEN
      spam_verdict:=CASE WHEN p_data#>>'{classification,outcome}'='spam' THEN 'spam' ELSE 'suspicious' END;
      IF spam_verdict='spam' THEN destination:='spam'; END IF;
    END IF;
@@ -145,11 +150,7 @@ BEGIN
    spam_verdict:=NULL;
   END;
  END IF;
- IF p_data->'reuseSpam'='true' AND EXISTS(
-  SELECT 1 FROM mail.webmail_spam_feedback f JOIN mail.webmail_settings s USING(organization)
-  WHERE f.organization=b.organization AND f.fingerprint=spam_fingerprint
-   AND f.spam AND f.expires_at>now() AND s.spam_enabled
- ) THEN
+ IF p_data->'reuseSpam'='true' AND shared_spam THEN
   destination:='spam';
   spam_verdict:='spam';
  END IF;
@@ -181,6 +182,15 @@ BEGIN
   nullif(trim(both '<>' FROM p_data->>'messageId'),''),
   nullif(btrim(left(p_data->>'fromName',160)),''),content_data,stored_size,
   CASE WHEN destination='trash' THEN now() END,CASE WHEN destination='spam' THEN now() END,spam_fingerprint);
+ -- Learn only from clear, successfully delivered spam with a fresh AI verdict.
+ -- Repeated deliveries and races with manual feedback cannot refresh an active rule.
+ IF destination='spam' AND spam_verdict='spam' AND spam_fingerprint IS NOT NULL
+  AND p_data->'reuseSpam' IS DISTINCT FROM 'true'::jsonb THEN
+  INSERT INTO mail.webmail_spam_feedback AS feedback(organization,fingerprint,spam,expires_at)
+  VALUES(b.organization,spam_fingerprint,true,now()+interval '30 days')
+  ON CONFLICT ON CONSTRAINT webmail_spam_feedback_pkey DO UPDATE SET spam=true,expires_at=excluded.expires_at
+  WHERE feedback.expires_at<=now();
+ END IF;
  IF NOT (delivery IS NOT NULL AND silent_recovery) AND destination='inbox' AND p_data->'digestEligible'='true' THEN
   BEGIN
    PERFORM public.webmail_digest_receive_internal(box,new_id);

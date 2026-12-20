@@ -5,7 +5,10 @@
    o doručení, jako jsou příjemci, datum a Message-ID. Normalizovat konce řádků.
 2. Ruční přesun do spamu uloží signál na 30 dní pro danou organizaci. Přesun
    ze spamu do doručené pošty signál zruší. Automatické třídění platnost
-   neprodlouží. Importované a dříve doručené zprávy otisk nemají.
+   neprodlouží. Stejný signál založí i jednoznačný verdikt AI, pokud se
+   zpráva doručí do spamu. Ruční přesun zpět do doručené pošty potlačí
+   automatické třídění shodných zpráv na 30 dní. Importované a dříve
+   doručené zprávy otisk nemají.
 3. Před rezervací rozpočtu ověřit výjimky a hledat aktivní signál. Shoda přeskočí
    rezervaci i volání AI. Při uložení znovu ověřit platnost signálu a použít
    stávající pravidla schránky pro výslednou složku.
