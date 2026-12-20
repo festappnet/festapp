@@ -4738,7 +4738,7 @@
     "verified": "Overené",
     "verifyDns": "Overiť DNS",
     "txtPending": "1. Pridajte do DNS záznam TXT a kliknite na Overiť DNS. Potom sa zobrazia záznamy CNAME.",
-    "dkimPending": "2. Ponechajte záznam TXT, pridajte všetky záznamy CNAME a znova kliknite na Overiť DNS.",
+    "dkimPending": "2. Ponechajte záznam TXT a pridajte všetky záznamy CNAME. Festapp záznamy kontroluje automaticky. Amazon SES môže potrebovať až 72 hodín. Po overení pošleme potvrdenie na kontaktný e-mail overeného organizátora.",
     "dnsRecords": "DNS záznamy",
     "dnsName": "Názov",
     "dnsValue": "Hodnota",

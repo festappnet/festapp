@@ -419,5 +419,8 @@ verify_jwt = false
 [functions.ticket-transfer]
 verify_jwt = false
 
+[functions.organizer-email-sender]
+verify_jwt = false
+
 [functions.newsletter-unsubscribe]
 verify_jwt = false

@@ -35,7 +35,7 @@ BEGIN
    VALUES(p_unit,v_address,coalesce((SELECT challenge FROM public.organizer_email_senders
      WHERE unit_id=p_unit AND domain=split_part(v_address,'@',2) AND disabled_at IS NULL
      ORDER BY created_at LIMIT 1),encode(extensions.gen_random_bytes(24),'hex')))
-   ON CONFLICT(unit_id,address) DO UPDATE SET challenge=excluded.challenge,verified_at=NULL,disabled_at=NULL,dkim_records='[]';
+   ON CONFLICT(unit_id,address) DO UPDATE SET challenge=excluded.challenge,verified_at=NULL,disabled_at=NULL,dkim_records='[]',next_dns_check_at=now();
   END IF;
  ELSIF p_action IN ('disable','newsletter','order_default') THEN
   IF p_input->>'senderId' IS NOT NULL THEN

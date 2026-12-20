@@ -6603,7 +6603,7 @@
     "verified": "Verificado",
     "verifyDns": "Verificar DNS",
     "txtPending": "1. Añade el registro TXT y selecciona «Verificar DNS» para ver los registros CNAME.",
-    "dkimPending": "2. Conserva el registro TXT, añade todos los registros CNAME y vuelve a seleccionar «Verificar DNS».",
+    "dkimPending": "2. Conserva el registro TXT y añade todos los registros CNAME. Festapp comprueba los registros automáticamente. Amazon SES puede tardar hasta 72 horas. Al verificarlos, enviamos un correo a la dirección de contacto del organizador verificado.",
     "dnsRecords": "Registros DNS",
     "dnsName": "Nombre",
     "dnsValue": "Valor",

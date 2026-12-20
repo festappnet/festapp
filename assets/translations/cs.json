@@ -6709,7 +6709,7 @@
     "verified": "Ověřeno",
     "verifyDns": "Ověřit DNS",
     "txtPending": "1. Přidejte do DNS záznam TXT a klikněte na Ověřit DNS. Poté se zobrazí záznamy CNAME.",
-    "dkimPending": "2. Ponechte záznam TXT, přidejte všechny záznamy CNAME a znovu klikněte na Ověřit DNS.",
+    "dkimPending": "2. Ponechte záznam TXT a přidejte všechny záznamy CNAME. Festapp záznamy průběžně kontroluje. Amazon SES může potřebovat až 72 hodin. Po ověření pošleme potvrzení na kontaktní e-mail ověřeného pořadatele.",
     "dnsRecords": "DNS záznamy",
     "dnsName": "Název",
     "dnsValue": "Hodnota",

@@ -6704,7 +6704,7 @@
     "verified": "Verified",
     "verifyDns": "Verify DNS",
     "txtPending": "1. Add the TXT record to DNS and select Verify DNS to see the CNAME records.",
-    "dkimPending": "2. Keep the TXT record, add all CNAME records and select Verify DNS again.",
+    "dkimPending": "2. Keep the TXT record and add all CNAME records. Festapp checks the records automatically. Amazon SES can take up to 72 hours. After verification, we email the verified organizer’s contact address.",
     "dnsRecords": "DNS records",
     "dnsName": "Name",
     "dnsValue": "Value",
