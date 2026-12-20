@@ -78,7 +78,9 @@ class MirrorContractTest(unittest.TestCase):
                 self.assertIn('merge_group', triggers)
                 self.assertEqual(workflow['concurrency']['cancel-in-progress'],
                                  "${{ github.event_name == 'pull_request' }}")
-                self.assertIn('github.event.pull_request.number', workflow['concurrency']['group'])
+                self.assertEqual(workflow['concurrency']['group'],
+                                 "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}"
+                                 "${{ github.event.pull_request.draft && '-draft' || '' }}")
                 job = workflow['jobs'][name]
                 self.assertIn('!github.event.pull_request.draft', job['if'])
                 steps = job['steps']

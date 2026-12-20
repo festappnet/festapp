@@ -107,7 +107,8 @@ ready check, later PR updates and pushes to main can reuse directly executed,
 artifact-verified identical units from main or internal PRs. Changed units
 execute with their preparation dependencies. Unknown inputs select the full scope. Manual workflow
 dispatch, reruns and merge-queue checks always run full lanes.
-New PR updates cancel superseded runs of that PR, without cancelling main runs.
+Ready PR updates cancel superseded ready runs of that PR. Draft events have a
+separate concurrency group. Pushes to main keep their own group.
 The local mirror still executes explicitly selected lanes without GitHub reuse.
 
 After publishing main, inspect it before creating/pushing a tenant overlay:
