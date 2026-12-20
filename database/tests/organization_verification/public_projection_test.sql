@@ -494,6 +494,29 @@ BEGIN
    SELECT * INTO STRICT queued FROM public.email_messages WHERE dedupe_key=recipient_id::text AND message_kind='newsletter';
    PERFORM assert_eq(queued.recipient,'buyer@example.invalid'::text,'shared queue binds original opted-in email');
    PERFORM assert_true(public.email_intent_valid(queued),'newsletter is sendable before withdrawal');
+   result:=public.newsletter_unit_command(actor,un,'contacts',jsonb_build_object('formId',f,'search','BUYER'));
+   PERFORM assert_eq(result#>>'{contacts,0,email}',queued.recipient,'form subscribers use the eligible address');
+   PERFORM assert_eq(result->>'total','1'::text,'form subscribers count distinct eligible addresses');
+   BEGIN
+    PERFORM public.newsletter_unit_command(actor,un,'contacts',jsonb_build_object('formId',-f));
+    RAISE EXCEPTION 'subscriber list allowed an unrelated form';
+   EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
+   END;
+   BEGIN
+    PERFORM public.newsletter_unit_command((x->>'editor')::uuid,un,'contacts',jsonb_build_object('formId',f));
+    RAISE EXCEPTION 'subscriber list allowed a regular member';
+   EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
+   END;
+   result:=public.newsletter_unit_command(actor,un,'history','{"search":"NEWSLETTER FIXTURE"}');
+   PERFORM assert_eq(result#>>'{campaigns,0,id}',campaign::text,'history includes the matching queued campaign');
+   PERFORM assert_eq(public.newsletter_unit_command(actor,un,'history',
+     jsonb_build_object('search','NEWSLETTER FIXTURE','afterId',campaign))->'campaigns',
+     '[]'::jsonb,'history cursor excludes the leading campaign');
+   BEGIN
+    PERFORM public.newsletter_unit_command((x->>'editor')::uuid,un,'history','{}');
+    RAISE EXCEPTION 'history allowed a regular member';
+   EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
+   END;
    PERFORM assert_eq(public.newsletter_unit_command(actor,un,'list','{}')->>'maxRecipients','0'::text,
      'pending newsletter reserves the last bulk slot');
    PERFORM assert_eq((SELECT public.bulk_email_remaining_internal(cap,clock_timestamp()) FROM public.email_capacity cap),
@@ -523,6 +546,10 @@ BEGIN
      (gen_random_uuid()::text,'test-provider-history',queued.recipient,'bounce',clock_timestamp(),queued.message_id);
     report:=public.newsletter_unit_command(actor,un,'deliveryPage',args||'{"state":"open"}');
     PERFORM assert_eq(report#>>'{rows,0,state}','bounce'::text,'open filter preserves later delivery failure as latest state');
+    report:=public.newsletter_unit_command(actor,un,'deliveryPage',args||'{"state":"confirmed"}');
+    PERFORM assert_eq(report#>>'{rows,0,id}',recipient_id::text,'confirmed delivery includes earlier delivery before a bounce');
+    PERFORM assert_eq((public.newsletter_unit_command(actor,un,'status',args)->>'deliveredCount')::bigint,
+     1::bigint,'confirmed delivery is counted independently of latest activity');
     report:=public.newsletter_unit_command(actor,un,'deliveryDetail',args||jsonb_build_object('recipientId',recipient_id));
     PERFORM assert_eq(report#>>'{events,0,type}','delivery'::text,'shared detail keeps earlier delivery');
     PERFORM assert_eq(report#>>'{events,1,type}','bounce'::text,'shared detail retains later failure');

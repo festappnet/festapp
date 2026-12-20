@@ -1858,6 +1858,25 @@ async function assertNewsletters(browser, signedIn) {
   let allowed = false;
   let campaign;
   let preview;
+  const queuedAt = '2026-06-02T08:30:00Z';
+  const subscribers = [
+    ['Alena', 'Dvořáková', 'alena.dvorakova'], ['Barbora', 'Jelínková', 'barbora.jelinkova'],
+    ['David', 'Beneš', 'david.benes'], ['Eliška', 'Horáková', 'eliska.horakova'],
+    ['Jakub', 'Novotný', 'jakub.novotny'], ['Jana', 'Svobodová', 'jana.svobodova'],
+    ['Klára', 'Králová', 'klara.kralova'], ['Petr', 'Veselý', 'petr.vesely'],
+  ].map(([firstName, lastName, address], index) => ({
+    id: 'subscriber-' + index, email: address + '@example.org', firstName, lastName,
+    source: index % 2 ? 'Přihláška na Velehradě' : 'Klub absolventů', consentedAt: '2026-05-18T14:00:00Z',
+  }));
+  const deliveries = subscribers.map(({ id, email }, index) => ({
+    id, recipient: email, state: index === 1 ? 'bounce' : index === 4 ? 'accepted' : index === 6 ? 'open' : 'delivery',
+    state_at: queuedAt, accepted_at: queuedAt, delivered_at: index === 1 || index === 4 ? null : queuedAt,
+  }));
+  const archive = [
+    ['velehrad-jaro', 'Jarní zprávy z Velehradu', '2026-05-13T08:30:00Z', { delivery: 118, bounce: 2 }],
+    ['velehrad-pozvanka', 'Pozvánka na absolventské setkání', '2026-04-23T09:00:00Z', { delivery: 112 }],
+    ['velehrad-duben', 'Dubnový přehled Klubu absolventů', '2026-04-01T10:00:00Z', { delivery: 105, suppressed: 1 }],
+  ].map(([id, title, queuedAt, counts]) => ({ id, title, queuedAt, counts, deliveredCount: counts.delivery, state: 'materialized' }));
   await page.route('**/rest/v1/rpc/get_operator_access_v1', route => route.fulfill({ json: {
     units: [{ id: 21, title: 'Velehrad' }, { id: 22, title: 'Hosté' }],
   } }));
@@ -1871,6 +1890,16 @@ async function assertNewsletters(browser, signedIn) {
       case 'list': return reply({ available: true, campaigns: campaign ? [campaign] : [],
         forms: [{ id: 45, title: 'Registrace', occasionTitle: 'Letní setkání' }], senders: [],
         preferredSenderId: null, defaultFrom: first.address, externalCount: 0, compositionKinds: [], compositionTargets: [] });
+      case 'contacts': {
+        const source = data.formId ? subscribers.slice(0, 3).map(({ id, email, consentedAt }) => ({ id, email, consentedAt })) : subscribers;
+        const matching = source.filter(row => [row.email, row.firstName, row.lastName].join(' ').toLowerCase().includes(data.search.toLowerCase()));
+        return reply({ contacts: matching, total: matching.length, organizerRevision: data.formId ? undefined : 1 });
+      }
+      case 'history': {
+        const rows = [...(campaign?.queuedAt ? [campaign] : []), ...archive];
+        return reply({ campaigns: rows.filter(row => !data.search || row.title.toLowerCase().includes(data.search.toLowerCase())), next: null });
+      }
+      case 'get': return reply(data.campaignId === campaign?.id ? campaign : archive.find(row => row.id === data.campaignId));
       case 'renderDraft':
         preview = { html: '<p>Letní program</p>', text: 'Letní program', subject: data.draft.subject,
           from: first.address, replyTo: first.address, imageSources: [] };
@@ -1881,10 +1910,16 @@ async function assertNewsletters(browser, signedIn) {
       case 'preview': return reply({ preview, count: 2, maxRecipients: 10, testAvailable: false,
         recipientList: ['ada@example.org', 'petr@example.org'], recipientNames: ['Ada', 'Petr'], previewKey: 'fixture-preview' });
       case 'confirm':
-        campaign = { ...campaign, state: 'queued', counts: { queued: 1 } };
+        campaign = { ...campaign, queuedAt, state: 'materialized', deliveredCount: 6, counts: { delivery: 5, bounce: 1, accepted: 1, open: 1 } };
         return reply(campaign);
       case 'status': return reply(campaign);
-      case 'deliveryPage': return reply({ rows: [], next: null });
+      case 'deliveryPage': return reply({ rows: deliveries.filter(row =>
+        (!data.state || row.state === data.state || (data.state === 'confirmed' && row.delivered_at)) && row.recipient.includes(data.search)), next: null });
+      case 'deliveryDetail': {
+        const row = deliveries.find(row => row.id === data.recipientId);
+        return reply({ attempts: [{ id: 'attempt', state: 'accepted', at: queuedAt }],
+          events: [{ type: 'send', at: queuedAt }, { type: row.state === 'bounce' ? 'bounce' : 'delivery', at: queuedAt }] });
+      }
       default: return route.fulfill({ status: 400 });
     }
   });
@@ -1911,6 +1946,23 @@ async function assertNewsletters(browser, signedIn) {
 
   await page.goto(start);
   await page.getByRole('link', { name: 'Newslettery' }).click();
+  await page.getByRole('heading', { name: 'Newslettery', exact: true }).waitFor();
+  assert.equal(await page.title(), 'Festapp Newslettery');
+  const switcher = page.locator('summary[aria-label="Aplikace"]');
+  const mailLink = page.locator('.newsletter-app-switcher').getByRole('link');
+  assert.equal(await mailLink.count(), 0);
+  await switcher.click();
+  await mailLink.waitFor();
+  assert.equal(new URL(await mailLink.getAttribute('href'), page.url()).href, start);
+  await page.getByRole('button', { name: 'Jarní zprávy z Velehradu', exact: true }).waitFor();
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-prepinac-aplikaci.png') });
+  await page.setViewportSize({ width: 320, height: 760 });
+  const switcherPanel = await page.getByRole('navigation', { name: 'Aplikace' }).boundingBox();
+  assert.ok(switcherPanel && switcherPanel.x >= 0 && switcherPanel.x + switcherPanel.width <= 320);
+  await page.setViewportSize(desktopViewport);
+  await page.keyboard.press('Escape');
+  await mailLink.waitFor({ state: 'hidden' });
+  assert.equal(await switcher.evaluate(element => element === document.activeElement), true);
   const button = name => page.getByRole('button', { name, exact: true });
   await button('Nový newsletter').click();
   assert.deepEqual(await page.locator('.newsletter-unit option').allTextContents(), ['Velehrad']);
@@ -1939,6 +1991,51 @@ async function assertNewsletters(browser, signedIn) {
   assert.equal(confirmations[0].previewKey, 'fixture-preview');
   assert.equal(confirmations[0].confirmedCount, 1);
   assert.equal(confirmations[0].excludedRecipientMask, '02');
+  await button('Historie rozesílek').click();
+  const history = page.getByRole('table', { name: 'Historie rozesílek' });
+  await history.getByRole('button', { name: 'Jarní zprávy z Velehradu' }).waitFor();
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-historie.png') });
+  await page.getByLabel('Vyhledat kampaň').fill('Letní');
+  await history.getByRole('button', { name: 'Jarní zprávy z Velehradu' }).waitFor({ state: 'detached' });
+  await history.getByRole('button', { name: 'Letní setkání' }).click();
+  const report = page.getByRole('table', { name: 'Přehled doručení' });
+  await report.getByRole('button', { name: 'alena.dvorakova@example.org' }).waitFor();
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-doruceni.png') });
+  await page.getByRole('combobox', { name: 'Stav doručení' }).selectOption('confirmed');
+  await report.getByRole('button', { name: 'klara.kralova@example.org' }).waitFor();
+  assert.equal(await report.getByRole('row').count(), 7);
+  await page.getByRole('combobox', { name: 'Stav doručení' }).selectOption('bounce');
+  await report.getByRole('button', { name: 'barbora.jelinkova@example.org' }).click();
+  const detail = page.getByRole('dialog', { name: 'barbora.jelinkova@example.org' });
+  await detail.getByRole('heading', { name: 'Pokusy o odeslání' }).waitFor();
+  assert.equal(await report.getByRole('row').count(), 2);
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-detail-doruceni.png') });
+  await page.keyboard.press('Escape');
+  await detail.waitFor({ state: 'detached' });
+  await button('Zpět na historii').click();
+  assert.equal(await page.getByLabel('Vyhledat kampaň').inputValue(), 'Letní');
+  await button('Odběratelé').click();
+  const audience = page.getByRole('table', { name: 'Odběratelé' });
+  await audience.getByText('Alena Dvořáková').waitFor();
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-odberatele.png') });
+  await page.getByLabel('Vyhledat odběratele').fill('barbora');
+  await audience.getByText('Alena Dvořáková').waitFor({ state: 'detached' });
+  await audience.getByRole('button', { name: 'barbora.jelinkova@example.org' }).click();
+  const subscriber = page.getByRole('dialog', { name: 'barbora.jelinkova@example.org' });
+  await subscriber.getByText('Přihláška na Velehradě').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('combobox', { name: 'Zdroj odběru' }).selectOption('45');
+  await audience.getByRole('button', { name: 'alena.dvorakova@example.org' }).click();
+  const formSubscriber = page.getByRole('dialog', { name: 'alena.dvorakova@example.org' });
+  await formSubscriber.getByText('Letní setkání · Registrace').waitFor();
+  assert.equal(await formSubscriber.getByRole('button', { name: 'Upravit jméno' }).count(), 0);
+  assert.ok(calls.some(row => row.action === 'contacts' && row.formId === 45));
+  assert.ok(calls.every(row => row.unitId === 21 && row.workspace === 'mail'));
+  await page.keyboard.press('Escape');
+  await switcher.click();
+  await mailLink.click();
+  await page.waitForURL(start);
+  await page.getByRole('link', { name: 'Newslettery' }).waitFor();
   assert.deepEqual(errors, []);
   await page.close();
 }

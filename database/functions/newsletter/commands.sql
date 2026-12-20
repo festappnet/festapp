@@ -36,17 +36,19 @@ CREATE OR REPLACE FUNCTION public.newsletter_campaign_summary_internal(c public.
 RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  SELECT jsonb_build_object('id',c.id,'title',c.title,'revision',c.revision,'state',c.state,
   'formIds',c.form_ids,'includeExternal',c.include_external,'senderId',c.sender_id,'queuedAt',c.queued_at,
-  'canStop',public.newsletter_campaign_can_stop_internal(c),
-  'counts',coalesce((
-   SELECT jsonb_object_agg(state,total) FROM (
-    SELECT public.newsletter_recipient_state_internal(c,r,m) state,count(*) total
+  'canStop',public.newsletter_campaign_can_stop_internal(c))||(
+   SELECT jsonb_build_object('counts',coalesce(jsonb_object_agg(state,total),'{}'::jsonb),
+    'deliveredCount',coalesce(sum(delivered),0))
+   FROM (
+    SELECT public.newsletter_recipient_state_internal(c,r,m) state,count(*) total,
+     count(m.delivered_at) delivered
     FROM public.newsletter_recipients r LEFT JOIN public.email_messages m
      ON m.message_id=r.message_id AND m.message_kind='newsletter' AND m.organization=c.organization
       AND m.occasion IS NOT DISTINCT FROM c.occasion AND m.unit=c.unit_id
     WHERE r.campaign_id=c.id AND NOT r.test
     GROUP BY 1
    ) counts
-  ),'{}'::jsonb));
+  );
 $$;
 REVOKE ALL ON FUNCTION public.newsletter_campaign_summary_internal(public.newsletter_campaigns) FROM PUBLIC,anon,authenticated,service_role;
 
@@ -191,6 +193,7 @@ DECLARE o public.occasions; u public.units; c public.newsletter_campaigns; a pub
  v_campaign_id uuid; command_id uuid; forms bigint[]; use_external boolean; sender uuid; recipient text; audience jsonb;
  render_context jsonb; identity jsonb; binding text; v_title text; run public.newsletter_runs;
  remaining integer; preferred_sender uuid; mask bytea; audience_count integer; confirmation_key text;
+ v_form bigint; v_offset integer; v_search text; v_cursor public.newsletter_campaigns;
 BEGIN
  PERFORM public.require_service_role();
  IF jsonb_typeof(p_input) IS DISTINCT FROM 'object' OR
@@ -226,7 +229,27 @@ BEGIN
   IF identity IS NULL OR (o.id IS NOT NULL AND NOT public.newsletter_collection_enabled_internal(o.features)) THEN
    RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_unavailable';
   END IF;
-  IF p_action='saveContacts' THEN
+  IF p_action='contacts' AND p_input?'formId' THEN
+   v_form:=(p_input->>'formId')::bigint;
+   v_offset:=coalesce((p_input->>'offset')::integer,0);
+   v_search:=lower(btrim(coalesce(p_input->>'search','')));
+   IF v_form IS NULL OR v_offset<0 OR length(v_search)>254 THEN
+    RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_input';
+   END IF;
+   IF NOT public.newsletter_source_allowed_internal(p_actor,u.id,u.organization,o.id,v_form,true) THEN
+    RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_forbidden';
+   END IF;
+   RETURN (WITH matches AS MATERIALIZED (
+    SELECT DISTINCT ON (contact.email_digest) proof.order_id,contact.email,contact.consented_at
+    FROM public.form_newsletter_consents proof
+    CROSS JOIN LATERAL public.newsletter_contact_internal(proof.order_id,ARRAY[v_form],o.id,u.id,identity) contact
+    WHERE proof.form_id=v_form AND proof.unit_id=u.id AND strpos(lower(contact.email),v_search)>0
+    ORDER BY contact.email_digest,contact.consented_at DESC,proof.order_id DESC
+   ) SELECT jsonb_build_object('total',(SELECT count(*) FROM matches),'contacts',
+     coalesce(jsonb_agg(jsonb_build_object('id',order_id::text,'email',email,'consentedAt',consented_at)
+      ORDER BY lower(email),order_id),'[]'::jsonb))
+     FROM (SELECT * FROM matches ORDER BY lower(email),order_id LIMIT 100 OFFSET v_offset) page);
+  ELSIF p_action='saveContacts' THEN
    RETURN public.newsletter_save_contacts_internal(p_actor,u.id,identity,p_input);
   ELSIF p_action IN ('contacts','exportContacts') THEN
    IF p_input?'organizerRevision' AND p_input->>'organizerRevision' IS DISTINCT FROM identity->>'revision' THEN
@@ -270,6 +293,28 @@ BEGIN
    'senders',coalesce((SELECT jsonb_agg(jsonb_build_object('id',d.id,'address',d.address,'verified',true) ORDER BY d.address)
     FROM public.organizer_email_senders d WHERE d.unit_id=u.id AND d.disabled_at IS NULL
       AND d.verified_at IS NOT NULL AND d.allow_newsletter),'[]'));
+ END IF;
+ IF p_action='history' THEN
+  v_search:=lower(btrim(coalesce(p_input->>'search','')));
+  IF length(v_search)>254 THEN RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_input'; END IF;
+  IF p_input?'afterId' THEN
+   SELECT * INTO v_cursor FROM public.newsletter_campaigns z WHERE z.id=(p_input->>'afterId')::uuid
+    AND z.unit_id=u.id AND z.organization=u.organization AND (o.id IS NULL OR z.occasion=o.id)
+    AND z.queued_at IS NOT NULL AND public.newsletter_campaign_authority_internal(p_actor,z,false);
+   IF NOT FOUND THEN RAISE SQLSTATE 'PT404' USING MESSAGE='newsletter_campaign_missing'; END IF;
+  END IF;
+  RETURN (WITH matching AS MATERIALIZED (
+   SELECT z.* FROM public.newsletter_campaigns z
+   WHERE z.unit_id=u.id AND z.organization=u.organization AND (o.id IS NULL OR z.occasion=o.id)
+    AND z.queued_at IS NOT NULL AND z.state<>'draft' AND strpos(lower(z.title),v_search)>0
+    AND (v_cursor.id IS NULL OR (z.queued_at,z.id)<(v_cursor.queued_at,v_cursor.id))
+    AND public.newsletter_campaign_authority_internal(p_actor,z,false)
+   ORDER BY z.queued_at DESC,z.id DESC LIMIT 26
+  ), page AS (SELECT * FROM matching ORDER BY queued_at DESC,id DESC LIMIT 25)
+  SELECT jsonb_build_object(
+   'campaigns',coalesce(jsonb_agg(public.newsletter_campaign_summary_internal(page) ORDER BY queued_at DESC,id DESC),'[]'::jsonb),
+   'next',CASE WHEN (SELECT count(*) FROM matching)>25 THEN (SELECT id FROM page ORDER BY queued_at,id LIMIT 1) END)
+  FROM page);
  END IF;
  v_campaign_id:=(p_input->>'campaignId')::uuid;
  IF v_campaign_id IS NULL THEN RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_campaign'; END IF;

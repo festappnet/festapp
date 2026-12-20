@@ -37,6 +37,8 @@ export type Campaign = {
   senderId: string | null;
   canStop: boolean;
   counts: Record<string, number>;
+  queuedAt?: string | null;
+  deliveredCount?: number;
   testState?: string;
 };
 export type Catalog = {

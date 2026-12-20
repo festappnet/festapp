@@ -87,7 +87,7 @@ BEGIN
   'legacy clients remain available to an organization before its cutover');
 
  UPDATE public.newsletter_delivery_activation SET mail_workspace_only=true WHERE organization=org;
- FOREACH action IN ARRAY ARRAY['list','renderDraft','save','preview','test','confirm'] LOOP
+ FOREACH action IN ARRAY ARRAY['list','contacts','history','renderDraft','save','preview','test','confirm'] LOOP
   BEGIN
    PERFORM public.newsletter_unit_command(manager,un,action,'{}');
    RAISE EXCEPTION 'retired client still accesses newsletters';

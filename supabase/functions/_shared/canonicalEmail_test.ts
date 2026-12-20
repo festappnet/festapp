@@ -780,7 +780,10 @@ Deno.test("editorial newsletter presets preserve sections and unsubscribe in HTM
     subject: "Novinky souboru",
     body: "Zveme vás do koncertního sálu.",
     layout: "gallery",
-    images: [{ url: "https://img.festapp.net/images/concert-01.jpg", alt: "Scéna" }],
+    images: ["Scéna", "Orchestr", "Zahrada"].map((alt, index) => ({
+      url: `https://img.festapp.net/images/concert-0${index + 1}.jpg`, alt,
+    })),
+    action: { label: "Vybrat místa", url: "https://example.invalid/tickets" },
     edition: {
       style: "digest",
       heading: "Co nás čeká",
@@ -805,6 +808,14 @@ Deno.test("editorial newsletter presets preserve sections and unsubscribe in HTM
     const test = renderNewsletter(variant, context, "editor@example.invalid", null, true);
     assertEquals(preview.html, test.html);
     assert(preview.html.includes("Koncert &amp; setkání") && preview.html.includes("Přehled programu<br>Další termíny"));
+    for (const { url } of [...input.images, input.action]) {
+      assertEquals(delivery.html.split(url).length, 2);
+    }
+    const lead = preview.html.indexOf(input.images[0].url);
+    const action = preview.html.indexOf(input.action.url);
+    assertEquals(lead < preview.html.indexOf(input.edition.heading), style === "feature");
+    assertEquals(action < preview.html.indexOf("Koncert &amp; setkání"), style === "feature");
+    assert(preview.html.includes(`class="festapp-newsletter-${style}Action"`));
     assert(delivery.html.includes(unsubscribe));
     assert(delivery.text?.includes("Koncert & setkání\nPřehled programu\nDalší termíny"));
     assert(delivery.text?.includes(unsubscribe));
