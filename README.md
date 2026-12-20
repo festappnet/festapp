@@ -1,19 +1,28 @@
 # Festapp
 
-Festapp is an event platform for festivals, conferences and community
-events. Attendees browse programs, explore venue maps and save their personal
-schedule on iOS, Android and the web. Organizers manage registration, tickets,
-reserved seating, payments and admission.
+Festapp is an [MIT-licensed](LICENCE) platform for event ticketing, reserved
+seating and branded event apps. Organizers design seating plans and sell
+tickets. Attendees explore venue maps and build personal schedules on iOS,
+Android and the web.
 
-The same platform powers branded festival apps such as **Festival Slunovrat**,
-the international **Festapp Tickets** service and the Czech **vstupenky.online**
-portal.
+[**Try the seat picker**][seat-picker]. Pick two
+seats side by side and see the total. No sign-in required.
 
+[Developer setup](docs/setup/howto.md) ·
+[Contributing](CONTRIBUTING.md) ·
 [Festapp](https://festapp.net/) ·
 [Festapp Tickets](https://tickets.festapp.net/) ·
-[vstupenky.online](https://vstupenky.online/) ·
-[Developer setup](docs/setup/howto.md) ·
-[Contributing](CONTRIBUTING.md)
+[vstupenky.online](https://vstupenky.online/)
+
+[![Lucerna seating plan with ground-floor seating, boxes and two balconies](docs/images/readme/tickets-seating-desktop.png)][seat-picker]
+
+*Lucerna's Grand Hall in Festapp. The interactive demo uses a sample ballroom.*
+
+The platform also powers the
+[Festival Slunovrat app](https://www.festivalslunovrat.cz/en/programme-festival-slunovrat/),
+where visitors can browse the programme and plan their festival.
+
+[seat-picker]: https://tickets.festapp.net/#seat-picker
 
 ## One platform, connected products
 
@@ -39,10 +48,8 @@ plus personal and shared mailboxes in [Festapp Mail](apps/webmail/README.md).
 
 ### Design your venue
 
-![Lucerna seating plan with ground-floor seating, boxes and two balconies](docs/images/readme/tickets-seating-desktop.png)
-
 Create venue plans with tables, seating sections and balconies. Buyers choose
-their seats directly from your plan, as shown here in Lucerna's Grand Hall.
+their seats directly from your plan.
 
 ### Design your tickets
 
