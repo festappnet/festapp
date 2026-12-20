@@ -98,6 +98,28 @@ BEGIN
  PERFORM assert_eq((SELECT count(*) FROM eshop.waitlist_offer_slots s JOIN eshop.waitlist_offers w ON w.id=s.offer_id WHERE w.form_id=f AND s.outcome='pending'),2::bigint,'manual allocation within both limits succeeds');
 END $$;
 DO $$
+DECLARE x jsonb:=pg_temp.fixture(3); f bigint:=(x->>'form')::bigint;
+ first_order bigint; second_order bigint; first_ids bigint[]; proposal jsonb; places jsonb; regular bigint;
+BEGIN
+ -- Registration rows can be interleaved after some offers expire.
+ FOR i IN 1..3 LOOP PERFORM public.create_ticket_order_internal_v1(pg_temp.checkout(x)); END LOOP;
+ first_order:=(pg_temp.register(x,2)->>'order')::bigint;
+ second_order:=(pg_temp.register(x,1)->>'order')::bigint;
+ first_ids:=pg_temp.ticket_ids(first_order);
+ UPDATE eshop.tickets SET waitlist_queue_at='2026-01-01T10:00:00Z' WHERE id=first_ids[1];
+ UPDATE eshop.tickets SET waitlist_queue_at='2026-01-01T12:00:00Z' WHERE id=first_ids[2];
+ UPDATE eshop.tickets SET waitlist_queue_at='2026-01-01T11:00:00Z' WHERE id=ANY(pg_temp.ticket_ids(second_order));
+ FOR regular IN SELECT id FROM eshop.orders WHERE form=f AND state<>'waitlisted' LOOP
+   PERFORM public.update_order_and_tickets_to_storno_221(regular);
+ END LOOP;
+ proposal:=public.get_waitlist_offer_proposal(f);
+ places:=proposal->'queuePositions';
+ PERFORM assert_true(places->first_order::text='[1,3]'::jsonb,'first order keeps nonadjacent queue positions');
+ PERFORM assert_true(places->second_order::text='[2]'::jsonb,'second order retains position between first order participants');
+ PERFORM assert_true(NOT (public.get_waitlist_offer_proposal_internal(f,NULL,50) ? 'queuePositions'),
+   'paged HTTP and MCP proposals retain their existing contract');
+END $$;
+DO $$
 DECLARE x jsonb:=pg_temp.fixture(2); f bigint:=(x->>'form')::bigint; regular bigint; source bigint; child bigint; r jsonb; w jsonb; ids bigint[]; offered bigint[]; pick bigint; remaining bigint; token text:=repeat('b',64); cmd uuid:=gen_random_uuid(); seq bigint; symbol text; q timestamptz;
 BEGIN
  FOR i IN 1..2 LOOP r:=public.create_ticket_order_internal_v1(pg_temp.checkout(x)); PERFORM assert_eq(r->>'code','200'::text,'fill'); END LOOP;

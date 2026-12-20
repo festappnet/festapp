@@ -1,4 +1,5 @@
 import 'cancellation/cancellation_flow.dart';
+import 'cancellation/cancellation_waitlist.dart';
 import 'package:fstapp/services/exception_handler.dart';
 import 'ticket_cancellation_updates.dart';
 
@@ -201,21 +202,39 @@ class _TicketsTabState extends State<TicketsTab> {
 
   Future<void> _stornoTickets(SingleDataGridController singleDataGrid) async {
     if (_reviewingCancellation) return;
+    final selected = _getCheckedTickets(singleDataGrid);
+    if (selected.isEmpty) return;
+    final grid = _controller;
+    if (grid == null || !identical(singleDataGrid, grid)) return;
+    final waitlist = CancellationWaitlist.tickets(
+      grid.visibleCheckedRows
+          .map((row) => row.cells[EshopColumnIds.TICKET_MODEL_REFERENCE]?.value)
+          .whereType<TicketModel>(),
+    );
     _reviewingCancellation = true;
     try {
-      await _reviewSelectedTickets(singleDataGrid);
+      final changed = await _reviewSelectedTickets(grid, selected);
+      if (!changed || !mounted || !identical(_controller, grid)) return;
+      await refreshData();
+      if (!mounted || !identical(_controller, grid)) return;
+      if (await waitlist.afterTickets(
+            context,
+            grid.rows
+                .map((row) => row.cells[EshopColumnIds.TICKET_MODEL_REFERENCE]?.value)
+                .whereType<TicketModel>(),
+          ) &&
+          mounted && identical(_controller, grid)) {
+        await refreshData();
+      }
     } finally {
       _reviewingCancellation = false;
     }
   }
 
-  Future<void> _reviewSelectedTickets(SingleDataGridController singleDataGrid) async {
-    var selectedTickets = _getCheckedTickets(singleDataGrid);
-
-    if (selectedTickets.isEmpty) {
-      return;
-    }
-
+  Future<bool> _reviewSelectedTickets(
+    SingleDataGridController<TicketModel> singleDataGrid,
+    List<TicketModel> selectedTickets,
+  ) async {
     final flow = CancellationFlow();
     final byOrder = <int, List<TicketModel>>{};
     for (final ticket in selectedTickets) {
@@ -246,14 +265,13 @@ class _TicketsTabState extends State<TicketsTab> {
           },
         ),
       );
-      if (changed == true && mounted) refreshData();
-      return;
+      return changed == true;
     }
     final settings = await ExceptionHandler.guard(context, futureFunction: () async {
       final entries = await Future.wait(byOrder.keys.map((id) async => MapEntry(id, await flow.load(id))));
       return Map.fromEntries(entries);
     });
-    if (!mounted || settings == null) return;
+    if (!mounted || settings == null) return false;
     final processed = <int>{};
     var changed = false;
     for (final entry in byOrder.entries) {
@@ -262,11 +280,10 @@ class _TicketsTabState extends State<TicketsTab> {
       final ids = entry.value.map((ticket) => ticket.id!).toList();
       processed.addAll(ids);
       if (await flow.open(context, entry.key, policy, tickets: ids, label: entry.value.first.relatedOrder?.orderSymbol)) changed = true;
-      if (!mounted) return;
+      if (!mounted) return changed;
     }
-    if (changed) refreshData();
     selectedTickets = selectedTickets.where((ticket) => !processed.contains(ticket.id)).toList();
-    if (selectedTickets.isEmpty) return;
+    if (selectedTickets.isEmpty) return changed;
 
     final confirm = await flow.reviewWithoutPolicy(
       context,
@@ -282,7 +299,7 @@ class _TicketsTabState extends State<TicketsTab> {
           .where((ticket) => checkedIds.contains(ticket.id))
           .map((ticket) => ticket.id!)
           .toList();
-      if (confirmedIds.isEmpty) return;
+      if (confirmedIds.isEmpty) return changed;
       TicketCancellationOutcome? outcome;
       final success = await DialogHelper.showProgressDialogAsync(
         context,
@@ -294,11 +311,12 @@ class _TicketsTabState extends State<TicketsTab> {
           },
         ],
       );
-      refreshData();
-      if (!success || !mounted || outcome == null) return;
-
-      await showTicketCancellationUpdates(context, outcome!);
+      if (success && mounted && outcome != null) {
+        await showTicketCancellationUpdates(context, outcome!);
+        changed = true;
+      }
     }
+    return changed;
   }
 
   List<Widget> _ticketReviewItems(List<TicketModel> tickets) => [

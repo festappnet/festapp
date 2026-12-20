@@ -46,6 +46,79 @@ void main() {
     addTearDown(() => tz.setLocalLocation(previousZone));
     tz.setLocalLocation(tz.getLocation('Europe/Prague'));
   });
+  testWidgetsWithEnvironment(
+    () => _environment,
+    'cancellation offer limits the queue proposal to the freed places',
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final sent = <Map<String, dynamic>>[];
+      await _environment.pumpWidget(
+        tester,
+        MaterialApp(
+          builder: DependencyMaterialBridge.builder,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showDialog<bool>(
+                  context: context,
+                  builder: (_) => WaitlistOffersDialog.afterCancellation(
+                    formId: 7,
+                    releasedPlaces: 1,
+                    proposal: {
+                      'revision': 83,
+                      'serverTime': '2026-03-29T00:30:00Z',
+                      'offerDurationSeconds': 3600,
+                      'capacity': {
+                        'enabled': true,
+                        'canSendOffers': true,
+                        'waitingPeople': 4,
+                        'offerablePlaces': 3,
+                      },
+                      'queuePositions': {
+                        '4': [2],
+                        '9': [1, 3],
+                      },
+                      'recipients': [
+                        {'orderId': 4, 'waitingCount': 2, 'count': 1},
+                        {'orderId': 9, 'waitingCount': 2, 'count': 2},
+                      ],
+                    },
+                    orders: [
+                      OrderModel(id: 9, orderSymbol: 'FIRST9'),
+                      OrderModel(id: 4, orderSymbol: 'SECOND4'),
+                    ],
+                    loadPreview: (_) async => {},
+                    executeCommand: (operation, payload) async {
+                      sent.add({'operation': operation, ...payload});
+                      return {'code': 200};
+                    },
+                  ),
+                ),
+                child: const Text('Open offer'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open offer'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nabídnout uvolněná místa náhradníkům'), findsOneWidget);
+      expect(find.byKey(const ValueKey('offer-select-9')), findsOneWidget);
+      expect(find.byKey(const ValueKey('offer-select-4')), findsNothing);
+      expect(sent, isEmpty);
+      await tester.tap(find.widgetWithText(FilledButton, WaitlistStrings.send));
+      await tester.pumpAndSettle();
+      expect(sent.single['operation'], 'send');
+      expect(sent.single['formId'], 7);
+      expect(sent.single['revision'], 83);
+      expect(sent.single['recipients'], [
+        {'orderId': 9, 'count': 1},
+      ]);
+    },
+  );
   for (final count in [1, 2, 5]) {
     testWidgetsWithEnvironment(
       () => _environment,

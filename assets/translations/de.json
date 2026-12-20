@@ -1845,6 +1845,8 @@
     "registrationModeLabel": "Anmeldung auf der Warteliste",
     "registrationCount": "Anzahl der Anmeldungen",
     "offerPlace": "Platz anbieten",
+    "offerAfterCancellation": "Freigewordene Plätze der Warteliste anbieten",
+    "noWaitingRecipients": "Derzeit kann niemand auf der Warteliste ein Angebot erhalten.",
     "offerTitle": "Einer Anmeldung auf der Warteliste einen Platz anbieten",
     "offerExplanation": "Im nächsten Schritt bereiten Sie das Platzangebot vor und legen seine Gültigkeit fest. Nach dem Versand erhält die Anmeldung eine E-Mail und muss das Angebot vor Ablauf der Frist bestätigen.",
     "offerContinue": "Angebot vorbereiten",

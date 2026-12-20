@@ -3988,6 +3988,24 @@
           "public.get_form_editor_bundle_internal(bigint,boolean)"
         ]
       }
+    },
+    {
+      "migration": "20261220170000_waitlist_offer_queue_positions.sql",
+      "active": true,
+      "header": "-- Preserve participant queue order when offering only some available places.",
+      "sources": [
+        "eshop_waitlist/offers.sql"
+      ],
+      "selectors": {
+        "eshop_waitlist/offers.sql": [
+          "get_waitlist_offer_proposal_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "eshop_waitlist/offers.sql": [
+          "public.get_waitlist_offer_proposal_internal(bigint,bigint,integer)"
+        ]
+      }
     }
   ]
 }
