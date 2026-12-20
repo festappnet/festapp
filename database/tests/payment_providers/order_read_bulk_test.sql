@@ -13,6 +13,18 @@ END $$;
 REVOKE ALL ON FUNCTION public.test_order_read_gateway(text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 INSERT INTO eshop.payment_providers(provider_key,handler,source_field,hosted_checkout,verification,refund_write_enabled)
 VALUES('batch_gateway','public.test_order_read_gateway(text,jsonb)'::regprocedure,'batchSource',true,'verified_provider_observation',true);
+-- Compare the exact inputs used by PaymentOperationContext's grid getters.
+-- Bank refund actions use instructions, never legacy write readiness.
+CREATE FUNCTION pg_temp.grid_payment_inputs(c jsonb) RETURNS jsonb LANGUAGE sql AS $$
+ SELECT jsonb_build_object('pending',c->'pending','available',c->'available','invalidIdentity',c->'invalidIdentity',
+  'pairingAccountId',c->'pairingAccountId',
+  'methods',(SELECT jsonb_agg(jsonb_build_array(m->'id',m->'record',
+    CASE WHEN m->>'verification'='bank_event' THEN m->'instructions' ELSE m->'refund' END) ORDER BY m->>'id')
+   FROM jsonb_array_elements(c->'methods') m WHERE m->'visible' IS DISTINCT FROM 'false'::jsonb),
+  'requests',(SELECT jsonb_agg(jsonb_build_array(r->'status',r->'canReopen',r->'canCorrect') ORDER BY r->>'status',r->>'canReopen',r->>'canCorrect')
+   FROM jsonb_array_elements(c->'requests') r));
+$$;
+
 DO $$
 DECLARE x jsonb:=pg_temp.refund_fixture(); y jsonb:=pg_temp.refund_fixture(); z jsonb:=pg_temp.refund_fixture();
  w jsonb:=pg_temp.payment_fixture(); ids bigint[]; row record; baseline jsonb; result jsonb; role_name text; signature text;
@@ -42,6 +54,10 @@ BEGIN
   'recipientIban',public.canonical_payment_reference_account_internal('1234/2010'),'recipientName','Jan Novák'),request_id);
  result:=public.command_payment_operation(jsonb_build_object('operation','prepare_refund','orderId',x->'order','method','cash','amount','50.25',
   'receivedAt',now(),'note','Vrácení'),gen_random_uuid());
+ SELECT context INTO baseline FROM public.payment_method_contexts_internal(ARRAY[(x->>'order')::bigint]);
+ SELECT context INTO result FROM public.payment_method_contexts_internal(ARRAY[(x->>'order')::bigint],true);
+ PERFORM assert_true(EXISTS(SELECT 1 FROM jsonb_array_elements(result->'methods') m WHERE m->'instructions'='true'::jsonb),'bank instructions available independently of bank write readiness');
+ PERFORM assert_eq(pg_temp.grid_payment_inputs(result),pg_temp.grid_payment_inputs(baseline),'grid retains authorized bank and cash actions');
  -- Separate creation times: the production contract orders by created_at,
  -- with no ordering guarantee for two requests at the exact same timestamp.
  UPDATE eshop.refund_requests SET result='{"deviation":true}',created_at=now()-interval '1 second' WHERE id=request_id;
@@ -63,7 +79,12 @@ BEGIN
  RETURNING id INTO null_payment_order;
  ids:=ARRAY[(x->>'order')::bigint,(y->>'order')::bigint,(z->>'order')::bigint,(w->>'order')::bigint,sibling_order,null_payment_order,-1,NULL,(x->>'order')::bigint];
 
- FOR row IN SELECT * FROM public.payment_method_contexts_internal(ids) LOOP
+ FOR row IN SELECT d.order_id,d.context,g.context AS grid
+  FROM public.payment_method_contexts_internal(ids) d
+  LEFT JOIN public.payment_method_contexts_internal(ids,true) g USING(order_id)
+ LOOP
+  PERFORM assert_eq(pg_temp.grid_payment_inputs(row.grid),pg_temp.grid_payment_inputs(row.context),'grid actions, reservations and held amounts match detail');
+  PERFORM assert_false(EXISTS(SELECT 1 FROM jsonb_array_elements(row.grid->'requests') r WHERE r ? 'instructions'),'no refund payloads in list');
   baseline:=pg_temp.order_payment_context_reference(row.order_id);
   PERFORM assert_eq(row.context-'methods'-'requests'-'pairingAccountId'-'sourceOrderId'-'sourcePaymentId'-'sourceMethod',baseline-'methods'-'requests','bulk/scalar financial parity across mixed scopes');
   PERFORM assert_true(NOT EXISTS(SELECT 1 FROM jsonb_array_elements(row.context->'methods') m WHERE m->>'method' IS DISTINCT FROM m->>'id' OR m->>'purpose' IS NULL),'bulk capabilities include typed purpose and source method');
@@ -113,7 +134,20 @@ BEGIN
  DELETE FROM public.unit_users WHERE unit=(x->>'unit')::bigint AND "user"=(x->>'actor')::uuid;
  SELECT context INTO result FROM public.payment_method_contexts_internal(ids) WHERE order_id=(x->>'order')::bigint;
  PERFORM assert_false(EXISTS(SELECT 1 FROM jsonb_array_elements(result->'methods') method WHERE method->'record'='true'::jsonb OR method->'refund'='true'::jsonb),'revoked manager role removes all money actions');
+ UPDATE public.occasion_users SET is_editor=false,is_editor_order=false
+ WHERE occasion=(x->>'occasion')::bigint AND "user"=(x->>'actor')::uuid;
+ SELECT context INTO baseline FROM public.payment_method_contexts_internal(ids) WHERE order_id=(x->>'order')::bigint;
+ -- Guard against reintroducing expensive write checks on the grid.
+ EXECUTE $function$
+  CREATE OR REPLACE FUNCTION public.bank_refund_readiness_internal(p_order bigint)
+  RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,extensions AS $body$
+  BEGIN RAISE EXCEPTION 'BANK_WRITE_READINESS_IN_GRID'; END;
+  $body$;
+ $function$;
  SET LOCAL ROLE authenticated;
+ SELECT pi->'paymentOperations' INTO STRICT result
+ FROM jsonb_array_elements(public.get_orders_tab_data(x->>'link')->'payment_info') pi
+ WHERE pi->>'id'=x->>'payment';
  BEGIN
   PERFORM public.command_payment_operation(jsonb_build_object('operation','record_payment','orderId',x->'order',
    'method','cash','amount','1','currency','CZK','receivedAt',now(),
@@ -122,8 +156,10 @@ BEGIN
  EXCEPTION WHEN insufficient_privilege THEN NULL;
  END;
  RESET ROLE;
+ PERFORM assert_eq(pg_temp.grid_payment_inputs(result),pg_temp.grid_payment_inputs(baseline),'orders reader grid matches detail after role revocation');
+ PERFORM assert_false(result ? 'sourceOrderId','orders grid uses the compact projection');
  FOREACH signature IN ARRAY ARRAY[
-  'public.payment_method_contexts_internal(bigint[])','public.payment_financial_totals_bulk_internal(bigint[])',
+  'public.payment_method_contexts_internal(bigint[],boolean)','public.payment_method_contexts_internal(bigint[])','public.payment_financial_totals_bulk_internal(bigint[])',
   'public.payment_transaction_movements_bulk_internal(bigint[])','public.payment_operation_permissions_internal(bigint[])',
   'public.cash_payment_provider_internal(text,jsonb)','public.bank_payment_provider_internal(text,jsonb)'
  ] LOOP
