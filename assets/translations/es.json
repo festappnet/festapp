@@ -1647,6 +1647,10 @@
     "cardTooltipUnassigned": "Plazas sin asignar: {count}"
   },
   "Administration": {
+    "buyerEmailTitle": "Correos masivos a compradores e inscritos",
+    "buyerEmailActive": "Activo para este portal.",
+    "buyerEmailInactive": "Inactivo. Solicite la activación a un administrador de la plataforma Festapp.",
+    "buyerEmailUnknown": "El estado de activación no está disponible.",
     "gmailMergeEmail": "Dirección de Gmail",
     "gmailMergeSearch": "Buscar",
     "gmailMergeKeep": "Conservar la cuenta más reciente: {}",

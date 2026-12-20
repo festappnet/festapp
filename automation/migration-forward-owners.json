@@ -4006,6 +4006,14 @@
           "public.get_waitlist_offer_proposal_internal(bigint,bigint,integer)"
         ]
       }
+    },
+    {
+      "migration": "20261220180000_organization_buyer_email_status.sql",
+      "active": true,
+      "header": "-- Project buyer email activation onto the organization administration response.",
+      "sources": [
+        "organization/get_organization_admin.sql"
+      ]
     }
   ]
 }
