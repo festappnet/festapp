@@ -1665,7 +1665,7 @@ DO $$ BEGIN
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_waitlist_offer_proposal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='47c69f627c725b134a5a3df7c373c28f'),'current SQL source parity: public.get_waitlist_offer_proposal(bigint)');
 -- supabase/migrations/20261220170000_waitlist_offer_queue_positions.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_waitlist_offer_proposal_internal(bigint,bigint,integer)') AND md5(btrim(prosrc,E' \n\r\t'))='255c2c1d6de4036721d36a44531be8ed'),'current SQL source parity: public.get_waitlist_offer_proposal_internal(bigint,bigint,integer)');
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_waitlist_offer_proposal_internal(bigint,bigint,integer)') AND md5(btrim(prosrc,E' \n\r\t'))='716d963940f764b244bb773acd03a4bb'),'current SQL source parity: public.get_waitlist_offer_proposal_internal(bigint,bigint,integer)');
 -- supabase/migrations/20261203180000_multipage_forms.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_waitlist_order_detail(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='5cd397562daddf4c5b113973a4b22555'),'current SQL source parity: public.get_waitlist_order_detail(bigint)');
 -- supabase/migrations/20261203180000_multipage_forms.sql

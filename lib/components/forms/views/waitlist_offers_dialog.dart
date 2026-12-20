@@ -143,6 +143,7 @@ class _WaitlistOffersDialogState extends State<WaitlistOffersDialog> {
       _orders = orders;
       _counts.clear();
       _eligibleCounts.clear();
+      final queuePositions = proposal['queuePositions'] as Map?;
       var remaining = widget.releasedPlaces;
       // The server ranks the queue and suggests a capacity-safe allocation.
       for (final row in proposal['recipients'] as List) {
@@ -154,7 +155,7 @@ class _WaitlistOffersDialogState extends State<WaitlistOffersDialog> {
           throw const FormatException('Invalid offer proposal');
         }
         if (remaining != null) {
-          final positions = row['queuePositions'];
+          final positions = queuePositions?['$id'];
           // Current servers expose the global positions before grouping.
           // Older deployments return the suggested count in queue order.
           final offered = positions is List

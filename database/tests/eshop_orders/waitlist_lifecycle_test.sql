@@ -113,10 +113,11 @@ BEGIN
    PERFORM public.update_order_and_tickets_to_storno_221(regular);
  END LOOP;
  proposal:=public.get_waitlist_offer_proposal(f);
- SELECT jsonb_object_agg(value->>'orderId',value->'queuePositions') INTO places
- FROM jsonb_array_elements(proposal->'recipients');
+ places:=proposal->'queuePositions';
  PERFORM assert_true(places->first_order::text='[1,3]'::jsonb,'first order keeps nonadjacent queue positions');
  PERFORM assert_true(places->second_order::text='[2]'::jsonb,'second order retains position between first order participants');
+ PERFORM assert_true(NOT (public.get_waitlist_offer_proposal_internal(f,NULL,50) ? 'queuePositions'),
+   'paged HTTP and MCP proposals retain their existing contract');
 END $$;
 DO $$
 DECLARE x jsonb:=pg_temp.fixture(2); f bigint:=(x->>'form')::bigint; regular bigint; source bigint; child bigint; r jsonb; w jsonb; ids bigint[]; offered bigint[]; pick bigint; remaining bigint; token text:=repeat('b',64); cmd uuid:=gen_random_uuid(); seq bigint; symbol text; q timestamptz;

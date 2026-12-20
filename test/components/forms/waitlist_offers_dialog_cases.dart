@@ -77,15 +77,13 @@ void main() {
                         'waitingPeople': 4,
                         'offerablePlaces': 3,
                       },
+                      'queuePositions': {
+                        '4': [2],
+                        '9': [1, 3],
+                      },
                       'recipients': [
-                        {
-                          'orderId': 4, 'waitingCount': 2, 'count': 1,
-                          'queuePositions': [2],
-                        },
-                        {
-                          'orderId': 9, 'waitingCount': 2, 'count': 2,
-                          'queuePositions': [1, 3],
-                        },
+                        {'orderId': 4, 'waitingCount': 2, 'count': 1},
+                        {'orderId': 9, 'waitingCount': 2, 'count': 2},
                       ],
                     },
                     orders: [
