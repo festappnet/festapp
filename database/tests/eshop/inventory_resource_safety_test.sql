@@ -79,6 +79,22 @@ BEGIN
  ASSERT public.delete_resource_client_sync_v1(oc,resource,gen_random_uuid(),1)->>'status'='rejected';
  ASSERT public.save_resource_client_sync_v1(oc,gen_random_uuid(),1,payload||jsonb_build_object('id',resource,'capacity',0))->>'status'='rejected';
  BEGIN PERFORM public.save_resource_client_sync_v1(oc,gen_random_uuid(),1,payload||jsonb_build_object('id',resource,'inventory_pool',pool_foreign));RAISE EXCEPTION 'foreign pool accepted';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ -- Older clients omit the override; an explicit null restores the fallback.
+ payload:=jsonb_build_object('title','Room','capacity',2,'inventory_pool',pool_b,
+   'booking_rules','{"room_occupancy_mode":"mixed","other_rule":true}'::jsonb);
+ result:=public.save_resource_client_sync_v1(oc,gen_random_uuid(),NULL,payload);
+ resource:=(result#>>'{data,resource,id}')::bigint;
+ payload:=payload||jsonb_build_object('id',resource,'booking_rules','{"other_rule":true}'::jsonb);
+ result:=public.save_resource_client_sync_v1(oc,gen_random_uuid(),1,payload);
+ ASSERT result->>'status'='unchanged' AND result#>>'{data,resource,booking_rules,room_occupancy_mode}'='mixed',result::text;
+ payload:=jsonb_set(payload,'{booking_rules,room_occupancy_mode}','null'::jsonb);
+ cmd:=gen_random_uuid();
+ result:=public.save_resource_client_sync_v1(oc,cmd,1,payload);
+ ASSERT result->>'status'='applied' AND result#>>'{data,version}'='2',result::text;
+ ASSERT result#>'{data,resource,booking_rules}'='{"other_rule":true}'::jsonb,result::text;
+ ASSERT (SELECT booking_rules='{"other_rule":true}'::jsonb FROM public.resources WHERE id=inventory_resource_safety_test.resource);
+ ASSERT public.save_resource_client_sync_v1(oc,cmd,1,payload)=result;
+
  PERFORM set_config('request.jwt.claim.sub',plain::text,true);
  BEGIN PERFORM public.save_resource_client_sync_v1(oc,gen_random_uuid(),NULL,payload);RAISE EXCEPTION 'viewer wrote resource';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  ASSERT NOT has_function_privilege('authenticated','public.lock_resource_pools_internal_v1(bigint,bigint)','EXECUTE');
