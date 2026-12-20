@@ -132,7 +132,8 @@ BEGIN
    IF public.webmail_reserve_classification(box,address,repeat('a',64))<>'{"allowed":false}'::jsonb
     THEN RAISE EXCEPTION 'duplicate reservation'; END IF;
    msg:=public.webmail_receive(inbound||'{"classification":{"outcome":"spam","model":"clef-flash","tokens":1000,"outputTokens":0,"latencyMs":120,"requestSource":"provider","requestId":"fixture-1"}}');
-   IF NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE id=(msg->>'id')::uuid AND folder='spam' AND spammed_at IS NOT NULL)
+   IF NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE id=(msg->>'id')::uuid AND folder='spam' AND spammed_at IS NOT NULL
+     AND content->>'spamVerdict'='spam')
     OR EXISTS(SELECT 1 FROM public.log_notifications WHERE data->>'message'=msg->>'id')
     OR NOT public.webmail('admin',params||'{"classificationSettings":true}')
      @> '{"spentNanos":38000,"reservedNanos":0,"spam":1,"attempts":1,"completed":1}'::jsonb
@@ -140,6 +141,32 @@ BEGIN
    PERFORM public.webmail('update',params||jsonb_build_object('ids',jsonb_build_array(msg->>'id'),'folder','inbox'));
    IF NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE id=(msg->>'id')::uuid AND folder='inbox')
     THEN RAISE EXCEPTION 'spam cannot be restored'; END IF;
+   DECLARE
+    suspect_digest text:=repeat('e',64); followup_digest text:=repeat('f',64);
+    suspect_id uuid; followup_id uuid; snapshot jsonb;
+   BEGIN
+    IF public.webmail_reserve_classification(box,address,suspect_digest)<>'{"allowed":true}'::jsonb
+     THEN RAISE EXCEPTION 'suspected spam reservation denied'; END IF;
+    suspect_id:=(public.webmail_receive(inbound||jsonb_build_object('digest',suspect_digest,
+     'rawKey','mail/'||box||'/incoming/'||suspect_digest||'/'||gen_random_uuid()||'/original.eml',
+     'messageId','<suspect@example.invalid>','inReplyTo',NULL,'references','[]'::jsonb,
+     'classification','{"outcome":"keep","verdict":"suspicious","model":"clef-flash","tokens":100,"promptVersion":"mail-spam-v2"}'::jsonb))->>'id')::uuid;
+    followup_id:=(public.webmail_receive(inbound||jsonb_build_object('digest',followup_digest,
+     'rawKey','mail/'||box||'/incoming/'||followup_digest||'/'||gen_random_uuid()||'/original.eml',
+     'messageId','<suspect-reply@example.invalid>','inReplyTo','<suspect@example.invalid>','references','[]'::jsonb,
+     'classification','{"outcome":"keep","verdict":"suspicious","model":"clef-flash","tokens":100,"promptVersion":"mail-spam-v2"}'::jsonb))->>'id')::uuid;
+    UPDATE mail.webmail_items SET changed_at=changed_at-interval '1 second',seen=true WHERE mailbox=box AND id=suspect_id;
+    snapshot:=public.webmail('list_snapshot',params||'{"folder":"inbox"}');
+    IF NOT snapshot->'rows' @> jsonb_build_array(jsonb_build_object('id',suspect_id,'folder','inbox','spamVerdict','suspicious'))
+     OR EXISTS(SELECT 1 FROM jsonb_array_elements(snapshot->'rows') x WHERE x->>'id'=followup_id::text AND x ? 'spamVerdict')
+     OR public.webmail('list_snapshot',params||'{"folder":"inbox","query":"suspicious"}')->'rows'<>'[]'::jsonb
+     OR NOT public.webmail('list_snapshot',params||'{"folder":"inbox","conversations":true,"unread":true}')->'rows'
+      @> jsonb_build_array(jsonb_build_object('id',followup_id,'threadId',suspect_id,'conversationSuspicious',true))
+     OR NOT EXISTS(SELECT 1 FROM billing.webmail_ai_attempts WHERE mailbox=box AND digest=suspect_digest
+      AND outcome='suspicious' AND prompt_version='mail-spam-v2')
+     THEN RAISE EXCEPTION 'suspected mail filing, conversation warning or reservation validation failed'; END IF;
+    RAISE SQLSTATE 'Z0002';
+   EXCEPTION WHEN SQLSTATE 'Z0002' THEN NULL; END;
    PERFORM public.webmail('settings',params||'{"labels":["work"],"rules":[{"field":"subject","contains":"reply","folder":"spam","label":"work"}]}');
    msg:=public.webmail_receive(inbound||jsonb_build_object('digest',repeat('c',64),'messageId','<allowed@example.invalid>',
     'rawKey','mail/'||box||'/incoming/'||repeat('c',64)||'/'||gen_random_uuid()||'/original.eml','spamAllowlisted',true));

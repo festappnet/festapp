@@ -1,8 +1,8 @@
 // Generated from the Festapp Pošta Paraglide catalog.
 const organizationWebmailCopy = <String, Map<String, String>>{
   "cs": {
-    "spamEnabled": "Automaticky přesouvat spam",
-    "spamPrivacy": "Cloudflare Clef Flash posoudí předmět a úryvek nové zprávy bez příloh. Při nejistotě zůstane zpráva v běžné poště.",
+    "spamEnabled": "Automaticky třídit spam",
+    "spamPrivacy": "Cloudflare Clef Flash posoudí předmět a úryvek nové zprávy bez příloh. Podezřelá zpráva dostane štítek v doručené poště. Jasný spam se přesune do složky Spam.",
     "budget": "Měsíční rozpočet v USD",
     "budgetHint": "0,01 až 100 USD. Obnova vždy 1. dne měsíce v UTC.",
     "saveBudget": "Uložit rozpočet",
@@ -48,8 +48,8 @@ const organizationWebmailCopy = <String, Map<String, String>>{
     "outbox": "K odeslání",
   },
   "en": {
-    "spamEnabled": "Automatically move spam",
-    "spamPrivacy": "Cloudflare Clef Flash checks the subject and a short excerpt of new mail without attachments. Uncertain messages follow normal delivery.",
+    "spamEnabled": "Automatically classify spam",
+    "spamPrivacy": "Cloudflare Clef Flash checks the subject and a short excerpt of new mail without attachments. Suspicious messages receive a label in the inbox. Clear spam goes to the Spam folder.",
     "budget": "Monthly budget in USD",
     "budgetHint": "0.01 to 100 USD. Resets on the first day of each month in UTC.",
     "saveBudget": "Save budget",

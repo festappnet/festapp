@@ -216,13 +216,18 @@ test('inference needs an explicit reservation and never blocks normal mail', asy
   const steps: string[] = [];
   let state: unknown;
   let allowed: boolean | null = false;
+  let aiAvailable = false;
   const env = {
     SUPABASE_URL: 'https://backend.example.org', WEBMAIL_TRANSPORT_TOKEN: 'test-secret',
     MAIL: { async put() {} },
     AI: { async run(_model: string, input: { state: unknown }) {
       state = input.state;
       steps.push('infer');
-      throw Error('unavailable');
+      if (!aiAvailable) throw Error('unavailable');
+      return Response.json({ model: 'clef-flash', usage: { input_tokens: 200 }, answers: { mail: {
+        type: 'choice', choice: 'suspicious', confidence: 0.6,
+        probabilities: { keep: 0.2, suspicious: 0.6, spam: 0.2 },
+      } } });
     } },
   } as unknown as Parameters<typeof worker.email>[1];
   t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
@@ -234,7 +239,14 @@ test('inference needs an explicit reservation and never blocks normal mail', asy
       steps.push('reserve');
       return allowed === null ? new Response(null, { status: 503 }) : Response.json({ allowed });
     }
-    steps.push(data.p_data.classification?.outcome ?? 'normal');
+    const classification = data.p_data.classification;
+    if (classification?.verdict === 'suspicious') {
+      assert.equal(classification.outcome, 'keep');
+      assert.equal(classification.tokens, 200);
+      steps.push('suspicious');
+    } else {
+      steps.push(classification?.outcome ?? 'normal');
+    }
     return Response.json({ id: item, mailboxId: box });
   });
   const phishing = example.replace('\r\n\r\nText',
@@ -243,7 +255,10 @@ test('inference needs an explicit reservation and never blocks normal mail', asy
     await worker.email({ from: 'sender@example.com', to: 'hello@example.org', raw: new Response(phishing).body,
       rawSize: phishing.length } as unknown as ForwardableEmailMessage, env);
   }
-  assert.deepEqual(steps, ['reserve', 'normal', 'reserve', 'normal', 'reserve', 'infer', 'error']);
+  aiAvailable = true;
+  await worker.email({ from: 'sender@example.com', to: 'hello@example.org', raw: new Response(phishing).body,
+    rawSize: phishing.length } as unknown as ForwardableEmailMessage, env);
+  assert.deepEqual(steps, ['reserve', 'normal', 'reserve', 'normal', 'reserve', 'infer', 'error', 'reserve', 'infer', 'suspicious']);
   assert.deepEqual(state, { subject: 'Ahoj', body: 'Verify', senderDomain: 'example.com',
     linkDomains: 'login.example', linkLabels: 'Verify → login.example' });
 });

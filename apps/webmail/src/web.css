@@ -425,6 +425,8 @@ textarea { min-height: 80px; resize: vertical; }
 .attachment-preview-body pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { display: inline-flex; gap: 5px; align-items: center; background: var(--secondary-surface); border-radius: 5px; color: var(--ink); padding: 2px 6px; }
+.spam-verdict { flex: 0 0 auto; border: 1px solid currentColor; font-weight: 650; white-space: nowrap; }
+.thread-mail > .spam-verdict { margin-block: 4px 8px; }
 .chip button { padding: 0 3px; border: 0; color: inherit; background: transparent; }
 .error { color: var(--ink); font-size: 14px; }
 .notice { background: var(--notice); border: 1px solid var(--tint); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
