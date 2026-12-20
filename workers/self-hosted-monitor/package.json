@@ -7,7 +7,7 @@
     "test": "node --test"
   },
   "devDependencies": {
-    "wrangler": "^4.172.1"
+    "wrangler": "^4.175.0"
   },
   "dependencies": {
     "@festapp/monitoring": "file:vendor/festapp-monitoring-0.1.1.tgz"
