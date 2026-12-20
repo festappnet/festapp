@@ -10,6 +10,7 @@ import 'package:fstapp/components/inventory/db_inventory_pools.dart';
 class ResourceModel implements ITrinaRowModel {
   static const String aggregateVersionColumn = TrinaRowVersion.column;
   static const String occupancyModeKey = 'room_occupancy_mode';
+  static const String defaultRoomMode = 'default';
   static const String exclusive = 'exclusive';
   static const String mixed = 'mixed';
   static const String menOnly = 'men_only';
@@ -50,7 +51,9 @@ class ResourceModel implements ITrinaRowModel {
     final bookingRules = <String, dynamic>{
       if (storedRules is Map<String, dynamic>) ...storedRules,
       if (occupancyMode is String && occupancyMode.isNotEmpty)
-        occupancyModeKey: occupancyMode,
+        occupancyModeKey: occupancyMode == defaultRoomMode
+            ? null
+            : occupancyMode,
     };
     return ResourceModel(
       bookingRules: bookingRules.isEmpty ? null : bookingRules,
@@ -100,8 +103,9 @@ class ResourceModel implements ITrinaRowModel {
       ResourceEditorView.RESOURCE_TITLE: TrinaCell(value: title),
       ResourceEditorView.RESOURCE_CAPACITY: TrinaCell(value: capacity),
       ResourceEditorView.bookingRulesField: TrinaCell(value: bookingRules),
-      ResourceEditorView.roomModeField:
-          TrinaCell(value: bookingRules?[occupancyModeKey] ?? ''),
+      ResourceEditorView.roomModeField: TrinaCell(
+        value: bookingRules?[occupancyModeKey] ?? defaultRoomMode,
+      ),
       ResourceEditorView.INVENTORY_POOL_ID_FIELD:
           TrinaCell(value: inventoryPoolId),
       ResourceEditorView.AGGREGATE_VERSION_FIELD:

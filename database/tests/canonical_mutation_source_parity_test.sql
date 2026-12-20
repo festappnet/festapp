@@ -2578,8 +2578,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.save_inventory_pool_command_internal(bigint,uuid,bigint,jsonb,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='dac457a33f1b594083515bca4a00b8b6'),'current SQL source parity: public.save_inventory_pool_command_internal(bigint,uuid,bigint,jsonb,boolean)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.save_inventory_pool_internal(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='4662e3e76b3fa2fb732e8d42269bf65b'),'current SQL source parity: public.save_inventory_pool_internal(jsonb)');
--- supabase/migrations/20261203143000_capacity_group_room_rules.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.save_inventory_resource_internal(bigint,bigint,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='6ae264c9c5f6841585c5474051fd6353'),'current SQL source parity: public.save_inventory_resource_internal(bigint,bigint,jsonb)');
+-- supabase/migrations/20261220235900_reset_room_occupancy_mode.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.save_inventory_resource_internal(bigint,bigint,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='8cc1ff8e87004962007907616c02b155'),'current SQL source parity: public.save_inventory_resource_internal(bigint,bigint,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.save_news_client_sync_v1(bigint,uuid,bigint,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='1f65c4c9cbfc65815549eb07af3efb60'),'current SQL source parity: public.save_news_client_sync_v1(bigint,uuid,bigint,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql

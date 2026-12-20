@@ -4106,6 +4106,14 @@
       "retiredSources": [
         "users/initialize_registration_unit_v1.sql"
       ]
+    },
+    {
+      "migration": "20261220235900_reset_room_occupancy_mode.sql",
+      "active": true,
+      "header": "-- Allow an explicit reset of a room's occupancy override.",
+      "sources": [
+        "inventory/save_inventory_resource_internal.sql"
+      ]
     }
   ]
 }
