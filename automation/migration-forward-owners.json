@@ -2942,7 +2942,8 @@
     },
     {
       "migration": "20261214125600_email_delivery_status_timestamps.sql",
-      "active": true,
+      "sha256": "d73d8b7b97e1cd55e3d3b8d714797cb545d5387f58c3b6b4896466a73de34d15",
+      "checkSources": true,
       "header": "-- Show timestamps from the event that produced the displayed email status.",
       "sources": [
         "emails/email_reporting.sql",
@@ -4117,7 +4118,8 @@
     },
     {
       "migration": "20261221000000_newsletter_mail_workspace.sql",
-      "active": true,
+      "sha256": "cfa6a871d683eb5f0caf6de6218e3d7638ee9f84d091bf35b4976a809f806577",
+      "checkSources": true,
       "header": "-- Allow a scoped organizer rollout to retire the legacy newsletter client.",
       "sources": [
         "newsletter/mail_workspace.sql",
@@ -4162,6 +4164,24 @@
         ],
         "abuse/email.sql": [
           "email_admission_class_v1"
+        ]
+      }
+    },
+    {
+      "migration": "20261221002000_newsletter_audience_history.sql",
+      "active": true,
+      "header": "-- Read the current newsletter audience and paginate campaign history in organizer scope.",
+      "sources": [
+        "newsletter/commands.sql",
+        "newsletter/reporting.sql"
+      ],
+      "selectors": {
+        "newsletter/commands.sql": [
+          "newsletter_campaign_summary_internal",
+          "newsletter_command_internal"
+        ],
+        "newsletter/reporting.sql": [
+          "newsletter_delivery_page_internal"
         ]
       }
     }

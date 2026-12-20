@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { LanguagePicker } from './LanguagePicker';
-import { MailBrandLabel } from './brand';
+import { MailBrand } from './brand';
+import { MailIcon } from './MailIcon';
 import { MessageFrame } from './MessageFrame';
 import type { MailApi } from './api';
 import { m } from './paraglide/messages.js';
@@ -9,7 +10,7 @@ import {
   type Campaign, type Catalog, type Composition, type Draft,
   type MessagePreview, type NewsletterUnit, type RecipientReview, uploadNewsletterPhoto,
 } from './newsletterApi';
-import { NewsletterContacts, NewsletterDelivery, newsletterState } from './NewsletterRecords';
+import { NewsletterContacts, NewsletterDelivery, NewsletterHistory } from './NewsletterRecords';
 
 const templates = ['digest', 'feature', 'bulletin', 'classic', 'featured', 'gallery'] as const;
 const editionNames = { digest: m.newsletterDigest, feature: m.newsletterFeature, bulletin: m.newsletterBulletin };
@@ -44,25 +45,53 @@ export function NewsletterStudio({ api, organization, signOut }: { api: MailApi;
   }, [api, organization, initialUnit]);
   return <div className="newsletter-studio">
     <header className="topbar">
-      <a href={'/?' + mailQuery} className="brand-home" title={m.backToMail()}><MailBrandLabel /></a>
-      <h1>{m.newsletters()}</h1>
+      <h1><span className="newsletter-app-mark"><MailIcon name="newsletter" /></span>{m.newsletters()}</h1>
       <LanguagePicker />
-      <button onClick={signOut} disabled={locked}>{m.signOut()}</button>
+      <button className="quiet" onClick={signOut} disabled={locked}>{m.signOut()}</button>
+      <NewsletterAppSwitcher mailHref={'/?' + mailQuery} />
     </header>
     <main>
       {failed ? <p role="alert">{m.operationFailed()} <button onClick={() => location.reload()}>{m.reload()}</button></p>
         : !units ? <p role="status">{m.loading()}</p>
         : !unit ? <p>{m.newsletterUnavailable()}</p>
-        : <>
-          <label className="newsletter-unit">{m.newsletterOrganizer()}
+        : <UnitCampaigns key={unit} api={api} unit={unit} initialForm={unit === initialUnit ? initialForm : undefined} lock={setLocked}
+          organizerPicker={<label className="newsletter-unit">{m.newsletterOrganizer()}
             <select value={unit} disabled={locked} onChange={(event) => setUnit(Number(event.target.value))}>
               {units.map((row) => <option value={row.id} key={row.id}>{row.title}</option>)}
             </select>
-          </label>
-          <UnitCampaigns key={unit} api={api} unit={unit} initialForm={unit === initialUnit ? initialForm : undefined} lock={setLocked} />
-        </>}
+          </label>} />}
     </main>
   </div>;
+}
+
+function NewsletterAppSwitcher({ mailHref }: { mailHref: string }) {
+  const menu = useRef<HTMLDetailsElement>(null);
+  const trigger = useRef<HTMLElement>(null);
+  const brand = useContext(MailBrand);
+
+  useEffect(() => {
+    function dismiss(event: PointerEvent) {
+      if (menu.current?.open && event.target instanceof Node && !menu.current.contains(event.target)) menu.current.open = false;
+    }
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, []);
+
+  return <details className="newsletter-app-switcher" ref={menu} onKeyDown={(event) => {
+    if (event.key === 'Escape' && menu.current?.open) {
+      event.preventDefault();
+      menu.current.open = false;
+      trigger.current?.focus();
+    }
+  }}>
+    <summary ref={trigger} aria-label={m.newsletterApps()} title={m.newsletterApps()}>
+      <MailIcon name="apps" /><span>{m.newsletterApps()}</span>
+    </summary>
+    <nav aria-label={m.newsletterApps()}>
+      <span className="newsletter-app-option" aria-current="page"><MailIcon name="newsletter" />{m.newsletters()}</span>
+      <a className="newsletter-app-option" href={mailHref}><MailIcon name="inbox" />{brand?.name || m.brand()}</a>
+    </nav>
+  </details>;
 }
 
 function emptyCampaign(catalog: Catalog, form?: number): Campaign {
@@ -73,8 +102,8 @@ function emptyCampaign(catalog: Catalog, form?: number): Campaign {
   };
 }
 
-function UnitCampaigns({ api, unit, initialForm, lock }: {
-  api: MailApi; unit: number; initialForm?: number; lock: (value: boolean) => void;
+function UnitCampaigns({ api, unit, initialForm, lock, organizerPicker }: {
+  api: MailApi; unit: number; initialForm?: number; lock: (value: boolean) => void; organizerPicker: ReactNode;
 }) {
   const [catalog, setCatalog] = useState<Catalog>();
   const [campaign, setCampaign] = useState<Campaign>();
@@ -84,8 +113,10 @@ function UnitCampaigns({ api, unit, initialForm, lock }: {
   const [error, setError] = useState<unknown>();
   const [notice, setNotice] = useState<() => string>();
   const [contacts, setContacts] = useState(false);
+  const [keepHistory, setKeepHistory] = useState(false);
   const [live, setLive] = useState<MessagePreview>();
   const [liveError, setLiveError] = useState<unknown>();
+  const [livePending, setLivePending] = useState(false);
   const [review, setReview] = useState<RecipientReview>();
   const [excluded, setExcluded] = useState<Set<number>>(() => new Set());
   const [recipientSearch, setRecipientSearch] = useState('');
@@ -125,14 +156,15 @@ function UnitCampaigns({ api, unit, initialForm, lock }: {
   useEffect(() => {
     if (!campaignId || !draftOpen || review || contacts) return;
     const controller = new AbortController();
-    setLive(undefined);
+    setLivePending(true);
     setLiveError(undefined);
     const timer = setTimeout(() => {
       void newsletterCommand<{ preview: MessagePreview }>(api, unit, 'renderDraft', {
         campaignId, senderId, formIds, draft: draftPayload(draft, true),
       }, controller.signal).then(({ preview }) => {
         if (!controller.signal.aborted) setLive(preview);
-      }).catch((reason) => { if (!controller.signal.aborted) setLiveError(reason); });
+      }).catch((reason) => { if (!controller.signal.aborted) setLiveError(reason); })
+        .finally(() => { if (!controller.signal.aborted) setLivePending(false); });
     }, 350);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [api, unit, campaignId, draftOpen, senderId, formIds, draft, review, contacts]);
@@ -237,24 +269,33 @@ function UnitCampaigns({ api, unit, initialForm, lock }: {
     {notice && <p className="notice" role="status">{notice()}</p>}
     {!catalog ? !error && <p role="status">{m.loading()}</p> : !catalog.available ? <p>{m.newsletterUnavailable()}</p> :
       <div className="newsletter-workspace">
-        <aside className="newsletter-sidebar panel">
-          <button type="button" className="primary" disabled={busy} onClick={() => {
-            if (canLeave()) { reset(emptyCampaign(catalog)); setContacts(false); }
-          }}>{m.newsletterNew()}</button>
-          <button type="button" disabled={busy} aria-current={contacts ? 'page' : undefined} onClick={() => {
-            if (canLeave()) { reset(); setContacts(true); }
-          }}>{m.newsletterContacts()}</button>
-          <h2>{m.newsletterCampaigns()}</h2>
-          {catalog.campaigns.length === 0 && <p>{m.newsletterNoCampaigns()}</p>}
-          {catalog.campaigns.map((row) => <button type="button" key={row.id} disabled={busy}
+        <aside className="newsletter-sidebar">
+          {organizerPicker}
+          <button type="button" className="primary newsletter-new" disabled={busy} onClick={() => {
+            if (canLeave()) { reset(emptyCampaign(catalog)); setContacts(false); setKeepHistory(false); }
+          }}><MailIcon name="compose" />{m.newsletterNew()}</button>
+          <nav aria-label={m.newsletters()}>
+            <button type="button" className="newsletter-folder" disabled={busy} aria-current={contacts ? 'page' : undefined} onClick={() => {
+              if (canLeave()) { reset(); setContacts(true); setKeepHistory(false); }
+            }}><MailIcon name="people" />{m.newsletterContacts()}</button>
+            <button type="button" className="newsletter-folder" disabled={busy}
+              aria-current={!contacts && !draftOpen ? 'page' : undefined} onClick={() => {
+                if (canLeave()) { reset(); setContacts(false); }
+              }}><MailIcon name="history" />{m.newsletterHistory()}</button>
+          </nav>
+          {catalog.campaigns.some((row) => row.state === 'draft') && <h2>{m.folderDrafts()}</h2>}
+          {catalog.campaigns.filter((row) => row.state === 'draft').map((row) => <button type="button" className="newsletter-campaign" key={row.id} disabled={busy}
             aria-current={!contacts && campaign?.id === row.id ? 'page' : undefined}
-            onClick={() => { if (!busy && canLeave()) { setContacts(false); open(row.id); } }}>
-            <strong>{row.title}</strong><small>{newsletterState(row.state)}</small>
+            onClick={() => { if (!busy && canLeave()) { setContacts(false); setKeepHistory(false); open(row.id); } }}>
+            <strong>{row.title}</strong>
           </button>)}
         </aside>
-        {contacts ? <NewsletterContacts api={api} unit={unit} changed={refresh} />
-          : !campaign ? <section className="panel newsletter-card"><h2>{m.newsletterCampaigns()}</h2><p>{m.newsletterChooseCampaign()}</p></section>
-          : !draftOpen ? <NewsletterDelivery key={campaign.id} api={api} unit={unit} campaign={campaign} busy={busy} stop={stop} />
+        {!contacts && (!campaign || keepHistory) && <div hidden={Boolean(campaign)}>
+          <NewsletterHistory api={api} unit={unit} busy={busy} open={(id) => { setKeepHistory(true); open(id); }} />
+        </div>}
+        {contacts ? <NewsletterContacts api={api} unit={unit} forms={catalog.forms} changed={refresh} />
+          : !campaign ? null
+          : !draftOpen ? <NewsletterDelivery key={campaign.id} api={api} unit={unit} campaign={campaign} busy={busy} stop={stop} back={() => reset()} />
           : <div className="newsletter-compose">
             {review ? <section className="panel newsletter-card">
               <h2>{m.newsletterReview()}</h2>
@@ -277,16 +318,21 @@ function UnitCampaigns({ api, unit, initialForm, lock }: {
                 <button className="primary" disabled={busy || selected < 1 || selected > review.maxRecipients}
                   onClick={() => confirming ? send() : setConfirming(true)}>{confirming ? m.newsletterConfirmSend() : m.send()}</button>
               </div>
-            </section> : <form className="panel newsletter-card" onSubmit={save}>
-              <fieldset disabled={busy} className="newsletter-fields">
+            </section> : <form className="panel newsletter-card newsletter-editor" onSubmit={save}>
+              <header className="newsletter-pane-title">
                 <h2>{m.newsletterEditor()}</h2>
+                <a className="newsletter-jump" href="#newsletter-preview">{m.newsletterPreview()}</a>
+              </header>
+              <fieldset disabled={busy} className="newsletter-fields">
                 <label>{m.newsletterTitle()}<input required maxLength={160} value={campaign.title} onChange={(event) => changeCampaign({ title: event.target.value })} /></label>
                 <label>{m.newsletterSender()}<select value={campaign.senderId ?? ''} onChange={(event) => changeCampaign({ senderId: event.target.value || null })}>
                   <option value="">{catalog.defaultFrom}</option>
                   {campaign.senderId && !catalog.senders.some((row) => row.id === campaign.senderId) && <option value={campaign.senderId} disabled>{m.senderUnavailable()}</option>}
                   {catalog.senders.map((row) => <option value={row.id} key={row.id}>{row.address}</option>)}
                 </select></label>
-                <fieldset className="newsletter-audience"><legend>{m.newsletterAudience()}</legend>
+                <details className="newsletter-audience" open>
+                  <summary>{m.newsletterAudience()} <span>{campaign.formIds.length + Number(campaign.includeExternal)}</span></summary>
+                  <div className="newsletter-audience-options">
                   {catalog.forms.map((row) => <label key={row.id} className="newsletter-check">
                     <input type="checkbox" checked={campaign.formIds.includes(row.id)} onChange={(event) => changeCampaign({
                       formIds: event.target.checked ? [...campaign.formIds, row.id] : campaign.formIds.filter((id) => id !== row.id),
@@ -297,7 +343,8 @@ function UnitCampaigns({ api, unit, initialForm, lock }: {
                   <label className="newsletter-check"><input type="checkbox" checked={campaign.includeExternal}
                     onChange={(event) => changeCampaign({ includeExternal: event.target.checked })} />
                     <span>{m.newsletterExternal({ count: catalog.externalCount })}</span></label>
-                </fieldset>
+                  </div>
+                </details>
                 <label>{m.subject()}<input required maxLength={160} value={draft.subject} onChange={(event) => changeDraft({ subject: event.target.value })} /></label>
                 <TemplateEditor catalog={catalog} draft={draft} existingComposition={Boolean(campaign.revision && draft.composition)} change={changeDraft} />
                 {draft.edition && <label>{m.newsletterHeading()}<input required maxLength={120} value={draft.edition.heading}
@@ -325,17 +372,18 @@ function UnitCampaigns({ api, unit, initialForm, lock }: {
                   </select></label> : <label>{m.newsletterActionUrl()}<input required type="url" maxLength={2048} value={draft.action.url}
                     onChange={(event) => changeDraft({ action: { ...draft.action!, url: event.target.value } })} /></label>}
                 </div>}
-                <div className="newsletter-actions">
-                  <button type="button" onClick={() => { if (canLeave()) reset(); }}>{m.close()}</button>
+                <div className="newsletter-actions newsletter-editor-actions">
+                  <button className="quiet" type="button" onClick={() => { if (canLeave()) reset(); }}>{m.close()}</button>
                   <button type="submit" disabled={!campaign.formIds.length && !campaign.includeExternal}>{m.newsletterSave()}</button>
                   <button className="primary" type="submit" value="review" disabled={!campaign.formIds.length && !campaign.includeExternal}>{m.newsletterReview()}</button>
                 </div>
               </fieldset>
             </form>}
-            <section className="panel newsletter-card newsletter-preview">
-              <h2>{m.newsletterPreview()}</h2>
-              {(review?.preview ?? live) ? <Preview message={(review?.preview ?? live)!} />
-                : <p role="status">{liveError ? newsletterError(liveError) : m.loading()}</p>}
+            <section id="newsletter-preview" tabIndex={0} aria-labelledby="newsletter-preview-title" className="panel newsletter-card newsletter-preview">
+              <header className="newsletter-pane-title"><h2 id="newsletter-preview-title">{m.newsletterPreview()}</h2></header>
+              {!review && liveError != null && <p className="newsletter-preview-status" role="alert">{newsletterError(liveError)}</p>}
+              {!review && !liveError && (livePending || !live) && <p className="newsletter-preview-status" role="status">{m.loading()}</p>}
+              {(review?.preview ?? live) && <Preview message={(review?.preview ?? live)!} />}
             </section>
           </div>}
       </div>}
@@ -354,13 +402,15 @@ function Preview({ message }: { message: MessagePreview }) {
   const [imagePreference, setImagePreference] = useState<'ask' | 'always' | 'never'>('ask');
   const imageSettings = { preference: imagePreference, change: setImagePreference };
   return <>
-    <p className="newsletter-from">{message.from}</p>
-    <strong>{message.subject}</strong>
-    <button className="quiet" type="button" aria-pressed={compact} onClick={() => setCompact(!compact)}>{m.newsletterMobilePreview()}</button>
-    <div className={compact ? 'newsletter-preview-compact' : undefined}>
-      <MessageFrame html={message.html} text={message.text} imageSettings={imageSettings} />
+    <div className="newsletter-envelope">
+      <strong>{message.subject}</strong>
+      <p className="newsletter-from">{message.from}</p>
+      <button type="button" aria-pressed={compact} onClick={() => setCompact(!compact)}>{m.newsletterMobilePreview()}</button>
     </div>
-    <details><summary>{m.newsletterPlainText()}</summary><pre>{message.text}</pre></details>
+    <div className="newsletter-preview-stage"><div className={compact ? 'newsletter-preview-compact' : undefined}>
+      <MessageFrame html={message.html} text={message.text} imageSettings={imageSettings} />
+    </div></div>
+    <details className="newsletter-preview-text"><summary>{m.newsletterPlainText()}</summary><pre>{message.text}</pre></details>
   </>;
 }
 

@@ -195,6 +195,26 @@ const colorVariants = {
     "background-color:#ffffff;color:#202124",
     "background-color:#15171b;color:#f2f4f8",
   ],
+  digest: [
+    "background-color:#edf5f2;color:#1d3841",
+    "background-color:#192e30;color:#d4ede6",
+  ],
+  digestAction: [
+    "background-color:#1d3841;color:#ffffff",
+    "background-color:#a9dfd0;color:#142d27",
+  ],
+  feature: [
+    "background-color:#f8f1f5;color:#473450",
+    "background-color:#302335;color:#f8e6f4",
+  ],
+  featureAction: [
+    "background-color:#473450;color:#ffffff",
+    "background-color:#efc9e6;color:#302335",
+  ],
+  bulletinAction: [
+    "background-color:#28395c;color:#ffffff",
+    "background-color:#a9cdff;color:#152743",
+  ],
   classicAction: [
     "background-color:#24486b;color:#ffffff",
     "background-color:#a1c8ee;color:#142637",
@@ -244,27 +264,51 @@ function withNewsletterColorScheme(html: string): string {
 function editionHtml(draft: NewsletterDraft, content: string, cta: string): string {
   const { style, heading, sections } = draft.edition!;
   const images = draft.images ?? [];
-  const themes = {
-    digest: { hero: "#1d3841", card: "#edf5f2", ink: "#25454b", serif: true },
-    feature: { hero: "#473450", card: "#f6edf6", ink: "#493450", serif: true },
-    bulletin: { hero: "#28395c", card: "#edf2fc", ink: "#293d63", serif: false },
-  };
-  const theme = themes[style];
-  const titleFont = theme.serif ? "Georgia,serif" : "Arial,sans-serif";
-  const hero = `<tr><td bgcolor="${theme.hero}" style="color:#ffffff;padding:30px 24px;font-family:${titleFont}"><h1 style="font-size:32px;line-height:1.15;margin:0">${escapeEmailHtml(heading)}</h1></td></tr>`;
+  const feature = style === "feature";
+  const bulletin = style === "bulletin";
+  const titleFont = bulletin ? "Arial,sans-serif" : "Georgia,serif";
+  const table = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"';
+  const header = feature
+    ? colorAttributes("feature", "text-align:center;padding:26px 5% 8px;")
+    : bulletin
+    ? colorAttributes("bulletinAction", "border-top:5px solid #78bafa;padding:18px 4%;")
+    : colorAttributes("digest", "border-top:6px double #387568;padding:24px 4%;");
+  const size = feature ? 38 : bulletin ? 27 : 34;
+  const hero = `<tr><td ${header}><h1 style="font-family:${titleFont};font-size:${size}px;line-height:1.15;letter-spacing:-0.6px;margin:0">${escapeEmailHtml(heading)}</h1></td></tr>`;
   const lead = images[0] ? `<tr><td>${newsletterImage(images[0], 600)}</td></tr>` : "";
-  const intro = `<tr><td style="padding:24px 20px 12px">${content}${style === "feature" ? cta : ""}</td></tr>`;
+  const introStyle = feature
+    ? colorAttributes("feature", "padding:6px 6% 28px;font-size:17px;")
+    : `style="padding:20px 4% 8px;font-size:${bulletin ? 16 : 17}px"`;
+  const intro = `<tr><td ${introStyle}>${content}${feature && cta ? `<div style="text-align:center">${cta}</div>` : ""}</td></tr>`;
   const rows = sections.map((section, index) => {
     const photo = images[index + 1];
-    const image = photo ? `<div style="margin-bottom:16px">${newsletterImage(photo, 540)}</div>` : "";
-    const title = `<h2 style="margin:0 0 8px;font:700 23px/1.2 ${titleFont}">${escapeEmailHtml(section.heading)}</h2>`;
-    const body = escapeEmailHtml(section.body).replaceAll("\n", "<br>");
-    const card = style === "bulletin" ? "" : `bgcolor="${theme.card}" style="background-color:${theme.card};color:${theme.ink};"`;
-    return `<tr><td style="padding:6px 12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td ${card}><div style="padding:16px">${image}${title}<p style="font-size:16px;line-height:1.55;margin:0">${body}</p></div></td></tr></table></td></tr>`;
+    const title = `<h2 style="margin:0 0 8px;font-family:${titleFont};font-size:${bulletin ? 19 : 25}px;line-height:1.2">${escapeEmailHtml(section.heading)}</h2>`;
+    const body = `<p style="font-size:16px;line-height:1.55;margin:0">${escapeEmailHtml(section.body).replaceAll("\n", "<br>")}</p>`;
+    if (feature) {
+      const image = photo ? `<tr><td>${newsletterImage(photo, 600)}</td></tr>` : "";
+      const inset = "padding:24px 6%;";
+      const prose = photo ? `style="${inset}"` : colorAttributes("divider", "border-top:1px solid;" + inset);
+      return `${image}<tr><td ${prose}>${title}${body}</td></tr>`;
+    }
+    const image = photo && !bulletin
+      ? `<div style="margin-bottom:14px">${newsletterImage(photo, 552)}</div>`
+      : "";
+    const thumbnail = photo && bulletin
+      ? `<td valign="top" width="28%" style="padding-left:4%">${newsletterImage(photo, 155)}</td>`
+      : "";
+    if (!bulletin) {
+      const strip = colorAttributes("digest", "padding:13px 15px;");
+      return `<tr><td style="padding:12px 4%"><div ${strip}>${title}</div><div style="padding-top:12px">${image}${body}</div></td></tr>`;
+    }
+    const divider = colorAttributes("divider", "border-top:1px solid;padding:16px 0;");
+    return `<tr><td style="padding:0 4%"><div ${divider}>${table} style="table-layout:fixed"><tr><td valign="top">${title}${body}</td>${thumbnail}</tr></table></div></td></tr>`;
   }).join("");
-  const remaining = images.slice(sections.length + 1).map((photo) => `<tr><td style="padding:10px 12px">${newsletterImage(photo, 560)}</td></tr>`).join("");
-  const closingAction = style !== "feature" && cta ? `<tr><td style="padding:2px 20px 16px">${cta}</td></tr>` : "";
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto">${style === "feature" ? lead + hero : hero + lead}${intro}${rows}${remaining}${closingAction}</table>`;
+  const remaining = images.slice(sections.length + 1).map((photo) =>
+    `<tr><td style="padding-bottom:12px">${newsletterImage(photo, 600)}</td></tr>`
+  ).join("");
+  const closingAction = !feature && cta ? `<tr><td style="padding:0 4% 16px">${cta}</td></tr>` : "";
+  const base = colorAttributes("canvas", "max-width:600px;margin:0 auto;table-layout:fixed;font:16px/1.55 Arial,sans-serif;text-align:left;overflow-wrap:anywhere;word-break:break-word;");
+  return `${table} ${base}>${feature ? lead + hero : hero + lead}${intro}${rows}${remaining}${closingAction}</table>`;
 }
 
 function newsletterLayoutHtml(
@@ -279,7 +323,7 @@ function newsletterLayoutHtml(
       trackAction ? "" : " ses:no-track"
     } href="${escapeEmailHtml(draft.action.url)}" ${
       colorAttributes(
-        `${layout}Action`,
+        `${draft.edition?.style ?? layout}Action`,
         "display:inline-block;padding:12px 20px;border-radius:6px;font-weight:bold;text-decoration:none;",
       )
     }>${escapeEmailHtml(draft.action.label)}</a></p>`

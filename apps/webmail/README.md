@@ -5,28 +5,37 @@ Festapp Mail consists of a static Expo web app and a Cloudflare Worker that rece
 ## Newsletters
 
 Open **Newsletters** in Festapp Mail, or follow the newsletter shortcut in the
-Festapp event, form or organizer settings. Choose an organizer to open its
-saved campaigns. A verified organizer's manager can use the newsletter workspace
+Festapp event, form or organizer settings. Newsletters have their own workspace
+on the same mail subdomain. Use **Apps** in the header to open Mail. Choose an
+organizer to open its saved campaigns. A verified organizer's manager can use the newsletter workspace
 without a mailbox assignment. The Mail sidebar shows **Newsletters** only to
 users who can manage newsletters for an organizer in the current organization.
 Form audiences also require access to the orders
 in the source event.
 
 Choose a template for an edition, a feature story or a bulletin. Add a heading,
-introduction, content sections, photos and an action button. Use **Email preview**
-to review the desktop, phone-width and plain-text versions. Add external
+introduction, content sections, photos and an action button. The organizer and
+campaigns are in the sidebar. Use **Email preview** to review the desktop,
+phone-width and plain-text versions. On a narrow screen, the link beside the
+editor heading jumps to the preview. Add external
 subscribers with evidence of consent individually or in a CSV or TSV file.
 Campaigns can combine external subscribers and opt-ins from selected forms.
+In **Subscribers**, use the subscription source to switch between imported
+contacts and an event form. Open an address to review its consent. You can edit
+names, unsubscribe and export CSV for imported contacts.
 
 Save the draft, choose **Review recipients**, and deselect any addresses to
 exclude. A test is queued for your verified address. Confirm the recipient count
-to queue the campaign. Open **Delivery report** to see the outcome for each
-recipient or stop messages that have yet to start sending.
+to queue the campaign. Open **Sending history** to find a campaign by name.
+Filter its **Delivery report** by email or status and open an address to see
+sending attempts and provider events. The report shows provider acceptance and
+confirmed delivery separately. Stop messages that have yet to start sending
+from the same report.
 
 ### Organizer rollout
 
-Apply the newsletter workspace migration before publishing the new newsletter
-Edge Function and renderer. Deploy Mail and the tenant app shortcuts, then
+Apply the newsletter workspace and audience history migrations before publishing
+the newsletter Edge Function and renderer. Deploy Mail and the tenant app shortcuts, then
 verify that an organizer manager can open a saved campaign from Mail. Enable
 `newsletter_delivery_activation.mail_workspace_only` for the selected
 organization after both entry points work. This retires campaign commands

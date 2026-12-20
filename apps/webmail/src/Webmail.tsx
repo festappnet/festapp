@@ -1028,7 +1028,8 @@ function MailSession() {
     return () => window.removeEventListener(mobileMailResumed, reconnect);
   }, [mobile, connection, reconnect]);
   const brand = connection?.tenant?.brandName || document.querySelector('title[data-mail-brand]')?.getAttribute('data-mail-brand') || m.brand();
-  useEffect(() => { document.title = brand; }, [brand]);
+  const title = !mobile && parameters.get('view') === 'newsletters' ? m.newsletterAppTitle() : brand;
+  useEffect(() => { document.title = title; }, [title]);
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.mailColorMode = colorMode;

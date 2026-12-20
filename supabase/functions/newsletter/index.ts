@@ -28,7 +28,8 @@ const isUUID = (v: unknown) =>
   /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
 const keys: Record<string, string[]> = {
   list: [],
-  contacts: ["offset", "search"],
+  contacts: ["offset", "search", "formId"],
+  history: ["afterId", "search"],
   exportContacts: ["afterId", "asOf", "organizerRevision"],
   saveContacts: [
     "organizerRevision",
@@ -185,8 +186,14 @@ Deno.serve(async (req) => {
         ("state" in payload && (typeof payload.state !== "string" ||
           !/^[a-z_]{1,40}$/.test(payload.state))))) ||
     (action === "deliveryDetail" && !isUUID(payload.recipientId)) ||
+    (action === "history" &&
+      (("afterId" in payload && !isUUID(payload.afterId)) ||
+        ("search" in payload && (typeof payload.search !== "string" ||
+          payload.search.length > 254)))) ||
     (action === "contacts" &&
-      (("offset" in payload &&
+      (("formId" in payload &&
+        (!Number.isSafeInteger(payload.formId) || payload.formId <= 0)) ||
+        ("offset" in payload &&
         (!Number.isSafeInteger(payload.offset) || payload.offset < 0 ||
           payload.offset > 2147483647)) ||
         ("search" in payload &&
