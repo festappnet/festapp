@@ -301,6 +301,11 @@ class MirrorContractTest(unittest.TestCase):
         self.assertEqual(sdk['if'],"steps.selection.outputs.flutter == 'true'")
         node=next(s for s in ticket if s.get('uses','').startswith('actions/setup-node'))
         self.assertEqual(node['if'],"steps.selection.outputs.run == 'true'")
+        for lane in ('ticket-preview-and-delivery', 'ticket-rendering-contracts'):
+            self.assertFalse(any(s.get('uses', '').startswith('pnpm/action-setup')
+                                 for s in workflow['jobs'][lane]['steps']))
+            for name in runner.CONTRACT['jobs'][lane]['steps']:
+                self.assertNotRegex(runner.CONTRACT['steps'][name]['script'], r'\bpnpm\b', name)
 
     def test_unselected_tools_are_not_downloaded_and_bad_flags_fail(self):
         for database,browser,code in [('false','false',0),('true','false',0),('false','true',0),('unknown','false',2)]:

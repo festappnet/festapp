@@ -649,9 +649,11 @@ def reusable(lane, sha, repository, contract, policy, *, main_push=False, pr_hea
     # Environment preparation cannot be reused as installed state. Any selected
     # consumer reruns its dependency closure even if a dependency has a PASS.
     selected = execution_closure(set(units) - proofs.keys(), lane, contract)
+    repeat_setup = [unit for unit in units if unit in selected and unit in proofs]
     proofs={u:p for u,p in proofs.items() if u not in selected}
     result={'run':bool(selected),'reason':'Verified unit coverage' if proofs else 'No verified direct unit evidence',
             'execute':[u for u in units if u in selected],'reuse':proofs}
+    if repeat_setup: result['repeatSetup'] = repeat_setup
     if blockers: result['evidenceBlockers'] = blockers
     if ignored_cancellations: result['ignoredCancellations'] = ignored_cancellations
     if stop_reason and selected:
@@ -922,6 +924,11 @@ def main():
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as output:
             output.write(f'Units: {len(result["execute"])} execute, {len(result["reuse"])} verified reuse.\n\n')
+            if result['execute']:
+                output.write('Selected to execute: '+', '.join(result['execute'])+'.\n\n')
+            if result.get('repeatSetup'):
+                output.write('Verified preparation required by selected tests: '+
+                             ', '.join(result['repeatSetup'])+'.\n\n')
             write_candidate_summary(output, result, os.environ.get('GITHUB_REPOSITORY'))
             for unit,proof in result['reuse'].items():
                 output.write(f'- {unit}: [direct execution]({proof["url"]}), `{proof["inputSha256"]}`\n')

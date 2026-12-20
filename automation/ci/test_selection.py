@@ -1035,6 +1035,7 @@ class ReusePolicyTest(unittest.TestCase):
             return 'changed' if sha==SHA and unit=='image-storage' else 'same-inputs'
         result=self.evaluate(fingerprint=digest,consume=True)
         self.assertEqual(set(result['execute']),{'image-storage','image-install'})
+        self.assertEqual(result['repeatSetup'], ['image-install'])
         self.assertIn('image-policy',result['reuse'])
         result['execute'].remove('image-install')
         result['reuse']['image-install']=baseline['reuse']['image-install']
