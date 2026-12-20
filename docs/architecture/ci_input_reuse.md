@@ -13,8 +13,14 @@ Dart package tests along with app, web, backend and integration tests.
 `run.py affected` and `selection.py fingerprint`
 use the same `owners()` function. Unknown paths and unregistered tests select
 all jobs. Shared contracts have all consumers. Known Flutter package paths include
-locks and manifests; unknown packages remain conservative. Git tree entries bind
-content, path, mode, additions, removals and renames. Unit inputs live alongside their scripts in the same contract. Units without explicit inputs retain the conservative lane or input-group inputs. Combined jobs retain the original groups. Unit fingerprints include the groups that cover the unit and its setup dependencies. Unknown paths/tests select every unit. `after` orders verification, while optional `requires` names preparation that must execute with a consumer; default preparation closure follows `after`. The selected DAG removes only already verified ordering checks and always keeps
+locks and manifests; unknown packages remain conservative. The root `README.md`
+uses the same independent-input policy as `docs/**`. The repository growth guard
+checks changes to both. Git tree entries bind
+content, path, mode, additions, removals and renames.
+The database regression and database service lanes exclude the standalone
+marketing seat demo and its example data from their broad web inputs. The
+web startup and browser checkout checks retain those inputs.
+Unit inputs live alongside their scripts in the same contract. Units without explicit inputs retain the conservative lane or input-group inputs. Combined jobs retain the original groups. Unit fingerprints include the groups that cover the unit and its setup dependencies. Unknown paths/tests select every unit. `after` orders verification, while optional `requires` names preparation that must execute with a consumer; default preparation closure follows `after`. The selected DAG removes only already verified ordering checks and always keeps
 runtime requirements as actual scheduler edges. SQL workspaces call canonical
 prepare before cloning, so a behavior test need not rerun independent full-replay
 checks whose exact-input execution evidence remains valid. Selected commands and
@@ -115,10 +121,12 @@ proofs. A newer PR lane failure or a pending lane on the current PR branch still
 blocks older proof for unresolved units when its checkout is unknown. A completed skipped workflow
 whose lane job is confirmed skipped with no steps does not block older evidence.
 A cancelled workflow can still supply direct evidence from a successful lane.
-An attempt with no jobs or a lane with a confirmed cancellation before runner
-assignment and no steps does not block older evidence. A cancelled lane that
-started still blocks unresolved units. Before using an older result,
-revalidation confirms the ignored attempt is still cancelled without activity.
+An attempt with no jobs or a lane cancelled before runner assignment can leave
+older evidence eligible. With the trusted CI definition, an explicit cancellation
+during source materialization or pnpm setup is also neutral when GitHub recorded
+all regression steps as skipped and no step failed. A cancelled regression
+still blocks unresolved units. Before using an older result, revalidation
+rechecks the cancelled attempt and its lane.
 Units already verified against newer runs retain that evidence. Reuse never turns a reused row into direct execution and never changes the direct job's completion time. Mixed aggregates can supply their executed rows only. `All lane tests executed` marks a full execution; `Some lane tests executed` marks a mixed run; `Lane coverage verified` is emitted only after the canonical runner admits complete coverage. Reuse-only jobs have no execution marker and are ignored before ZIP downloads.
 
 Internal PR evidence can be consumed on subsequent PR updates or main even when
@@ -146,7 +154,7 @@ provisions and executes all its units.
 Selection logs keep lookup counters and elapsed time and report revalidation
 outcome, counters and elapsed time separately. The job summary links each
 blocking run and attempt, reports its lane outcome and lists the unresolved
-units it affected. It also links cancellations ignored before runner assignment.
+units it affected. It also links cancellations ignored before regression execution.
 The hosted timing report separates workflow creation to job creation from job
 creation to runner setup, and excludes cancelled jobs that never got a runner
 from runner duration. GitHub's timestamps do not identify the scheduling cause.

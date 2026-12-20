@@ -160,13 +160,14 @@ Deno.serve(async (req) => {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     return invalid();
   }
-  const { action, occasionId, unitId, ...payload } = input;
+  const { action, occasionId, unitId, workspace, ...payload } = input;
   const byUnit = Object.hasOwn(input, "unitId");
   const routeId = byUnit ? unitId : occasionId;
   if (
     typeof action !== "string" || !Object.hasOwn(keys, action) ||
     !Number.isSafeInteger(routeId) || routeId <= 0 ||
     byUnit === Object.hasOwn(input, "occasionId") ||
+    (Object.hasOwn(input, "workspace") && workspace !== "mail") ||
     !Object.keys(payload).every((key) => keys[action].includes(key)) ||
     (keys[action].includes("campaignId") && !isUUID(payload.campaignId)) ||
     (keys[action].includes("requestId") && !isUUID(payload.requestId)) ||
@@ -229,6 +230,7 @@ Deno.serve(async (req) => {
           !/^([0-9a-f]{2})+$/.test(payload.excludedRecipientMask))) ||
       !/^[0-9a-f]{64}$/.test(payload.previewKey ?? ""))
   ) return invalid();
+  if (workspace === "mail") payload.workspace = workspace;
   const command = byUnit ? "newsletter_unit_command" : "newsletter_command";
   const scope = byUnit ? { p_unit: unitId } : { p_occasion: occasionId };
   try {
@@ -274,7 +276,7 @@ Deno.serve(async (req) => {
         p_actor: actor,
         ...scope,
         p_action: "get",
-        p_input: { campaignId: payload.campaignId },
+        p_input: { campaignId: payload.campaignId, workspace },
       });
       if (existing.error) {
         if (/^PT(?:403|404)$/.test(existing.error.code)) {
@@ -315,6 +317,9 @@ Deno.serve(async (req) => {
         draft.layout ??= saved.layout;
         draft.images ??= saved.images;
         draft.action ??= saved.action;
+      }
+      if (saved?.edition && !Object.hasOwn(submitted, "edition") && !draft.composition) {
+        draft.edition = saved.edition;
       }
       saved = draft;
       delete payload.draft;

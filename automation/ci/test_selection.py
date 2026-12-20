@@ -159,6 +159,18 @@ class HelpDependencyOwnershipTest(unittest.TestCase):
 
 
 class CmsDependencyOwnershipTest(unittest.TestCase):
+    def test_isolated_seat_demo_keeps_web_coverage_without_database_workspaces(self):
+        database_jobs = {'database-regressions', 'database-service-regressions'}
+        for path in ('seat_demo.js', 'seat_demo_entry.js', 'seat_demo_layout.en.json', 'seat_demo_layout.json'):
+            path = f'web_client/src/marketing/{path}'
+            with self.subTest(path=path):
+                owners = selection.owners(path, CONTRACT)
+                self.assertTrue(database_jobs.isdisjoint(owners))
+                self.assertIn('web-startup', selection.unit_owners(path, 'server-policy', CONTRACT))
+                self.assertIn('seat-browser', selection.unit_owners(path, 'seat-checkout', CONTRACT))
+        for path in ('web_client/src/components/forms/order_result.js', 'supabase/migrations/example.sql'):
+            self.assertTrue(database_jobs.issubset(selection.owners(path, CONTRACT)))
+
     def test_server_and_backend_jobs_retain_independent_input_groups(self):
         for lane in ('server-policy', 'backend-policy'):
             job = CONTRACT['jobs'][lane]
@@ -563,7 +575,7 @@ class InputTreeTest(unittest.TestCase):
     def test_local_and_hosted_owners_agree_and_ui_has_no_sql_or_wix_consumer(self):
         import run as runner
         for path in ['lib/screen.dart', 'web_client/src/main.js', 'pubspec.lock',
-                     'database/functions/example.sql', 'docs/guide.md', 'unknown',
+                     'database/functions/example.sql', 'README.md', 'docs/guide.md', 'unknown',
                      'packages/festapp_contracts/payments.json']:
             self.assertEqual(set(runner.affected([path])), selection.owners(path, CONTRACT))
         self.assertNotIn('seat-checkout', selection.owners('lib/screen.dart', CONTRACT))
@@ -838,6 +850,35 @@ class ReusePolicyTest(unittest.TestCase):
         self.assertTrue(result['run'])
         self.assertEqual(result['evidenceBlockers'][0]['runId'], 124)
         self.assertNotIn('ignoredCancellations', result)
+
+    def test_cancelled_setup_is_ignored_only_when_regressions_never_started(self):
+        cancelled = dict(self.run, id=124, run_number=2, event='pull_request',
+                         head_sha='d'*40, conclusion='cancelled')
+        setup = 'Materialize sources for selected tests'
+        regression = 'Run canonical regression DAG'
+        outcomes = {setup:'cancelled', regression:'skipped', 'All lane tests executed':'skipped',
+                    'Some lane tests executed':'skipped', 'Lane coverage verified':'skipped'}
+
+        def evaluate(outcomes, definition=None, consume=False):
+            job = dict(self.job, id=457, run_id=124, conclusion='cancelled', runner_id=9,
+                       steps=[dict(name=name, status='completed', conclusion=conclusion)
+                              for name, conclusion in outcomes.items()])
+            return self.evaluate(runs=[cancelled, self.run], jobs={124:[job]},
+                                 definition=definition, consume=consume)
+
+        result = evaluate(outcomes, consume=True)
+        self.assertFalse(result['run'])
+        self.assertEqual(result['ignoredCancellations'][0]['phase'], 'during preparation')
+        for mutation in ({regression:'cancelled'}, {regression:'success'},
+                         {'Require justification for large repository growth':'failure'},
+                         {'Lane coverage verified':'success'}, {setup:'success'}):
+            with self.subTest(mutation=mutation):
+                result = evaluate({**outcomes, **mutation})
+                self.assertTrue(result['run'])
+                self.assertEqual(result['evidenceBlockers'][0]['jobId'], 457)
+        self.assertTrue(evaluate({key:value for key,value in outcomes.items() if key != regression})['run'])
+        self.assertTrue(evaluate(outcomes, definition=lambda sha:
+                                 'untrusted' if sha == cancelled['head_sha'] else 'trusted')['run'])
 
     def test_pending_pr_on_another_ref_does_not_hide_verified_evidence(self):
         pending = dict(self.run, id=124, run_number=2, event='pull_request',

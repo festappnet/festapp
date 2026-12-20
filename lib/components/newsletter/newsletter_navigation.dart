@@ -1,4 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../app_config.dart';
+import '../../data_services/rights_service.dart';
+import '../../services/webmail_browser.dart';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../occasion/db_occasions.dart';
@@ -38,7 +45,12 @@ Future<void> showNewsletterCampaigns(
   String? openFormsLabel,
   Future<void> Function()? openForms,
 }) async {
-  final owner = unitId ?? (await DbOccasions.getOccasion(occasionId)).unit;
+  final owner =
+      unitId ??
+      (RightsService.currentOccasionId() == occasionId
+          ? RightsService.currentUnit()?.id
+          : null) ??
+      (await DbOccasions.getOccasion(occasionId)).unit;
   if (owner == null || !context.mounted) return;
   await showUnitNewsletterCampaigns(
     context,
@@ -56,14 +68,50 @@ Future<void> showUnitNewsletterCampaigns(
   int? initialFormId,
   String? openFormsLabel,
   Future<void> Function()? openForms,
-}) => showDialog<void>(
-  context: context,
-  barrierDismissible: false,
-  builder: (_) => NewsletterDialog(
-    unitId: unitId,
-    initialFormId: initialFormId,
-    openFormsLabel: openFormsLabel,
-    occasionTitle: unitTitle,
-    openForms: openForms,
-  ),
-);
+}) async {
+  if (AppConfig.webmailEnabled) {
+    final organization = AppConfig.backendActivationCanonicalOrganizationId;
+    var opened = false;
+    if (AppConfig.webmailOrigin.isNotEmpty) {
+      if (kIsWeb) {
+        opened = openWebmail(
+          organization,
+          newsletterUnit: unitId,
+          newsletterForm: initialFormId,
+        );
+      } else {
+        final url = Uri.parse(AppConfig.webmailOrigin).replace(
+          path: '/',
+          queryParameters: {
+            'view': 'newsletters',
+            'organization': '$organization',
+            'unit': '$unitId',
+            if (initialFormId != null) 'form': '$initialFormId',
+          },
+        );
+        try {
+          opened = await launchUrl(url, mode: LaunchMode.externalApplication);
+        } on Exception {
+          opened = false;
+        }
+      }
+    }
+    if (!opened && context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(newsletterText('mailOpenFailed'))));
+    }
+    return;
+  }
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => NewsletterDialog(
+      unitId: unitId,
+      initialFormId: initialFormId,
+      openFormsLabel: openFormsLabel,
+      occasionTitle: unitTitle,
+      openForms: openForms,
+    ),
+  );
+}

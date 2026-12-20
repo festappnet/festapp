@@ -1948,8 +1948,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.newsletter_check_images_internal(bigint,bigint,bigint,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='d25ef12f3a28a314196aba4cece75b89'),'current SQL source parity: public.newsletter_check_images_internal(bigint,bigint,bigint,jsonb)');
 -- supabase/migrations/20261213030000_newsletter_unit_lifecycle.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.newsletter_command(uuid,bigint,text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='96b00a4f61e9e2140e704856a8e8aaf2'),'current SQL source parity: public.newsletter_command(uuid,bigint,text,jsonb)');
--- supabase/migrations/20261213221000_shared_email_composition.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.newsletter_command_internal(uuid,bigint,bigint,text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='de889575cd942e83210c2051d3fc4189'),'current SQL source parity: public.newsletter_command_internal(uuid,bigint,bigint,text,jsonb)');
+-- supabase/migrations/20261221000000_newsletter_mail_workspace.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.newsletter_command_internal(uuid,bigint,bigint,text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='7ede9ab2dbbf22957ad5a16228d92564'),'current SQL source parity: public.newsletter_command_internal(uuid,bigint,bigint,text,jsonb)');
 -- supabase/migrations/20261213030000_newsletter_unit_lifecycle.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.newsletter_unit_command(uuid,bigint,text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='30c427ad61fb634174b556427d91f37c'),'current SQL source parity: public.newsletter_unit_command(uuid,bigint,text,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql

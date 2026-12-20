@@ -6561,6 +6561,7 @@
     "footer": "Údaje o pořadateli se doplní automaticky. Odkaz pro odhlášení bude fungovat až v e-mailu doručeném příjemci."
   },
   "NewsletterCampaign": {
+    "mailOpenFailed": "Festapp Mail se nepodařilo otevřít. Povolte nové karty a zkuste to znovu.",
     "layoutPhotoHint": "Přidejte fotku, aby se v náhledu zobrazilo její umístění.",
     "livePreview": "Živý náhled",
     "expandLivePreview": "Zvětšit náhled",

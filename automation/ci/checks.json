@@ -532,6 +532,12 @@
         "seat-measurement",
         "seat-notifications"
       ],
+      "excludeInputs": [
+        "web_client/src/marketing/seat_demo.js",
+        "web_client/src/marketing/seat_demo_entry.js",
+        "web_client/src/marketing/seat_demo_layout.en.json",
+        "web_client/src/marketing/seat_demo_layout.json"
+      ],
       "inputs": [
         "database/**",
         "supabase/**",
@@ -603,6 +609,12 @@
         "seat-services",
         "database-services-mcp-prepare",
         "seat-mcp-contracts-2"
+      ],
+      "excludeInputs": [
+        "web_client/src/marketing/seat_demo.js",
+        "web_client/src/marketing/seat_demo_entry.js",
+        "web_client/src/marketing/seat_demo_layout.en.json",
+        "web_client/src/marketing/seat_demo_layout.json"
       ],
       "inputs": [
         "database/**",
@@ -4230,6 +4242,7 @@
     "maxAgeDays": 90
   },
   "independentInputs": [
+    "README.md",
     "docs/**"
   ]
 }

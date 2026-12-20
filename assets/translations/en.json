@@ -6556,6 +6556,7 @@
     "footer": "Organizer details are added automatically. The unsubscribe link is active only in the email each recipient receives."
   },
   "NewsletterCampaign": {
+    "mailOpenFailed": "Festapp Mail could not open. Allow new tabs and try again.",
     "layoutPhotoHint": "Add a photo to see where it appears in the preview.",
     "livePreview": "Live preview",
     "expandLivePreview": "Expand preview",

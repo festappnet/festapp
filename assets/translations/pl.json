@@ -4301,6 +4301,7 @@
     "footer": "Dane organizatora zostaną dodane automatycznie. Link do rezygnacji z subskrypcji będzie aktywny dopiero w wiadomości dostarczonej odbiorcy."
   },
   "NewsletterCampaign": {
+    "mailOpenFailed": "Nie udało się otworzyć Festapp Mail. Zezwól na otwieranie nowych kart i spróbuj ponownie.",
     "layoutPhotoHint": "Dodaj zdjęcie, aby zobaczyć jego położenie w podglądzie.",
     "livePreview": "Podgląd na żywo",
     "expandLivePreview": "Powiększ podgląd",
