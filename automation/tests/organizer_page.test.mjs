@@ -307,8 +307,9 @@ test('English illustrated home ships English examples, one regional link and fai
   assert.match(html, /href="#seat-picker">Try the seat picker/);
   const picker = html.match(/<section id="seat-picker"[^>]*>([\s\S]*?)<\/section>/)?.[1];
   assert.ok(picker, 'the direct link resolves to the rendered picker');
-  assert.match(picker, /Pick two available seats side by side at one table/);
-  assert.match(picker, /data-seat-start hidden>Open seating plan/);
+  assert.match(picker, /Pick two seats side by side and see the total/);
+  assert.match(picker, /Sample prices\. No bookings or payments/);
+  assert.match(picker, /data-seat-start hidden>[\s\S]*?<span>Open seating plan<\/span>[\s\S]*?<span>Opening seating plan…<\/span>/);
   assert.match(picker, /data-seat-map hidden/);
   assert.match(picker, /data-seat-fit>Show full hall/);
   assert.match(picker, /data-seat-total>\$0/);
@@ -316,7 +317,7 @@ test('English illustrated home ships English examples, one regional link and fai
   assert.doesNotMatch(picker, /Otevřít|Měřítko|Plánek|Vybraná|Kč/);
   const ui = JSON.parse(html.match(/id="marketing-ui">([^<]+)<\/script>/)[1]);
   assert.equal(ui.seatDemo.ticket, 'Ball admission');
-  assert.equal(ui.seatDemo.ready, 'Select two seats. Use the zoom controls to explore the layout.');
+  assert.equal(ui.seatDemo.ready, 'Seating plan ready.');
 
   const canonicalBooking=JSON.parse(readFileSync(new URL('../release/organizers/content.json',import.meta.url),'utf8')).publicProjection.bookingUrl;
   const globalBooking=JSON.parse(readFileSync(new URL('../release/organizers/content.en.json',import.meta.url),'utf8')).publicProjection.bookingUrl;
