@@ -181,7 +181,8 @@
     "seatPicker": {
       "heading": "Try the seat picker",
       "event": "Ball Under the Stars",
-      "description": "Pick two available seats side by side at one table and see the total update. The demo uses sample prices and creates no reservations or payments.",
+      "description": "Pick two seats side by side and see the total.",
+      "note": "Sample prices. No bookings or payments.",
       "open": "Open seating plan",
       "zoomLabel": "Seating plan zoom",
       "zoomIn": "Zoom in",
@@ -194,9 +195,9 @@
       "price": "Demo total",
       "zero": "$0",
       "clear": "Clear selection",
-      "loading": "Loading seating plan…",
-      "ready": "Select two seats. Use the zoom controls to explore the layout.",
-      "error": "The seating plan could not be loaded. Please try again.",
+      "loading": "Opening seating plan…",
+      "ready": "Seating plan ready.",
+      "error": "We couldn’t open the seating plan. Try again.",
       "noScript": "Enable JavaScript to try the interactive seating plan.",
       "ticket": "Ball admission",
       "sourceLabel": "View Festapp on GitHub"

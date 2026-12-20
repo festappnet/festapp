@@ -96,18 +96,10 @@ function renderOrganizerContact(copy = {}) {
     </section>`;
 }
 
-function renderSeatDemo(text, poster) {
-  return `
-      <div class="seat-demo" data-seat-demo>
-        <div class="seat-demo-copy">
-          <h3>${escape(text.event ?? 'Ples pod hvězdami')}</h3>
-          <p>${escape(text.description ?? 'Zkuste si vybrat místa u jednoho stolu. V ukázce se místa nerezervují a nic se neplatí.')}</p>
-          <button class="button primary" type="button" data-seat-start hidden>${escape(text.open ?? 'Otevřít plánek')}</button>
-          <div class="seat-demo-controls" data-seat-controls role="group" aria-label="${escape(text.zoomLabel ?? 'Měřítko plánku')}" hidden>
-            <button type="button" data-seat-zoom-in aria-label="${escape(text.zoomIn ?? 'Přiblížit plánek')}">+</button>
-            <button type="button" data-seat-zoom-out aria-label="${escape(text.zoomOut ?? 'Oddálit plánek')}">−</button>
-            <button type="button" data-seat-fit>${escape(text.fit ?? 'Celý sál')}</button>
-          </div>
+function renderSeatDemo(text, { poster, illustrated = false } = {}) {
+  const intro = `<h3>${escape(text.event ?? 'Ples pod hvězdami')}</h3>
+          <p>${escape(text.description ?? 'Zkuste si vybrat místa u jednoho stolu. V ukázce se místa nerezervují a nic se neplatí.')}</p>`;
+  const summary = `
           <div class="seat-demo-summary" data-seat-summary hidden>
             <p class="seat-demo-legend"><span>${escape(text.available ?? 'Volná')}</span><span>${escape(text.occupied ?? 'Obsazená')}</span></p>
             <dl aria-live="polite" aria-atomic="true">
@@ -115,13 +107,30 @@ function renderSeatDemo(text, poster) {
               <div><dt>${escape(text.price ?? 'Ukázková cena')}</dt><dd data-seat-total>${escape(text.zero ?? '0 Kč')}</dd></div>
             </dl>
             <button type="button" class="topic-text-link" data-seat-clear disabled>${escape(text.clear ?? 'Vymazat výběr')}</button>
+          </div>`;
+  return `
+      <div class="seat-demo" data-seat-demo>
+        <div class="seat-demo-copy">
+          ${illustrated ? `<div class="seat-demo-intro">${intro}<p class="seat-demo-note">${escape(text.note)}</p></div>` : intro}
+          <button class="button primary" type="button" data-seat-start hidden>${illustrated ? `
+            <span class="seat-demo-launch-icon" aria-hidden="true"></span>
+            <span class="seat-demo-launch-text">
+              <span>${escape(text.open)}</span>
+              <span>${escape(text.loading)}</span>
+            </span>` : escape(text.open ?? 'Otevřít plánek')}</button>
+          <div class="seat-demo-controls" data-seat-controls role="group" aria-label="${escape(text.zoomLabel ?? 'Měřítko plánku')}" hidden>
+            <button type="button" data-seat-zoom-in aria-label="${escape(text.zoomIn ?? 'Přiblížit plánek')}">+</button>
+            <button type="button" data-seat-zoom-out aria-label="${escape(text.zoomOut ?? 'Oddálit plánek')}">−</button>
+            <button type="button" data-seat-fit>${escape(text.fit ?? 'Celý sál')}</button>
           </div>
+          ${illustrated ? '' : summary}
           <p data-seat-load-status role="status"></p>
         </div>
         <div class="seat-demo-stage">
           ${poster ? `<img data-seat-poster src="${publicUrl(poster)}" width="688" height="688" alt="${escape(text.posterAlt ?? 'Plánek stolů kolem tanečního parketu')}" loading="lazy">` : ''}
           <div class="seat-demo-map" data-seat-map hidden></div>
         </div>
+        ${illustrated ? summary : ''}
       </div>`;
 }
 
@@ -129,7 +138,7 @@ function renderSeatPicker(copy) {
   return `
     <section id="seat-picker" class="wrap seat-picker" aria-labelledby="seat-picker-title" tabindex="-1">
       <h2 id="seat-picker-title">${escape(copy.heading)}</h2>
-      ${renderSeatDemo(copy)}
+      ${renderSeatDemo(copy, { illustrated: true })}
       <noscript><p>${escape(copy.noScript)}</p></noscript>
       <a class="text-link" href="https://github.com/festappnet/festapp">${escape(copy.sourceLabel)}</a>
     </section>`;
@@ -142,7 +151,7 @@ function renderProductProof(cards = [], player, copy = null) {
   return `
     <section id="ukazka-nakupu" class="wrap product-proof" aria-labelledby="product-proof-title">
       <h2 id="product-proof-title">${escape(text.heading ?? 'Vyzkoušejte si výběr míst')}</h2>
-      ${renderSeatDemo(text, poster)}
+      ${renderSeatDemo(text, { poster })}
       ${cards.length ? `<details class="product-proof-details">
       <summary>Jak vypadá výběr na telefonu a přehled platby</summary>
       <div class="product-proof-grid">${cards.map(card => {
