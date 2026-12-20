@@ -169,7 +169,6 @@ BEGIN
         IF coalesce(p_payload#>>'{profile,name}','')='' OR coalesce(p_payload#>>'{profile,surname}','')=''
           OR p_payload->>'consent' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'profile_required'; END IF;
         v_user := public.create_user_in_organization_with_data_pure(a.organization,a.email,p_payload->>'password',p_payload->'profile');
-        PERFORM public.initialize_registration_unit_v1(v_user,a.organization,a.email,coalesce(nullif(p_payload->>'unitTitle',''),'Moje akce'));
       END IF;
       SELECT user_id INTO v_existing FROM public.external_login_identities WHERE organization=a.organization AND issuer=a.issuer AND subject=a.subject;
       IF v_existing IS NOT NULL AND v_existing<>v_user THEN RAISE EXCEPTION 'identity_already_linked'; END IF;

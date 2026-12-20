@@ -104,9 +104,9 @@ BEGIN
   r:=public.google_auth_transition_v1('register',a,cont,jsonb_build_object('challenge',challenge,'continuationHash',fresh,'profile',jsonb_build_object('name','New','surname','Person','email','attacker@example.com'),'consent',true,'password','random-unshared-password'));
   usr:=(r->>'target_user')::uuid;
   PERFORM assert_true(EXISTS(SELECT 1 FROM public.user_info WHERE id=usr AND email_readonly='new@example.com'),'profile cannot override verified email');
-  PERFORM assert_true((SELECT count(*)=1 FROM public.unit_users WHERE "user"=usr AND is_manager),'exactly one own unit');
+  PERFORM assert_true(NOT EXISTS(SELECT 1 FROM public.unit_users WHERE "user"=usr),'Google registration grants no organizer access');
+  PERFORM assert_true(NOT EXISTS(SELECT 1 FROM public.units WHERE organization=org),'Google registration creates no organizer Unit');
   PERFORM assert_true(NOT EXISTS(SELECT 1 FROM public.occasion_users WHERE "user"=usr),'no event membership created');
-  DELETE FROM public.unit_users WHERE "user"=usr;
   DELETE FROM public.user_info WHERE id=usr;
   PERFORM assert_true(NOT EXISTS(SELECT 1 FROM public.external_login_identities WHERE user_id=usr),'public deletion removes identity before auth deletion');
   PERFORM assert_true(NOT EXISTS(SELECT 1 FROM public.external_login_attempts WHERE id=a),'public deletion removes targeted attempts');
