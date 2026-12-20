@@ -36,17 +36,29 @@ class TelemetryTest(unittest.TestCase):
 
     def test_hosted_report_includes_failed_attempts_without_claiming_billing(self):
         from telemetry import hosted_report
-        run={'id':1,'run_attempt':2,'head_sha':'fixture','created_at':'2026-11-15T00:00:00Z'}
+        run={'id':1,'run_attempt':3,'head_sha':'fixture','created_at':'2026-11-15T00:00:00Z'}
         def api(repository,endpoint,paginate=False):
             if 'workflows/' in endpoint:return {'workflow_runs':[run]}
-            attempt=1 if '/attempts/1/' in endpoint else 2
-            return [{'jobs':[{'name':'fixture','conclusion':'failure' if attempt==1 else 'success',
-                     'html_url':'https://github.com/fixture/repo/actions/runs/1','created_at':'2026-11-15T00:00:00Z',
-                     'started_at':'2026-11-15T00:00:10Z','completed_at':'2026-11-15T00:01:10Z','steps':[]}]}]
+            attempt = int(endpoint.split('/')[4])
+            setup = {'name':'Set up job','started_at':'2026-11-15T00:00:20Z',
+                     'completed_at':'2026-11-15T00:00:22Z','conclusion':'success'}
+            return [{'jobs':[{'name':'fixture','conclusion':('failure','success','cancelled')[attempt-1],
+                     'html_url':'https://github.com/fixture/repo/actions/runs/1','created_at':'2026-11-15T00:00:05Z',
+                     'started_at':'2026-11-15T00:00:10Z','completed_at':'2026-11-15T00:01:10Z',
+                     'runner_id':0 if attempt==3 else 123,'steps':[setup] if attempt==1 else []}]}]
         with patch.object(selection,'api',side_effect=api):
             report=hosted_report('fixture/repo',{'jobs':{'fixture':{'workflow':'fixture.yml'}}})
-        self.assertEqual(report['groups']['fixture']['observations'],2)
-        self.assertEqual(report['groups']['fixture']['runnerMinutes'],2)
+        first, second, cancelled = report['samples'][0]['jobs']
+        self.assertEqual(first['workflowCreatedToJobCreatedSeconds'],5)
+        self.assertEqual(first['createdToStartSeconds'],15)
+        self.assertEqual(first['workflowCreatedToStartSeconds'],20)
+        self.assertEqual(first['runnerSeconds'],50)
+        self.assertEqual(first['runnerStartSource'],'setup')
+        self.assertEqual(second['runnerStartSource'],'job')
+        self.assertIsNone(cancelled['runnerSeconds'])
+        self.assertIsNone(cancelled['createdToStartSeconds'])
+        self.assertEqual(report['groups']['fixture']['observations'],3)
+        self.assertAlmostEqual(report['groups']['fixture']['runnerMinutes'],110/60)
         self.assertIn('not billing',report['limitations'][0])
 
     def test_docker_stream_cursor_controls_do_not_discard_memory_samples(self):

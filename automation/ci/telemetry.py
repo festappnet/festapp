@@ -210,16 +210,23 @@ def hosted_report(repository, contract, days=7, limit=100):
                 pages = api(repository, f'actions/runs/{run["id"]}/attempts/{attempt}/jobs?per_page=100', paginate=True)
                 for page in pages:
                     for job in page['jobs']:
+                        steps = job.get('steps', [])
+                        setup_start = next((step.get('started_at') for step in steps
+                                            if step['name'] == 'Set up job'), None)
+                        # GitHub can populate job.started_at before assigning a runner.
+                        # Keep a fallback when a runner is recorded but the setup timestamp is absent.
+                        runner_start = setup_start or (job['started_at'] if job.get('runner_id') else None)
                         rows.append({'workflow':workflow, 'runId':run['id'], 'attempt':attempt,
                                      'sha':run['head_sha'], 'name':job['name'], 'conclusion':job['conclusion'],
                                      'url':job['html_url'],
-                                     'mode':hosted_mode(job.get('steps',[])),
-                                     'workflowCreatedToStartSeconds':seconds(run['created_at'],job['started_at']),
+                                     'mode':hosted_mode(steps),
+                                     'runnerStartSource':'setup' if setup_start else 'job' if runner_start else None,
+                                     'workflowCreatedToStartSeconds':seconds(run['created_at'],runner_start),
                                      'workflowCreatedToJobCreatedSeconds':seconds(run['created_at'],job.get('created_at')),
-                                     'createdToStartSeconds':seconds(job.get('created_at',run['created_at']),job['started_at']),
-                                     'runnerSeconds':seconds(job['started_at'],job['completed_at']),
+                                     'createdToStartSeconds':seconds(job.get('created_at'),runner_start),
+                                     'runnerSeconds':seconds(runner_start,job['completed_at']),
                                      'steps':[{'name':step['name'],'seconds':seconds(step.get('started_at'),step.get('completed_at')),
-                                               'conclusion':step['conclusion']} for step in job.get('steps',[])]})
+                                               'conclusion':step['conclusion']} for step in steps]})
         return {'workflow':workflow,'sampleRuns':len(runs),'jobs':rows}
     with ThreadPoolExecutor(max_workers=4) as pool: samples=list(pool.map(fetch,workflows))
     return summarize_hosted_samples(repository,contract,cutoff,limit,samples)
@@ -243,17 +250,23 @@ def summarize_hosted_samples(repository,contract,cutoff,limit,samples):
     groups={}
     def summarize(rows):
         durations=[row['runnerSeconds'] for row in rows]
+        before_job = [row['workflowCreatedToJobCreatedSeconds'] for row in rows]
+        queued = [row['createdToStartSeconds'] for row in rows]
+        before_runner = [row['workflowCreatedToStartSeconds'] for row in rows]
         return {'observations':len(rows),'runnerMinutes':sum(v or 0 for v in durations)/60,
                       'runnerSecondsP50':percentile(durations,.5),'runnerSecondsP95':percentile(durations,.95),
-                      'createdToStartP50':percentile([row['createdToStartSeconds'] for row in rows],.5),
-                      'workflowCreatedToStartP50':percentile([row.get('workflowCreatedToStartSeconds') for row in rows],.5)}
+                      'workflowCreatedToJobCreatedP50':percentile(before_job,.5),
+                      'workflowCreatedToJobCreatedP95':percentile(before_job,.95),
+                      'createdToStartP50':percentile(queued,.5),'createdToStartP95':percentile(queued,.95),
+                      'workflowCreatedToStartP50':percentile(before_runner,.5),
+                      'workflowCreatedToStartP95':percentile(before_runner,.95)}
     for name in contract['jobs']:
         rows=[row for row in jobs if row['name']==name]
         groups[name]=summarize(rows)
         groups[name]['byMode']={mode:summarize([row for row in rows if row.get('mode')==mode]) for mode in ('full','mixed','reuse','unknown')}
     return {'repository':repository,'since':cutoff,'maxRunsPerWorkflow':limit,'groups':groups,'samples':samples,
             'limitations':['Runner minutes are elapsed job durations, not billing.',
-                            'Queue includes workflow/concurrency scheduling; pure runner wait unavailable.',
+                            'Queue is split at job creation; neither phase identifies the scheduler cause.',
                             'Cold/warm and change class unknown without artifact evidence; not inferred.',
                             'Only available runs, at most 100 per workflow; small-sample p95 is descriptive.']}
 

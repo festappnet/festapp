@@ -474,9 +474,29 @@ def lane_job(repository, run, lane, *, allow_missing=False, jobs=None):
     return job
 
 
+def cancelled_run(run):
+    return run['status'] == 'completed' and run['conclusion'] == 'cancelled'
+
+
 def run_has_jobs(run):
     return (run['status'] in ACTIVE_RUN_STATUSES and run['conclusion'] is None or
-            run['status'] == 'completed' and run['conclusion'] in ('success', 'failure', 'skipped'))
+            run['status'] == 'completed' and run['conclusion'] in ('success', 'failure', 'skipped', 'cancelled'))
+
+
+def cancelled_before_runner(job, jobs):
+    if job is None:
+        # A workflow replaced while waiting for concurrency has no attempt jobs.
+        return jobs == []
+    return (job['status'] == 'completed' and
+            job['conclusion'] in ('cancelled', 'skipped') and job['steps'] == [] and
+            job.get('runner_id', -1) in (None, 0) and job.get('runner_name', '-') in (None, ''))
+
+
+def candidate_details(run, job, units):
+    return {'runId':run['id'], 'attempt':run['run_attempt'], 'event':run['event'],
+            'headSha':run['head_sha'], 'runStatus':run['status'], 'runConclusion':run['conclusion'],
+            'jobId':job['id'] if job else None, 'jobStatus':job['status'] if job else None,
+            'jobConclusion':job['conclusion'] if job else None, 'units':sorted(units)}
 
 
 def refresh_candidate(repository, listed, repository_id):
@@ -515,6 +535,8 @@ def reusable(lane, sha, repository, contract, policy, *, main_push=False, pr_hea
     workflow=contract['jobs'][lane]['workflow']
     cutoff, now = evidence_window(policy)
     stop_reason = None
+    blockers = []
+    ignored_cancellations = []
     current_pr = os.environ.get('GITHUB_HEAD_REF')
     try:
         for run in candidate_runs(repository, workflow):
@@ -540,7 +562,14 @@ def reusable(lane, sha, repository, contract, policy, *, main_push=False, pr_hea
             pr_branch = run.get('head_branch') if run['event'] == 'pull_request' else None
             other_active_pr = (active and pr_branch and run['head_sha'] != (pr_head_sha or sha) and
                                (main_push or (current_pr and pr_branch != current_pr)))
-            job = lane_job(repository, run, lane, allow_missing=active, jobs=jobs) if run_has_jobs(run) else None
+            cancelled = cancelled_run(run)
+            if cancelled and jobs is None:
+                jobs = attempt_jobs(repository, run)
+            job = (lane_job(repository, run, lane, allow_missing=active or cancelled, jobs=jobs)
+                   if run_has_jobs(run) else None)
+            if cancelled and cancelled_before_runner(job, jobs):
+                ignored_cancellations.append(candidate_details(run, job, candidates))
+                continue
             if run['status'] == 'completed' and run['conclusion'] == 'skipped':
                 if job['status'] == 'completed' and job['conclusion'] == 'skipped' and job['steps'] == []:
                     # Draft workflows never entered the regression job.
@@ -553,6 +582,7 @@ def reusable(lane, sha, repository, contract, policy, *, main_push=False, pr_hea
             if job is None or job['status'] != 'completed' or job['conclusion'] != 'success':
                 # Block older evidence only for unresolved inputs this run may
                 # have tested. Evidence from newer runs is already verified.
+                blockers.append(candidate_details(run, job, candidates))
                 remaining.difference_update(candidates)
                 stop_reason = 'Newer matching or unresolved workflow did not pass'
                 if not remaining: break
@@ -589,6 +619,8 @@ def reusable(lane, sha, repository, contract, policy, *, main_push=False, pr_hea
     proofs={u:p for u,p in proofs.items() if u not in selected}
     result={'run':bool(selected),'reason':'Verified unit coverage' if proofs else 'No verified direct unit evidence',
             'execute':[u for u in units if u in selected],'reuse':proofs}
+    if blockers: result['evidenceBlockers'] = blockers
+    if ignored_cancellations: result['ignoredCancellations'] = ignored_cancellations
     if stop_reason and selected:
         outcome = 'retained verified coverage' if proofs else 'running tests'
         result['reason'] = f'{stop_reason}; {outcome}'
@@ -711,6 +743,18 @@ def verify_plan(plan, lane, sha, repository, contract):
     repository_id = repository_identity(repository)
     cutoff, now = evidence_window(contract)
     origins = dict.fromkeys(origin_key(proof) for proof in reuse.values())
+    # A rerun of an ignored cancellation could now have a verdict.
+    for cancellation in plan.get('ignoredCancellations', []):
+        if reuse.keys().isdisjoint(cancellation['units']):
+            continue
+        run = api(repository, f'actions/runs/{cancellation["runId"]}')
+        if (run['id'] != cancellation['runId'] or run['run_attempt'] != cancellation['attempt'] or
+                run['head_sha'] != cancellation['headSha'] or not cancelled_run(run)):
+            raise ValueError('Ignored cancelled attempt changed')
+        jobs = attempt_jobs(repository, run)
+        job = lane_job(repository, run, lane, allow_missing=True, jobs=jobs)
+        if (job['id'] if job else None) != cancellation['jobId'] or not cancelled_before_runner(job, jobs):
+            raise ValueError('Ignored cancelled attempt now has runner activity')
     refreshed = read_latest_origins(repository, lane, origins, repository_id,
                                     contract['jobs'][lane]['workflow'], cutoff, now)
     trusted = definition(sha)
@@ -748,7 +792,8 @@ def prepare_plan(result, lane, sha, repository, contract):
                       'revalidation':{**lookup_metrics(metrics), 'outcome':verification}}
     if verification=='verified':
         return {**plan, 'metrics':combined_metrics}
-    return {**binding,'run':True,'reason':reason,'execute':units,'reuse':{},'metrics':combined_metrics}
+    audit = {key:plan[key] for key in ('evidenceBlockers', 'ignoredCancellations') if key in plan}
+    return {**binding,**audit,'run':True,'reason':reason,'execute':units,'reuse':{},'metrics':combined_metrics}
 
 
 def read_verified_plan(path, digest, lane, sha, contract):
@@ -845,6 +890,7 @@ def main():
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as output:
             output.write(f'Units: {len(result["execute"])} execute, {len(result["reuse"])} verified reuse.\n\n')
+            write_candidate_summary(output, result, os.environ.get('GITHUB_REPOSITORY'))
             for unit,proof in result['reuse'].items():
                 output.write(f'- {unit}: [direct execution]({proof["url"]}), `{proof["inputSha256"]}`\n')
             if result['run']:
@@ -854,6 +900,24 @@ def main():
                              f'Previous check: {result["url"]}\n\n'
                              f'Source: `{result["source"]}`\n\n'
                              f'Input SHA-256: `{result["fingerprint"]}`\n')
+
+
+def write_candidate_summary(output, plan, repository):
+    for key, title in (('evidenceBlockers', 'Runs that blocked older evidence'),
+                       ('ignoredCancellations', 'Attempts cancelled before runner assignment')):
+        if not plan.get(key):
+            continue
+        output.write(f'### {title}\n\n')
+        for row in plan[key]:
+            run_id, attempt, job_id = row['runId'], row['attempt'], row['jobId']
+            path = f'job/{job_id}' if job_id else f'attempts/{attempt}'
+            url = f'https://github.com/{repository}/actions/runs/{run_id}/{path}'
+            run_result = row['runConclusion'] or row['runStatus']
+            job_result = row['jobConclusion'] or row['jobStatus'] or 'job unavailable'
+            units = ', '.join(row['units'])
+            output.write(f'- [Run {run_id}, attempt {attempt}]({url}) ({row["event"]}, '
+                         f'workflow {run_result}, lane {job_result}): {units}\n')
+        output.write('\n')
 
 
 def preflight_inventory():

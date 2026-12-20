@@ -778,7 +778,7 @@ class ReusePolicyTest(unittest.TestCase):
             self.assertEqual(result['runId'], self.run['id'])
 
     def test_pending_failure_skipped_and_newer_attempt_never_hide_behind_old_success(self):
-        for field,value in [('status','in_progress'),('conclusion','skipped'),('conclusion','cancelled')]:
+        for field,value in [('status','in_progress'),('conclusion','skipped')]:
             old=self.run[field];self.run[field]=value
             self.assertTrue(self.evaluate()['run']);self.run[field]=old
         older=dict(self.run)
@@ -793,6 +793,51 @@ class ReusePolicyTest(unittest.TestCase):
         self.assertEqual(set(result['reuse']), set(self.receipt['units']))
         self.job['conclusion'] = 'failure'
         self.assertTrue(self.evaluate(jobs={123: [self.job, sibling]})['run'])
+
+    def test_completed_successful_pr_lane_survives_cancellation_of_siblings(self):
+        self.run.update(event='pull_request', conclusion='cancelled')
+        self.receipt['execution']['event'] = 'pull_request'
+        self.assertFalse(self.evaluate(consume=True)['run'])
+        self.job['conclusion'] = 'cancelled'
+        self.assertTrue(self.evaluate()['run'])
+
+    def test_cancelled_pr_without_runner_keeps_older_evidence(self):
+        cancelled = dict(self.run, id=124, run_number=2, event='pull_request', conclusion='cancelled')
+        job = dict(self.job, id=457, run_id=124, conclusion='cancelled', steps=[], runner_id=0, runner_name='')
+        result = self.evaluate(runs=[cancelled, self.run], jobs={124: [job]}, consume=True)
+        self.assertFalse(result['run'])
+        self.assertEqual(result['runId'], self.run['id'])
+        self.assertEqual(result['ignoredCancellations'][0]['jobId'], 457)
+        for rows in ([{**job, 'name': 'other-lane'}], [{**job, 'runner_id': 99}], [{**job, 'run_attempt': 2}],
+                     [{**job, 'steps': [{'name': 'Run canonical regression DAG'}]}],
+                     [{**job, 'conclusion': 'failure'}]):
+            with self.subTest(rows=rows):
+                result = self.evaluate(runs=[cancelled, self.run], jobs={124: rows})
+                self.assertTrue(result['run'])
+                self.assertFalse(result['reuse'])
+
+        def rerun():
+            cancelled.update(status='queued', conclusion=None, run_attempt=2)
+
+        with self.assertRaisesRegex(ValueError, 'Ignored cancelled attempt changed'):
+            self.evaluate(runs=[cancelled, self.run], jobs={124: [job]}, consume=True, before_consume=rerun)
+
+    def test_cancelled_main_without_jobs_does_not_block_older_evidence(self):
+        cancelled = dict(self.run, id=124, run_number=2, conclusion='cancelled')
+        jobs = {124: []}
+        result = self.evaluate(runs=[cancelled, self.run], jobs=jobs, consume=True)
+        self.assertFalse(result['run'])
+        self.assertIsNone(result['ignoredCancellations'][0]['jobId'])
+
+        def late_runner():
+            jobs[124] = [dict(self.job, id=457, run_id=124, conclusion='cancelled')]
+
+        with self.assertRaisesRegex(ValueError, 'Ignored cancelled attempt now has runner activity'):
+            self.evaluate(runs=[cancelled, self.run], jobs=jobs, consume=True, before_consume=late_runner)
+        result = self.evaluate(runs=[cancelled, self.run], jobs=jobs)
+        self.assertTrue(result['run'])
+        self.assertEqual(result['evidenceBlockers'][0]['runId'], 124)
+        self.assertNotIn('ignoredCancellations', result)
 
     def test_pending_pr_on_another_ref_does_not_hide_verified_evidence(self):
         pending = dict(self.run, id=124, run_number=2, event='pull_request',
@@ -864,6 +909,11 @@ class ReusePolicyTest(unittest.TestCase):
         result = self.evaluate(fingerprint=digest, runs=[self.run, failed], jobs={124: [failed_job]}, consume=True)
         self.assertEqual(result['execute'], ['image-storage'])
         self.assertEqual(set(result['reuse']), {'image-install','image-policy','image-preflight'})
+        self.assertEqual(result['evidenceBlockers'], [{
+            'runId':124, 'attempt':1, 'event':'push', 'headSha':'d'*40,
+            'runStatus':'completed', 'runConclusion':'failure', 'jobId':failed_job['id'],
+            'jobStatus':'completed', 'jobConclusion':'failure', 'units':['image-storage'],
+        }])
 
     def test_older_failed_pr_does_not_invalidate_newer_verified_coverage(self):
         for policy in (self.contract, self.original_contract):

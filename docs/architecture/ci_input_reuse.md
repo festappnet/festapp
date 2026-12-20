@@ -114,6 +114,11 @@ pending lane on a different internal PR branch does not block earlier direct
 proofs. A newer PR lane failure or a pending lane on the current PR branch still
 blocks older proof for unresolved units when its checkout is unknown. A completed skipped workflow
 whose lane job is confirmed skipped with no steps does not block older evidence.
+A cancelled workflow can still supply direct evidence from a successful lane.
+An attempt with no jobs or a lane with a confirmed cancellation before runner
+assignment and no steps does not block older evidence. A cancelled lane that
+started still blocks unresolved units. Before using an older result,
+revalidation confirms the ignored attempt is still cancelled without activity.
 Units already verified against newer runs retain that evidence. Reuse never turns a reused row into direct execution and never changes the direct job's completion time. Mixed aggregates can supply their executed rows only. `All lane tests executed` marks a full execution; `Some lane tests executed` marks a mixed run; `Lane coverage verified` is emitted only after the canonical runner admits complete coverage. Reuse-only jobs have no execution marker and are ignored before ZIP downloads.
 
 Internal PR evidence can be consumed on subsequent PR updates or main even when
@@ -139,7 +144,12 @@ origins. It checks the current attempt, job, artifact bindings and archive
 before it accepts coverage. If the recheck fails or times out, the lane
 provisions and executes all its units.
 Selection logs keep lookup counters and elapsed time and report revalidation
-outcome, counters and elapsed time separately.
+outcome, counters and elapsed time separately. The job summary links each
+blocking run and attempt, reports its lane outcome and lists the unresolved
+units it affected. It also links cancellations ignored before runner assignment.
+The hosted timing report separates workflow creation to job creation from job
+creation to runner setup, and excludes cancelled jobs that never got a runner
+from runner duration. GitHub's timestamps do not identify the scheduling cause.
 Timeout before any proof is verified still runs the full lane. This avoids
 discarding valid coverage while searching older history for newly changed units.
 Run discovery pages newest workflow history while the lookup budget permits.
