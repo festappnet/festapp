@@ -41,6 +41,7 @@ export class PasskeyService {
     }
 
     static async capability() {
+        if (AppConfig.independentInstance) return false;
         if (!this.credentialSupport()) return false;
         const { passkey } = await this.methods();
         return passkey?.offer === true && passkey.signIn === true;

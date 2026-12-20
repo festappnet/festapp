@@ -1,6 +1,8 @@
 import { APP_VERSION } from './version.js';
 
 export class AppConfig {
+    static independentInstance = false;
+    static standalonePublicWeb = false;
   static organizerLandingEnabled = true;
     static maxTicketsPerOrder = 20;
     static version = APP_VERSION;
@@ -43,4 +45,24 @@ export class AppConfig {
         theme: 'theme',
         auth: 'sb-kjdpmixlnhntmxjedpxh-auth-token'
     };
+}
+
+// This branch is compiled only into the independent Docker web image.
+if (import.meta.env?.VITE_FESTAPP_SELF_HOSTED === 'true') {
+    const instance = globalThis.__festappInstance;
+    if (!instance?.anonKey || !Number.isSafeInteger(instance.organization) || instance.organization < 1) {
+        throw new Error('Missing Festapp instance configuration');
+    }
+    const origin = globalThis.location.origin;
+    Object.assign(AppConfig, {
+        appName: 'Festapp', appTitleShort: 'Festapp', independentInstance: true,
+        standalonePublicWeb: instance.organizerApp !== true,
+        supabaseUrl: origin, anonKey: instance.anonKey, organization: instance.organization,
+        backendActivationTenantId: '', forceOccasionLink: null,
+        organizerLandingEnabled: false, isAppSupported: instance.organizerApp === true,
+        webLink: origin, compatibleUrls: [origin],
+        privacyUrl: '', privacyChoicesUrl: '', termsUrl: '', supportUrl: '', deleteAccountUrl: '',
+        imageApiUrl: '', imageProjectId: '',
+        defaultLanguage: 'en', Keys: { theme: 'theme', auth: 'festapp-self-hosted-auth' },
+    });
 }

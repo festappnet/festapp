@@ -389,7 +389,7 @@ assert_contains "$TMP_ROOT/lib/app_config.dart" "static const String supabaseAut
 assert_contains "$TMP_ROOT/lib/app_config.dart" "static const String backendActivationTenantId = '';"
 assert_contains "$TMP_ROOT/lib/app_config.dart" "static int organization = 42;"
 assert_contains "$TMP_ROOT/lib/app_config.dart" "static const bool isAllUnit = true;"
-assert_contains "$TMP_ROOT/lib/app_config.dart" 'static const String webLink = "https://test.example.com";'
+assert_contains "$TMP_ROOT/lib/app_config.dart" 'static const String configuredWebLink = "https://test.example.com";'
 assert_contains "$TMP_ROOT/lib/app_config.dart" 'static const String privacyUrl = "https://test.example.com/privacy/";'
 assert_contains "$TMP_ROOT/lib/app_config.dart" 'static const String privacyChoicesUrl = "https://test.example.com/privacy/choices/";'
 assert_contains "$TMP_ROOT/lib/app_config.dart" 'static const String termsUrl = "https://test.example.com/terms/";'

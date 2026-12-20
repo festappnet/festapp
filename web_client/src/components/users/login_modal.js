@@ -694,11 +694,15 @@ export class LoginModal extends HTMLElement {
         const returnPath = this._passkeyReturnPath;
         this._passkeyPrompt = null;
         this.modal.close();
+        if (AppConfig.standalonePublicWeb && /^\/login\/?$/.test(window.location.pathname)) {
+            window.location.replace('/');
+            return;
+        }
         if (returnPath !== undefined) {
             return this._navigateAfterExternalLogin(returnPath, true);
         }
         // Generic organizer sign-in resumes administration; checkout stays in place.
-        if (window.location.pathname === '/' && RightsService.canSeeAdmin()) {
+        if (!AppConfig.standalonePublicWeb && window.location.pathname === '/' && RightsService.canSeeAdmin()) {
             await RouterService.navigateToAdmin();
         } else {
             window.location.reload();

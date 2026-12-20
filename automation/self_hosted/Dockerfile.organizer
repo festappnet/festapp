@@ -1,0 +1,3 @@
+ARG PUBLIC_IMAGE=festapp/standalone-web:local
+FROM ${PUBLIC_IMAGE}
+COPY --from=flutter / /srv/festapp/

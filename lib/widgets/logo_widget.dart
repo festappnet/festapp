@@ -55,13 +55,13 @@ String resolveLogoAsset({
   required bool isDarkMode,
   required bool? forceDark,
   required bool programVariant,
-  String webLink = AppConfig.webLink,
+  String? webLink,
 }) {
   // An explicit dark request is a contrast requirement and must win over the
   // optional program variant. Schedule headers use both flags on dark app bars.
   final dark = forceDark == true || (forceDark != false && isDarkMode);
   // Ticketing application chrome always uses its symbol, at every width.
-  final symbols = switch (Uri.parse(webLink).host) {
+  final symbols = switch (Uri.parse(webLink ?? AppConfig.webLink).host) {
     'vstupenky.online' => (
       'assets/icons/vstupenky-symbol.svg',
       'assets/icons/vstupenky-symbol.dark.svg',

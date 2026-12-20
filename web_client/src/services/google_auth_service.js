@@ -60,6 +60,7 @@ export class GoogleAuthService {
         }
     }
     static async capability() {
+        if (AppConfig.independentInstance) return false;
         try { return (await this.request('start', { operation: 'capability' })).enabled === true; } catch { return false; }
     }
     static async start(intent = "login") {
