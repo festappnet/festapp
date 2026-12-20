@@ -1826,6 +1826,10 @@
     "gmailMergeError": "Účty sa nepodarilo zlúčiť.",
     "gmailMergeAction": "Zlúčiť účty",
     "gmailMergeSuccess": "Účty boli zlúčené. Oznámenie je vo fronte na odoslanie.",
+    "buyerEmailTitle": "Rozosielka zákazníkom a prihláseným",
+    "buyerEmailActive": "Aktívna pre tento portál.",
+    "buyerEmailInactive": "Neaktívna. O aktiváciu požiadajte správcu platformy Festapp.",
+    "buyerEmailUnknown": "Stav rozosielky nie je k dispozícii.",
     "googleLoginDescription": "Používatelia sa môžu prihlásiť alebo prepojiť svoj účet s Google. Nové účty možno vytvárať podľa nastavenia registrácie."
   },
   "FeatureNews": {

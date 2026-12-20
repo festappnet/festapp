@@ -1456,6 +1456,10 @@
     "removePlace": "Прибрати призначення місця"
   },
   "Administration": {
+    "buyerEmailTitle": "Масова розсилка покупцям і зареєстрованим учасникам",
+    "buyerEmailActive": "Активна для цього порталу.",
+    "buyerEmailInactive": "Неактивна. Зверніться до адміністратора платформи Festapp для активації.",
+    "buyerEmailUnknown": "Стан активації недоступний.",
     "findOccasionHint": "Знайти подію…",
     "gmailMergeEmail": "Адреса Gmail",
     "gmailMergeSearch": "Пошук",

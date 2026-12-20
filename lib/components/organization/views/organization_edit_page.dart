@@ -301,6 +301,19 @@ class _OrganizationEditPageState extends State<OrganizationEditPage> {
                                     MaterialPageRoute(
                                         builder: (_) => VerificationQueue(
                                             organizationId: orgId)))),
+                            ListTile(
+                              leading: const Icon(Icons.mail_outline),
+                              title: Text(AdministrationStrings.buyerEmailTitle),
+                              subtitle: Text(
+                                switch (_organization?.buyerEmailActivated) {
+                                  true => AdministrationStrings.buyerEmailActive,
+                                  false =>
+                                    AdministrationStrings.buyerEmailInactive,
+                                  null =>
+                                    AdministrationStrings.buyerEmailUnknown,
+                                },
+                              ),
+                            ),
                             PaymentPolicySettings(organizationId: orgId),
                             if (kIsWeb && AppConfig.webmailEnabled &&
                                 orgId == AppConfig.organization)

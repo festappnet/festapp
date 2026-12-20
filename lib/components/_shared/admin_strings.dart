@@ -35,6 +35,13 @@ class AdministrationStrings {
   static String get googleLoginDescription =>
       'Administration.googleLoginDescription'.tr();
 
+  static String get buyerEmailTitle => 'Administration.buyerEmailTitle'.tr();
+  static String get buyerEmailActive => 'Administration.buyerEmailActive'.tr();
+  static String get buyerEmailInactive =>
+      'Administration.buyerEmailInactive'.tr();
+  static String get buyerEmailUnknown =>
+      'Administration.buyerEmailUnknown'.tr();
+
   // New Strings for Occasion Creation
   static String get myFestival =>
       'Administration.myFestival'.tr(); // "myfestival"
