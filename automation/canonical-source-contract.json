@@ -195,6 +195,7 @@
     "public.lock_customer_order_change_internal(bigint)"
   ],
   "retiredSignatures": [
+    "public.initialize_registration_unit_v1(uuid,bigint,text,text)",
     "public.notification_center_batch_internal(public.notification_center_events,public.notification_center_deliveries)",
     "public.notification_center_prepared_batch_at(public.notification_center_events,public.notification_center_deliveries,timestamp with time zone)",
     "public.admit_image_record_v1(text,bigint,bigint)",
