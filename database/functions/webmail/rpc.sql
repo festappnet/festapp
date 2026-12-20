@@ -130,7 +130,7 @@ BEGIN
       AND visible.folder='sent'
      WHEN new_folder='inbox' THEN x.folder IN ('inbox','archive') AND public.webmail_inbox_item(history_boundary,x)
      ELSE new_folder IS NULL OR visible.folder=new_folder END)
-    AND (nullif(p_data->>'query','') IS NULL OR strpos(lower((x.content-'html')::text),lower(p_data->>'query'))>0)
+    AND (nullif(p_data->>'query','') IS NULL OR strpos(lower((x.content-ARRAY['html','spamVerdict'])::text),lower(p_data->>'query'))>0)
     AND (p_data->>'after' IS NULL OR x.changed_at>=(p_data->>'after')::timestamptz)
     AND (p_data->>'before' IS NULL OR x.changed_at<(p_data->>'before')::timestamptz)
     AND (NOT coalesce((p_data->>'unread')::boolean,false) OR NOT coalesce(x.seen,(x.content->>'initialRead')::boolean,x.kind<>'received'))
@@ -151,7 +151,11 @@ BEGIN
     OFFSET greatest(0,(p_data->>'offset')::int)
   ), page AS MATERIALIZED (
    SELECT x.id,x.thread_id,p.activity_at,public.webmail_item_internal(x,who)||
-    CASE WHEN group_inbox THEN jsonb_build_object('conversationRead',p.conversation_read)
+    CASE WHEN group_inbox THEN jsonb_build_object('conversationRead',p.conversation_read,'conversationSuspicious',EXISTS(
+      SELECT 1 FROM mail.webmail_items warned
+      WHERE warned.mailbox=box AND warned.thread_id=x.thread_id AND warned.deleted_at IS NULL
+       AND warned.folder IN ('inbox','archive') AND public.webmail_inbox_item(history_boundary,warned)
+       AND warned.content->>'spamVerdict'='suspicious'))
      ELSE '{}'::jsonb END AS item
    FROM (SELECT * FROM message_page UNION ALL SELECT * FROM conversation_page) p JOIN mail.webmail_items x ON x.mailbox=box AND x.id=p.id
   ), participants AS MATERIALIZED (

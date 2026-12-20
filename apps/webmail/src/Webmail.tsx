@@ -82,6 +82,12 @@ function RepliedIndicator() {
   return <span className="replied-indicator"><MailIcon name="reply" />{m.repliedIndicator()}</span>;
 }
 
+function SpamVerdictBadge({ verdict }: { verdict?: Message['spamVerdict'] }) {
+  if (verdict !== 'suspicious' && verdict !== 'spam') return null;
+  const label = verdict === 'spam' ? m.clearSpamBadge() : m.suspiciousSpamBadge();
+  return <small className="chip spam-verdict" title={label}>{label}</small>;
+}
+
 const MessageSnippet = memo(function MessageSnippet({ text, html }: Pick<Message, 'text' | 'html'>) {
   return <span>{messagePreview(text, html)}</span>;
 });
@@ -860,6 +866,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
                   <span className="message-subject">
                     <strong title={row.subject}>{row.subject || m.noSubject()}</strong>
                     {row.replied && <RepliedIndicator />}
+                    <SpamVerdictBadge verdict={row.spamVerdict ?? (row.conversationSuspicious ? 'suspicious' : undefined)} />
                   </span>
                   <span className="message-preview">
                     <MessageSnippet text={row.text} html={row.html} />
@@ -887,6 +894,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
               <MessageHeader api={api} mail={mail} mailbox={readerMailbox} timestamp={date(mail.date)} copying={copying}
                 reply={(mode) => replyTo(readerMailbox, mail, mode)} forward={() => void copyDraft(mail, true)}
                 download={() => void download(api, mail, { id: 'original', name: `${mail.id}.eml`, size: 0, type: 'message/rfc822' }).catch((reason) => reportError(reason))} />
+              <SpamVerdictBadge verdict={mail.spamVerdict} />
               {mail.replied && <p className="message-replied"><RepliedIndicator /></p>}
               {mail.author && mail.status && SENT_STATUSES.has(mail.status) && <p className="message-author">{m.author({ name: mail.author })}</p>}
               {mail.status === 'draft' && mail.folder === 'trash' && <p className="message-delivery-status">{m.discardedDraft()}</p>}

@@ -74,10 +74,13 @@ GRANT EXECUTE ON FUNCTION public.webmail_reserve_classification(uuid,text,text) 
 
 CREATE OR REPLACE FUNCTION public.webmail_settle_classification_internal(org bigint,box uuid,fingerprint text,decision jsonb)
 RETURNS boolean LANGUAGE plpgsql SET search_path=public,extensions AS $$
-DECLARE billed_month date; tokens integer; output_count integer; elapsed integer; is_spam boolean;
+DECLARE billed_month date; tokens integer; output_count integer; elapsed integer; apply_verdict boolean;
  failure_code text; provider_id text; charged boolean; result text:=decision->>'outcome';
 BEGIN
  IF result IS NULL OR result NOT IN ('spam','keep','error') THEN RETURN false; END IF;
+ IF result='keep' AND decision->>'verdict'='suspicious' AND decision->>'promptVersion'='mail-spam-v2' THEN
+  result:='suspicious';
+ END IF;
  IF decision->>'model'='clef-flash' AND decision->>'tokens' ~ '^[1-9][0-9]{0,4}$' THEN
   tokens:=(decision->>'tokens')::integer;
   IF tokens>24576 THEN tokens:=NULL; END IF;
@@ -98,22 +101,23 @@ BEGIN
  -- No content, scores or raw provider diagnostics are retained. The durable
  -- attempt UUID remains the correlation key when the provider supplies none.
  UPDATE billing.webmail_ai_attempts SET finished_at=clock_timestamp(),outcome=result,failure=failure_code,
-  input_tokens=tokens,output_tokens=output_count,latency_ms=elapsed,provider_request_id=provider_id
+  input_tokens=tokens,output_tokens=output_count,latency_ms=elapsed,provider_request_id=provider_id,
+  prompt_version=CASE WHEN decision->>'promptVersion'='mail-spam-v2' THEN 'mail-spam-v2' ELSE prompt_version END
  WHERE organization=org AND mailbox=box AND digest=fingerprint AND finished_at IS NULL
  RETURNING period INTO billed_month;
  IF NOT FOUND THEN RETURN false; END IF;
- is_spam:=result='spam' AND EXISTS(SELECT 1 FROM mail.webmail_settings
+ apply_verdict:=result IN ('spam','suspicious') AND EXISTS(SELECT 1 FROM mail.webmail_settings
   WHERE organization=org AND enabled AND spam_enabled);
  UPDATE billing.webmail_ai_months SET
   reserved_nanos=reserved_nanos-CASE WHEN charged THEN 24576*38 ELSE 0 END,
   spent_nanos=spent_nanos+coalesce(tokens,0)*38,
-  completed=completed+(result<>'error')::int,spam=spam+is_spam::int,
+  completed=completed+(result<>'error')::int,spam=spam+(apply_verdict AND result='spam')::int,
   failures=failures+(result='error')::int,last_failure=coalesce(failure_code,last_failure),
   last_failure_at=CASE WHEN result='error' THEN clock_timestamp() ELSE last_failure_at END,
   input_tokens=input_tokens+coalesce(tokens,0),
   output_tokens=CASE WHEN output_count IS NULL THEN output_tokens ELSE coalesce(output_tokens,0)+output_count END,
   latency_sum_ms=latency_sum_ms+coalesce(elapsed,0),latency_samples=latency_samples+(elapsed IS NOT NULL)::int
  WHERE organization=org AND period=billed_month;
- RETURN is_spam;
+ RETURN apply_verdict;
 END $$;
 REVOKE ALL ON FUNCTION public.webmail_settle_classification_internal(bigint,uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;

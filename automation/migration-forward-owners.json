@@ -3799,7 +3799,8 @@
     },
     {
       "migration": "20261219170100_webmail_conversations.sql",
-      "active": true,
+      "sha256": "fde0f3852ea74f62cb07b557fdabb95bde57add88399c088890303b260e7e87b",
+      "checkSources": true,
       "header": "-- Group Inbox conversations and project confirmed mailbox replies.",
       "sources": [
         "webmail/projections.sql",
@@ -3952,6 +3953,22 @@
         "user_permissions/unit_passkeys.sql": [
           "get_unit_passkeys_v1"
         ]
+      }
+    },
+    {
+      "migration": "20261220120000_webmail_spam_verdicts.sql",
+      "active": true,
+      "header": "-- Persist categorical spam verdicts and project warnings in Inbox conversations.",
+      "sources": [
+        "webmail/classification_outcomes.sql",
+        "webmail/classification.sql",
+        "webmail/transport.sql",
+        "webmail/rpc.sql"
+      ],
+      "selectors": {
+        "webmail/classification.sql": ["webmail_settle_classification_internal"],
+        "webmail/transport.sql": ["webmail_receive"],
+        "webmail/rpc.sql": ["webmail"]
       }
     }
   ]
