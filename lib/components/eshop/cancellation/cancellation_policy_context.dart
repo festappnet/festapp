@@ -127,9 +127,18 @@ extension _PolicyContext on CancellationPolicyEditorState {
     return rows;
   }
 
+  Future<void> _openOrganizerSettings() async {
+    if (!await canLeave() || !mounted) return;
+    await widget.onOpenOrganizer!(_unit);
+    if (mounted) await _load();
+  }
+
   List<Widget> _contextChoices(PolicyDraft rules) {
     final mode = _contextMode(rules);
     final readOnly = !_showDraft && _hasDraft;
+    final organizerRulesMissing = widget.form == null
+        ? _data!['inherited'] == null
+        : _data!.containsKey('organizer') && _data!['organizer'] == null;
     final inherited =
         _data![mode == 'inheritOrganizer' ? 'organizerRules' : 'inheritedRules']
             as Map?;
@@ -155,7 +164,10 @@ extension _PolicyContext on CancellationPolicyEditorState {
                   value: option,
                   title: Text(t(_contextChoiceKey(option))),
                   subtitle: Text(switch (option) {
-                    'inherit' => _resolved(_data!['inherited']),
+                    'inherit' =>
+                      widget.form == null && organizerRulesMissing
+                          ? t('organizerRulesMissing')
+                          : _resolved(_data!['inherited']),
                     'inheritOrganizer' =>
                       _data!['organizer'] == null
                           ? t('organizerRulesMissing')
@@ -168,6 +180,11 @@ extension _PolicyContext on CancellationPolicyEditorState {
                 ),
             ],
           ),
+        ),
+      if (organizerRulesMissing && widget.onOpenOrganizer != null)
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: _button('openOrganizerSettings', _openOrganizerSettings),
         ),
       if ((mode == 'inherit' || mode == 'inheritOrganizer') &&
           inherited != null &&

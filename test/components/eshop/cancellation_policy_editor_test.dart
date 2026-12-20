@@ -1561,6 +1561,47 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('missing organizer default links to its editor and refreshes', (
+    tester,
+  ) async {
+    final api = _FormPolicies();
+    final data = api.saved[1]!;
+    final organizer = data['organizer'];
+    data['organizer'] = null;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CancellationPolicyDialog(
+            unit: 1,
+            occasion: 12,
+            form: 521,
+            api: api,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await _tap(tester, _action('openOrganizerSettings'));
+    final organizerDialog = find.byWidgetPredicate(
+      (widget) =>
+          widget is CancellationPolicyDialog &&
+          widget.unit == 1 &&
+          widget.occasion == null,
+    );
+    expect(organizerDialog, findsOneWidget);
+
+    data['organizer'] = organizer;
+    await _tap(
+      tester,
+      find.descendant(of: organizerDialog, matching: find.byIcon(Icons.close)),
+    );
+
+    expect(_action('openOrganizerSettings'), findsNothing);
+    expect(find.textContaining('Podmínky pořadatele'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   test('inclusive bands reject shared days and two open ends but preserve finite limits', () {
     final draft = PolicyDraft(travelPolicy()['rules']);
     final [early, far, near, late] = draft.bands;
