@@ -4128,6 +4128,21 @@
           "newsletter_command_internal"
         ]
       }
+    },
+    {
+      "migration": "20261221001000_opt_in_registration_organizer_units.sql",
+      "active": true,
+      "header": "-- Provision organizer units during public registration only for opted-in organizations.",
+      "sources": [
+        "users/provision_registration_organizer_unit_v1.sql",
+        "users/create_user_from_registration.sql",
+        "users/google_auth.sql"
+      ],
+      "selectors": {
+        "users/google_auth.sql": [
+          "google_auth_transition_v1"
+        ]
+      }
     }
   ]
 }

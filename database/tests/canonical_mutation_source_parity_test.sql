@@ -766,8 +766,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.create_ticket_order_internal_v1(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='9cd28b950810992c5aa925131fb14a80'),'current SQL source parity: public.create_ticket_order_internal_v1(jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.create_unit_and_assign_manager(text)') AND md5(btrim(prosrc,E' \n\r\t'))='3468b899890d6bf4de70f05036115270'),'current SQL source parity: public.create_unit_and_assign_manager(text)');
--- supabase/migrations/20261220220000_registration_without_organizer_unit.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.create_user_from_registration(bigint,text,text,jsonb,text)') AND md5(btrim(prosrc,E' \n\r\t'))='d08652b5dde35e0e907415a57f042449'),'current SQL source parity: public.create_user_from_registration(bigint,text,text,jsonb,text)');
+-- supabase/migrations/20261221001000_opt_in_registration_organizer_units.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.create_user_from_registration(bigint,text,text,jsonb,text)') AND md5(btrim(prosrc,E' \n\r\t'))='a97a16bdb0b453691e6d90d23d7bb4ad'),'current SQL source parity: public.create_user_from_registration(bigint,text,text,jsonb,text)');
 -- supabase/migrations/20261208110100_sign_in_email_consumers.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.create_user_in_organization_with_data_pure(bigint,text,text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='60b5eae43c8e3b4ec2dd94748e4a48c3'),'current SQL source parity: public.create_user_in_organization_with_data_pure(bigint,text,text,jsonb)');
 -- supabase/migrations/20261208110100_sign_in_email_consumers.sql
@@ -1676,8 +1676,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.google_auth_rate_limit_v1(text,integer)') AND md5(btrim(prosrc,E' \n\r\t'))='7ec2550368783cd6773cae4b2b559128'),'current SQL source parity: public.google_auth_rate_limit_v1(text,integer)');
 -- supabase/migrations/20261208110100_sign_in_email_consumers.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.google_auth_resolve_account_v1(bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='3edd9aa329f156466abd6daefbc5e617'),'current SQL source parity: public.google_auth_resolve_account_v1(bigint,text)');
--- supabase/migrations/20261220220000_registration_without_organizer_unit.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.google_auth_transition_v1(text,uuid,text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='805d3928fa803f66facf650dca92669f'),'current SQL source parity: public.google_auth_transition_v1(text,uuid,text,jsonb)');
+-- supabase/migrations/20261221001000_opt_in_registration_organizer_units.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.google_auth_transition_v1(text,uuid,text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='6fa523b8089e14767a4a6841d2b0ec9f'),'current SQL source parity: public.google_auth_transition_v1(text,uuid,text,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.gopay_payment_provider_internal(text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='5bd1d3ba33a6157cd27717eb6b8463b8'),'current SQL source parity: public.gopay_payment_provider_internal(text,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -2334,6 +2334,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.provider_unit_features_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='aecaf4ffc8c2963bb6e345cab1830f01'),'current SQL source parity: public.provider_unit_features_internal(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.provider_unit_public_fields_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='2a9b827ad90ecea9419aa8ee6594ead6'),'current SQL source parity: public.provider_unit_public_fields_internal(bigint)');
+-- supabase/migrations/20261221001000_opt_in_registration_organizer_units.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.provision_registration_organizer_unit_v1(uuid,bigint,text,text)') AND md5(btrim(prosrc,E' \n\r\t'))='f76bbc5cb93fa5221c4a32fecbc98cf7'),'current SQL source parity: public.provision_registration_organizer_unit_v1(uuid,bigint,text,text)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.public_publication_actor_rule(boolean,boolean,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='47ad63e39013d34b5a4105a18f04457d'),'current SQL source parity: public.public_publication_actor_rule(boolean,boolean,boolean)');
 -- supabase/baseline/20261201150000_schema.sql
