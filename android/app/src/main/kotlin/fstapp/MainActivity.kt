@@ -1,4 +1,4 @@
-package fstapp.fstapp
+package fstapp.slunovratopava
 
 import android.os.Build
 import android.os.CancellationSignal
