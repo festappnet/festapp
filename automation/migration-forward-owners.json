@@ -4089,6 +4089,23 @@
           "webmail_receive"
         ]
       }
+    },
+    {
+      "migration": "20261220220000_registration_without_organizer_unit.sql",
+      "active": true,
+      "header": "-- Create participant accounts without provisioning organizer units.\nDROP FUNCTION public.initialize_registration_unit_v1(uuid,bigint,text,text) RESTRICT;",
+      "sources": [
+        "users/create_user_from_registration.sql",
+        "users/google_auth.sql"
+      ],
+      "selectors": {
+        "users/google_auth.sql": [
+          "google_auth_transition_v1"
+        ]
+      },
+      "retiredSources": [
+        "users/initialize_registration_unit_v1.sql"
+      ]
     }
   ]
 }

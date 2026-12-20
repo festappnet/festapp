@@ -13,20 +13,12 @@ BEGIN
  result:=public.create_unit_and_assign_manager('Different title does not reset budget');
  PERFORM assert_eq((result->>'code')::int,429,'manual repeat receives the documented limited result');
  BEGIN
-  PERFORM public.initialize_registration_unit_v1(actor,org,'abuse-unit@example.invalid','Direct bypass');
-  RAISE EXCEPTION 'internal registration initializer is public';
- EXCEPTION WHEN insufficient_privilege THEN NULL; END;
- BEGIN
   PERFORM public.seed_org_with_admin('forbidden@example.invalid','FixturePassword123!');
   RAISE EXCEPTION 'organization bootstrap is public';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  EXECUTE 'RESET ROLE';
- BEGIN
-  PERFORM public.initialize_registration_unit_v1(actor,org,'abuse-unit@example.invalid','Automatic alternate path');
-  RAISE EXCEPTION 'automatic initializer reset manual Unit usage';
- EXCEPTION WHEN SQLSTATE 'PT429' THEN NULL; END;
- PERFORM assert_eq((SELECT count(*) FROM public.units WHERE organization=org),1::bigint,'both paths share actor quota without partial Unit');
- PERFORM assert_eq((SELECT sum(amount) FROM public.abuse_budget_usage WHERE rule_key='unit.create.actor.day' AND scope_id=actor::text),1::numeric,'failed alternate creation preserves existing usage');
+ PERFORM assert_eq((SELECT count(*) FROM public.units WHERE organization=org),1::bigint,'quota refusal creates no partial Unit');
+ PERFORM assert_eq((SELECT sum(amount) FROM public.abuse_budget_usage WHERE rule_key='unit.create.actor.day' AND scope_id=actor::text),1::numeric,'quota refusal preserves existing usage');
  UPDATE public.abuse_policy_rules SET base_limit=(SELECT coalesce(sum(amount),0)+1 FROM public.abuse_budget_usage WHERE rule_key='organization.create.global.day' AND scope_id='all') WHERE rule_key='organization.create.global.day';
  SELECT count(*) INTO n FROM public.organizations;
  PERFORM set_config('request.jwt.claim.role','service_role',true);

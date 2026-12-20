@@ -22,7 +22,7 @@ BEGIN
  UPDATE public.organizations SET data='{"IS_REGISTRATION_ENABLED":true}' WHERE id=org;
  response:=public.create_user_from_registration(org,'enabled@test.local','12345678','{"name":"Enabled"}');
  PERFORM assert_eq((response->>'code')::int,200,'enabled registration preserves internal owner');
- PERFORM assert_true(EXISTS(SELECT 1 FROM public.unit_users WHERE "user"=(response->>'id')::uuid),'registration initializes unit');
+ PERFORM assert_true(NOT EXISTS(SELECT 1 FROM public.unit_users WHERE "user"=(response->>'id')::uuid),'registration grants no organizer access');
 END $$;
 
 DO $$
