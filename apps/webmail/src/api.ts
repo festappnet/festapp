@@ -26,7 +26,8 @@ export type Message = MessageSender & {
   subject: string; text: string; html: string; attachments: Attachment[];
   labels: string[]; read: boolean; readByViewer?: boolean | null; starred: boolean; date?: string; status?: string;
   replyToId?: string; sendAt?: string; author?: string; archivedSource?: boolean;
-  replied?: boolean; conversationRead?: boolean;
+  replied?: boolean; conversationRead?: boolean; conversationSuspicious?: boolean;
+  spamVerdict?: 'suspicious' | 'spam';
   threadParticipants?: MessageSender[];
 };
 export type AdminData = {

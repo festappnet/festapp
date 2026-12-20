@@ -64,6 +64,7 @@ DECLARE box uuid; b mail.webmail_boxes; new_id uuid:=gen_random_uuid(); parent u
  delivery text:=p_data->>'deliveryId'; raw_hash text:=p_data->>'rawHash'; receipt mail.webmail_inbound_receipts;
  delivery_result jsonb; silent_recovery boolean:=coalesce(p_data->'recoverySilent'='true',false);
  spam_allowlisted boolean:=coalesce(p_data->'spamAllowlisted'='true'::jsonb,false);
+ spam_verdict text;
 BEGIN
  PERFORM public.require_service_role();
  IF p_data ? 'deliveryId' THEN
@@ -131,9 +132,13 @@ BEGIN
  IF p_data ? 'classification' THEN
   BEGIN
    IF public.webmail_settle_classification_internal(b.organization,box,fingerprint,p_data->'classification')
-    AND NOT spam_allowlisted THEN destination:='spam'; END IF;
+    AND NOT spam_allowlisted AND NOT silent_recovery THEN
+     spam_verdict:=CASE WHEN p_data#>>'{classification,outcome}'='spam' THEN 'spam' ELSE 'suspicious' END;
+     IF spam_verdict='spam' THEN destination:='spam'; END IF;
+   END IF;
   EXCEPTION WHEN OTHERS THEN
    destination:='inbox';
+   spam_verdict:=NULL;
   END;
  END IF;
  FOR rule IN SELECT value FROM jsonb_array_elements(b.rules) LOOP
@@ -147,6 +152,9 @@ BEGIN
  content_data:=public.webmail_reference_data_internal(p_data)||jsonb_build_object('from',coalesce(p_data->>'from',''),'to',coalesce(p_data->'to','[]'),
   'replyTo',coalesce(p_data->'replyTo','[]'),'cc',coalesce(p_data->'cc','[]'),'bcc','[]'::jsonb,'subject',coalesce(p_data->>'subject',''),
   'html',coalesce(p_data->>'html',''),'text',coalesce(p_data->>'text',''),'attachments',coalesce((SELECT jsonb_agg(value-'key') FROM jsonb_array_elements(p_data->'attachments')),'[]'));
+ IF spam_verdict IS NOT NULL THEN
+  content_data:=content_data||jsonb_build_object('spamVerdict',spam_verdict);
+ END IF;
  stored_size:=(p_data->>'rawSize')::bigint+coalesce((SELECT sum((value->>'size')::bigint) FROM jsonb_array_elements(p_data->'attachments')),0);
  IF NOT public.webmail_space_internal(box,stored_size+octet_length(content_data::text))
   OR EXISTS(SELECT 1 FROM mail.webmail_purge_jobs j WHERE j.object_key=p_data->>'rawKey') THEN

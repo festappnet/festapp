@@ -174,7 +174,11 @@ async function materialize(env: Env, mailboxId: string, raw: ArrayBuffer, sender
         if (paidSenderCache.size >= PAID_SENDER_CACHE_LIMIT) paidSenderCache.clear();
         paidSenderCache.set(senderKey, Date.now() + PAID_SENDER_CACHE_MS);
       } else if (env.AI && state && permit?.allowed === true) {
-        classification = await classifySpam(env.AI, state);
+        const receipt = await classifySpam(env.AI, state);
+        // Old databases can settle the charge and still deliver the message.
+        classification = receipt.outcome === 'suspicious'
+          ? { ...receipt, outcome: 'keep', verdict: 'suspicious' }
+          : receipt;
       }
     }
   }
