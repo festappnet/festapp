@@ -4051,7 +4051,9 @@
     },
     {
       "migration": "20261220200000_webmail_spam_feedback.sql",
-      "active": true,
+      "sha256": "09039d0d8fd1dc1ce934fb17d319f70f55d74b291734a86a5fa2363be29d4937",
+      "active": false,
+      "checkSources": true,
       "header": "-- Reuse recent manual spam feedback within the receiving organization.",
       "sources": [
         "webmail/spam_feedback.sql",
@@ -4068,6 +4070,23 @@
         ],
         "webmail/storage.sql": [
           "webmail_purge_batch"
+        ]
+      }
+    },
+    {
+      "migration": "20261220210000_webmail_reuse_clear_spam.sql",
+      "active": true,
+      "header": "-- Reuse clear spam verdicts and honor manual corrections before classification.",
+      "sources": [
+        "webmail/spam_feedback.sql",
+        "webmail/transport.sql"
+      ],
+      "selectors": {
+        "webmail/spam_feedback.sql": [
+          "webmail_reserve_classification"
+        ],
+        "webmail/transport.sql": [
+          "webmail_receive"
         ]
       }
     }

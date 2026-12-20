@@ -1032,6 +1032,43 @@ BEGIN
   PERFORM public.webmail_purge_batch(50);
   IF EXISTS(SELECT 1 FROM mail.webmail_spam_feedback WHERE organization=org AND fingerprint=template)
   THEN RAISE EXCEPTION 'expired feedback was not cleaned up'; END IF;
+  -- Only a settled clear verdict seeds the rule. A manual correction takes
+  -- precedence over a fresh reservation and an AI check already in flight.
+  repeated:=repeated-'reuseSpam';
+  next_digest:=repeat('9',64);
+  IF public.webmail_reserve_classification(repeat_box,repeat_address,next_digest,sender_email,template)
+    IS DISTINCT FROM '{"allowed":true}'::jsonb THEN RAISE EXCEPTION 'missing suspicious reservation'; END IF;
+  PERFORM public.webmail_receive(repeated||jsonb_build_object('digest',next_digest,
+   'rawKey','mail/'||repeat_box||'/incoming/'||next_digest||'/'||gen_random_uuid()||'/original.eml',
+   'classification','{"outcome":"keep","verdict":"suspicious","model":"clef-flash","tokens":100,"promptVersion":"mail-spam-v2"}'::jsonb));
+  IF EXISTS(SELECT 1 FROM mail.webmail_spam_feedback WHERE organization=org AND fingerprint=template)
+  THEN RAISE EXCEPTION 'suspicious verdict seeded spam feedback'; END IF;
+
+  next_digest:=repeat('a',64);
+  IF public.webmail_reserve_classification(repeat_box,repeat_address,next_digest,sender_email,template)
+    IS DISTINCT FROM '{"allowed":true}'::jsonb THEN RAISE EXCEPTION 'missing clear spam reservation'; END IF;
+  repeated:=repeated||'{"classification":{"outcome":"spam","model":"clef-flash","tokens":100,"promptVersion":"mail-spam-v2"}}';
+  msg:=public.webmail_receive(repeated||jsonb_build_object('digest',next_digest,
+   'rawKey','mail/'||repeat_box||'/incoming/'||next_digest||'/'||gen_random_uuid()||'/original.eml'));
+  next_digest:=repeat('b',64);
+  IF public.webmail_reserve_classification(box,address,next_digest,sender_email,template)
+    IS DISTINCT FROM '{"allowed":false,"reuseSpam":true}'::jsonb
+   OR EXISTS(SELECT 1 FROM billing.webmail_ai_attempts WHERE mailbox=box AND digest=next_digest)
+   OR public.webmail_reserve_classification(repeat_box,repeat_address,next_digest)
+    IS DISTINCT FROM '{"allowed":true}'::jsonb
+  THEN RAISE EXCEPTION 'clear spam verdict was not reused before reservation'; END IF;
+
+  PERFORM public.webmail('update',params||jsonb_build_object('mailboxId',repeat_box,
+   'ids',jsonb_build_array(msg->>'id'),'folder','inbox'));
+  IF public.webmail_reserve_classification(box,address,next_digest,sender_email,template)
+    IS DISTINCT FROM '{"allowed":false}'::jsonb
+  THEN RAISE EXCEPTION 'manual correction permitted another AI check'; END IF;
+  msg:=public.webmail_receive(repeated||jsonb_build_object('digest',next_digest,
+   'rawKey','mail/'||repeat_box||'/incoming/'||next_digest||'/'||gen_random_uuid()||'/original.eml'));
+  IF NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE mailbox=repeat_box AND id=(msg->>'id')::uuid
+   AND folder='inbox' AND NOT content ? 'spamVerdict')
+   OR NOT EXISTS(SELECT 1 FROM mail.webmail_spam_feedback WHERE organization=org AND fingerprint=template AND NOT spam)
+  THEN RAISE EXCEPTION 'in-flight AI verdict overrode manual correction'; END IF;
   RAISE SQLSTATE 'Z0003';
  EXCEPTION WHEN SQLSTATE 'Z0003' THEN NULL; END;
  -- A new import uses the time it entered Spam here, not the date of the email.

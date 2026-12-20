@@ -50,13 +50,14 @@ An administrator can enable classification and set a monthly budget in USD under
 
 Once a reservation is approved, the Worker sends the subject (up to 200 characters), a snippet (up to 2,000 characters), the sender's domain, up to eight link domains, and up to four pairs of link text and destination domain to [Cloudflare Clef Flash](https://developers.cloudflare.com/workers-ai/models/clef-flash/). It extracts link domains without opening the links and omits paths and parameters. Attachments and the original message are excluded. After a successful check, the model's category determines the delivery. Mail without warning signs arrives without a label. Suspected spam arrives in Inbox with a **Suspected spam** label, visible in the message list and detail. Clear spam goes to Spam with a **Clear spam** label and can be restored. Mail catches the known fake Meta badge pattern even if the model misses it. An explicit folder rule takes priority. Errors and timeouts allow normal delivery without a spam label. Classification skips imports and silent mail restoration.
 
-With automatic spam classification enabled, moving a message to Spam files future
-matching messages from the same DMARC-aligned From address in Spam across the
-organization for 30 days. Matches use a fingerprint of the subject, bodies,
+With automatic spam classification enabled, a clear spam verdict that files a
+message in Spam or a manual move to Spam creates a 30-day rule. Matching
+messages from the same DMARC-aligned From address go to Spam across the
+organization. Matches use a fingerprint of the subject, bodies,
 Reply-To and attachments, ignoring delivery details such as timestamps and
 recipients. They skip both the budget reservation and the AI request. Moving
-a message from Spam back to Inbox cancels the shared rule. The existing sender
-allowlists and explicit folder rules take priority. Feedback starts with new
+a message from Spam back to Inbox pauses automatic spam checks for that pattern
+for 30 days. The existing sender allowlists and explicit folder rules take priority. Feedback starts with new
 live deliveries after the database migration and Worker update.
 
 The Worker's global `WEBMAIL_SPAM_ALLOWLIST_DOMAINS` list contains the exact domains `absolventskyvelehrad.cz` and `festapp.net`. If Cloudflare verifies DMARC for the same domain as the From header, the message skips the reservation and the Clef Flash call. Mailbox rules that move messages to Spam are skipped for these messages. Labels, other folders, and manual moves still work. [Cloudflare inbound authentication results](https://developers.cloudflare.com/email-service/api/route-emails/email-handler/#authentication-results).
