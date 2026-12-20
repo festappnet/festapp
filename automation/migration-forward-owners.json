@@ -4130,7 +4130,22 @@
       }
     },
     {
-      "migration": "20261221001000_organizer_sender_dns_recovery.sql",
+      "migration": "20261221001000_opt_in_registration_organizer_units.sql",
+      "active": true,
+      "header": "-- Provision organizer units during public registration only for opted-in organizations.",
+      "sources": [
+        "users/provision_registration_organizer_unit_v1.sql",
+        "users/create_user_from_registration.sql",
+        "users/google_auth.sql"
+      ],
+      "selectors": {
+        "users/google_auth.sql": [
+          "google_auth_transition_v1"
+        ]
+      }
+    },
+    {
+      "migration": "20261221001900_organizer_sender_dns_recovery.sql",
       "active": true,
       "header": "-- Verify pending sender domains and notify the verified organizer through the email queue.\n\nALTER TABLE public.organizer_email_senders ADD COLUMN next_dns_check_at timestamptz NOT NULL DEFAULT now();\nCREATE INDEX organizer_email_senders_due_dns_idx ON public.organizer_email_senders(next_dns_check_at,id)\n  WHERE verified_at IS NULL AND disabled_at IS NULL AND dkim_records <> '[]'::jsonb;",
       "sources": [

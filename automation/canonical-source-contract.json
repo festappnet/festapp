@@ -38,6 +38,7 @@
     "users/allocate_user_sign_in_email.sql",
     "users/create_user_in_organization_with_data_pure.sql",
     "users/create_user_from_registration.sql",
+    "users/provision_registration_organizer_unit_v1.sql",
     "users/sign_in_codes.sql",
     "users/google_auth.sql",
     "users/update_user.sql",

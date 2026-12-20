@@ -1,4 +1,3 @@
--- Keep unit_title for existing account-email callers.
 CREATE OR REPLACE FUNCTION public.create_user_from_registration(
     org bigint,
     email text,
@@ -34,6 +33,7 @@ BEGIN
         RETURN jsonb_build_object('code', 409, 'email', lower(btrim(email)));
     END;
 
+    PERFORM public.provision_registration_organizer_unit_v1(new_user_id, org, email, unit_title);
     RETURN jsonb_build_object('code', 200, 'id', new_user_id);
 END;
 $$;

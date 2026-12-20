@@ -5,6 +5,10 @@ BEGIN
  AND proname IN ('set_user_password','create_user','create_user_with_data','create_user_in_organization_with_data') LOOP
    RAISE EXCEPTION 'retired overload remains: %',p.signature;
  END LOOP;
+ PERFORM assert_true(NOT EXISTS (
+   SELECT FROM unnest(ARRAY['anon','authenticated','service_role']) AS api_role
+   WHERE has_function_privilege(api_role, 'public.provision_registration_organizer_unit_v1(uuid,bigint,text,text)', 'EXECUTE')
+ ), 'registration Unit provisioning cannot be called directly by API roles');
  FOR p IN SELECT oid FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN
  ('create_user_from_registration','create_user_in_organization_with_data_ws','create_user_in_organization_with_data_pure') LOOP
    IF has_function_privilege('anon',p.oid,'EXECUTE') OR has_function_privilege('authenticated',p.oid,'EXECUTE') THEN

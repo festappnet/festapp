@@ -75,6 +75,30 @@ BEGIN
     PERFORM assert_eq((SELECT count(*) FROM public.units WHERE organization = v_org_id),
         v_units_before, 'registration creates no organizer Unit');
 
+    UPDATE public.organizations
+    SET data = data || '{"IS_REGISTRATION_UNIT_CREATION_ENABLED":true,"IS_UNIT_CREATION_ENABLED":false}'
+    WHERE id = v_org_id;
+    v_email := 'test.db.reg.manual-disabled.' || v_test_run_id || '@example.com';
+    v_result_json := public.create_user_from_registration(v_org_id, v_email, v_password, v_payload_flat);
+    PERFORM assert_eq((v_result_json->>'code')::int, 200, 'registration works with Unit creation disabled');
+    PERFORM assert_eq((SELECT count(*) FROM public.units WHERE organization = v_org_id),
+        v_units_before, 'opt-in cannot bypass the Unit creation setting');
+
+    UPDATE public.organizations SET data = data || '{"IS_UNIT_CREATION_ENABLED":true}' WHERE id = v_org_id;
+    v_email := 'test.db.reg.opted-in.' || v_test_run_id || '@example.com';
+    v_result_json := public.create_user_from_registration(v_org_id, v_email, v_password, v_payload_flat, 'My events');
+    PERFORM assert_eq((v_result_json->>'code')::int, 200, 'opted-in registration succeeds');
+    v_user_id := (v_result_json->>'id')::uuid;
+    PERFORM assert_true(EXISTS(
+        SELECT FROM public.unit_users m JOIN public.units u ON u.id = m.unit
+        WHERE m."user" = v_user_id AND m.is_manager AND m.is_editor AND m.is_editor_view
+          AND u.organization = v_org_id AND u.title = 'My events' AND u.data->>'reply_to' = v_email
+    ), 'opted-in registration provisions the localized organizer Unit in its organization');
+    v_result_json := public.create_user_from_registration(v_org_id, v_email, v_password, v_payload_flat, 'My events');
+    PERFORM assert_eq((v_result_json->>'code')::int, 409, 'a repeated registration preserves the existing account');
+    PERFORM assert_eq((SELECT count(*) FROM public.units WHERE organization = v_org_id),
+        v_units_before + 1, 'a repeated registration creates no second Unit');
+
     RAISE NOTICE 'Registration DB Logic Verified';
     
 EXCEPTION WHEN OTHERS THEN
