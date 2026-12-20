@@ -197,7 +197,7 @@
       "clear": "Clear selection",
       "loading": "Opening seating plan…",
       "ready": "Seating plan ready.",
-      "error": "We couldn’t open the seating plan. Try again.",
+      "error": "We couldn’t open the seating plan. Try again or refresh this page.",
       "noScript": "Enable JavaScript to try the interactive seating plan.",
       "ticket": "Ball admission",
       "sourceLabel": "View Festapp on GitHub"
