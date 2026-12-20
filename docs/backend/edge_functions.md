@@ -163,6 +163,16 @@ Canonical production uses the reviewed self-hosted Function bundle, not
    not restart the runtime or activate clients.** Runtime restart/promotion,
    internal verification and external canaries remain separate release steps.
 
+### Notification destinations
+
+`notify` takes the occasion and page from the admitted server record. Its
+ordinary push payload uses `data.kind = "occasion_navigation"` with
+`data.occasion` and `data.path`. Mobile clients accept the supported
+`news` and `cleaning` page identifiers after the first route mounts. For
+events outside the current context, the app resolves the occasion through
+its normal access checks before displaying it. The webmail message and
+reply use the same mobile click entry point with their existing recipient check.
+
 ### Selected Function releases
 
 The same canonical builder/installer can release a bounded set of Function

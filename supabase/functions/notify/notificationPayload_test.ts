@@ -73,3 +73,22 @@ Deno.test("web notifications use the deployed application icon", () => {
     assertEquals(payload.firefox_icon, expectedIcon);
   }
 });
+
+Deno.test("mobile delivery retains the intended occasion and screen", () => {
+  for (const audience of [
+    {},
+    { recipient: "user-uuid" },
+    { broadcastAudience: "app" as const },
+  ]) {
+    const payload = buildNotificationPayload({
+      ...base,
+      ...audience,
+      targetPath: "cleaning",
+    });
+    assertEquals("data" in payload ? payload.data : undefined, {
+      kind: "occasion_navigation",
+      occasion: base.occasionLink,
+      path: "cleaning",
+    });
+  }
+});
