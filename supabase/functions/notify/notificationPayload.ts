@@ -21,6 +21,12 @@ export function buildNotificationPayload(input: NotificationPayloadInput) {
     firefox_icon: notificationIcon,
   };
 
+  const data = {
+    kind: "occasion_navigation",
+    occasion: input.occasionLink,
+    path: input.targetPath,
+  };
+
   if (input.recipient) {
     return {
       app_id: input.appId,
@@ -34,6 +40,7 @@ export function buildNotificationPayload(input: NotificationPayloadInput) {
       target_channel: "push",
       headings: { en: input.heading },
       contents: { en: input.content },
+      data,
       ...webIcons,
     };
   }
@@ -46,6 +53,7 @@ export function buildNotificationPayload(input: NotificationPayloadInput) {
       included_segments: ["All"],
       headings: { en: input.heading },
       contents: { en: input.content },
+      data,
       ...webIcons,
     };
   }
@@ -69,6 +77,7 @@ export function buildNotificationPayload(input: NotificationPayloadInput) {
     ],
     headings: { en: input.heading },
     contents: { en: input.content },
+    data,
     ...webIcons,
   };
 }

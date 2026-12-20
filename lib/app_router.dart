@@ -774,16 +774,19 @@ class AppRouter extends RootStackRouter {
   }
 }
 
-/// Observer to monitor routing events for debugging or analytics purposes.
-class RoutingObserver extends AutoRouteObserver {
-  @override
-  void didPush(Route route, Route? previousRoute) {}
+/// Runs after the first route has been mounted in the Navigator.
+class RoutingObserver extends NavigatorObserver {
+  RoutingObserver({required this.onFirstRoute});
+
+  final VoidCallback onFirstRoute;
+  bool _reported = false;
 
   @override
-  void didInitTabRoute(TabPageRoute route, TabPageRoute? previousRoute) {}
-
-  @override
-  void didChangeTabRoute(TabPageRoute route, TabPageRoute previousRoute) {}
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (_reported) return;
+    _reported = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => onFirstRoute());
+  }
 }
 
 /// Redirects app-specific landings and hands the web catalogue to webclient.
