@@ -46,13 +46,15 @@ BEGIN
   JOIN eshop.orders o ON o.id=x."order" WHERE o.form=f.id AND o.state='waitlisted'
    AND public.get_effective_waitlist_ticket_lifecycle_internal(p.id)='waiting'
  ), grouped AS (
-  SELECT order_id,min(waitlist_queue_at) first_queue,count(*) total,count(*) FILTER(WHERE position<=available) offered
+  SELECT order_id,min(waitlist_queue_at) first_queue,count(*) total,
+   count(*) FILTER(WHERE position<=available) offered,
+   coalesce(jsonb_agg(position ORDER BY position) FILTER(WHERE position<=available),'[]'::jsonb) queue_positions
   FROM ranked GROUP BY order_id
  ), page AS (
   SELECT * FROM grouped WHERE p_after IS NULL OR order_id>p_after
   ORDER BY CASE WHEN p_limit IS NULL THEN first_queue END,order_id LIMIT p_limit
  )
- SELECT coalesce(jsonb_agg(jsonb_build_object('orderId',order_id,'count',offered,'waitingCount',total)
+ SELECT coalesce(jsonb_agg(jsonb_build_object('orderId',order_id,'count',offered,'waitingCount',total,'queuePositions',queue_positions)
   ORDER BY CASE WHEN p_limit IS NULL THEN first_queue END,order_id),'[]') INTO proposals FROM page;
  RETURN jsonb_build_object('code',200,'formId',f.id,'revision',c->'revision','capacity',c,'recipients',proposals,
  'offerDurationSeconds',f.waitlist_offer_duration_seconds,'serverTime',clock_timestamp(),

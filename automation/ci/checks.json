@@ -2201,7 +2201,7 @@
       ]
     },
     "ticket-rendering-client": {
-      "script": "fvm flutter test --no-pub --concurrency=1 automation/testing/ticket_default_ci.dart test/sessions/ticket_czech_cases.dart test/sessions/ticket_palette_cases.dart\n",
+      "script": "fvm flutter test --no-pub --concurrency=1 automation/testing/ticket_default_ci.dart test/sessions/ticket_czech_cases.dart test/sessions/ticket_palette_cases.dart\nfvm flutter test --no-pub --concurrency=1 --plain-name 'cancellation offer limits the queue proposal to the freed places' test/components/forms/waitlist_offers_dialog_cases.dart\n",
       "after": [
         "ticket-rendering-install"
       ],

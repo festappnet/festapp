@@ -4103,6 +4103,8 @@
     "registrationModeLabel": "Waitlist registration",
     "registrationCount": "Number of registrations",
     "offerPlace": "Offer a place",
+    "offerAfterCancellation": "Offer freed places to the waiting list",
+    "noWaitingRecipients": "There is currently nobody on the waiting list who can receive an offer.",
     "offerTitle": "Offer a place to a waitlisted registration",
     "offerExplanation": "In the next step, you will prepare the place offer and set its expiry. Once sent, the waitlisted registration will receive an email and must accept the offer before the deadline.",
     "offerContinue": "Prepare offer",

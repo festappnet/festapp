@@ -1,4 +1,5 @@
 import '../cancellation/cancellation_flow.dart';
+import '../cancellation/cancellation_waitlist.dart';
 import 'buyer_email_dialog.dart';
 import '../../bank_accounts/views/bank_email_order_hint.dart';
 import '../order_blueprint_cache.dart';
@@ -766,7 +767,7 @@ class _OrdersContentState extends State<OrdersContent> {
           name: OrderItemStrings.cancelAction,
           requiresSelection: true,
           action: (SingleDataGridController singleDataGrid, [_]) =>
-              cancelOrders(singleDataGrid),
+              cancelOrders(singleDataGrid as SingleDataGridController<OrderModel>),
           isEnabled: () =>
               RightsService.canUpdateOrders() &&
               (controller?.visibleCheckedRows.every(
@@ -1086,10 +1087,13 @@ class _OrdersContentState extends State<OrdersContent> {
 
   Future<void> _refreshCancelledOrders(
     SingleDataGridController<OrderModel> grid,
-    Set<int> ids,
-  ) async {
-    bool ownsGrid() => mounted && identical(controller, grid) && grid.isGridLoaded;
-    await grid.reloadIfClean(canApply: ownsGrid);
+    Set<int> ids, {
+    CancellationWaitlist? waitlist,
+  }) async {
+    bool ownsGrid() =>
+        mounted && identical(controller, grid) && grid.isGridLoaded;
+    if (!ownsGrid()) return;
+    final refreshed = await grid.reloadIfClean(canApply: ownsGrid);
     // Restore focus after grid reload has restored the old scroll position.
     await WidgetsBinding.instance.endOfFrame;
     if (!ownsGrid()) return;
@@ -1098,23 +1102,38 @@ class _OrdersContentState extends State<OrdersContent> {
       final order = OrderGridFilters.order(row);
       return order?.state == OrderModel.stornoState && ids.contains(order?.id);
     }
-    if (!manager.refRows.originalList.any(matches)) return;
-    if (grid.additionalFilterEnabled) grid.toggleAdditionalFilter(false);
-    final rows = manager.refRows.filterOrOriginalList;
-    final index = rows.indexWhere(matches);
-    if (index >= 0) {
-      manager.setCurrentCell(
-        rows[index].cells[EshopColumnIds.ORDER_SYMBOL],
-        index,
-      );
-      manager.moveScrollByRow(TrinaMoveDirection.down, index);
+    if (manager.refRows.originalList.any(matches)) {
+      if (grid.additionalFilterEnabled) grid.toggleAdditionalFilter(false);
+      final rows = manager.refRows.filterOrOriginalList;
+      final index = rows.indexWhere(matches);
+      if (index >= 0) {
+        manager.setCurrentCell(
+          rows[index].cells[EshopColumnIds.ORDER_SYMBOL],
+          index,
+        );
+        manager.moveScrollByRow(TrinaMoveDirection.down, index);
+      }
+      setState(() {});
     }
-    setState(() {});
+    if (mounted &&
+        refreshed &&
+        waitlist != null &&
+        await waitlist.afterOrders(
+          context,
+          grid.rows
+              .map(OrderGridFilters.order)
+              .whereType<OrderModel>()
+              .where((order) => ids.contains(order.id)),
+        ) &&
+        ownsGrid()) {
+      await grid.reloadIfClean(canApply: ownsGrid);
+      if (ownsGrid()) setState(() {});
+    }
   }
 
   bool _reviewingCancellation = false;
 
-  Future<void> cancelOrders(SingleDataGridController singleDataGrid) async {
+  Future<void> cancelOrders(SingleDataGridController<OrderModel> singleDataGrid) async {
     if (_reviewingCancellation) return;
     _reviewingCancellation = true;
     try {
@@ -1124,13 +1143,14 @@ class _OrdersContentState extends State<OrdersContent> {
     }
   }
 
-  Future<void> _reviewSelectedOrders(SingleDataGridController singleDataGrid) async {
+  Future<void> _reviewSelectedOrders(SingleDataGridController<OrderModel> singleDataGrid) async {
     final selected = _getChecked(singleDataGrid);
     if (selected.isEmpty || selected.any((o) => !o.allows('cancel'))) {
       return;
     }
 
     final flow = CancellationFlow();
+    final waitlist = CancellationWaitlist.orders(selected);
     if (selected.length == 1) {
       final order = selected.single;
       final id = order.id!;
@@ -1156,7 +1176,7 @@ class _OrdersContentState extends State<OrdersContent> {
         ),
       );
       if (changed == true && mounted) {
-        await _refreshCancelledOrders(controller!, {id});
+        await _refreshCancelledOrders(singleDataGrid, {id}, waitlist: waitlist);
       }
       return;
     }
@@ -1166,13 +1186,15 @@ class _OrdersContentState extends State<OrdersContent> {
       return {for (var index = 0; index < selected.length; index++) selected[index].id!: settings[index]};
     });
     if (!mounted || settings == null) return;
-    var changed = false;
+    final changedIds = <int>{};
     final withoutPolicy = <OrderModel>[];
     for (final order in selected) {
       if (!_getChecked(singleDataGrid).any((visible) => visible.id == order.id)) continue;
       final policy = settings[order.id]!;
       if (policy['configured'] == true) {
-        if (await flow.open(context, order.id!, policy, label: order.orderSymbol)) changed = true;
+        if (await flow.open(context, order.id!, policy, label: order.orderSymbol)) {
+          changedIds.add(order.id!);
+        }
         if (!mounted) return;
       } else {
         withoutPolicy.add(order);
@@ -1191,20 +1213,20 @@ class _OrdersContentState extends State<OrdersContent> {
       final checkedIds = _getChecked(singleDataGrid).map((order) => order.id).toSet();
       final futures = [
         for (final order in withoutPolicy)
-          if (checkedIds.contains(order.id)) () => DbOrders.stornoOrder(order.id!),
+          if (checkedIds.contains(order.id))
+            () async {
+              await DbOrders.stornoOrder(order.id!);
+              changedIds.add(order.id!);
+            },
       ];
       if (futures.isNotEmpty) {
         await DialogHelper.showProgressDialogAsync(
           context, OrdersStrings.processing, futures.length, futures: futures,
         );
-        changed = true;
       }
     }
-    if (changed && mounted) {
-      await _refreshCancelledOrders(
-        controller!,
-        selected.map((order) => order.id!).toSet(),
-      );
+    if (changedIds.isNotEmpty && mounted) {
+      await _refreshCancelledOrders(singleDataGrid, changedIds, waitlist: waitlist);
     }
   }
 

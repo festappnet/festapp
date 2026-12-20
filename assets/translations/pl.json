@@ -1847,6 +1847,8 @@
     "registrationModeLabel": "Zapis na listę rezerwową",
     "registrationCount": "Liczba zgłoszeń",
     "offerPlace": "Zaproponuj miejsce",
+    "offerAfterCancellation": "Zaoferuj zwolnione miejsca osobom z listy oczekujących",
+    "noWaitingRecipients": "Obecnie żadna osoba z listy oczekujących nie może otrzymać oferty.",
     "offerTitle": "Zaproponuj miejsce osobie z listy rezerwowej",
     "offerExplanation": "W następnym kroku przygotujesz ofertę miejsc i ustawisz jej ważność. Po wysłaniu zgłoszenie z listy rezerwowej otrzyma e-mail i musi potwierdzić ofertę przed wskazanym terminem.",
     "offerContinue": "Przygotuj ofertę",

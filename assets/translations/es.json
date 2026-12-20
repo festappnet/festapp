@@ -4006,6 +4006,8 @@
     "registrationModeLabel": "Inscripción en lista de espera",
     "registrationCount": "Número de inscripciones",
     "offerPlace": "Ofrecer una plaza",
+    "offerAfterCancellation": "Ofrecer las plazas liberadas a la lista de espera",
+    "noWaitingRecipients": "En este momento nadie en la lista de espera puede recibir una oferta.",
     "offerTitle": "Ofrecer una plaza a una inscripción en lista de espera",
     "offerExplanation": "En el siguiente paso, prepararás la oferta de plaza y fijarás su plazo de validez. Una vez enviada, la persona en lista de espera recibirá un correo electrónico y tendrá que aceptar la oferta antes de la fecha límite.",
     "offerContinue": "Preparar oferta",

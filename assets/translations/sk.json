@@ -2096,6 +2096,8 @@
     "registrationModeLabel": "Prihlásenie v režime náhradníkov",
     "registrationCount": "Počet prihlášok",
     "offerPlace": "Ponúknuť miesto",
+    "offerAfterCancellation": "Ponúknuť uvoľnené miesta čakateľom",
+    "noWaitingRecipients": "V poradovníku teraz nie je nikto, komu možno ponúknuť miesto.",
     "offerTitle": "Ponúknuť miesto náhradníkovi",
     "offerExplanation": "V ďalšom kroku pripravíte ponuku miest a nastavíte jej platnosť. Po odoslaní dostane náhradník e-mail a musí ponuku potvrdiť do uvedeného termínu.",
     "offerContinue": "Pripraviť ponuku",
