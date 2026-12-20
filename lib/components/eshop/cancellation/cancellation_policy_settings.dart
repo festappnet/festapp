@@ -141,6 +141,14 @@ class _CancellationPolicyDialogState extends State<CancellationPolicyDialog> {
               occasion: widget.occasion,
               form: widget.form,
               onOpenForm: widget.onOpenForm,
+              onOpenOrganizer: widget.occasion == null
+                  ? null
+                  : (unit) => showDialog<void>(
+                      context: context,
+                      barrierDismissible: false,
+                      builder: (_) =>
+                          CancellationPolicyDialog(unit: unit, api: widget.api),
+                    ),
             ),
           ),
         ],
