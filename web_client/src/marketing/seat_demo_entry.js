@@ -10,12 +10,12 @@ export function initSeatDemo(copy = {}) {
         try {
             const { mountSeatDemo } = await import('./seat_demo.js');
             await mountSeatDemo(demo, copy);
-            demo.querySelector('[data-seat-poster]').hidden = true;
+            demo.querySelector('[data-seat-poster]')?.setAttribute('hidden', '');
             demo.querySelector('[data-seat-controls]').hidden = false;
             demo.querySelector('[data-seat-summary]').hidden = false;
             launch.hidden = true;
             status.textContent = copy.ready ?? 'Plánek je připravený.';
-                demo.querySelector('[data-seat-zoom-in]').focus({ preventScroll: true });
+            demo.querySelector('[data-seat-zoom-in]').focus({ preventScroll: true });
         } catch (error) {
             demo.querySelector('[data-seat-map]').hidden = true;
             status.textContent = copy.error ?? 'Plánek se nepodařilo načíst. Zkuste to znovu nebo si přehrajte ukázku níže.';
