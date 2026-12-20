@@ -324,3 +324,46 @@ test('verified paid registration contact skips AI and reuses a positive mailbox 
   assert.ok(decisions.every(([, digest]) => Boolean(digest)));
   assert.deepEqual(deliveries, [true, true, false]);
 });
+
+test('manual spam feedback bypasses AI for a matching authenticated message', async t => {
+  const deliveries: Array<{ spamFingerprint?: string; reuseSpam?: boolean; classification?: { outcome: string } }> = [];
+  let previous: string | undefined;
+  let inferenceCalls = 0;
+  const env = {
+    SUPABASE_URL: 'https://feedback-backend.example.org', WEBMAIL_TRANSPORT_TOKEN: 'test-secret',
+    MAIL: { async put() {} },
+    AI: { async run() { inferenceCalls++; throw Error('unavailable'); } },
+  } as unknown as Parameters<typeof worker.email>[1];
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    if (url.pathname.endsWith('resolve_recipient')) return Response.json({ mailboxId: box });
+    const data = JSON.parse(String(init.body));
+    if (url.pathname.endsWith('reserve_classification')) {
+      if (previous && data.p_spam_fingerprint === previous) return Response.json({ allowed: false, reuseSpam: true });
+      return Response.json({ allowed: true });
+    }
+    deliveries.push(data.p_data);
+    return Response.json({ id: item, mailboxId: box });
+  });
+  async function send(recipient: string, url: string, auth: 'pass' | 'fail' = 'pass') {
+    const headers = `Received: from host by cloudflare-email.net for <${recipient}>; date\r\n`
+      + `Authentication-Results: mx.cloudflare.net; dmarc=${auth} header.from=example.com\r\n`;
+    const message = headers + example.replace('hello@example.org', recipient)
+      .replace('<first@example.com>', `<${recipient}>`)
+      .replace('\r\n\r\nText', `\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<a href="${url}">Verify</a>`);
+    await worker.email({ from: 'sender@example.com', to: recipient,
+      raw: new Response(message).body, rawSize: message.length } as unknown as ForwardableEmailMessage, env);
+  }
+  await send('hello@example.org', 'https://example.com/first');
+  previous = deliveries[0].spamFingerprint;
+  assert.match(previous ?? '', /^[0-9a-f]{64}$/);
+  await send('other@example.org', 'https://example.com/first');
+  assert.equal(deliveries[1].spamFingerprint, previous);
+  assert.equal(deliveries[1].reuseSpam, true);
+  assert.equal(deliveries[1].classification, undefined);
+  assert.equal(inferenceCalls, 1);
+  await send('other@example.org', 'https://example.com/other');
+  await send('other@example.org', 'https://example.com/first', 'fail');
+  assert.notEqual(deliveries[2].spamFingerprint, previous);
+  assert.equal(deliveries[3].spamFingerprint, undefined);
+  assert.equal(inferenceCalls, 3);
+});

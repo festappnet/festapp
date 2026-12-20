@@ -419,7 +419,7 @@
   "scheduleFuture": "Vyberte datum a čas v budoucnosti.",
   "platform_mail_title": "Pošta",
   "platform_mail_spamEnabled": "Automaticky třídit spam",
-  "platform_mail_spamPrivacy": "Cloudflare Clef Flash posoudí předmět a úryvek nové zprávy bez příloh. Podezřelá zpráva dostane štítek v doručené poště. Jasný spam se přesune do složky Spam.",
+  "platform_mail_spamPrivacy": "Cloudflare Clef Flash posoudí předmět a úryvek nové zprávy bez příloh. Podezřelá zpráva dostane štítek v doručené poště. Jasný spam se přesune do složky Spam. Po označení zprávy za jasný spam nebo po ručním přesunu do spamu míří shodné zprávy od ověřeného odesílatele 30 dní do spamu v celé organizaci bez kontroly AI. Přesun zpět do doručené pošty na 30 dní pozastaví automatické třídění tohoto vzoru.",
   "platform_mail_budget": "Měsíční rozpočet v USD",
   "platform_mail_budgetHint": "0,01 až 100 USD. Obnova vždy 1. dne měsíce v UTC.",
   "platform_mail_saveBudget": "Uložit rozpočet",

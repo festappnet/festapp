@@ -306,6 +306,17 @@ BEGIN
        OR (x.kind<>'draft' AND new_folder='drafts') OR (x.kind<>'outgoing' AND new_folder='sent')
        OR (x.kind='outgoing' AND public.webmail_item_internal(x,who)->>'folder'='outbox')))
    THEN RAISE EXCEPTION 'webmail_invalid_move'; END IF;
+   IF new_folder='inbox' OR (new_folder='spam' AND EXISTS(
+    SELECT 1 FROM mail.webmail_settings s WHERE s.organization=b.organization AND s.spam_enabled
+   )) THEN
+    INSERT INTO mail.webmail_spam_feedback(organization,fingerprint,spam,expires_at)
+    SELECT DISTINCT b.organization,x.spam_fingerprint,new_folder='spam',now()+interval '30 days'
+    FROM mail.webmail_items x WHERE x.mailbox=box AND x.id=ANY(ids) AND x.kind='received'
+     AND x.spam_fingerprint IS NOT NULL AND ((new_folder='spam' AND x.folder<>'spam')
+      OR (new_folder='inbox' AND x.folder='spam'))
+    ORDER BY x.spam_fingerprint
+    ON CONFLICT(organization,fingerprint) DO UPDATE SET spam=excluded.spam,expires_at=excluded.expires_at;
+   END IF;
    UPDATE mail.webmail_items SET folder=CASE WHEN kind='draft' AND new_folder='inbox' THEN 'drafts' ELSE coalesce(new_folder,folder) END,
     trashed_at=CASE WHEN new_folder IS NULL THEN trashed_at WHEN new_folder='trash' THEN coalesce(trashed_at,clock_timestamp()) END,
     spammed_at=CASE WHEN new_folder IS NULL OR (new_folder='spam' AND folder='spam') THEN spammed_at

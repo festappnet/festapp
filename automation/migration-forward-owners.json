@@ -3957,7 +3957,9 @@
     },
     {
       "migration": "20261220120000_webmail_spam_verdicts.sql",
-      "active": true,
+      "sha256": "a733899fb0d9fdd24cea85df5f794404ee5800612e7293913ef63619b97fea81",
+      "active": false,
+      "checkSources": true,
       "header": "-- Persist categorical spam verdicts and project warnings in Inbox conversations.",
       "sources": [
         "webmail/classification_outcomes.sql",
@@ -4045,6 +4047,47 @@
       },
       "privilegeSelectors": {
         "eshop_orders/get_orders_tab_data.sql": ["public.get_orders_tab_data(text,jsonb)"]
+      }
+    },
+    {
+      "migration": "20261220200000_webmail_spam_feedback.sql",
+      "sha256": "09039d0d8fd1dc1ce934fb17d319f70f55d74b291734a86a5fa2363be29d4937",
+      "active": false,
+      "checkSources": true,
+      "header": "-- Reuse recent manual spam feedback within the receiving organization.",
+      "sources": [
+        "webmail/spam_feedback.sql",
+        "webmail/transport.sql",
+        "webmail/rpc.sql",
+        "webmail/storage.sql"
+      ],
+      "selectors": {
+        "webmail/transport.sql": [
+          "webmail_receive"
+        ],
+        "webmail/rpc.sql": [
+          "webmail"
+        ],
+        "webmail/storage.sql": [
+          "webmail_purge_batch"
+        ]
+      }
+    },
+    {
+      "migration": "20261220210000_webmail_reuse_clear_spam.sql",
+      "active": true,
+      "header": "-- Reuse clear spam verdicts and honor manual corrections before classification.",
+      "sources": [
+        "webmail/spam_feedback.sql",
+        "webmail/transport.sql"
+      ],
+      "selectors": {
+        "webmail/spam_feedback.sql": [
+          "webmail_reserve_classification"
+        ],
+        "webmail/transport.sql": [
+          "webmail_receive"
+        ]
       }
     }
   ]
