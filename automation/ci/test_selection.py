@@ -678,7 +678,8 @@ class ReusePolicyTest(unittest.TestCase):
              patch.object(selection,'toolchain',return_value=self.tools), \
              patch.object(selection,'api',side_effect=api), \
              patch.object(selection,'command',return_value=payload+(b'changed' if self.corrupt else b'')):
-            result=selection.decide('backend-policy',event,None,'refs/heads/main',SHA,
+            ref = 'refs/pull/1/merge' if event == 'pull_request' else 'refs/heads/main'
+            result=selection.decide('backend-policy',event,ref,SHA,
                                     'fixture/repo',self.contract,self.contract,pr_head_sha=pr_head_sha)
             if consume:
                 if before_consume:
@@ -693,6 +694,14 @@ class ReusePolicyTest(unittest.TestCase):
         self.assertEqual(result['source'],BASE)
         self.assertEqual(result['jobId'],456)
         self.assertTrue(self.evaluate(fingerprint=lambda sha,*args:sha)['run'])
+
+    def test_first_internal_pr_check_requires_verified_evidence_for_identical_inputs(self):
+        result = self.evaluate(event='pull_request', consume=True)
+        self.assertFalse(result['run'])
+        self.assertEqual(result['runId'], self.run['id'])
+        result = self.evaluate(event='pull_request', fingerprint=lambda sha,*args:sha)
+        self.assertTrue(result['run'])
+        self.assertEqual(result['execute'], self.contract['jobs']['backend-policy']['steps'])
 
     def test_host_image_build_id_is_audit_only_but_os_and_pinned_tools_stay_exact(self):
         self.receipt['execution']['toolchain']={**self.tools,'ImageVersion':'other-host-image-build'}
@@ -1002,7 +1011,7 @@ class ReusePolicyTest(unittest.TestCase):
         for error in [OSError('offline'),ValueError('bad JSON'),KeyError('missing'),
                       subprocess.CalledProcessError(1,['gh','api'])]:
             with patch.object(selection,'reusable',side_effect=error):
-                self.assertTrue(selection.decide('backend-policy','push',None,'refs/heads/main',SHA,
+                self.assertTrue(selection.decide('backend-policy','push','refs/heads/main',SHA,
                                                 'fixture/repo',CONTRACT,CONTRACT)['run'])
 
     def test_mixed_coverage_consumes_only_direct_unit_proofs(self):
@@ -1152,14 +1161,13 @@ class ReusePolicyTest(unittest.TestCase):
                 changed=copy.deepcopy(plan);changed[field]=value
                 with self.assertRaises(ValueError):selection.verify_plan(changed,'backend-policy',SHA,'fixture/repo',self.contract)
 
-    def test_manual_review_transition_and_merge_queue_execute(self):
+    def test_manual_dispatch_merge_queue_and_rerun_execute(self):
         with patch.object(selection,'reusable') as reuse:
-            for event,action,ref in [('pull_request','ready_for_review','refs/pull/1/merge'),
-                                     ('workflow_dispatch',None,'refs/heads/main'),
-                                     ('merge_group',None,'refs/heads/queue')]:
-                self.assertTrue(selection.decide('backend-policy',event,action,ref,SHA,
+            for event,ref in [('workflow_dispatch','refs/heads/main'),
+                              ('merge_group','refs/heads/queue')]:
+                self.assertTrue(selection.decide('backend-policy',event,ref,SHA,
                                                 'fixture/repo',CONTRACT,CONTRACT)['run'])
-            self.assertTrue(selection.decide('backend-policy','push',None,'refs/heads/main',SHA,
+            self.assertTrue(selection.decide('backend-policy','push','refs/heads/main',SHA,
                                             'fixture/repo',CONTRACT,CONTRACT,attempt=2)['run'])
             reuse.assert_not_called()
 
@@ -1217,7 +1225,7 @@ class SelectorBudgetTest(unittest.TestCase):
             time.sleep(.5)
             self.assertFalse(marker.exists())
         with patch.object(selection,'reusable',side_effect=selection.BudgetExpired()):
-            result=selection.decide('server-policy','push',None,'refs/heads/main',SHA,'fixture/repo',CONTRACT,CONTRACT)
+            result=selection.decide('server-policy','push','refs/heads/main',SHA,'fixture/repo',CONTRACT,CONTRACT)
             self.assertTrue(result['run']);self.assertIn('budget',result['reason'])
 
     def test_tree_cache_is_scoped_to_one_lookup(self):

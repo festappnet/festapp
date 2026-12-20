@@ -138,8 +138,9 @@ the producer/selector/workflow policy force execution. The protected definitions
 must equal current canonical main. The first rollout therefore runs all lanes
 and establishes a new baseline; old incomplete receipts are not grandfathered.
 
-Drafts remain deferred. Ready-for-review, reruns, manual dispatch and `merge_group` force
-execution. Merge queue support does not activate a queue or change protection.
+Drafts defer verification. Ready-for-review runs the same unit selection as other
+internal PR checks. Reruns, manual dispatch and `merge_group` force execution.
+Merge queue support does not activate a queue or change protection.
 
 When the 20-second lookup budget expires, selection retains only unit proofs
 whose complete provenance verification already finished. All unresolved units

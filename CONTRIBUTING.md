@@ -102,9 +102,10 @@ it cannot refresh its own age. Missing evidence or an uncertain impact runs test
 A failed baseline is still a blocked release. A build or local receipt does not
 replace this gate. See [CI input reuse](docs/architecture/ci_input_reuse.md).
 
-Draft pull requests do not start these expensive regression jobs. Switching to
-Ready for review runs every lane. Subsequent ready-PR updates and main pushes
-reuse only directly executed, artifact-verified identical units from main or internal PRs; changed units execute with their preparation dependencies. Unknown inputs select the full scope. Manual workflow
+Draft pull requests defer the regression jobs until Ready for review. The first
+ready check, later PR updates and pushes to main can reuse directly executed,
+artifact-verified identical units from main or internal PRs. Changed units
+execute with their preparation dependencies. Unknown inputs select the full scope. Manual workflow
 dispatch, reruns and merge-queue checks always run full lanes.
 New PR updates cancel superseded runs of that PR, without cancelling main runs.
 The local mirror still executes explicitly selected lanes without GitHub reuse.

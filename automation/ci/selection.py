@@ -307,7 +307,9 @@ def fingerprint(sha, lane, policy, unit=None):
         for _, entry in unit_entries(sha, lane, policy, unit):
             digest.update(entry + b'\0')
         return digest.hexdigest()
-    key=('fingerprint',str(ROOT),sha,lane,unit,hashlib.sha256(json.dumps(policy,sort_keys=True).encode()).hexdigest())
+    # Registry objects are stable for this lookup, as in policy_inputs and
+    # fingerprint_entries. A cache key need not reserialize the registry.
+    key=('fingerprint',str(ROOT),sha,lane,unit,id(policy))
     return cached(key,compute)
 
 
@@ -837,11 +839,9 @@ def read_verified_plan(path, digest, lane, sha, contract):
     return plan
 
 
-def decide(lane, event, action, ref, sha, repository, contract, policy, attempt=1, budget=20, pr_head_sha=None):
+def decide(lane, event, ref, sha, repository, contract, policy, attempt=1, budget=20, pr_head_sha=None):
     if attempt > 1:
         return {'run': True, 'reason': 'Reruns require a fresh execution'}
-    if event == 'pull_request' and action == 'ready_for_review':
-        return {'run': True, 'reason': 'Full verification when leaving draft'}
     if event not in ('push', 'pull_request') or (event == 'push' and ref != 'refs/heads/main'):
         return {'run': True, 'reason': 'Explicit, merge-queue or non-main verification'}
     try:
@@ -893,7 +893,7 @@ def main():
             != os.environ.get('GITHUB_REPOSITORY_ID')):
         result = {'run': True, 'reason': 'Fork or unknown PR origin requires execution'}
     else:
-        result = decide(args.lane, os.environ.get('GITHUB_EVENT_NAME'), event.get('action'),
+        result = decide(args.lane, os.environ.get('GITHUB_EVENT_NAME'),
                         os.environ.get('GITHUB_REF'), git('rev-parse', 'HEAD').decode().strip(),
                         os.environ.get('GITHUB_REPOSITORY'), contract, policy,
                         attempt=int(os.environ.get('GITHUB_RUN_ATTEMPT', '1')),
