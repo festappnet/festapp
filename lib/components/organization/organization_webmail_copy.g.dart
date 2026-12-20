@@ -2,7 +2,7 @@
 const organizationWebmailCopy = <String, Map<String, String>>{
   "cs": {
     "spamEnabled": "Automaticky třídit spam",
-    "spamPrivacy": "Cloudflare Clef Flash posoudí předmět a úryvek nové zprávy bez příloh. Podezřelá zpráva dostane štítek v doručené poště. Jasný spam se přesune do složky Spam.",
+    "spamPrivacy": "Cloudflare Clef Flash posoudí předmět a úryvek nové zprávy bez příloh. Podezřelá zpráva dostane štítek v doručené poště. Jasný spam se přesune do složky Spam. Po ručním přesunu zprávy do spamu se shodné zprávy od ověřeného odesílatele 30 dní třídí v rámci organizace bez kontroly AI. Přesun zpět do doručené pošty toto pravidlo zruší.",
     "budget": "Měsíční rozpočet v USD",
     "budgetHint": "0,01 až 100 USD. Obnova vždy 1. dne měsíce v UTC.",
     "saveBudget": "Uložit rozpočet",
@@ -49,7 +49,7 @@ const organizationWebmailCopy = <String, Map<String, String>>{
   },
   "en": {
     "spamEnabled": "Automatically classify spam",
-    "spamPrivacy": "Cloudflare Clef Flash checks the subject and a short excerpt of new mail without attachments. Suspicious messages receive a label in the inbox. Clear spam goes to the Spam folder.",
+    "spamPrivacy": "Cloudflare Clef Flash checks the subject and a short excerpt of new mail without attachments. Suspicious messages receive a label in the inbox. Clear spam goes to the Spam folder. After you move a message to Spam, matching mail from the verified sender is filed without an AI check across your organization for 30 days. Moving it back to Inbox cancels this rule.",
     "budget": "Monthly budget in USD",
     "budgetHint": "0.01 to 100 USD. Resets on the first day of each month in UTC.",
     "saveBudget": "Save budget",

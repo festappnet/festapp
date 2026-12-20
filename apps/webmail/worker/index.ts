@@ -127,7 +127,7 @@ async function materialize(env: Env, mailboxId: string, raw: ArrayBuffer, sender
     return null;
   });
   if (!parsed) return { blocked: 'invalid_mime' };
-  const { attachments, ...mail } = parsed;
+  const { attachments, completeBody, ...mail } = parsed;
   const objectId = envelope ? uuidFromHash(envelope.id) : crypto.randomUUID();
   const prefix = `${FILE_ROOT}/${mailboxId}/incoming/${mail.digest}/${objectId}`;
   const rawKey = `${prefix}/original.eml`;
@@ -160,19 +160,33 @@ async function materialize(env: Env, mailboxId: string, raw: ArrayBuffer, sender
   const listedDomain = domain && env.WEBMAIL_SPAM_ALLOWLIST_DOMAINS?.split(',').some(entry => entry.trim() === domain);
   let bypassSpam = Boolean(listedDomain || (senderKey && (paidSenderCache.get(senderKey) ?? 0) > Date.now()));
   let classification;
+  let spamFingerprint: string | undefined;
+  let reuseSpam = false;
   if (!bypassSpam) {
+    if (verifiedSender && !recoverySilent && completeBody && (mail.text.trim() || mail.html.trim())) {
+      // Ignore delivery metadata while retaining the complete content, including link targets.
+      spamFingerprint = await digest(JSON.stringify([
+        'webmail-spam-v1', verifiedSender, mail.subject, mail.replyTo,
+        mail.text.replace(/\r\n?/g, '\n').trim(), mail.html.replace(/\r\n?/g, '\n').trim(),
+        attachments.map(({ digest, name, cid, type }) => [digest, name, cid, type]),
+      ]));
+    }
     const state = env.AI && !recoverySilent ? excerpt(mail) : undefined;
     const wantsClassification = Boolean(state?.subject || state?.body);
     if (verifiedSender || wantsClassification) {
       // Share the reservation request with the authenticated sender lookup.
-      const permit = await serviceRpc<{ allowed: boolean; paidParticipant?: boolean }>(env, 'webmail_reserve_classification', {
+      const permit = await serviceRpc<{ allowed: boolean; paidParticipant?: boolean; reuseSpam?: boolean }>(env, 'webmail_reserve_classification', {
         p_mailbox: mailboxId, p_recipient: recipient, p_digest: wantsClassification ? mail.digest : null,
         ...(verifiedSender && { p_authenticated_from: verifiedSender }),
+        ...(spamFingerprint && { p_spam_fingerprint: spamFingerprint }),
       }, 2000).catch(() => null);
       if (senderKey && permit?.paidParticipant === true) {
         bypassSpam = true;
+        spamFingerprint = undefined;
         if (paidSenderCache.size >= PAID_SENDER_CACHE_LIMIT) paidSenderCache.clear();
         paidSenderCache.set(senderKey, Date.now() + PAID_SENDER_CACHE_MS);
+      } else if (spamFingerprint && permit?.reuseSpam === true) {
+        reuseSpam = true;
       } else if (env.AI && state && permit?.allowed === true) {
         const receipt = await classifySpam(env.AI, state);
         // Old databases can settle the charge and still deliver the message.
@@ -185,6 +199,7 @@ async function materialize(env: Env, mailboxId: string, raw: ArrayBuffer, sender
   try {
     return await serviceRpc<ReceiveResult>(env, 'webmail_receive', {
       p_data: { ...mail, classification, ...(bypassSpam && { spamAllowlisted: true }), mailboxId, rawKey, rawSize: raw.byteLength, attachments: refs,
+        ...(spamFingerprint && { spamFingerprint }), ...(reuseSpam && { reuseSpam }),
         ...(envelope && { deliveryId: envelope.id, rawHash: envelope.rawHash, recoverySilent }) },
     });
   } catch (error) {

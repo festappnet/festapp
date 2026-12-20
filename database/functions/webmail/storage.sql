@@ -24,6 +24,10 @@ DECLARE n integer:=greatest(1,least(p_limit,200)); remaining integer:=n; box rec
  spam_cutoff timestamptz:=now()-interval '30 days';
 BEGIN
  PERFORM public.require_service_role();
+ DELETE FROM mail.webmail_spam_feedback f WHERE (f.organization,f.fingerprint) IN (
+  SELECT x.organization,x.fingerprint FROM mail.webmail_spam_feedback x
+  WHERE x.expires_at<=now() ORDER BY x.expires_at LIMIT n FOR UPDATE SKIP LOCKED
+ );
  -- A save locks the same mailbox before it validates attachment metadata.
  -- Concurrent sends lock the item first, so skip any busy rows here.
  FOR box IN
@@ -50,7 +54,7 @@ BEGIN
     PERFORM public.webmail_detach_incoming_internal(i.raw_key,i.content->'attachments');
    END IF;
    -- Keep the deduplication tombstone and delivery history.
-   UPDATE mail.webmail_items SET content='{}',labels='{}',from_name=NULL,raw_key=NULL,incoming_bytes=0,internet_id=NULL,
+   UPDATE mail.webmail_items SET content='{}',labels='{}',from_name=NULL,raw_key=NULL,incoming_bytes=0,internet_id=NULL,spam_fingerprint=NULL,
     deleted_at=coalesce(deleted_at,now()),purged_at=now() WHERE mailbox=i.mailbox AND id=i.id;
    UPDATE mail.webmail_boxes SET used_bytes=used_bytes-i.body_bytes-i.incoming_bytes WHERE id=box.id;
    DELETE FROM mail.webmail_flags WHERE mailbox=i.mailbox AND item=i.id;

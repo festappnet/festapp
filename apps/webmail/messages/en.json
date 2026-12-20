@@ -419,7 +419,7 @@
   "scheduleFuture": "Choose a future date and time.",
   "platform_mail_title": "Mail",
   "platform_mail_spamEnabled": "Automatically classify spam",
-  "platform_mail_spamPrivacy": "Cloudflare Clef Flash checks the subject and a short excerpt of new mail without attachments. Suspicious messages receive a label in the inbox. Clear spam goes to the Spam folder.",
+  "platform_mail_spamPrivacy": "Cloudflare Clef Flash checks the subject and a short excerpt of new mail without attachments. Suspicious messages receive a label in the inbox. Clear spam goes to the Spam folder. After you move a message to Spam, matching mail from the verified sender is filed without an AI check across your organization for 30 days. Moving it back to Inbox cancels this rule.",
   "platform_mail_budget": "Monthly budget in USD",
   "platform_mail_budgetHint": "0.01 to 100 USD. Resets on the first day of each month in UTC.",
   "platform_mail_saveBudget": "Save budget",

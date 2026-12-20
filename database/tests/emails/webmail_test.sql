@@ -19,7 +19,7 @@ BEGIN
   OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
    WHERE c.relname LIKE 'webmail\_%' AND c.relkind IN ('r','p','S','i') AND n.nspname='public')
   OR (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-      WHERE n.nspname='mail' AND c.relkind='r' AND c.relrowsecurity)<>17
+      WHERE n.nspname='mail' AND c.relkind='r' AND c.relrowsecurity)<>18
   OR EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='mail')
   OR to_regclass('public.email_messages') IS NULL
  THEN RAISE EXCEPTION 'webmail private schema boundary'; END IF;
@@ -35,6 +35,8 @@ BEGIN
  THEN RAISE EXCEPTION 'private mail billing boundary'; END IF;
  IF has_function_privilege('authenticated','public.webmail_reserve_classification(uuid,text,text)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_reserve_classification(uuid,text,text,text)','EXECUTE') OR
+    has_function_privilege('authenticated','public.webmail_reserve_classification(uuid,text,text,text,text)','EXECUTE') OR
+    has_table_privilege('authenticated','mail.webmail_spam_feedback','SELECT') OR
     has_function_privilege('service_role','public.webmail_settle_classification_internal(bigint,uuid,text,jsonb)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_receive(jsonb)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_inbound_receipts(text[])','EXECUTE') OR
@@ -982,6 +984,56 @@ BEGIN
   OR public.webmail_reserve_classification(box,address,NULL,'cancelled@example.invalid')<>'{"allowed":false}'::jsonb
   OR public.webmail_reserve_classification(box,address,NULL,'former+alias@example.invalid')<>'{"allowed":false}'::jsonb
   THEN RAISE EXCEPTION 'paid sender allowlist lost address, payment or organization scope'; END IF;
+ -- Manual feedback is shared across mailboxes without creating a billable attempt.
+ DECLARE
+  template text:=repeat('b',64); sender_email text:='campaign@example.invalid';
+  repeat_box uuid; repeat_address text:='repeat@'||split_part(address,'@',2);
+  first_digest text:=repeat('6',64); next_digest text:=repeat('7',64);
+  seed jsonb; repeated jsonb; move_params jsonb;
+ BEGIN
+  UPDATE mail.webmail_settings SET spam_enabled=true WHERE organization IN (org,first_org);
+  repeat_box:=(public.webmail('mailbox',params||jsonb_build_object('name','Repeat','address',repeat_address))->>'id')::uuid;
+  PERFORM public.webmail('member',params||jsonb_build_object('mailboxId',repeat_box,'userId',person));
+  seed:=public.webmail_receive(jsonb_build_object('recipient',address,'from',sender_email,'digest',first_digest,
+   'rawSize',150,'rawKey','mail/'||box||'/incoming/'||first_digest||'/'||gen_random_uuid()||'/original.eml',
+   'subject','Campaign','text','Same campaign','attachments','[]'::jsonb,'spamFingerprint',template));
+  PERFORM public.webmail('update',params||jsonb_build_object('ids',jsonb_build_array(seed->>'id'),'folder','spam'));
+  IF public.webmail_reserve_classification(repeat_box,repeat_address,next_digest,sender_email,template)
+       IS DISTINCT FROM '{"allowed":false,"reuseSpam":true}'::jsonb
+   OR EXISTS(SELECT 1 FROM billing.webmail_ai_attempts WHERE mailbox=repeat_box AND digest=next_digest)
+   OR public.webmail_reserve_classification(first_box,first_address,NULL,sender_email,template) ? 'reuseSpam'
+   OR public.webmail_reserve_classification(repeat_box,repeat_address,NULL,NULL,template) ? 'reuseSpam'
+   OR public.webmail_reserve_classification(repeat_box,repeat_address,NULL,'former@example.invalid',template)
+       IS DISTINCT FROM '{"allowed":false,"paidParticipant":true}'::jsonb
+  THEN RAISE EXCEPTION 'spam feedback scope, budget reservation or allowlist'; END IF;
+  repeated:=jsonb_build_object('recipient',repeat_address,'from',sender_email,'digest',next_digest,
+   'rawSize',150,'rawKey','mail/'||repeat_box||'/incoming/'||next_digest||'/'||gen_random_uuid()||'/original.eml',
+   'subject','Campaign','text','Same campaign','attachments','[]'::jsonb,'spamFingerprint',template,'reuseSpam',true);
+  msg:=public.webmail_receive(repeated);
+  move_params:=params||jsonb_build_object('mailboxId',repeat_box,'ids',jsonb_build_array(msg->>'id'));
+  IF NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE mailbox=repeat_box AND id=(msg->>'id')::uuid
+   AND folder='spam' AND content->>'spamVerdict'='spam' AND NOT content ? 'spamFingerprint') THEN
+   RAISE EXCEPTION 'repeat spam was not filed or its fingerprint leaked';
+  END IF;
+  PERFORM public.webmail('update',move_params||'{"folder":"inbox"}');
+  IF public.webmail_reserve_classification(repeat_box,repeat_address,next_digest,sender_email,template) ? 'reuseSpam'
+  THEN RAISE EXCEPTION 'restoring a repeat did not cancel feedback'; END IF;
+  -- An in-flight lookup cannot reapply feedback that was cancelled before delivery.
+  next_digest:=repeat('8',64);
+  msg:=public.webmail_receive(repeated||jsonb_build_object('digest',next_digest,
+   'rawKey','mail/'||repeat_box||'/incoming/'||next_digest||'/'||gen_random_uuid()||'/original.eml'));
+  IF NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE mailbox=repeat_box AND id=(msg->>'id')::uuid AND folder='inbox')
+  THEN RAISE EXCEPTION 'delivery reapplied cancelled feedback'; END IF;
+  PERFORM public.webmail('update',params||jsonb_build_object('mailboxId',repeat_box,
+   'ids',jsonb_build_array(msg->>'id'),'folder','spam'));
+  UPDATE mail.webmail_spam_feedback SET expires_at=now() WHERE organization=org AND fingerprint=template;
+  IF public.webmail_reserve_classification(repeat_box,repeat_address,NULL,sender_email,template) ? 'reuseSpam'
+  THEN RAISE EXCEPTION 'expired feedback was reused'; END IF;
+  PERFORM public.webmail_purge_batch(50);
+  IF EXISTS(SELECT 1 FROM mail.webmail_spam_feedback WHERE organization=org AND fingerprint=template)
+  THEN RAISE EXCEPTION 'expired feedback was not cleaned up'; END IF;
+  RAISE SQLSTATE 'Z0003';
+ EXCEPTION WHEN SQLSTATE 'Z0003' THEN NULL; END;
  -- A new import uses the time it entered Spam here, not the date of the email.
  archived:=public.webmail_import_workspace(archive_data||jsonb_build_object('sourceKey','gmail:spam','folder','spam',
   'digest',repeat('3',64),'rawKey',replace(archive_data->>'rawKey',repeat('c',64),repeat('3',64))));
