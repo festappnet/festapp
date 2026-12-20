@@ -4030,6 +4030,7 @@
   },
   "UnitPasskey": {
     "title": "Klucz dostępu",
+    "columnHelp": "Pełna ikona oznacza, że klucz dostępu jest wymagany, a ikona konturowa, że jest opcjonalny. Podpowiedź w wierszu pokazuje ustawienie tej jednostki i ewentualny wymóg spoza niej.",
     "required": "Ta jednostka wymaga klucza",
     "optional": "Ta jednostka nie wymaga klucza",
     "requiredElsewhere": "Ustawienie spoza tej jednostki wymaga klucza dostępu",

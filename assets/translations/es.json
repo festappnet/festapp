@@ -5910,6 +5910,7 @@
   },
   "UnitPasskey": {
     "title": "Clave de acceso",
+    "columnHelp": "Un icono relleno indica que la clave de acceso es obligatoria. Un icono de contorno indica que es opcional. La ayuda de cada fila muestra el ajuste de esta unidad y cualquier requisito externo.",
     "required": "Esta unidad exige una clave de acceso",
     "optional": "Esta unidad no exige clave de acceso",
     "requiredElsewhere": "Una configuración ajena a esta unidad exige una clave de acceso",

@@ -4306,6 +4306,7 @@
   },
   "UnitPasskey": {
     "title": "Prístupový kľúč",
+    "columnHelp": "Plná ikona označuje povinný prístupový kľúč, obrysová voliteľný. Popis pri riadku zobrazuje požiadavku tejto jednotky a prípadnú požiadavku mimo nej.",
     "required": "Jednotka vyžaduje kľúč",
     "optional": "Jednotka kľúč nevyžaduje",
     "requiredElsewhere": "Prístupový kľúč je povinný pre nastavenie mimo tejto jednotky",

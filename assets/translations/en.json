@@ -6027,6 +6027,7 @@
   },
   "UnitPasskey": {
     "title": "Passkey",
+    "columnHelp": "A filled icon means a passkey is required. An outlined icon means it is optional. The row tooltip shows the unit setting and any requirement from outside the unit.",
     "required": "This unit requires a passkey",
     "optional": "This unit does not require a passkey",
     "requiredElsewhere": "A setting outside this unit requires a passkey",
