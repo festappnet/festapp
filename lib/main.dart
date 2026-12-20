@@ -34,6 +34,7 @@ import 'package:fstapp/services/connectivity_service.dart';
 import 'package:fstapp/services/health_tracking_http_client.dart';
 import 'package:fstapp/services/platform_helper.dart';
 import 'package:fstapp/services/notification_helper.dart';
+import 'package:fstapp/services/notification_navigation.dart';
 import 'package:fstapp/services/webmail_push_dismissal.dart';
 import 'package:fstapp/services/webmail_push_navigation.dart';
 import 'package:fstapp/services/installation_cutover_service.dart';
@@ -560,6 +561,35 @@ class MyApp extends StatefulWidget {
 
 class _MyAppState extends State<MyApp> {
   Offset _offset = Offset.zero;
+  bool _pushNavigationAttached = false;
+
+  void _attachPushNavigation() {
+    if (!mounted || _pushNavigationAttached || kIsWeb) return;
+    _pushNavigationAttached = true;
+    NotificationHelper.navigation.attach(_openNotification);
+    WebmailPushNavigation.attach();
+  }
+
+  Future<void> _openNotification(NotificationDestination destination) async {
+    switch (destination) {
+      case WebmailPushDestination():
+        WebmailPushNavigation.open(destination);
+      case OccasionPushDestination():
+        if (!AppConfig.isAppSupported) return;
+        await openOccasionNotification(
+          RouterService.router,
+          destination,
+          currentOccasion: RightsService.currentOccasion()?.link,
+          loadOccasion: (occasion) async {
+            final loaded = await RightsService.updateAppData(
+              link: occasion,
+              refreshOffline: false,
+            );
+            return loaded ? RightsService.currentOccasion()?.link : null;
+          },
+        );
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -576,7 +606,6 @@ class _MyAppState extends State<MyApp> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      WebmailPushNavigation.attach();
       WebmailPushDismissal.attach();
       PaymentLinkService.attachNavigator((path) async {
         if (!mounted || RouterService.router.currentPath == path) return;
@@ -593,6 +622,7 @@ class _MyAppState extends State<MyApp> {
   @override
   void dispose() {
     WebmailPushDismissal.detach();
+    NotificationHelper.navigation.detach();
     WebmailPushNavigation.detach();
     PaymentLinkService.detachNavigator();
     super.dispose();
@@ -669,7 +699,9 @@ class _MyAppState extends State<MyApp> {
       builder: (theme, darkTheme) => MaterialApp.router(
         routerConfig: RouterService.router.config(
           deepLinkBuilder: _resolveDeepLink,
-          navigatorObservers: () => [RoutingObserver()],
+          navigatorObservers: () => [
+            RoutingObserver(onFirstRoute: _attachPushNavigation),
+          ],
         ),
         debugShowCheckedModeBanner: false,
         builder: DependencyMaterialBridge.wrapBuilder((context, child) {

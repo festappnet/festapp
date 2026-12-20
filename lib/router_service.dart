@@ -90,10 +90,6 @@ class RouterService {
     return pushRootPath<T>(context.router.root, getCurrentLink() + path);
   }
 
-  static Future<T?> navigateOccasionNoContext<T extends Object?>(String path) {
-    return pushRootPath<T>(router, getCurrentLink() + path);
-  }
-
   static Future<T?> changeOnOccasion<T extends Object?>(
       BuildContext context, String path,
       {Object? extra}) {

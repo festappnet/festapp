@@ -4,14 +4,12 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/data_services/auth_service.dart';
-import 'package:fstapp/components/news/news_page.dart';
-import 'package:fstapp/router_service.dart';
+import 'package:fstapp/services/notification_navigation.dart';
 import 'package:fstapp/services/app_logger.dart';
 import 'package:fstapp/services/dialog_helper.dart';
 import 'package:fstapp/services/platform_helper.dart';
 import 'package:fstapp/services/storage_helper.dart';
 import 'package:fstapp/services/toast_helper.dart';
-import 'package:fstapp/services/webmail_push_navigation.dart';
 import 'package:fstapp/services/js/js_interop.dart';
 import 'package:onesignal_flutter/onesignal_flutter.dart';
 import 'package:fstapp/app_config.dart';
@@ -153,6 +151,7 @@ class _RuntimeNotificationAudienceClient implements NotificationAudienceClient {
 class NotificationHelper {
   static const notificationAllowedAsked = "NotificationAllowed";
   static final JSInterop jsInterop = JSInterop();
+  static final navigation = NotificationNavigation();
   static bool _isNotificationDialogShown = false;
   static String? _nativeAppLanguage;
   static notification_helper.Future<void>? _runtimeInitialization;
@@ -247,14 +246,14 @@ class NotificationHelper {
         );
       }
     });
-    OneSignal.Notifications.addClickListener((event) {
-      final data = event.notification.additionalData;
-      if (data?['kind'] == 'webmail_incoming') {
-        WebmailPushNavigation.capture(data!, actionId: event.result.actionId);
-        return;
-      }
-      RouterService.navigateOccasionNoContext(NewsPage.ROUTE);
-    });
+    OneSignal.Notifications.addClickListener(handleNativeClick);
+  }
+
+  static void handleNativeClick(OSNotificationClickEvent event) {
+    navigation.capture(
+      event.notification.additionalData,
+      actionId: event.result.actionId,
+    );
   }
 
   static notification_helper.Future<T> _serializeRegistration<T>(
