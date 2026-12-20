@@ -6,6 +6,7 @@ LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE selected_orders bigint[]; payments bigint[]; financials jsonb; permissions jsonb; refunds jsonb;
  providers eshop.payment_providers[]; online_methods text[]; fences bigint[]; entry record;
  o eshop.orders; pi eshop.payment_info; r eshop.payment_providers; fin jsonb; permission jsonb;
+ pairing_account bigint; recovery_key text; recovery_candidates jsonb:='{}';
  refund_data jsonb; policy_data jsonb; policy jsonb; caps jsonb; methods jsonb; requests jsonb; pending numeric; is_online boolean;
 BEGIN
  SELECT array_agg(ord.id),array_agg(DISTINCT pay.id) INTO selected_orders,payments
@@ -37,12 +38,34 @@ BEGIN
   WHERE rr.payment_info=ANY(payments) GROUP BY rr.payment_info
  ) summary;
 
- FOR entry IN SELECT ord AS order_row,pay AS payment_row FROM eshop.orders ord
+ FOR entry IN SELECT ord AS order_row,pay AS payment_row,oc.unit FROM eshop.orders ord
+  JOIN public.occasions oc ON oc.id=ord.occasion
   JOIN eshop.payment_info pay ON pay.id=ord.payment_info WHERE ord.id=ANY(selected_orders)
  LOOP
   o:=entry.order_row; pi:=entry.payment_row;
   fin:=financials->pi.id::text;
-  SELECT policy_data->oc.unit::text INTO policy FROM public.occasions oc WHERE oc.id=o.occasion;
+  policy:=policy_data->entry.unit::text;
+  pairing_account:=NULL;
+  IF pi.payment_method='bank'
+    AND o.state IN ('created','ordered','paid','sent','storno','expired')
+    AND public.can_manage_bank_account(pi.bank_account) AND public.can_write_orders(o.occasion) THEN
+   IF policy#>'{methods,bank,policyEnabled}'='true'::jsonb AND o.state<>'expired' THEN
+    pairing_account:=pi.bank_account;
+   ELSIF o.state<>'storno' THEN
+    -- Recovery only depends on the stored unit, account and currency. Check
+    -- each combination once even when many orders share the receiving account.
+    recovery_key:=jsonb_build_array(entry.unit,pi.bank_account,upper(trim(pi.currency_code)))::text;
+    IF NOT recovery_candidates ? recovery_key THEN
+     recovery_candidates:=recovery_candidates||jsonb_build_object(recovery_key,
+      public.bank_sync_recovery_account_internal(pi.bank_account,entry.unit)
+      AND EXISTS(SELECT FROM public.bank_sync_pairing_candidates_internal(pi.bank_account,true) c
+       WHERE upper(trim((c.movement).currency))=upper(trim(pi.currency_code))));
+    END IF;
+    IF recovery_candidates->recovery_key='true'::jsonb THEN
+     pairing_account:=pi.bank_account;
+    END IF;
+   END IF;
+  END IF;
   permission:=coalesce(permissions->o.id::text,
    '{"can_record_cash":false,"can_refund_bank":false,"can_refund_provider":false}'::jsonb);
   refund_data:=refunds->pi.id::text; pending:=coalesce((refund_data->>'pending')::numeric,0);
@@ -84,7 +107,7 @@ BEGIN
   order_id:=o.id;
   context:=jsonb_build_object('sourceOrderId',o.id,'sourcePaymentId',pi.id,'sourceMethod',pi.payment_method,'gross',fin->>'gross_received','refunded',fin->>'refunded','net',fin->>'net_received',
    'pending',pending::text,'available',greatest((fin->>'available')::numeric-pending,0)::text,'currency',trim(pi.currency_code),
-   'methods',methods,'requests',requests,'invalidIdentity',(fin->>'invalid_identity')::boolean,
+   'methods',methods,'requests',requests,'pairingAccountId',pairing_account,'invalidIdentity',(fin->>'invalid_identity')::boolean,
    'due',greatest(coalesce(o.price,0)-(fin->>'net_received')::numeric,0)::text,'deposit',pi.deposit_amount);
   RETURN NEXT;
  END LOOP;
