@@ -254,6 +254,21 @@ class CmsDependencyOwnershipTest(unittest.TestCase):
         self.assertEqual(*result['wix-cms'])
         self.assertNotEqual(*result['wix-quick'])
 
+    def test_wix_database_only_change_keeps_lightweight_proofs_and_explains_cms_setup(self):
+        path = 'supabase/migrations/20261220210000_webmail_reuse_clear_spam.sql'
+        entry = b'100644 blob ' + b'c'*40 + b'\t' + path.encode()
+        with patch.object(selection, 'tree', side_effect=lambda sha: [entry] if sha == SHA else []), \
+             patch.object(selection, 'definition', return_value='trusted'):
+            impact = selection.explain_impact(BASE, SHA, policy=CONTRACT)
+        self.assertEqual(impact['jobs']['wix-checkout-compatibility'], {
+            'changed': {'wix-cms': {'paths': [path], 'registryChanged': False, 'definitionChanged': False}},
+            'preparation': ['wix-install'],
+            'unchanged': ['wix-quick', 'wix-adapters'],
+        })
+        self.assertEqual(selection.unit_owners('supabase/functions/_shared/abuseLimit.ts',
+                                               'wix-checkout-compatibility', CONTRACT),
+                         {'wix-quick', 'wix-adapters', 'wix-cms'})
+
     def test_form_schema_browser_and_shared_runtime_changes_still_invalidate_cms(self):
         for path in ['web_client/src/components/forms/form_page.js',
                      'supabase/migrations/20261116120000_bank_multicurrency_availability.sql',
@@ -617,6 +632,10 @@ class ReusePolicyTest(unittest.TestCase):
             if endpoint.endswith('/artifacts?per_page=100'):
                 run_id = int(endpoint.split('/')[2])
                 return {'artifacts':(artifacts or {}).get(run_id, [] if self.missing else [self.artifact])}
+            if endpoint == f'actions/artifacts/{self.artifact["id"]}':
+                if self.missing:
+                    raise selection.EvidenceArtifactMissing('Deleted before revalidation')
+                return self.artifact
             if '/jobs?' in endpoint:
                 run_id = int(endpoint.split('/')[2])
                 return {'jobs': (jobs or {}).get(run_id, [self.job])}
@@ -822,6 +841,18 @@ class ReusePolicyTest(unittest.TestCase):
             self.assertTrue(result['run'])
             self.assertFalse(result['reuse'])
 
+    def test_disjoint_push_skips_run_status_request(self):
+        changed = dict(self.run, id=124, run_number=2, head_sha='d'*40,
+                       conclusion='failure')
+
+        def digest(sha, lane, policy, unit=None):
+            return 'changed' if sha == changed['head_sha'] else 'same-inputs'
+
+        result = self.evaluate(fingerprint=digest, runs=[changed, self.run],
+                               expire_endpoint='actions/runs/124', consume=True)
+        self.assertFalse(result['run'])
+        self.assertEqual(result['runId'], self.run['id'])
+
     def test_failed_main_blocks_only_matching_units(self):
         for policy in (self.contract, self.original_contract):
             policy['steps']['image-storage']['after'] = []
@@ -915,7 +946,7 @@ class ReusePolicyTest(unittest.TestCase):
         self.contract['steps']['image-storage']['after']=[]
         self.original_contract['steps']['image-storage']['after']=[]
         self.run['run_number']=2
-        older={**self.run,'id':122,'run_number':1}
+        older={**self.run,'id':122,'run_number':1,'event':'pull_request'}
         def digest(sha,lane,policy,unit=None):
             return 'changed' if sha==SHA and unit=='image-storage' else 'same-inputs'
         result=self.evaluate(fingerprint=digest,runs=[older,self.run],
@@ -967,18 +998,58 @@ class ReusePolicyTest(unittest.TestCase):
         # All four units share one immutable origin archive.
         self.assertGreater(result['metrics']['downloadedBytes'],0)
 
-    def test_origin_recheck_reads_job_and_artifact_under_one_deadline(self):
-        requests_started = Barrier(2)
+    def test_candidate_refresh_overlaps_requests_and_discards_jobs_from_stale_attempt(self):
+        for attempt in (1, 2):
+            with self.subTest(attempt=attempt), selection.lookup() as lookup:
+                requests_started = Barrier(2)
+
+                def api(repository, endpoint):
+                    self.assertIs(selection.LOOKUP.get(), lookup)
+                    requests_started.wait(timeout=2)
+                    if endpoint == 'actions/runs/123':
+                        return dict(self.run, run_attempt=attempt)
+                    self.assertEqual(endpoint, 'actions/runs/123/attempts/1/jobs?per_page=100')
+                    if attempt != 1:
+                        raise ValueError('Old attempt disappeared')
+                    return {'jobs': [self.job]}
+
+                with patch.object(selection, 'api', side_effect=api):
+                    run, jobs = selection.refresh_candidate('fixture/repo', self.run, 7)
+                self.assertEqual(run['run_attempt'], attempt)
+                self.assertEqual(jobs, [self.job] if attempt == 1 else None)
+
+    def test_origin_recheck_reads_two_origins_under_one_deadline(self):
+        requests_started = Barrier(6)
+        second_run = dict(self.run, id=124)
+        second_job = dict(self.job, id=457, run_id=124)
+        second_artifact = dict(self.artifact, id=100)
+        responses = {
+            'actions/runs/123': self.run,
+            'actions/runs/124': second_run,
+            'actions/runs/123/attempts/1/jobs?per_page=100': {'jobs': [self.job]},
+            'actions/runs/124/attempts/1/jobs?per_page=100': {'jobs': [second_job]},
+            'actions/artifacts/99': self.artifact,
+            'actions/artifacts/100': second_artifact,
+        }
         with selection.lookup() as lookup:
-            def read(response):
+            def api(repository, endpoint):
                 self.assertIs(selection.LOOKUP.get(), lookup)
                 requests_started.wait(timeout=2)
-                return response
+                return responses[endpoint]
 
-            with patch.object(selection, 'job_for', side_effect=lambda *_: read(self.job)), \
-                 patch.object(selection, 'read_artifact', side_effect=lambda *_: read((self.receipt, 'artifact'))):
-                self.assertEqual(selection.read_latest_origin('fixture/repo', self.run, 'backend-policy'),
-                                 (self.job, self.receipt, 'artifact'))
+            with patch.object(selection, 'api', side_effect=api), \
+                 patch.object(selection, 'read_execution_archive', return_value=(self.receipt, 'proof')):
+                origins = selection.read_latest_origins(
+                    'fixture/repo', 'backend-policy', [(123, 1, 99), (124, 1, 100)], 7,
+                    'image-upload-regressions.yml', *selection.evidence_window(self.contract))
+        self.assertEqual(origins[(123, 1, 99)], (self.run, self.job, self.receipt, 'proof'))
+        self.assertEqual(origins[(124, 1, 100)], (second_run, second_job, self.receipt, 'proof'))
+
+    def test_origin_recheck_rejects_artifact_deleted_after_selection(self):
+        def delete_artifact():
+            self.missing = True
+        with self.assertRaises(selection.EvidenceArtifactMissing):
+            self.evaluate(consume=True, before_consume=delete_artifact)
 
     def test_plan_requires_complete_disjoint_coverage_and_dependency_closure(self):
         units=self.contract['jobs']['backend-policy']['steps']

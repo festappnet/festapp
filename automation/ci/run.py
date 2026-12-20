@@ -12,8 +12,8 @@ import shutil
 import subprocess
 import sys
 import time
-from telemetry import execution_identity, input_identity, phase, measured_process, run_directory, write_receipt, emit
-from selection import owners, unit_owners, fingerprint, read_verified_plan, lookup
+from telemetry import execution_identity, input_identity, phase, measured_process, run_directory, write_receipt, emit, sparse_checkout
+from selection import owners, unit_owners, fingerprint, read_verified_plan, lookup, explain_impact, tree
 from scheduler import execute_dag
 from resources import flutter_slot
 from contextlib import nullcontext
@@ -83,14 +83,23 @@ def selected_units(names):
             for name,definition in CONTRACT['steps'].items() if name in selected}
 
 
-def inventory():
-    actual={str(path.relative_to(ROOT)) for path in (ROOT/'database/tests').rglob('*_test.sql')}
+def inventory(*, committed=False):
+    if committed:
+        paths = {
+            entry.split(b'\t', 1)[1].decode()
+            for entry in tree('HEAD') if entry.startswith((b'100644 blob ', b'100755 blob '))
+        }
+        actual = {path for path in paths if path.startswith('database/tests/') and path.endswith('_test.sql')}
+    else:
+        tracked = subprocess.check_output(
+            ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=ROOT)
+        paths = {path for path in tracked.decode().split('\0') if path and (ROOT/path).is_file()}
+        actual = {str(path.relative_to(ROOT)) for path in (ROOT/'database/tests').rglob('*_test.sql')}
     expected=set(CONTRACT['sqlInventory']['knownTests'])
-    paths=subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard'],cwd=ROOT,text=True).splitlines()
     roots=('database/tests/', 'web_client/tests/', 'automation/tests/', 'supabase/functions/',
            'test/', 'test_dart/', 'tools/festapp/test/', 'integrations/', 'packages/festapp_core/test/')
     suffixes=('_test.sql', '.test.js', '.test.mjs', '_test.ts', '_test.dart')
-    current={path for path in paths if path.startswith(roots) and path.endswith(suffixes) and (ROOT/path).is_file()}
+    current={path for path in paths if path.startswith(roots) and path.endswith(suffixes)}
     recorded=set(CONTRACT['knownTestInputs'])
     if current!=recorded:
         raise ValueError('Test inventory ownership changed. New: '+str(sorted(current-recorded))+'; removed: '+str(sorted(recorded-current)))
@@ -125,19 +134,29 @@ def _execute(names, *, pinned=False, command_started=None):
     ci_inventory_lanes=set(json.loads((ROOT/'automation/client_test_inventory.json').read_text()).get('ci_cases',{}))
     directory=run_directory(CACHE)
     env={**os.environ,'CI':'true','FESTAPP_CI_RUN_DIRECTORY':str(directory),'FESTAPP_TIMINGS':str(directory/'timings.jsonl')}
-    identity=input_identity(ROOT)
+    plan = None
+    hosted = os.environ.get('GITHUB_ACTIONS') == 'true'
+    sparse = hosted and sparse_checkout(ROOT)
+    if len(names) == 1 and not pinned and os.environ.get('FESTAPP_CI_SELECTION_PATH'):
+        if not hosted:
+            raise ValueError('Hosted selection requires GitHub Actions')
+        sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+        plan = read_verified_plan(Path(os.environ['FESTAPP_CI_SELECTION_PATH']),
+                                  os.environ['FESTAPP_CI_SELECTION_SHA256'], names[0], sha, CONTRACT)
+    if sparse and (plan is None or plan['execute'] or not plan['reuse']):
+        raise ValueError('Selected CI tests require the full source checkout')
+    identity = input_identity(ROOT, committed_tree=True) if sparse else input_identity(ROOT)
+    if plan is not None and identity['head'] != sha:
+        raise ValueError('CI checkout changed after the plan was verified')
     receipt={**identity,'selectedJobs':names,'scope':'full' if set(names)==set(CONTRACT['jobs']) else 'partial',
              'complete':False,'jobs':[],'units':{},'hostStart':host_state(),'memoryMethod':'250ms sampled host process-tree RSS; Docker VM excluded. Container memory sampled separately.'}
-    plan=None
-    if len(names)==1 and not pinned:
-        receipt['execution']=execution_identity(ROOT,names[0],CONTRACT)
-        if os.environ.get('FESTAPP_CI_SELECTION_PATH'):
-            if os.environ.get('GITHUB_ACTIONS')!='true': raise ValueError('Hosted selection requires GitHub Actions')
-            sha=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
-            plan=read_verified_plan(Path(os.environ['FESTAPP_CI_SELECTION_PATH']),
-                                    os.environ['FESTAPP_CI_SELECTION_SHA256'],names[0],sha,CONTRACT)
-        if receipt['execution'] and plan and plan['reuse']:
-            receipt['execution']['state']='executed' if plan['execute'] else 'reused'
+    if len(names) == 1 and not pinned:
+        if plan is not None and not plan['execute']:
+            # Reuse-only receipts carry the original producer IDs on every unit.
+            receipt['execution'] = {'schemaVersion': 2, 'state': 'reused',
+                                    'lane': names[0], 'checkoutSha': sha}
+        else:
+            receipt['execution'] = execution_identity(ROOT, names[0], CONTRACT)
     receipt['schemaVersion']=2
     nodes={}
     if pinned:
@@ -216,7 +235,9 @@ def _execute(names, *, pinned=False, command_started=None):
             receipt['complete']=False;receipt['cleanupError']=str(error)
         receipt['cleanupSeconds']=time.monotonic()-cleanup
         receipt['seconds']=time.monotonic()-started
-        receipt['inputsUnchanged']=input_identity(ROOT)['inputSha256']==identity['inputSha256']
+        final_identity = input_identity(ROOT, committed_tree=True) if sparse else input_identity(ROOT)
+        receipt['inputsUnchanged'] = (final_identity['inputSha256'] == identity['inputSha256'] and
+                                     final_identity.get('head') == identity.get('head'))
         if not receipt['inputsUnchanged']:
             paths = subprocess.check_output(
                 ['git','status','--porcelain','--untracked-files=all'], cwd=ROOT, text=True)
@@ -259,11 +280,28 @@ def local(names):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode',choices=['local','lane','step','list','install','affected','inventory'])
-    parser.add_argument('names',nargs='*');args=parser.parse_args()
+    parser.add_argument('mode',choices=['local','lane','step','list','install','affected','inventory','impact'])
+    parser.add_argument('names',nargs='*')
+    parser.add_argument('--current-policy', action='store_true',
+                        help='Use the worktree dependency map for both revisions in impact')
+    parser.add_argument('--committed', action='store_true',
+                        help='Read inventory from the checked-out Git tree')
+    args=parser.parse_args()
+    if args.committed and args.mode != 'inventory':
+        parser.error('--committed requires inventory')
+    if args.current_policy and args.mode != 'impact':
+        parser.error('--current-policy requires impact')
+    if args.mode == 'impact':
+        if len(args.names) != 2:
+            parser.error('impact requires BASE HEAD')
+        base, head = [subprocess.check_output(
+            ['git', 'rev-parse', '--verify', '--end-of-options', ref + '^{commit}'],
+            cwd=ROOT, text=True).strip() for ref in args.names]
+        print(json.dumps(explain_impact(base, head, policy=CONTRACT if args.current_policy else None)))
+        return
     if args.mode=='list':print('\n'.join(CONTRACT['jobs']));return
     if args.mode=='install':install(args.names[0]);return
-    if args.mode=='inventory':inventory();return
+    if args.mode=='inventory':inventory(committed=args.committed);return
     if args.mode=='affected':
         jobs=affected(args.names)
         units={lane:sorted(set().union(*(unit_owners(path,lane,CONTRACT) for path in args.names))) for lane in jobs}

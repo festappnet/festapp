@@ -15,9 +15,24 @@ import re
 from contextlib import contextmanager
 
 
-def input_identity(root):
+def sparse_checkout(root):
+    return subprocess.check_output(
+        ['git', 'config', '--bool', '--default=false', 'core.sparseCheckout'],
+        cwd=root, text=True).strip() == 'true'
+
+
+def input_identity(root, *, committed_tree=False):
     def git(*args):
         return subprocess.check_output(['git', *args], cwd=root)
+
+    if committed_tree:
+        head = git('rev-parse', 'HEAD').decode().strip()
+        if git('status', '--porcelain', '-z', '--untracked-files=all'):
+            raise ValueError('Reused coverage requires a clean sparse checkout')
+        entries = git('ls-tree', '-r', '-z', head)
+        return {'head': head, 'dirty': False, 'inputSha256': hashlib.sha256(entries).hexdigest(),
+                'inputIdentity': 'git-tree', 'platform': platform.platform(), 'machine': platform.machine()}
+
     paths = git('ls-files', '-z', '--cached', '--others', '--exclude-standard').split(b'\0')
     digest = hashlib.sha256()
     for name in sorted(set(paths) - {b''}):
