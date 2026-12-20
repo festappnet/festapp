@@ -55,6 +55,7 @@ class CancellationWaitlist {
   );
 
   final Set<(int, int)> _occupied;
+  bool get hasCandidates => _occupied.isNotEmpty;
 
   static Iterable<_Place> _placesInOrders(Iterable<OrderModel> orders) =>
       orders.expand((order) => _orderPlaces(order, order.relatedTickets ?? []));

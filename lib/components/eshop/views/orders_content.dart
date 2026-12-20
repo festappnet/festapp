@@ -1115,15 +1115,22 @@ class _OrdersContentState extends State<OrdersContent> {
       }
       setState(() {});
     }
-    if (mounted &&
-        refreshed &&
-        waitlist != null &&
-        await waitlist.afterOrders(
+    if (waitlist == null || !waitlist.hasCandidates) return;
+    final link = occasionLink;
+    Iterable<OrderModel>? orders;
+    if (refreshed) {
+      orders = grid.rows.map(OrderGridFilters.order).whereType<OrderModel>();
+    } else if (mounted && link != null) {
+      final bundle = await ExceptionHandler.guard(
+        context,
+        futureFunction: () => DbOrders.getAllOrdersBundle(occasionLink: link),
+      );
+      orders = bundle?.orders;
+    }
+    if (!mounted || !ownsGrid() || orders == null) return;
+    if (await waitlist.afterOrders(
           context,
-          grid.rows
-              .map(OrderGridFilters.order)
-              .whereType<OrderModel>()
-              .where((order) => ids.contains(order.id)),
+          orders.where((order) => ids.contains(order.id)),
         ) &&
         ownsGrid()) {
       await grid.reloadIfClean(canApply: ownsGrid);
