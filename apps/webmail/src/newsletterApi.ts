@@ -1,0 +1,151 @@
+import { m } from './paraglide/messages.js';
+import { imageContentType } from './raster';
+import type { MailApi } from './api';
+
+export type NewsletterUnit = { id: number; title: string };
+export type NewsletterPhoto = { url: string; alt: string };
+export type NewsletterSection = { heading: string; body: string };
+export type EditionStyle = 'digest' | 'feature' | 'bulletin';
+export type Edition = { style: EditionStyle; heading: string; sections: NewsletterSection[] };
+export type Composition = {
+  kind: 'invitation' | 'information';
+  preset?: string;
+  occasionId?: number;
+  heading: string;
+  summary: string;
+  when?: string;
+  where?: string;
+  note?: string;
+  palette?: { primary: string; secondary: string };
+};
+export type Draft = {
+  subject: string;
+  body: string;
+  layout?: 'classic' | 'featured' | 'gallery';
+  images?: NewsletterPhoto[];
+  action?: { label: string; url: string };
+  edition?: Edition | null;
+  composition?: Composition;
+};
+export type Campaign = {
+  id: string;
+  title: string;
+  revision: number;
+  state: string;
+  formIds: number[];
+  includeExternal: boolean;
+  senderId: string | null;
+  canStop: boolean;
+  counts: Record<string, number>;
+  testState?: string;
+};
+export type Catalog = {
+  available: boolean;
+  campaigns: Campaign[];
+  forms: { id: number; title: string; occasionTitle: string }[];
+  senders: { id: string; address: string }[];
+  preferredSenderId: string | null;
+  defaultFrom: string;
+  externalCount: number;
+  compositionKinds: Composition['kind'][];
+  compositionTargets: { kind: Composition['kind']; occasionId: number; title: string; url: string | null }[];
+};
+export type MessagePreview = { html: string; text: string; subject: string; from: string; replyTo: string; imageSources: string[] };
+export type RecipientReview = {
+  preview: MessagePreview;
+  recipientList: string[];
+  recipientNames: (string | null)[];
+  count: number;
+  maxRecipients: number;
+  previewKey: string;
+  testAvailable: boolean;
+};
+
+export class NewsletterError extends Error {
+  constructor(readonly code: string) { super(code); }
+}
+
+export function newsletterUrl(organization: number, unit?: number, form?: number) {
+  const params = new URLSearchParams({ view: 'newsletters', organization: String(organization) });
+  const current = new URLSearchParams(location.search);
+  for (const key of ['festapp', 'theme']) {
+    const value = current.get(key);
+    if (value) params.set(key, value);
+  }
+  if (unit) params.set('unit', String(unit));
+  if (form) params.set('form', String(form));
+  return '/?' + params;
+}
+
+export function positiveId(value: string | null) {
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : undefined;
+}
+
+export async function newsletterUnits(api: MailApi, organization: number, signal: AbortSignal) {
+  const result = await api.client.rpc('get_operator_access_v1', { p_organization: organization }).abortSignal(signal);
+  if (result.error) {
+    if (result.error.code === '42501') return [];
+    throw result.error;
+  }
+  const units: NewsletterUnit[] = result.data.units;
+  const allowed = await Promise.all(units.map(async (unit) => {
+    const { data, error } = await api.client.rpc('can_open_unit_newsletters', { p_unit: unit.id }).abortSignal(signal);
+    if (error) throw error;
+    return data === true;
+  }));
+  return units.filter((_, index) => allowed[index]);
+}
+
+export async function newsletterCommand<T>(api: MailApi, unitId: number, action: string,
+  input: object = {}, signal?: AbortSignal): Promise<T> {
+  const { data, error } = await api.client.functions.invoke<T>('newsletter', {
+    headers: { Authorization: 'Bearer ' + await api.accessToken() },
+    body: { ...input, unitId, action, workspace: 'mail' },
+    signal,
+  });
+  if (error) {
+    const response: unknown = error.context;
+    const body = response instanceof Response ? await response.json().catch(() => null) : null;
+    throw new NewsletterError(typeof body?.code === 'string' ? body.code : 'newsletter_command_failed');
+  }
+  if (data === null) throw new NewsletterError('newsletter_command_failed');
+  return data;
+}
+
+export function newsletterExclusionMask(total: number, excluded: ReadonlySet<number>) {
+  if (!excluded.size) return undefined;
+  const mask = new Uint8Array(Math.ceil(total / 8));
+  for (const index of excluded) mask[index >> 3] |= 1 << (index % 8);
+  return Array.from(mask, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export function newsletterError(error: unknown) {
+  const code = error instanceof NewsletterError ? error.code : '';
+  if (code === 'newsletter_stale_draft' || code === 'newsletter_stale_preview' || code === 'newsletter_contacts_changed') return m.newsletterStale();
+  if (code === 'newsletter_forbidden' || code === 'newsletter_unavailable' || code === 'newsletter_moved') return m.permissionDenied();
+  if (code === 'newsletter_invalid_image') return m.newsletterPhotoRejected();
+  if (code.startsWith('newsletter_invalid') || code.startsWith('newsletter_composition')) return m.invalidInput();
+  return m.operationFailed();
+}
+
+
+export async function uploadNewsletterPhoto(api: MailApi, unit: number, file: File) {
+  if (!file.size || file.size > 20_000_000) throw new NewsletterError('newsletter_invalid_image');
+  const mime = imageContentType(new Uint8Array(await file.slice(0, 12).arrayBuffer()));
+  if (!mime) throw new NewsletterError('newsletter_invalid_image');
+  const body = new FormData();
+  body.set('file', new Blob([file], { type: mime }), 'banner.' + mime.slice(6).replace('jpeg', 'jpg'));
+  body.set('projectId', 'default');
+  body.set('unitId', String(unit));
+  body.set('profile', 'banner');
+  const result = await fetch('https://image-api.festapp.net/upload', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + await api.accessToken() }, body,
+    signal: AbortSignal.timeout(45_000),
+  });
+  const reply = result.ok ? await result.json() : null;
+  if (typeof reply?.url !== 'string' || !/^https:\/\/(?:a\.)?img\.festapp\.net\/images\/[a-zA-Z0-9._/-]+$/.test(reply.url)) {
+    throw new NewsletterError('newsletter_invalid_image');
+  }
+  return reply.url as string;
+}

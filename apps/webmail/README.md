@@ -2,6 +2,39 @@
 
 Festapp Mail consists of a static Expo web app and a Cloudflare Worker that receives mail and serves private files. For incoming mail, the Worker uses the narrowly scoped Edge endpoint `webmail-transport`. Festapp's canonical queue and its sole SES worker, `process-email-queue`, handle outgoing mail. The private `mail` schema stores mailboxes and their settings, including the feature toggle and budget. A separate `billing` schema stores reservations, attempts, and monthly usage and has no direct PostgREST access. Client-facing RPCs remain in the `public` schema and check the caller's actual access scope.
 
+## Newsletters
+
+Open **Newsletters** in Festapp Mail, or follow the newsletter shortcut in the
+Festapp event, form or organizer settings. Choose an organizer to open its
+saved campaigns. A verified organizer's manager can use the newsletter workspace
+without a mailbox assignment. The Mail sidebar shows **Newsletters** only to
+users who can manage newsletters for an organizer in the current organization.
+Form audiences also require access to the orders
+in the source event.
+
+Choose a template for an edition, a feature story or a bulletin. Add a heading,
+introduction, content sections, photos and an action button. Use **Email preview**
+to review the desktop, phone-width and plain-text versions. Add external
+subscribers with evidence of consent individually or in a CSV or TSV file.
+Campaigns can combine external subscribers and opt-ins from selected forms.
+
+Save the draft, choose **Review recipients**, and deselect any addresses to
+exclude. A test is queued for your verified address. Confirm the recipient count
+to queue the campaign. Open **Delivery report** to see the outcome for each
+recipient or stop messages that have yet to start sending.
+
+### Organizer rollout
+
+Apply the newsletter workspace migration before publishing the new newsletter
+Edge Function and renderer. Deploy Mail and the tenant app shortcuts, then
+verify that an organizer manager can open a saved campaign from Mail. Enable
+`newsletter_delivery_activation.mail_workspace_only` for the selected
+organization after both entry points work. This retires campaign commands
+from older clients for that organization. Pending messages, checkout consent,
+unsubscribe links and delivery reports use the existing queue and stored
+records. Enable the tenant's exact Mail origin in the Image Worker's upload
+CORS configuration before checking photo uploads.
+
 ## Shared mailboxes
 
 When someone opens a conversation in a shared mailbox, the messages shown are marked as read for everyone with access to that mailbox. **Mark as unread** also applies to everyone. New replies arrive unread. Stars are personal.

@@ -4590,6 +4590,7 @@
     "footer": "Údaje o organizátorovi sa doplnia automaticky. Odkaz na odhlásenie bude fungovať až v e-maile doručenom príjemcovi."
   },
   "NewsletterCampaign": {
+    "mailOpenFailed": "Festapp Mail sa nepodarilo otvoriť. Povoľte nové karty a skúste to znova.",
     "layoutPhotoHint": "Pridajte fotku, aby sa jej umiestnenie zobrazilo v náhľade.",
     "livePreview": "Živý náhľad",
     "expandLivePreview": "Zväčšiť náhľad",
