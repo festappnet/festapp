@@ -310,7 +310,8 @@ textarea { min-height: 80px; resize: vertical; }
 }
 .reader-options:not([hidden]) { display: grid; gap: 6px; }
 .reader-options button { display: flex; align-items: center; gap: 8px; border: 0; }
-.reader-options :is(button, select) { min-height: 44px; min-width: 0; }
+.reader-options a { display: flex; align-items: center; gap: 8px; padding-inline: 8px; color: var(--ink); }
+.reader-options :is(a, button, select) { min-height: 44px; min-width: 0; }
 #thread-heading { margin: 12px 24px 0; overflow-wrap: anywhere; font-size: clamp(20px, 2.5cqi, 24px); font-weight: 650; line-height: 1.3; letter-spacing: -.015em; }
 .reader-labels { margin: 8px 24px 0; overflow-wrap: anywhere; }
 /* Keep the actions and minimized drafts outside the scrolling message, including tall HTML frames. */

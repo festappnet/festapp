@@ -321,6 +321,7 @@
   "removeMessageLabel": "Odebrat štítek",
   "moveToInbox": "Přesunout do doručených",
   "moveToSpam": "Přesunout do spamu",
+  "reportPhishingOnCloudflare": "Nahlásit phishing na Cloudflare",
   "suspiciousSpamBadge": "Podezření na spam",
   "clearSpamBadge": "Jasný spam",
   "moreMessageActions": "Další akce",
