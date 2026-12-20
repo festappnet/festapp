@@ -5,6 +5,10 @@ import type { ReplyAction } from './draftWindows';
 import { MailIcon, type MailIconName } from './MailIcon';
 import { m } from './paraglide/messages.js';
 
+function isIncoming(mail: Message) {
+  return mail.status === 'received' || (mail.status === 'imported' && !['sent', 'drafts'].includes(mail.folder));
+}
+
 function Action({ icon, label, labeled, ...props }: ComponentProps<'button'> & { icon: MailIconName; label: string; labeled?: boolean }) {
   return <button type="button" className="reader-action" data-action={icon} aria-label={label} title={label} {...props}>
     <MailIcon name={icon} filled={props['aria-pressed'] === true} />{labeled && <span>{label}</span>}
@@ -33,6 +37,7 @@ export function ReaderToolbar({ mail, mailbox, folders, close, update, multiple 
   }, [expanded]);
   const draft = mail.status === 'draft';
   const movable = !draft && mail.folder !== 'outbox';
+  const canReportPhishing = isIncoming(mail);
   const restore = ['archive', 'trash', 'spam'].includes(mail.folder);
   const targets = movable ? folders.filter(([folder]) => folder !== mail.folder) : [];
   const availableLabels = mailbox.labels.filter((label) => !mail.labels.includes(label));
@@ -54,7 +59,7 @@ export function ReaderToolbar({ mail, mailbox, folders, close, update, multiple 
       <Action icon="unread" label={m.markUnread()} onClick={() => void update([mail.id], { read: false }, true)} />
       <Action icon="star" label={mail.starred ? m.unstar() : m.star()} aria-pressed={mail.starred}
         onClick={() => void update([mail.id], { starred: !mail.starred })} />
-      {(targets.length > 0 || availableLabels.length > 0 || mail.labels.length > 0) && <div ref={more} className="reader-more"
+      {(canReportPhishing || targets.length > 0 || availableLabels.length > 0 || mail.labels.length > 0) && <div ref={more} className="reader-more"
         onKeyDown={(event) => {
           if (expanded && event.key === 'Escape') { event.preventDefault(); collapse(); }
         }}>
@@ -63,6 +68,8 @@ export function ReaderToolbar({ mail, mailbox, folders, close, update, multiple 
         <div id={panelId} hidden={!expanded} className="reader-options">
           {movable && mail.folder !== 'spam' && <button type="button" onClick={() => move('spam')}>
             <MailIcon name="spam" />{m.moveToSpam()}</button>}
+          {canReportPhishing && <a href="https://abuse.cloudflare.com/" target="_blank" rel="noopener noreferrer" onClick={collapse}>
+            <MailIcon name="spam" />{m.reportPhishingOnCloudflare()}</a>}
           {targets.length > 0 && <select aria-label={m.moveToFolder()} value=""
             onChange={(event) => { if (event.target.value) move(event.target.value); }}>
             <option value="">{m.moveToFolder()}</option>
@@ -188,7 +195,7 @@ export function MessageHeader({ api, mail, mailbox, timestamp, reply, forward, c
   const detailsId = useId();
   const profileId = useId();
   const [showProfile, setShowProfile] = useState(false);
-  const incoming = mail.status === 'received' || (mail.status === 'imported' && !['sent', 'drafts'].includes(mail.folder));
+  const incoming = isIncoming(mail);
   const sender = senderLabel(mail);
   const summary = mail.to.length ? mail.to : mail.cc;
   const fields: [string, string[]][] = [

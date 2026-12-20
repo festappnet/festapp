@@ -321,6 +321,7 @@
   "removeMessageLabel": "Remove label",
   "moveToInbox": "Move to inbox",
   "moveToSpam": "Move to spam",
+  "reportPhishingOnCloudflare": "Report phishing to Cloudflare",
   "suspiciousSpamBadge": "Suspected spam",
   "clearSpamBadge": "Clear spam",
   "moreMessageActions": "More actions",
