@@ -153,7 +153,8 @@ def _glob_matcher(patterns):
 
 
 def _lane_matchers(contract):
-    return {name: _glob_matcher(tuple(lane_inputs(lane)))
+    return {name: (_glob_matcher(tuple(lane_inputs(lane))),
+                   _glob_matcher(tuple(lane.get('excludeInputs', ()))))
             for name, lane in contract['jobs'].items()}
 
 
@@ -165,7 +166,8 @@ def _owners(path, contract):
         return set(contract['jobs'])
     path = os.path.normcase(path)
     matchers = cached(('lane-matchers', id(contract)), lambda: _lane_matchers(contract))
-    matches = {name for name, match in matchers.items() if match(path)}
+    matches = {name for name, (match, exclude) in matchers.items()
+               if match(path) and not exclude(path)}
     if matches:
         return matches
     if _glob_matcher(tuple(contract.get('independentInputs', ())))(path):
@@ -492,6 +494,33 @@ def cancelled_before_runner(job, jobs):
             job.get('runner_id', -1) in (None, 0) and job.get('runner_name', '-') in (None, ''))
 
 
+def ignored_cancellation_phase(run, job, jobs, trusted):
+    if cancelled_before_runner(job, jobs):
+        return 'before runner assignment'
+    if job is None or job['status'] != 'completed' or job['conclusion'] != 'cancelled':
+        return None
+    steps = job['steps']
+    outcomes = {step.get('name'): step.get('conclusion') for step in steps}
+    if len(outcomes) != len(steps) or any(
+            not step.get('name') or step.get('status') != 'completed' or
+            step.get('conclusion') not in ('success', 'skipped', 'cancelled')
+            for step in steps):
+        return None
+    cancelled = {name for name, result in outcomes.items() if result == 'cancelled'}
+    if len(cancelled) != 1 or not cancelled <= {'Materialize sources for selected tests', 'Run pnpm/action-setup@v6'}:
+        return None
+    if any(outcomes.get(name) != 'skipped' for name in (
+            'Run canonical regression DAG', 'All lane tests executed',
+            'Some lane tests executed', 'Lane coverage verified')):
+        return None
+    # Only the trusted definition gives the named setup and regression steps
+    # their meaning. A PR head is never treated as a tested checkout.
+    ensure_commit(run['head_sha'])
+    if definition(run['head_sha']) == trusted:
+        return 'during preparation'
+    return None
+
+
 def candidate_details(run, job, units):
     return {'runId':run['id'], 'attempt':run['run_attempt'], 'event':run['event'],
             'headSha':run['head_sha'], 'runStatus':run['status'], 'runConclusion':run['conclusion'],
@@ -567,9 +596,11 @@ def reusable(lane, sha, repository, contract, policy, *, main_push=False, pr_hea
                 jobs = attempt_jobs(repository, run)
             job = (lane_job(repository, run, lane, allow_missing=active or cancelled, jobs=jobs)
                    if run_has_jobs(run) else None)
-            if cancelled and cancelled_before_runner(job, jobs):
-                ignored_cancellations.append(candidate_details(run, job, candidates))
-                continue
+            if cancelled:
+                phase = ignored_cancellation_phase(run, job, jobs, trusted)
+                if phase:
+                    ignored_cancellations.append({**candidate_details(run, job, candidates), 'phase':phase})
+                    continue
             if run['status'] == 'completed' and run['conclusion'] == 'skipped':
                 if job['status'] == 'completed' and job['conclusion'] == 'skipped' and job['steps'] == []:
                     # Draft workflows never entered the regression job.
@@ -743,6 +774,7 @@ def verify_plan(plan, lane, sha, repository, contract):
     repository_id = repository_identity(repository)
     cutoff, now = evidence_window(contract)
     origins = dict.fromkeys(origin_key(proof) for proof in reuse.values())
+    trusted = definition(sha)
     # A rerun of an ignored cancellation could now have a verdict.
     for cancellation in plan.get('ignoredCancellations', []):
         if reuse.keys().isdisjoint(cancellation['units']):
@@ -753,11 +785,11 @@ def verify_plan(plan, lane, sha, repository, contract):
             raise ValueError('Ignored cancelled attempt changed')
         jobs = attempt_jobs(repository, run)
         job = lane_job(repository, run, lane, allow_missing=True, jobs=jobs)
-        if (job['id'] if job else None) != cancellation['jobId'] or not cancelled_before_runner(job, jobs):
+        if ((job['id'] if job else None) != cancellation['jobId'] or
+                ignored_cancellation_phase(run, job, jobs, trusted) != cancellation['phase']):
             raise ValueError('Ignored cancelled attempt now has runner activity')
     refreshed = read_latest_origins(repository, lane, origins, repository_id,
                                     contract['jobs'][lane]['workflow'], cutoff, now)
-    trusted = definition(sha)
     for unit, proof in reuse.items():
         run, job, receipt, artifact = refreshed[origin_key(proof)]
         if job['id'] != proof['jobId'] or artifact != proof['artifact']:
@@ -904,7 +936,7 @@ def main():
 
 def write_candidate_summary(output, plan, repository):
     for key, title in (('evidenceBlockers', 'Runs that blocked older evidence'),
-                       ('ignoredCancellations', 'Attempts cancelled before runner assignment')):
+                       ('ignoredCancellations', 'Attempts cancelled before regression execution')):
         if not plan.get(key):
             continue
         output.write(f'### {title}\n\n')
@@ -914,9 +946,10 @@ def write_candidate_summary(output, plan, repository):
             url = f'https://github.com/{repository}/actions/runs/{run_id}/{path}'
             run_result = row['runConclusion'] or row['runStatus']
             job_result = row['jobConclusion'] or row['jobStatus'] or 'job unavailable'
+            phase = f', {row["phase"]}' if 'phase' in row else ''
             units = ', '.join(row['units'])
             output.write(f'- [Run {run_id}, attempt {attempt}]({url}) ({row["event"]}, '
-                         f'workflow {run_result}, lane {job_result}): {units}\n')
+                         f'workflow {run_result}, lane {job_result}{phase}): {units}\n')
         output.write('\n')
 
 
