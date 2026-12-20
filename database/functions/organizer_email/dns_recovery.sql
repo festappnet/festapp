@@ -1,5 +1,4 @@
--- Only addresses that passed the initial TXT check and have DKIM instructions
--- enter the automatic check. Reserve work before making external calls.
+-- Reserve staged senders before checking DNS or reconciling authorization on verified addresses.
 CREATE OR REPLACE FUNCTION public.claim_organizer_sender_dns_checks()
 RETURNS TABLE(id uuid, domain text, challenge text) LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=public,extensions AS $$
@@ -8,7 +7,8 @@ BEGIN
  RETURN QUERY
  WITH due AS (
   SELECT s.id FROM public.organizer_email_senders s
-  WHERE s.verified_at IS NULL AND s.disabled_at IS NULL AND s.dkim_records <> '[]'::jsonb
+  WHERE (s.verified_at IS NULL OR s.sender_policy_synced_at IS NULL)
+    AND s.disabled_at IS NULL AND s.dkim_records <> '[]'::jsonb
     AND s.next_dns_check_at<=now() AND public.get_verified_unit_identity_internal(s.unit_id) IS NOT NULL
   ORDER BY s.next_dns_check_at,s.id LIMIT 10 FOR UPDATE SKIP LOCKED
  )
@@ -23,7 +23,8 @@ RETURNS void LANGUAGE plpgsql SET search_path=public,extensions AS $$
 DECLARE worker text;
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.organizer_email_senders s
-  WHERE s.verified_at IS NULL AND s.disabled_at IS NULL AND s.dkim_records <> '[]'::jsonb
+  WHERE (s.verified_at IS NULL OR s.sender_policy_synced_at IS NULL)
+    AND s.disabled_at IS NULL AND s.dkim_records <> '[]'::jsonb
     AND s.next_dns_check_at<=now() AND public.get_verified_unit_identity_internal(s.unit_id) IS NOT NULL)
  THEN RETURN; END IF;
  SELECT worker_url INTO worker FROM public.email_capacity WHERE NOT paused;

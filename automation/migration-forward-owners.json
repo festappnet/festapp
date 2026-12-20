@@ -4148,7 +4148,9 @@
     },
     {
       "migration": "20261221001900_organizer_sender_dns_recovery.sql",
-      "active": true,
+      "active": false,
+      "checkSources": true,
+      "sha256": "3981287f4fea5648ba6199c7313ec159979125dfecc45c2b1bddfd5e6261a285",
       "header": "-- Verify pending sender domains and notify the verified organizer through the email queue.\n\nALTER TABLE public.organizer_email_senders ADD COLUMN next_dns_check_at timestamptz NOT NULL DEFAULT now();\nCREATE INDEX organizer_email_senders_due_dns_idx ON public.organizer_email_senders(next_dns_check_at,id)\n  WHERE verified_at IS NULL AND disabled_at IS NULL AND dkim_records <> '[]'::jsonb;",
       "sources": [
         "organizer_email/settings.sql",
@@ -4184,6 +4186,16 @@
           "newsletter_delivery_page_internal"
         ]
       }
+    },
+    {
+      "migration": "20261221002700_organizer_sender_ses_authorization.sql",
+      "active": true,
+      "header": "-- Require SES sending authorization and reconcile previously verified organizer addresses.\nALTER TABLE public.organizer_email_senders ADD COLUMN sender_policy_synced_at timestamptz;\nDROP INDEX public.organizer_email_senders_due_dns_idx;\nCREATE INDEX organizer_email_senders_due_dns_idx ON public.organizer_email_senders(next_dns_check_at,id)\n  WHERE (verified_at IS NULL OR sender_policy_synced_at IS NULL) AND disabled_at IS NULL AND dkim_records <> '[]'::jsonb;\nDROP FUNCTION public.verify_organizer_email_sender(uuid,text);",
+      "sources": [
+        "organizer_email/settings.sql",
+        "organizer_email/provisioning.sql",
+        "organizer_email/dns_recovery.sql"
+      ]
     }
   ]
 }

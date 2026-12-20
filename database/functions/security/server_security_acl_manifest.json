@@ -95,7 +95,7 @@
       "authenticated": false,
       "service_role": true
     },
-    "public.verify_organizer_email_sender(uuid,text)": {
+    "public.verify_organizer_email_sender(uuid,text,text)": {
       "anon": false,
       "authenticated": false,
       "service_role": true

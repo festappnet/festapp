@@ -1,5 +1,5 @@
--- The provisioning worker calls this after checking the exact DNS proof and SES identity.
-CREATE OR REPLACE FUNCTION public.verify_organizer_email_sender(p_sender uuid,p_challenge text)
+-- The worker calls this after checking DNS, SES verification and sending authorization.
+CREATE OR REPLACE FUNCTION public.verify_organizer_email_sender(p_sender uuid,p_challenge text,p_policy_name text)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE
  s public.organizer_email_senders;
@@ -11,6 +11,7 @@ DECLARE
  message jsonb;
 BEGIN
  PERFORM public.require_service_role();
+ IF p_policy_name IS DISTINCT FROM 'FestappOrganizerGateway' THEN RETURN false; END IF;
  SELECT unit_id INTO s.unit_id FROM public.organizer_email_senders WHERE id=p_sender;
  IF NOT FOUND THEN RETURN false; END IF;
  SELECT organization INTO organization_id FROM public.units WHERE id=s.unit_id FOR UPDATE;
@@ -24,10 +25,14 @@ BEGIN
  END IF;
  identity:=public.get_verified_unit_identity_internal(s.unit_id);
  IF identity IS NULL THEN RETURN false; END IF;
- IF s.verified_at IS NOT NULL THEN RETURN true; END IF;
  IF jsonb_array_length(s.dkim_records)<>3 THEN RETURN false; END IF;
+ IF s.verified_at IS NOT NULL THEN
+  UPDATE public.organizer_email_senders SET sender_policy_synced_at=clock_timestamp()
+  WHERE id=s.id AND sender_policy_synced_at IS NULL;
+  RETURN true;
+ END IF;
  verified_time:=clock_timestamp();
- UPDATE public.organizer_email_senders SET verified_at=verified_time WHERE id=s.id;
+ UPDATE public.organizer_email_senders SET verified_at=verified_time,sender_policy_synced_at=verified_time WHERE id=s.id;
 
  -- Send from the platform to the current verified organizer's contact address.
  recipient:=public.normalize_order_email_contact(identity->>'contactEmail');
@@ -41,8 +46,8 @@ BEGIN
  END IF;
  RETURN true;
 END $$;
-REVOKE ALL ON FUNCTION public.verify_organizer_email_sender(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.verify_organizer_email_sender(uuid,text) TO service_role;
+REVOKE ALL ON FUNCTION public.verify_organizer_email_sender(uuid,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.verify_organizer_email_sender(uuid,text,text) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.stage_organizer_email_sender_dkim(p_sender uuid,p_challenge text,p_records jsonb)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$

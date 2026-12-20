@@ -33,11 +33,24 @@
       }
     },
     {
+      "Sid": "AuthorizeGatewayOnManagedDomains",
+      "Effect": "Allow",
+      "Action": "ses:CreateEmailIdentityPolicy",
+      "Resource": "arn:aws:ses:eu-central-1:274371802740:identity/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-central-1",
+          "aws:ResourceTag/FestappPurpose": "organizer-email"
+        }
+      }
+    },
+    {
       "Sid": "ProtectPlatformIdentitiesAndDisallowMailboxVerification",
       "Effect": "Deny",
       "Action": [
         "ses:CreateEmailIdentity",
-        "ses:TagResource"
+        "ses:TagResource",
+        "ses:CreateEmailIdentityPolicy"
       ],
       "Resource": [
         "arn:aws:ses:eu-central-1:274371802740:identity/festapp.net",

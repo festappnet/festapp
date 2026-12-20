@@ -220,6 +220,10 @@ export async function sesRequest(
   } catch {
     throw new SesFailure("unknown", "transport_ambiguous");
   }
+  // SES CreateEmailIdentityPolicy acknowledges a successful write without a body.
+  if (!identity && method === "POST" && /\/policies\/[a-zA-Z0-9_-]+$/.test(path) && res.ok) {
+    return {};
+  }
   let result: Record<string, any> = {};
   try {
     if (identity) {

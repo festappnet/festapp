@@ -547,8 +547,8 @@
       "signature": "public.stage_organizer_email_sender_dkim(uuid,text,jsonb)",
       "source": "database/functions/organizer_email/provisioning.sql"
     },
-    "727f598fd6574dac7efa1aec71685b9b1cb14e2d938f9a76bcd1cd0daef2c462": {
-      "signature": "public.verify_organizer_email_sender(uuid,text)",
+    "5fd5344e9bb0911bf1978569db08af3d4e3dfe04ef066c4bf50872d163d2d6e0": {
+      "signature": "public.verify_organizer_email_sender(uuid,text,text)",
       "source": "database/functions/organizer_email/provisioning.sql"
     },
     "043501de04386b2a3f4ffee3f76d9331d0232f2950853d745ce7ba416884baac": {
