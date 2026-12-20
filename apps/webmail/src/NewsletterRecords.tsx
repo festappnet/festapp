@@ -1,6 +1,6 @@
 import { importNewsletterContacts, newsletterContactCsv, type NewsletterContactInput } from './newsletterContactsCsv';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { newsletterCommand, newsletterError, type Campaign, type Catalog } from './newsletterApi';
+import { newsletterCampaignDisplayState, newsletterCommand, newsletterError, type Campaign, type Catalog } from './newsletterApi';
 import type { MailApi } from './api';
 import { m } from './paraglide/messages.js';
 import { getLocale } from './paraglide/runtime.js';
@@ -98,7 +98,7 @@ export function NewsletterHistory({ api, unit, open, busy }: {
     ]}>
       {result.campaigns.map((row) => <tr key={row.id}>
         <th scope="row"><button className="newsletter-row-link" disabled={busy} onClick={() => open(row.id)}>{row.title}</button></th>
-        <td>{date(row.queuedAt) || '—'}</td><td><Badge state={row.state} /></td>
+        <td>{date(row.queuedAt) || '—'}</td><td><Badge state={newsletterCampaignDisplayState(row)} /></td>
         <td>{displayCount(recipientTotal(row.counts))}</td>
         <td>{displayCount(deliveredCount(row))}</td>
       </tr>)}
@@ -192,7 +192,7 @@ export function NewsletterDelivery({ api, unit, campaign, busy, stop, back }: {
       <div>
         <button className="newsletter-row-link newsletter-record-back" onClick={back}><MailIcon name="back" />{m.newsletterBackToHistory()}</button>
         <h2>{status.title}</h2>
-        <div className="newsletter-record-meta"><Badge state={status.state} />
+        <div className="newsletter-record-meta"><Badge state={newsletterCampaignDisplayState(status)} />
           {status.queuedAt && <span>{m.newsletterQueuedAt()} · {date(status.queuedAt)}</span>}</div>
       </div>
       <div className="newsletter-actions">

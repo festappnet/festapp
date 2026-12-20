@@ -41,6 +41,26 @@ export type Campaign = {
   deliveredCount?: number;
   testState?: string;
 };
+const finishedRecipientStates = new Set([
+  'accepted', 'delivery', 'open', 'click', 'bounce', 'complaint', 'reject', 'rendering_failure',
+  'post_action_failed', 'dead', 'suppressed', 'cancelled', 'expired', 'skipped',
+]);
+const activeRecipientStates = new Set(['waiting', 'pending', 'blocked', 'preparing', 'sending', 'retry_wait', 'delay']);
+
+export function newsletterCampaignDisplayState({ state, counts }: Pick<Campaign, 'state' | 'counts'>) {
+  // A queued campaign stays in that lifecycle state after its recipients finish.
+  if (state !== 'queued') return state;
+  const reported = Object.keys(counts).filter((recipientState) => counts[recipientState] > 0);
+  if (!reported.length) return state;
+
+  const unfinished = reported.filter((recipientState) => !finishedRecipientStates.has(recipientState));
+  if (!unfinished.length) return 'completed';
+  if (!unfinished.every((recipientState) => activeRecipientStates.has(recipientState))) return 'unknown';
+  if (unfinished.length < reported.length || unfinished.some((recipientState) =>
+    recipientState === 'preparing' || recipientState === 'sending' || recipientState === 'delay')) return 'sending';
+  return state;
+}
+
 export type Catalog = {
   available: boolean;
   campaigns: Campaign[];
