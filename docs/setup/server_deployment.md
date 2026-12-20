@@ -1,5 +1,8 @@
 # Backend server deployment
 
+For an independent Docker instance or a disposable pilot, start with the
+[self-hosting guide](self_hosted_preview.md).
+
 The Festapp backend runs a self-hosted Supabase stack behind Cloudflare and
 Caddy. Web frontends deploy separately to Pages. Adding a tenant to the existing
 backend normally needs configuration and tenant data, not another server.
@@ -10,6 +13,9 @@ migration. It can prepare a rehearsal foundation, but it is not a complete,
 portable fresh-production installer. In particular, promotion expects the
 original three-source import evidence, a timestamped database and the approved
 host name. Provisioning a new machine alone does not satisfy those contracts.
+
+See [self-hosted service requirements](self_hosted_services.md) for the
+complete setup order and dependencies across providers.
 
 ## What you need
 

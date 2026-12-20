@@ -277,7 +277,7 @@ class _FestappBootstrapState extends State<FestappBootstrap> {
   }
 }
 
-Future<void> initializeEverything() async {
+Future<void> initializeEverything({ResolvedBackend? backend}) async {
   WebBootstrapBridge.markStartupPhase('S04');
   AppLogger.debug('Initialization started');
 
@@ -292,7 +292,7 @@ Future<void> initializeEverything() async {
   AppLogger.debug('Widgets binding initialized');
 
   WebBootstrapBridge.markStartupPhase('S05');
-  final resolvedBackend = await BackendActivationService().resolve();
+  final resolvedBackend = backend ?? await BackendActivationService().resolve();
   AppConfig.organization = resolvedBackend.organizationId;
   ConnectivityService.configureBackendOrigin(resolvedBackend.supabaseUrl);
   AppLogger.debug(
@@ -368,7 +368,9 @@ Future<void> initializeEverything() async {
       headers: requestHeaders,
       authOptions: FlutterAuthClientOptions(
         localStorage: AuthSessionStorage(
-          persistSessionKey: AppConfig.supabaseAuthStorageKey,
+          persistSessionKey: AppConfig.independentWeb
+              ? 'festapp-self-hosted-auth'
+              : AppConfig.supabaseAuthStorageKey,
         ),
       ),
       // Observe every backend request's outcome so ConnectivityService can tell

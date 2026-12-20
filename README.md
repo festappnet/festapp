@@ -114,6 +114,7 @@ venue maps. See the [feature reference](docs/overview/features.md) for more.
 |---|---|
 | Develop the app locally | [Developer and tenant setup](docs/setup/howto.md) |
 | Run an isolated test database | [Local database development](docs/setup/local_development.md) |
+| Install Festapp in Docker or run a public pilot | [Self-hosting guide](docs/setup/self_hosted_preview.md) |
 | Prepare a backend server | [Server deployment](docs/setup/server_deployment.md) |
 | Publish a tenant web release | [Cloudflare deployment](automation/cloudflare/README.md) |
 | Configure Cloudflare services | [Cloudflare infrastructure](docs/setup/cloudflare.md) |

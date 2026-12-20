@@ -12,12 +12,12 @@ part 'brand_loading_global_paths.dart';
 /// Other tenants retain their own brand and the normal progress indicator.
 class BrandLoadingIndicator extends StatefulWidget {
   final double width;
-  final String webLink;
+  final String? webLink;
 
   const BrandLoadingIndicator({
     super.key,
     this.width = 240,
-    this.webLink = AppConfig.webLink,
+    this.webLink,
   });
 
   @override
@@ -28,7 +28,7 @@ class _BrandLoadingIndicatorState extends State<BrandLoadingIndicator>
     with SingleTickerProviderStateMixin {
   bool _pulsing = false;
   _BrandLoadingArtwork get _artwork =>
-      Uri.parse(widget.webLink).host == 'tickets.festapp.net'
+      Uri.parse(widget.webLink ?? AppConfig.webLink).host == 'tickets.festapp.net'
       ? _globalBrandArtwork
       : _regionalBrandArtwork;
   late final _controller = AnimationController(

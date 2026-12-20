@@ -5,6 +5,11 @@ sign-in, password reset, signed GoTrue hooks, order notices, tickets, custom
 messages and account deletion. Only `process-email-queue` owns SES credentials
 and sends; there is no SMTP fallback or producer-specific sending path.
 
+See [self-hosted service requirements](self_hosted_services.md) for the
+complete setup order and dependencies across providers.
+
+For another provider or an SMTP relay, see [outbound transport requirements](email_transport.md).
+
 ## Delivery boundary
 
 Producers persist durable intents. The shared renderer resolves templates and

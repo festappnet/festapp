@@ -1,0 +1,67 @@
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "3"
+
+services:
+  db:
+    restart: unless-stopped
+    logging: *logging
+    image: ${PREVIEW_DB_IMAGE:?}
+    container_name: supabase_db_${PREVIEW_PROJECT:?}
+    environment:
+      POSTGRES_USER: supabase_admin
+      POSTGRES_PASSWORD: ${PREVIEW_DB_PASSWORD:?}
+      POSTGRES_HOST: /var/run/postgresql
+    command:
+      - postgres
+      - -D
+      - /etc/postgresql
+      - -c
+      - cron.launch_active_jobs=off
+      - -c
+      - pg_net.database_name=festapp_network_sink
+      - -c
+      - shared_preload_libraries=${PREVIEW_DB_LIBRARIES:?}
+    ports:
+      - "127.0.0.1:${PREVIEW_DB_PORT:?}:5432"
+    volumes:
+      - data:/var/lib/postgresql/data
+      - db-config:/etc/postgresql-custom
+  auth:
+    restart: unless-stopped
+    logging: *logging
+    image: ${PREVIEW_AUTH_IMAGE:?}
+    environment:
+      API_EXTERNAL_URL: ${PREVIEW_SITE_URL:?}
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: "9999"
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${PREVIEW_AUTH_DB_PASSWORD:?}@db:5432/postgres?sslmode=disable
+      GOTRUE_SITE_URL: ${PREVIEW_SITE_URL:?}
+      GOTRUE_DISABLE_SIGNUP: "true"
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_JWT_SECRET: ${PREVIEW_JWT_SECRET:?}
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+  rest:
+    restart: unless-stopped
+    logging: *logging
+    image: ${PREVIEW_REST_IMAGE:?}
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${PREVIEW_REST_DB_PASSWORD:?}@db:5432/postgres?sslmode=disable
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${PREVIEW_JWT_SECRET:?}
+  gateway:
+    restart: unless-stopped
+    logging: *logging
+    image: ${PREVIEW_GATEWAY_IMAGE:?}
+    ports:
+      - "127.0.0.1:${PREVIEW_HTTP_PORT:?}:8080"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+volumes:
+  data:
+  db-config:

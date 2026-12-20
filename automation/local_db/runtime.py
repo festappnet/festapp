@@ -103,7 +103,10 @@ def atomic_json(path, value):
 
 
 class Runtime:
-    def __init__(self, *, project=None, port=None):
+    def __init__(self, *, project=None, port=None, postgres_password='postgres'):
+        if not re.fullmatch(r'[a-zA-Z0-9]+', postgres_password):
+            raise ValueError('Provider bootstrap requires a generated alphanumeric database password')
+        self.postgres_password = postgres_password
         self.project = project if project is not None else os.environ.get('FESTAPP_LOCAL_DB_PROJECT_ID', 'festapp-sql-runtime')
         self.port = port if port is not None else int(os.environ.get('FESTAPP_LOCAL_DB_PORT', '55542'))
         self.profile=os.environ.get('FESTAPP_TEST_DATA_PROFILE','demo')
@@ -270,9 +273,25 @@ class Runtime:
             self.sql('CREATE DATABASE postgres TEMPLATE template0 OWNER postgres;',database='template1')
             self.sql(file=(ROOT/CONFIG['providerManifest']).parent/'roles.sql')
             self.sql(file=(ROOT/CONFIG['providerManifest']).parent/manifest['schema'])
-            self.sql("ALTER USER postgres PASSWORD 'postgres'; CREATE EXTENSION pg_cron WITH SCHEMA pg_catalog;")
+            self.sql(f"ALTER USER postgres PASSWORD '{self.postgres_password}'; "
+                 "CREATE EXTENSION pg_cron WITH SCHEMA pg_catalog;")
 
-    def replay(self, checkpoint=None):
+    def restore_baseline(self, *, reference_tenants=True):
+        self.provider()
+        manifest = baseline.load_manifest(ROOT)
+        for name, field in (
+            ('baseline-prerequisites', 'bootstrap'),
+            ('baseline-restore', 'schema'),
+            ('baseline-reference-seed', 'referenceSeed'),
+        ):
+            with phase('database.' + name):
+                self.sql(file=ROOT / manifest[field]['path'], user='supabase_admin')
+        if reference_tenants:
+            with phase('database.reference-tenants'):
+                self.sql(file=ROOT / 'automation/local_db/reference_tenants.sql')
+        self.sql(baseline.ledger_sql(ROOT), user='postgres')
+
+    def replay(self, checkpoint=None, *, reference_tenants=True):
         if self.leases():
             raise ValueError('Existing leases block upgrade/cluster-global mutation')
         if checkpoint:
@@ -280,18 +299,16 @@ class Runtime:
             self.sql('DROP DATABASE IF EXISTS postgres WITH (FORCE);',database='template1')
             self.sql('CREATE DATABASE postgres TEMPLATE '+checkpoint+' OWNER postgres;',database='template1')
         else:
-            self.provider()
-            manifest = baseline.load_manifest(ROOT)
-            for name,field in [('baseline-prerequisites','bootstrap'),('baseline-restore','schema'),('baseline-reference-seed','referenceSeed')]:
-                with phase('database.'+name): self.sql(file=ROOT/manifest[field]['path'],user='supabase_admin')
-            with phase('database.reference-tenants'): self.sql(file=ROOT/'automation/local_db/reference_tenants.sql')
-            self.sql(baseline.ledger_sql(ROOT),user='postgres')
+            self.restore_baseline(reference_tenants=reference_tenants)
             if not any((ROOT/'supabase/migrations').glob('*.sql')):
                 return
         with phase('database.checkpoint-tail' if checkpoint else 'database.full-history-replay'):
-            # The original migration/backfill engine is the sole history owner.
-            with open(self.cache/'upgrade.log','w') as log:
-                subprocess.run([sys.executable,str(ROOT/'automation/baseline.py'),'upgrade-local','--database-url',self.url('supabase_admin')],check=True,stdout=log,stderr=log)
+            self.apply_forward_migrations()
+
+    def apply_forward_migrations(self):
+        # The original migration/backfill engine is the sole history owner.
+        with open(self.cache/'upgrade.log','w') as log:
+            subprocess.run([sys.executable,str(ROOT/'automation/baseline.py'),'upgrade-local','--database-url',self.url('supabase_admin')],check=True,stdout=log,stderr=log)
 
     def finish_seed(self):
         with phase('database.owner-alignment'): self.sql(file=ROOT/'automation/local_db/align_owners.sql')

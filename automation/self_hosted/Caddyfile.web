@@ -1,0 +1,56 @@
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	root * /srv/festapp
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Content-Security-Policy "default-src 'self'; connect-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+	}
+
+	@auth path /auth/v1/health /auth/v1/token /auth/v1/user /auth/v1/logout
+	handle @auth {
+		uri strip_prefix /auth/v1
+		reverse_proxy auth:9999
+	}
+	handle /auth/* {
+		respond 404
+	}
+	handle_path /rest/v1/* {
+		reverse_proxy rest:3000
+	}
+	handle /functions/* {
+		import /run/festapp/ticket-*.caddy
+		handle {
+			respond 503
+		}
+	}
+	handle /instance.js {
+		root * /run/festapp
+		header Cache-Control no-store
+		file_server
+	}
+	@organizer {
+		path /admin /admin/* /app/* /transfer /unit/*/edit /unit/*/edit/* /unit/*/admin/* /*/event /*/event/* /*/admin /*/admin/*
+		file /flutter.html
+	}
+	handle @organizer {
+		header Cache-Control no-store
+		rewrite * /flutter.html
+		file_server
+	}
+	@spa path / /events /events/ /login /login/ /order /order/ /form/* /unit/* /occasion/* /scan/*
+	handle @spa {
+		root * /srv/festapp
+		header Cache-Control no-store
+		rewrite * /index.html
+		file_server
+	}
+	handle {
+		root * /srv/festapp
+		file_server
+	}
+}

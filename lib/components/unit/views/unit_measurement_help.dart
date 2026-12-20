@@ -23,7 +23,7 @@ enum UnitMeasurementHelp {
   final String en;
 
   Uri? url({
-    String site = AppConfig.webLink,
+    String? site,
     String? publishedLanguage = AppConfig.organizerHelpLanguage,
   }) {
     final path = switch (publishedLanguage) {
@@ -31,7 +31,7 @@ enum UnitMeasurementHelp {
       'en' => '/help/$en',
       _ => null,
     };
-    return path == null ? null : Uri.parse(site).resolve(path);
+    return path == null ? null : Uri.parse(site ?? AppConfig.webLink).resolve(path);
   }
 
   static UnitMeasurementHelp forPlatform(String platform) => switch (platform) {

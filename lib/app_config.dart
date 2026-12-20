@@ -64,7 +64,9 @@ class AppConfig {
   static const bool showBankSupportRole = false;
 
   static const bool platformUpdatesEnabled = true;
-  static const String webLink = "https://vstupenky.online";
+  static const String configuredWebLink = "https://vstupenky.online";
+  static const bool independentWeb = bool.fromEnvironment('FESTAPP_SELF_HOSTED');
+  static String get webLink => independentWeb ? Uri.base.origin : configuredWebLink;
   static const String privacyUrl = "https://vstupenky.online/privacy/";
   static const String privacyChoicesUrl = "https://vstupenky.online/privacy/choices/";
   static const String termsUrl = "https://vstupenky.online/terms/";
