@@ -82,6 +82,27 @@ void main() {
     expect(canDownloadTicket(regular.state), isTrue);
   });
 
+  test('large ticket batch links sold prices and standing by ticket ID', () {
+    final tickets = [for (var id = 1; id <= 1500; id++) ticket(id, 'paid')];
+    final order = OrderModel(relatedTickets: tickets, data: {
+      'tickets': [
+        for (final item in tickets.reversed)
+          {
+            'id': item.id,
+            'products': [
+              {'price': item.id, 'is_standing': item.id!.isEven},
+              {'price': 0.5},
+            ],
+          },
+      ],
+    });
+    final rows = DbTickets.ticketsFromOrdersBundle(
+        ReservationsBundle(orders: [order], forms: []));
+    expect(rows, hasLength(1500));
+    expect(rows.every((row) => row.totalPrice == row.id! + 0.5), isTrue);
+    expect(rows.every((row) => row.isStanding == row.id!.isEven), isTrue);
+  });
+
   testWidgets('ticket grid distinguishes standing, seated and unassigned places',
       (tester) async {
     final standing = ticket(10, 'paid');

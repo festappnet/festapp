@@ -83,6 +83,16 @@ BEGIN
   data=data||'{"repair_payment_fingerprint":"stale"}' WHERE message_id=repair;
  PERFORM pg_temp.assert_email_batch(oc,ids);
  PERFORM assert_eq(public.order_email_current_issues(ids[2])#>>'{0,resolution}','stale_delivery','stale snapshot cannot clear the failure');
+ -- A healthy root can have a failed repair, but only the deepest branch
+ -- determines the outcome. A failed sibling cannot taint its healthy path.
+ root:=pg_temp.bulk_test_mail(ids[5],'order_tickets','accepted',12);
+ PERFORM pg_temp.bulk_test_mail(ids[5],'order_tickets','dead',13,root);
+ PERFORM pg_temp.assert_email_batch(oc,ids);
+ PERFORM assert_eq(jsonb_array_length(public.order_email_current_issues(ids[5])),1,'failed repair on a healthy root');
+ repair:=pg_temp.bulk_test_mail(ids[5],'order_tickets','accepted',14,root);
+ PERFORM pg_temp.bulk_test_mail(ids[5],'order_tickets','accepted',15,repair);
+ PERFORM pg_temp.assert_email_batch(oc,ids);
+ PERFORM assert_eq(public.order_email_current_issues(ids[5]),'[]'::jsonb,'deeper healthy repair wins over failed sibling');
  PERFORM assert_eq(public.get_order_email_summaries(oc,'{}'),'{}'::jsonb,'empty selection');
  PERFORM assert_eq(public.order_email_current_issues(-1),'[]'::jsonb,'missing order');
  -- Existing scope and role fences still precede the read.

@@ -4017,12 +4017,35 @@
     },
     {
       "migration": "20261220183000_order_payment_action_parity.sql",
-      "active": true,
+      "sha256": "f463790c4148f63528fee084e6804d9b7f752e244265da31d9d6031967634a34",
+      "active": false,
+      "checkSources": true,
       "header": "-- Share authorized payment pairing availability between order reads.",
       "sources": [
         "payment_providers/operation_contexts.sql",
         "eshop_transactions/get_transactions_for_order.sql"
       ]
+    },
+    {
+      "migration": "20261220190000_admin_grid_read_performance.sql",
+      "active": true,
+      "header": "-- Reduce the work and payload needed by the organizer order, ticket, and program grids.\n\nCREATE INDEX IF NOT EXISTS event_users_saved_event_idx ON public.event_users_saved (event);",
+      "sources": [
+        "payment_providers/builtin.sql",
+        "payment_providers/operation_contexts.sql",
+        "emails/email_reporting.sql",
+        "eshop_orders/ticket_grid.sql",
+        "eshop_orders/get_orders.sql",
+        "eshop_orders/get_orders_tab_data.sql"
+      ],
+      "selectors": {
+        "payment_providers/builtin.sql": ["bank_payment_provider_internal"],
+        "emails/email_reporting.sql": ["order_email_current_issues_bulk"],
+        "eshop_orders/get_orders_tab_data.sql": ["get_orders_tab_data"]
+      },
+      "privilegeSelectors": {
+        "eshop_orders/get_orders_tab_data.sql": ["public.get_orders_tab_data(text,jsonb)"]
+      }
     }
   ]
 }

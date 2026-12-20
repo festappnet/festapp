@@ -51,54 +51,66 @@ BEGIN
    AND greatest(m.delivered_at,events.delivery)>greatest(m.bounced_at,events.bounce)
    THEN 'delivery' ELSE public.email_reporting_state(m::public.email_messages) END rs,events.failure FROM scoped_messages m
   LEFT JOIN event_times events ON events.message_id=m.message_id),
- problem_orders AS MATERIALIZED (
-  SELECT DISTINCT m.order_id FROM messages m
-  WHERE m.rs IN ('bounce','complaint','reject','rendering_failure','dead','suppressed','unknown','retry_wait','delay','blocked','sending','post_action_failed')
-   OR (m.message_kind IN ('order_confirmation','order_tickets') AND m.workflow_state IN ('pending','preparing') AND m.target_time<=now())
+ -- Unrepaired messages are their own leaves. Follow actual repair links
+ -- only, carrying the root identity and the current leaf's reporting fields.
+ -- Choose the deepest branch before filtering by its accumulated issue flag.
+ nodes AS MATERIALIZED (
+  SELECT m.order_id,m.message_id,m.message_kind,m.data->>'repair_source_message_id' parent_id,
+   m.recipient,m.rs,m.last_error,m.workflow_state,m.delivered_at,m.source_version,m.data->>'repair_payment_fingerprint' fingerprint,m.created_at,m.bounced_at,m.complained_at,m.failure,
+   m.rs IN ('bounce','complaint','reject','rendering_failure','dead','suppressed','unknown','retry_wait','delay','blocked','sending','post_action_failed')
+    OR (m.message_kind IN ('order_confirmation','order_tickets') AND m.workflow_state IN ('pending','preparing') AND m.target_time<=now()) problem,
+   bool_or(m.data->>'repair_source_message_id' IS NOT NULL) OVER (PARTITION BY m.order_id,m.message_kind) has_repairs
+  FROM messages m
+ ), repairs AS MATERIALIZED (
+  SELECT n.* FROM nodes n WHERE n.parent_id IS NOT NULL
  ), chain AS (
-  SELECT m.order_id,m.message_id root,m.message_id leaf,ARRAY[m.message_id] path FROM messages m JOIN problem_orders problem ON problem.order_id=m.order_id
-  WHERE NOT EXISTS(SELECT 1 FROM messages parent WHERE parent.message_id::text=m.data->>'repair_source_message_id' AND parent.message_kind=m.message_kind AND parent.order_id=m.order_id)
+  SELECT n.order_id,n.message_id root,n.message_id leaf,ARRAY[n.message_id] path,n.message_kind,n.recipient original_recipient,n.problem,
+   n.recipient,n.rs,n.last_error,n.workflow_state,n.delivered_at,n.source_version,n.fingerprint,n.created_at,n.bounced_at,n.complained_at,n.failure
+  FROM nodes n WHERE (n.problem OR n.has_repairs) AND (n.parent_id IS NULL OR NOT EXISTS(
+   SELECT 1 FROM nodes parent WHERE parent.message_id::text=n.parent_id AND parent.message_kind=n.message_kind AND parent.order_id=n.order_id))
   UNION ALL
-  SELECT c.order_id,c.root,m.message_id,c.path||m.message_id FROM chain c JOIN messages parent ON parent.message_id=c.leaf
-  JOIN messages m ON m.data->>'repair_source_message_id'=c.leaf::text AND m.message_kind=parent.message_kind AND m.order_id=c.order_id
+  SELECT c.order_id,c.root,m.message_id,c.path||m.message_id,c.message_kind,c.original_recipient,c.problem OR m.problem,
+   m.recipient,m.rs,m.last_error,m.workflow_state,m.delivered_at,m.source_version,m.fingerprint,m.created_at,m.bounced_at,m.complained_at,m.failure
+  FROM chain c JOIN repairs m ON m.parent_id=c.leaf::text AND m.message_kind=c.message_kind AND m.order_id=c.order_id
   WHERE NOT m.message_id=ANY(c.path)),
+ delivered_tickets AS MATERIALIZED (
+  SELECT m.order_id,m.recipient,m.source_version,m.data->>'repair_payment_fingerprint' fingerprint,m.delivered_at FROM messages m
+  WHERE m.message_kind='order_tickets' AND m.rs IN ('delivery','open','click') AND m.delivered_at IS NOT NULL
+ ),
  leaves AS (SELECT DISTINCT ON (c.order_id,c.root) * FROM chain c ORDER BY c.order_id,c.root,cardinality(c.path) DESC,c.leaf),
  issues AS (
-  SELECT c.order_id,root.message_id source_message_id,leaf.message_id,root.message_kind kind,root.recipient original_recipient,
-   leaf.recipient,leaf.rs state,
-   coalesce(leaf.last_error,CASE WHEN leaf.workflow_state IN ('pending','preparing','blocked') THEN
+  SELECT c.order_id,c.root source_message_id,c.leaf message_id,c.message_kind kind,c.original_recipient,
+   c.recipient,c.rs state,
+   coalesce(c.last_error,CASE WHEN c.workflow_state IN ('pending','preparing','blocked') THEN
     (SELECT CASE WHEN paused THEN 'queue_paused' WHEN daily_quota<=provider_sent_24h THEN 'queue_limit' END FROM public.email_capacity) END) reason,
-   (SELECT reason FROM public.email_suppressions WHERE recipient=lower(leaf.recipient)) suppression_reason,
+   (SELECT reason FROM public.email_suppressions WHERE recipient=lower(c.recipient)) suppression_reason,
    CASE WHEN o.state='storno' THEN 'cancelled'
-    WHEN leaf.rs IN ('delivery','open','click') AND leaf.delivered_at IS NOT NULL
-     AND (leaf.recipient IS DISTINCT FROM o.data->>'email' OR leaf.source_version IS DISTINCT FROM o.email_payment_version
-      OR (leaf.data->>'repair_payment_fingerprint' IS NOT NULL AND leaf.data->>'repair_payment_fingerprint' IS DISTINCT FROM public.order_email_payment_fingerprint(o.id))) THEN 'stale_delivery'
-    WHEN leaf.message_id<>root.message_id AND leaf.rs IN ('pending','preparing','accepted','open','click','sending','blocked') THEN 'waiting_repair'
-    ELSE leaf.rs END resolution,
-   (root.message_kind<>public.order_checkout_email_kind_internal(o.id)) obsolete
-  FROM leaves c JOIN messages root ON root.message_id=c.root JOIN messages leaf ON leaf.message_id=c.leaf
-  JOIN selected_orders o ON o.id=c.order_id
-  WHERE (EXISTS(SELECT 1 FROM messages m WHERE m.message_id=ANY(c.path)
-    AND (m.rs IN ('bounce','complaint','reject','rendering_failure','dead','suppressed','unknown','retry_wait','delay','blocked','sending','post_action_failed')
-     OR (m.message_kind IN ('order_confirmation','order_tickets') AND m.workflow_state IN ('pending','preparing') AND m.target_time<=now()))))
+    WHEN c.rs IN ('delivery','open','click') AND c.delivered_at IS NOT NULL
+     AND (c.recipient IS DISTINCT FROM o.data->>'email' OR c.source_version IS DISTINCT FROM o.email_payment_version
+      OR (c.fingerprint IS NOT NULL AND c.fingerprint IS DISTINCT FROM public.order_email_payment_fingerprint(o.id))) THEN 'stale_delivery'
+    WHEN c.leaf<>c.root AND c.rs IN ('pending','preparing','accepted','open','click','sending','blocked') THEN 'waiting_repair'
+    ELSE c.rs END resolution,
+   (c.message_kind<>public.order_checkout_email_kind_internal(o.id)) obsolete
+  FROM leaves c
+  JOIN eshop.orders o ON o.id=c.order_id
+  WHERE c.problem
    -- Current ticket delivery resolves an obsolete confirmation or a ticket
    -- recipient failure on a previous address, including an independent resend.
    AND NOT (o.state IN ('paid','sent')
-    AND (root.message_kind='order_confirmation'
-     OR (root.message_kind='order_tickets'
-      AND lower(btrim(leaf.recipient))<>lower(btrim(o.data->>'email'))
-      AND (leaf.rs='bounce' OR (leaf.rs='suppressed' AND EXISTS(
-       SELECT 1 FROM public.email_suppressions s WHERE s.recipient=lower(leaf.recipient) AND s.reason='hard_bounce')))))
-    AND EXISTS(SELECT 1 FROM messages tickets WHERE tickets.order_id=c.order_id AND tickets.message_kind='order_tickets'
-     AND tickets.rs IN ('delivery','open','click') AND tickets.delivered_at IS NOT NULL
+    AND (c.message_kind='order_confirmation'
+     OR (c.message_kind='order_tickets'
+      AND lower(btrim(c.recipient))<>lower(btrim(o.data->>'email'))
+      AND (c.rs='bounce' OR (c.rs='suppressed' AND EXISTS(
+       SELECT 1 FROM public.email_suppressions s WHERE s.recipient=lower(c.recipient) AND s.reason='hard_bounce')))))
+    AND EXISTS(SELECT 1 FROM delivered_tickets tickets WHERE tickets.order_id=c.order_id
      AND tickets.recipient=o.data->>'email' AND tickets.source_version=o.email_payment_version
-     AND (tickets.data->>'repair_payment_fingerprint' IS NULL
-      OR tickets.data->>'repair_payment_fingerprint'=public.order_email_payment_fingerprint(o.id))
-     AND tickets.delivered_at>greatest(leaf.created_at,leaf.bounced_at,leaf.complained_at,
-      leaf.failure)))
-   AND NOT (leaf.delivered_at IS NOT NULL AND leaf.rs IN ('delivery','open','click')
-    AND leaf.recipient=o.data->>'email' AND leaf.source_version=o.email_payment_version
-    AND (leaf.data->>'repair_payment_fingerprint' IS NULL OR leaf.data->>'repair_payment_fingerprint'=public.order_email_payment_fingerprint(o.id))))
+     AND (tickets.fingerprint IS NULL
+      OR tickets.fingerprint=public.order_email_payment_fingerprint(o.id))
+     AND tickets.delivered_at>greatest(c.created_at,c.bounced_at,c.complained_at,
+      c.failure)))
+   AND NOT (c.delivered_at IS NOT NULL AND c.rs IN ('delivery','open','click')
+    AND c.recipient=o.data->>'email' AND c.source_version=o.email_payment_version
+    AND (c.fingerprint IS NULL OR c.fingerprint=public.order_email_payment_fingerprint(o.id))))
  SELECT o.id::bigint,coalesce(jsonb_agg(to_jsonb(i)-'order_id' ORDER BY i.source_message_id)
   FILTER(WHERE i.source_message_id IS NOT NULL),'[]'::jsonb)
  FROM eshop.orders o LEFT JOIN issues i ON i.order_id=o.id WHERE o.id=ANY(p_orders) GROUP BY o.id;

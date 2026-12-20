@@ -11,6 +11,7 @@ AS $$
 DECLARE
     v_occasion_id BIGINT;
     v_form_id BIGINT;
+    v_orders_grid BOOLEAN := coalesce((p_options->>'orders_grid')::boolean, false);
     spotsData JSONB;
     productsData JSONB;
     productTypesData JSONB;
@@ -54,7 +55,7 @@ BEGIN
     END IF;
 
     -- 4. Authorization check.
-    IF (SELECT can_read_orders(v_occasion_id)) <> TRUE THEN
+    IF public.can_read_orders(v_occasion_id) IS NOT TRUE THEN
         RETURN jsonb_build_object('code', 403, 'message', 'User is not authorized to access this occasion');
     END IF;
 
@@ -122,28 +123,46 @@ BEGIN
     FROM eshop.tickets t
     WHERE t.occasion = v_occasion_id;
 
-    -- Fetch forms linked to the occasion
-    SELECT jsonb_agg(jsonb_build_object(
-        'id', f.id,
-        'data', f.data,
-        'key', f.key,
-        'occasion', f.occasion,
-        'type', f.type,
-        'deadline_duration_seconds', f.deadline_duration_seconds,
-        'participant_capacity',f.participant_capacity,
-        'waitlist_enabled',f.waitlist_enabled,
-        'show_remaining_capacity',f.show_remaining_capacity,
-        'waitlist_offer_duration_seconds',f.waitlist_offer_duration_seconds,
-        'capacity',public.get_form_capacity_snapshot_internal(f.id),
-        'registrationMode',public.get_form_registration_mode_internal(f.id),
-        'is_open', f.is_open,
-        'link', f.link,
-        'blueprint', f.blueprint,
-        'title', f.title
-    ))
-    INTO formsData
-    FROM public.forms f
-    WHERE f.occasion = v_occasion_id;
+    -- The ticket list needs buyer identity, historical prices and allocated
+    -- places, but it does not need financial controls or whole order snapshots.
+    IF (p_options->>'ticket_grid')::boolean IS TRUE
+      AND p_occasion_link IS NOT NULL AND p_form_link IS NULL THEN
+        RETURN jsonb_build_object(
+            'code', 200, 'occasion_id', v_occasion_id,
+            'data', public.ticket_grid_orders_internal(v_occasion_id) || jsonb_build_object(
+                'spots', COALESCE(spotsData, '[]'::jsonb),
+                'products', COALESCE(productsData, '[]'::jsonb),
+                'product_types', '[]'::jsonb,
+                'tickets', COALESCE(ticketsData, '[]'::jsonb),
+                'forms', '[]'::jsonb, 'orders_history', '[]'::jsonb, 'users', '[]'::jsonb
+            )
+        );
+    END IF;
+
+    -- The orders tab supplies its own form list with field definitions.
+    IF NOT v_orders_grid THEN
+        SELECT jsonb_agg(jsonb_build_object(
+            'id', f.id,
+            'data', f.data,
+            'key', f.key,
+            'occasion', f.occasion,
+            'type', f.type,
+            'deadline_duration_seconds', f.deadline_duration_seconds,
+            'participant_capacity',f.participant_capacity,
+            'waitlist_enabled',f.waitlist_enabled,
+            'show_remaining_capacity',f.show_remaining_capacity,
+            'waitlist_offer_duration_seconds',f.waitlist_offer_duration_seconds,
+            'capacity',public.get_form_capacity_snapshot_internal(f.id),
+            'registrationMode',public.get_form_registration_mode_internal(f.id),
+            'is_open', f.is_open,
+            'link', f.link,
+            'blueprint', f.blueprint,
+            'title', f.title
+        ))
+        INTO formsData
+        FROM public.forms f
+        WHERE f.occasion = v_occasion_id;
+    END IF;
 
     -- Ordinary orders need only activity/actions. Resolve ticket/offer lifecycles
     -- once only for orders that expose a full waitlist summary.
@@ -195,20 +214,31 @@ BEGIN
 
     -- One statement keeps the bulk context and stored payment values on the
     -- same snapshot. Reuse pending totals and each account's warning as well.
-    WITH payment_contexts AS MATERIALIZED (
-        SELECT jsonb_object_agg(c.order_id,c.context) AS contexts
-        FROM public.payment_method_contexts_internal(ARRAY(
-            SELECT (order_obj->>'id')::bigint
-            FROM jsonb_array_elements(COALESCE(ordersData,'[]'::jsonb)) order_obj
-        )) c
+    WITH selected_order_payments AS MATERIALIZED (
+        SELECT (order_obj->>'id')::bigint AS order_id, (order_obj->>'payment_info')::bigint AS payment_id
+        FROM jsonb_array_elements(COALESCE(ordersData, '[]'::jsonb)) order_obj
+    ), payment_contexts AS MATERIALIZED (
+        SELECT jsonb_object_agg(c.order_id, c.context) AS contexts
+        FROM public.payment_method_contexts_internal(
+            ARRAY(SELECT order_id FROM selected_order_payments), v_orders_grid
+        ) c
+    ), payment_ids AS MATERIALIZED (
+        SELECT DISTINCT payment_id FROM selected_order_payments WHERE payment_id IS NOT NULL
+    ), grid_payment_owners AS MATERIALIZED (
+        -- The grid needs trustworthy per-order controls. A payment with
+        -- multiple owners has no unambiguous context for those controls.
+        SELECT o.payment_info, min(o.id)::text AS order_id
+        FROM eshop.orders o JOIN payment_ids p ON p.payment_id = o.payment_info
+        WHERE v_orders_grid
+        GROUP BY o.payment_info
+        HAVING count(*) = 1
     ), selected_payments AS MATERIALIZED (
-        SELECT pi.*,pc.contexts->(SELECT id::text FROM eshop.orders WHERE payment_info=pi.id) AS operation_context
-        FROM eshop.payment_info pi CROSS JOIN payment_contexts pc
-        WHERE pi.id IN (
-            SELECT DISTINCT (order_obj->>'payment_info')::bigint
-            FROM jsonb_array_elements(COALESCE(ordersData,'[]'::jsonb)) order_obj
-            WHERE order_obj->>'payment_info' IS NOT NULL
-        )
+        SELECT pi.*, pc.contexts->(CASE WHEN v_orders_grid THEN owner.order_id
+            ELSE (SELECT id::text FROM eshop.orders WHERE payment_info = pi.id) END) AS operation_context
+        FROM eshop.payment_info pi
+        JOIN payment_ids p ON p.payment_id = pi.id
+        CROSS JOIN payment_contexts pc
+        LEFT JOIN grid_payment_owners owner ON owner.payment_info = pi.id
     ), bank_warnings AS MATERIALIZED (
         SELECT scope.bank_account,public.bank_sync_warning(scope.bank_account) AS warning
         FROM (SELECT DISTINCT bank_account FROM selected_payments) scope
