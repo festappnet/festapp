@@ -85,6 +85,7 @@
         "web-measurement",
         "renderer-install",
         "deploy-contract",
+        "organizer-page",
         "webmail-contract"
       ],
       "inputGroups": [
@@ -151,7 +152,6 @@
             ".github/workflows/measurement-runtime-drift.yml",
             "assets/translations/**",
             "automation/tests/canonical_mutation_inventory.test.mjs",
-            "automation/tests/organizer_context.test.mjs",
             "automation/client-sync/canonical-mutation-inventory.json",
             "automation/client-sync/check_canonical_inventory.mjs",
             "database/operations/canonical_mutation_contraction.sql",
@@ -159,7 +159,36 @@
             "automation/release/software-version.conf",
             "automation/verify_image_service.mjs",
             "automation/release/help/**",
+            "automation/release/organizers/context.mjs",
+            "automation/release/organizers/html.mjs",
+            "automation/release/organizers/page.css",
+            "automation/release/organizers/page_definitions.mjs",
+            "automation/release/organizers/profiles.json",
+            "automation/release/organizers/public_languages.mjs",
+            "automation/release/organizers/public_runtime.mjs",
+            "automation/release/organizers/site-footer.html",
+            "automation/release/organizers/site-header.html",
+            "automation/release/organizers/site_shell.mjs",
             "automation/release/render_help_pages.mjs"
+          ]
+        },
+        {
+          "steps": [
+            "organizer-page"
+          ],
+          "inputs": [
+            "assets/brand/vstupenky-online/**",
+            "automation/lib/**",
+            "automation/project.conf",
+            "automation/release/organizers/**",
+            "automation/release/platform_updates/**",
+            "automation/release/render_organizer_page.mjs",
+            "automation/tests/organizer_context.test.mjs",
+            "automation/tests/organizer_page.test.mjs",
+            "content/platform-updates/**",
+            "web/organizers-media/**",
+            "web_client/index.html",
+            "web_client/public/**"
           ]
         },
         {
@@ -885,10 +914,19 @@
       }
     },
     "deploy-contract": {
-      "script": "node --test automation/tests/local_release_manifest.test.mjs automation/tests/web_build_cache.test.mjs automation/tests/web_build_receipt.test.mjs automation/tests/web_build_generators.test.mjs automation/tests/mcp_reference_digest.test.mjs\nbash automation/tests/deploy_workflow.test.sh\nbash automation/tests/deploy_direct.test.sh\nnode --test automation/tests/measurement_runtimes.test.mjs\nnode --test automation/tests/help_pages.test.mjs automation/tests/help_runtime.test.mjs automation/tests/help_search.test.mjs automation/tests/help_hosting_cache.test.mjs automation/tests/help_login_return.test.mjs automation/tests/help_branding_worker.test.mjs\nnode --test automation/tests/bundle_entries.test.mjs\nnode --test automation/tests/android_gradle_contract.test.mjs automation/tests/android_ci_release_contract.test.mjs\nnode --test automation/tests/canonical_mutation_inventory.test.mjs automation/tests/organizer_context.test.mjs\n",
+      "script": "node --test automation/tests/local_release_manifest.test.mjs automation/tests/web_build_cache.test.mjs automation/tests/web_build_receipt.test.mjs automation/tests/web_build_generators.test.mjs automation/tests/mcp_reference_digest.test.mjs\nbash automation/tests/deploy_workflow.test.sh\nbash automation/tests/deploy_direct.test.sh\nnode --test automation/tests/measurement_runtimes.test.mjs\nnode --test automation/tests/help_pages.test.mjs automation/tests/help_runtime.test.mjs automation/tests/help_search.test.mjs automation/tests/help_hosting_cache.test.mjs automation/tests/help_login_return.test.mjs automation/tests/help_branding_worker.test.mjs\nnode --test automation/tests/bundle_entries.test.mjs\nnode --test automation/tests/android_gradle_contract.test.mjs automation/tests/android_ci_release_contract.test.mjs\nnode --test automation/tests/canonical_mutation_inventory.test.mjs\n",
       "after": [
         "renderer-install",
         "web-install"
+      ],
+      "resources": {
+        "ramMiB": 256
+      }
+    },
+    "organizer-page": {
+      "script": "node --test automation/tests/organizer_context.test.mjs automation/tests/organizer_page.test.mjs\n",
+      "after": [
+        "renderer-install"
       ],
       "resources": {
         "ramMiB": 256

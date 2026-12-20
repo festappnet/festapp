@@ -43,6 +43,9 @@ by the global trusted definition digest.
 
 The server-policy job covers web startup, measurement, Webmail and deploy contracts.
 Backend-policy covers image storage and MCP/auth on a separate hosted runner.
+The organizer-page unit in server-policy renders localized pages and owns
+their renderer, templates and tests. Shared site chrome still selects the
+help and startup checks that use it.
 Both jobs contribute independent required evidence to the exact-source release gate.
 `image-policy` owns the image worker typecheck and unit suite once. Chromium,
 Deno and PyYAML are provisioned only when their consumers execute. All source
