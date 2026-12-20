@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:fstapp/app_router.gr.dart';
+import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/features/feature_constants.dart';
 import 'package:fstapp/components/occasion_settings/occasion_feature_navigation.dart';
 import 'package:festapp_core/email_templates.dart';
@@ -15,6 +16,7 @@ import 'package:fstapp/components/html/rich_html_editor.dart';
 import 'package:fstapp/components/html/rich_html_editor_controller.dart';
 import 'package:fstapp/components/navigation/navigation_paths.dart';
 import 'package:fstapp/components/navigation/root_route_navigation.dart';
+import 'package:fstapp/components/unit/verification/db_unit_verification.dart';
 import 'package:fstapp/components/unit/verification/verification_strings.dart';
 import 'package:fstapp/data_services/authorization_capabilities.dart';
 import 'package:fstapp/data_services/rights_service.dart';
@@ -37,9 +39,14 @@ bool _canComposeBuyerEmail(int occasionId) =>
     RightsService.hasCapability(AuthorizationCapabilities.ordersBuyerEmailSend);
 
 class BuyerEmailAction extends StatelessWidget {
-  const BuyerEmailAction({super.key, required this.occasionId});
+  const BuyerEmailAction({
+    super.key,
+    required this.occasionId,
+    this.verification,
+  });
 
   final int occasionId;
+  final DbUnitVerification? verification;
 
   int? get _verificationUnitId =>
       RightsService.currentOccasionId() == occasionId &&
@@ -60,23 +67,42 @@ class BuyerEmailAction extends StatelessWidget {
     if (unitId == null) return;
     final actor = RightsService.currentUser()?.id;
 
+    bool isCurrentOrganizer() =>
+        _verificationUnitId == unitId &&
+        RightsService.currentUser()?.id == actor;
+    final profile = Future.sync(
+      () => (verification ?? DbUnitVerification()).get(unitId),
+    );
+
     final openVerification = await showDialog<bool>(
       context: context,
-      builder: (context) => AppAlertDialog(
-        title: Text(BuyerEmailStrings.unavailable),
-        content: Text(BuyerEmailStrings.verificationRequired),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(VerificationStrings.text('title')),
-          ),
-        ],
+      builder: (context) => FutureBuilder(
+        future: profile,
+        builder: (context, snapshot) {
+          final legalProfile = snapshot.data;
+          final needsVerification =
+              isCurrentOrganizer() &&
+              legalProfile?.unitId == unitId &&
+              legalProfile?.status != 'verified';
+          return AppAlertDialog(
+            title: Text(BuyerEmailStrings.unavailable),
+            content: snapshot.connectionState != ConnectionState.done
+                ? Text(CommonStrings.loading)
+                : needsVerification
+                ? Text(BuyerEmailStrings.verificationRequired)
+                : null,
+            actions: [
+              if (needsVerification)
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: Text(VerificationStrings.text('title')),
+                ),
+            ],
+          );
+        },
       ),
     );
-    if (openVerification == true &&
-        context.mounted &&
-        _verificationUnitId == unitId &&
-        RightsService.currentUser()?.id == actor) {
+    if (openVerification == true && context.mounted && isCurrentOrganizer()) {
       await pushRootPath(
         context.router.root,
         NavigationPaths.unitLegalProfile(unitId),
