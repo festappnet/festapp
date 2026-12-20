@@ -4014,6 +4014,15 @@
       "sources": [
         "organization/get_organization_admin.sql"
       ]
+    },
+    {
+      "migration": "20261220183000_order_payment_action_parity.sql",
+      "active": true,
+      "header": "-- Share authorized payment pairing availability between order reads.",
+      "sources": [
+        "payment_providers/operation_contexts.sql",
+        "eshop_transactions/get_transactions_for_order.sql"
+      ]
     }
   ]
 }

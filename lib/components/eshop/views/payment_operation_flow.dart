@@ -93,11 +93,8 @@ class _PaymentOperationFlowState extends State<_PaymentOperationFlow> {
       final allowed =
           pending != null ||
           (refund
-                  ? ((data?.paymentOperations.canRefund ?? false) ||
-                        (data?.paymentOperations.canViewHistory ?? false))
-                  : ((data?.paymentOperations.canRecord ?? false) ||
-                        data?.actions.pairingAccountId != null)) ==
-              true;
+              ? data?.paymentOperations.canOpenRefund == true
+              : data?.paymentOperations.canAddPayment == true);
       // A retry must reuse the original command. A pending transfer opens its
       // existing instructions before offering any new refund.
       CancellationData? cancellation;
@@ -134,10 +131,15 @@ class _PaymentOperationFlowState extends State<_PaymentOperationFlow> {
         _cancellation = cancellation;
         _options = options;
         _historyOnly =
-            cancellation != null &&
+            refund &&
             options.isEmpty &&
             !_additional &&
-            data!.paymentOperations.canViewHistory;
+            (cancellation != null
+                ? data!.paymentOperations.canViewHistory
+                : pending == null &&
+                      !reopen &&
+                      widget.cancellationCase == null &&
+                      data?.paymentOperations.refundHistoryOnly == true);
         _selected = options.length == 1 && options.single.amount > 0
             ? options.single
             : null;

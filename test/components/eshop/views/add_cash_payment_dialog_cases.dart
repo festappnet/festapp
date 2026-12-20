@@ -80,6 +80,34 @@ void main() {
     // We can't verify DB call without mocking static DbOrders.
     // But we verified the widget pumps and interacts.
   });
+  testWidgets('Refund history shows a completed request without payment inputs', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: DependencyMaterialBridge.builder,
+        home: const Scaffold(
+          body: PaymentOperationDialog(
+            orderId: 5,
+            currency: 'CZK',
+            refund: true,
+            historyOnly: true,
+            context: PaymentOperationContext(
+              requests: [
+                {'amount': '250', 'status': 'succeeded', 'transactionId': 12},
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text(PaymentOperationStrings.refundAction(historyOnly: true)), findsOneWidget);
+    expect(find.textContaining('#12'), findsOneWidget);
+    expect(find.text(CommonStrings.success), findsOneWidget);
+    expect(find.byType(TextFormField), findsNothing);
+    expect(find.byType(ElevatedButton), findsNothing);
+  });
   for (final scenario
       in <
         ({

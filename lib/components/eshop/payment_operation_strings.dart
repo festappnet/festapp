@@ -1,6 +1,9 @@
 import 'package:fstapp/components/eshop/order_item_strings.dart';
 
 class PaymentOperationStrings {
+  static String refundAction({required bool historyOnly}) =>
+      text(historyOnly ? 'refundHistory' : 'refund');
+
   static String bankQrError(String? code) => text(switch (code) {
     'SPD_DOMESTIC_ACCOUNT_REQUIRED' => 'qrDomesticAccountRequired',
     'PAYMENT_REFERENCE_ACCOUNT_INVALID' => 'invalidIban',

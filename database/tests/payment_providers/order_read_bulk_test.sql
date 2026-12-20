@@ -24,6 +24,7 @@ BEGIN
  result:=public.get_transactions_for_order((x->>'order')::bigint);
  PERFORM assert_eq(result#>>'{actions,bankState}','configured','stored unit bank account is configured');
  PERFORM assert_eq(result#>>'{actions,pairingAccountId}',x->>'bank','known receiving account remains available for pairing');
+ PERFORM assert_eq(result#>>'{paymentOperations,pairingAccountId}',x->>'bank','detail action uses the shared pairing capability');
  PERFORM assert_false((result#>>'{actions,showBankSetup}')::boolean,'configured bank account must not be presented as missing');
  DELETE FROM eshop.unit_bank_accounts WHERE unit=(x->>'unit')::bigint AND bank_account=(x->>'bank')::bigint;
  result:=public.get_transactions_for_order((x->>'order')::bigint);
@@ -35,6 +36,7 @@ BEGIN
  PERFORM assert_eq(result#>>'{actions,bankState}','disabled','disabled policy remains authoritative');
  PERFORM assert_false((result#>>'{actions,showBankSetup}')::boolean,'disabled bank method does not request account setup');
  PERFORM assert_true(result#>'{actions,pairingAccountId}'='null'::jsonb,'disabled bank method never exposes pairing');
+ PERFORM assert_true(result#>'{paymentOperations,pairingAccountId}'='null'::jsonb,'disabled policy without recovery is reflected in the shared capability');
  UPDATE eshop.organization_payment_method_policies SET enabled=true WHERE organization_id=(x->>'organization')::bigint AND method='bank';
  result:=public.command_payment_operation(jsonb_build_object('operation','prepare_refund','orderId',x->'order','method','bank','amount','100.25',
   'recipientIban',public.canonical_payment_reference_account_internal('1234/2010'),'recipientName','Jan Novák'),request_id);
@@ -63,7 +65,7 @@ BEGIN
 
  FOR row IN SELECT * FROM public.payment_method_contexts_internal(ids) LOOP
   baseline:=pg_temp.order_payment_context_reference(row.order_id);
-  PERFORM assert_eq(row.context-'methods'-'requests'-'sourceOrderId'-'sourcePaymentId'-'sourceMethod',baseline-'methods'-'requests','bulk/scalar financial parity across mixed scopes');
+  PERFORM assert_eq(row.context-'methods'-'requests'-'pairingAccountId'-'sourceOrderId'-'sourcePaymentId'-'sourceMethod',baseline-'methods'-'requests','bulk/scalar financial parity across mixed scopes');
   PERFORM assert_true(NOT EXISTS(SELECT 1 FROM jsonb_array_elements(row.context->'methods') m WHERE m->>'method' IS DISTINCT FROM m->>'id' OR m->>'purpose' IS NULL),'bulk capabilities include typed purpose and source method');
  END LOOP;
  PERFORM assert_eq((SELECT count(*) FROM public.payment_method_contexts_internal(ids)),5::bigint,'one context per distinct order with a payment');
@@ -98,12 +100,16 @@ BEGIN
  $function$;
  result:=public.get_orders(x->>'link',NULL,'{"include_full_order_data":true,"include_spots":true,"include_orders_history":true}');
  PERFORM assert_eq(result->>'code','200','real order list uses the bulk context boundary');
+ PERFORM assert_eq((SELECT p#>>'{paymentOperations,pairingAccountId}'
+  FROM jsonb_array_elements(result#>'{data,payment_info}') p WHERE p->>'id'=x->>'payment'),
+  x->>'bank','grid exposes bank pairing through the same payment context as the detail');
 
  -- Revocation must affect the very next read in the same session. The handler
  -- shortcut cannot be called by a client with forged prepared permissions.
  UPDATE eshop.bank_account_users SET is_admin=false WHERE bank_account=(x->>'bank')::bigint AND "user"=(x->>'actor')::uuid;
  SELECT context INTO result FROM public.payment_method_contexts_internal(ids) WHERE order_id=(x->>'order')::bigint;
  PERFORM assert_false(EXISTS(SELECT 1 FROM jsonb_array_elements(result->'requests') req WHERE req->>'instructions' IS NOT NULL),'revoked bank role hides instructions immediately');
+ PERFORM assert_true(result->'pairingAccountId'='null'::jsonb,'revoked bank role hides pairing immediately');
  DELETE FROM public.unit_users WHERE unit=(x->>'unit')::bigint AND "user"=(x->>'actor')::uuid;
  SELECT context INTO result FROM public.payment_method_contexts_internal(ids) WHERE order_id=(x->>'order')::bigint;
  PERFORM assert_false(EXISTS(SELECT 1 FROM jsonb_array_elements(result->'methods') method WHERE method->'record'='true'::jsonb OR method->'refund'='true'::jsonb),'revoked manager role removes all money actions');
