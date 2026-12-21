@@ -106,6 +106,8 @@ BEGIN
  END;
  PERFORM assert_true((public.newsletter_unit_command(manager,un,'list','{"workspace":"mail"}')->>'available')::boolean,
   'the authorized Mail workspace opens the same campaign catalog after cutover');
+ PERFORM assert_false(has_function_privilege('authenticated','public.newsletter_test_availability_internal(uuid,boolean,integer)','EXECUTE'),
+  'test allowance is exposed only through the organizer-scoped command');
  INSERT INTO public.newsletter_campaigns(id,organization,unit_id,actor,title,form_ids,state,content_hash,content)
  VALUES (draft_id,org,un,manager,'Draft','{}','draft',repeat('a',64),'{}'),
         (queued_id,org,un,manager,'Queued','{}','queued',repeat('b',64),'{}');

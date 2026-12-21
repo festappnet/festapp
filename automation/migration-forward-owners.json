@@ -4286,8 +4286,14 @@
       "active": true,
       "header": "-- Delete only a current draft within the verified organizer newsletter workspace.",
       "sources": [
-        "newsletter/commands.sql"
+        "newsletter/commands.sql",
+        "newsletter/capacity.sql"
       ],
+      "privilegeSelectors": {
+        "newsletter/capacity.sql": [
+          "public.newsletter_test_availability_internal(uuid,boolean,integer)"
+        ]
+      },
       "selectors": {
         "newsletter/commands.sql": [
           "newsletter_command_internal"
