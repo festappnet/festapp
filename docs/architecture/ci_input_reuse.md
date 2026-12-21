@@ -144,6 +144,13 @@ Ready-for-review runs the same unit selection as other internal PR checks.
 Reruns, manual dispatch and `merge_group` force execution.
 Merge queue support does not activate a queue or change protection.
 
+A main push with the subject prefix `CI verified reuse: ` starts one proof job
+per workflow in a separate concurrency group. Each proof job saves the verified
+unit origins for all its lanes. The release gate accepts the ordinary lanes that
+GitHub marked skipped in that exact successful push attempt. Missing evidence
+or a failed proof job starts its ordinary lanes in parallel. Grouped receipts
+never become direct execution evidence.
+
 When the 20-second lookup budget expires, selection retains only unit proofs
 whose complete provenance verification already finished. All unresolved units
 and their preparation dependencies execute. A timeout during a unit's own
