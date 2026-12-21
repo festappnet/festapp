@@ -80,8 +80,18 @@ class MirrorContractTest(unittest.TestCase):
                                  "${{ github.event_name == 'pull_request' }}")
                 self.assertEqual(workflow['concurrency']['group'],
                                  "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}"
-                                 "${{ github.event.pull_request.draft && '-draft' || '' }}")
+                                 "${{ github.event.pull_request.draft && '-draft' || '' }}"
+                                 "${{ github.event_name == 'push' && github.run_attempt == 1 && "
+                                 "startsWith(github.event.head_commit.message, 'CI verified reuse: ') && '-verified-inputs' || '' }}")
                 job = workflow['jobs'][name]
+                group = workflow['jobs']['grouped-proof']
+                self.assertEqual(group['runs-on'], 'ubuntu-latest')
+                self.assertIn("startsWith(github.event.head_commit.message, 'CI verified reuse: ')", group['if'])
+                self.assertIn("github.event_name == 'push'", group['if'])
+                self.assertIn('github.run_attempt == 1', group['if'])
+                self.assertEqual(job['needs'], 'grouped-proof')
+                self.assertIn("!cancelled() && (needs.grouped-proof.result != 'success' || "
+                              "needs.grouped-proof.outputs.complete != 'true')", job['if'])
                 self.assertIn('!github.event.pull_request.draft', job['if'])
                 steps = job['steps']
                 self.assertEqual(steps[0]['with']['fetch-depth'], 0)

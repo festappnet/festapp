@@ -7,9 +7,12 @@ import re
 import subprocess
 import sys
 
+import grouped
+
 ROOT = Path(__file__).resolve().parents[2]
 CANONICAL_RELEASE_FILES = (
     'automation/ci/checks.json', 'automation/ci/release_gate.py',
+    'automation/ci/grouped.py',
     'automation/ci/selection.py', 'automation/ci/run.py',
     'automation/ci/telemetry.py', 'automation/ci/resources.py',
     'automation/release/build_receipt.py', 'automation/build_web_bundle.sh',
@@ -47,7 +50,7 @@ def scheduled_artifact_storage_monitor(check):
             and run.get('head_sha') == check.get('head_sha'))
 
 
-def problems(checks, required, sha):
+def problems(checks, required, sha, *, grouped_jobs=(), covered_jobs=()):
     latest = {}
     for check in checks:
         if check.get('head_sha') != sha or check.get('app', {}).get('slug') != 'github-actions':
@@ -59,6 +62,8 @@ def problems(checks, required, sha):
             continue
         if check['name'] not in required and dependency_update(check):
             continue
+        if check['name'] in grouped_jobs and check['name'] not in required:
+            continue
         name = check['name']
         if name not in latest or check['id'] > latest[name]['id']:
             latest[name] = check
@@ -67,9 +72,57 @@ def problems(checks, required, sha):
         check = latest.get(name)
         if check is None:
             failures.append(f'{name}: missing')
+        elif check['status'] == 'completed' and check['conclusion'] == 'skipped' and check['id'] in covered_jobs:
+            continue
         elif check['status'] != 'completed' or check.get('conclusion') != 'success':
             failures.append(f'{name}: {check["status"]}/{check.get("conclusion")} {check.get("html_url", "")}')
     return failures
+
+
+def grouped_coverage(checks, groups, sha, repository):
+    """Only a successful group can discharge skipped jobs from its exact push attempt."""
+    expected = {grouped.check_name(workflow): (workflow, lanes) for workflow, lanes in groups.items()}
+    skipped = {check['name'] for check in checks if check.get('head_sha') == sha and
+               check.get('app', {}).get('slug') == 'github-actions' and
+               check['status'] == 'completed' and check.get('conclusion') == 'skipped'}
+    covered = set()
+    url = re.compile(r'https://github\.com/' + re.escape(repository) + r'/actions/runs/([1-9]\d*)/job/([1-9]\d*)')
+    for check in checks:
+        if (check['name'] not in expected or check.get('head_sha') != sha or
+                check.get('app', {}).get('slug') != 'github-actions' or
+                check['status'] != 'completed' or check.get('conclusion') != 'success'):
+            continue
+        workflow, lanes = expected[check['name']]
+        if not skipped.intersection(lanes):
+            continue
+        match = url.fullmatch(check.get('details_url') or '')
+        if not match or int(match[2]) != check['id']:
+            continue
+        run_id = int(match[1])
+        run = actions_api(repository, f'runs/{run_id}')
+        if (run['id'] != run_id or run['head_sha'] != sha or run['event'] != 'push' or
+                run['head_branch'] != 'main' or run['run_attempt'] != 1 or
+                run['path'] != f'.github/workflows/{workflow}' or
+                run['repository']['full_name'].lower() != repository.lower() or
+                run['head_repository']['full_name'].lower() != repository.lower()):
+            continue
+        jobs = actions_api(repository, f'runs/{run_id}/attempts/1/jobs?per_page=100')['jobs']
+        bound = {job['name']:job for job in jobs
+                 if job.get('run_id') == run_id and job.get('run_attempt') == 1 and job.get('head_sha') == sha}
+        if len(bound) != len(jobs):
+            continue
+        group = bound.get(check['name'])
+        if not grouped.complete_job(group) or group['id'] != check['id']:
+            continue
+        members = [bound.get(lane) for lane in lanes]
+        if all(grouped.skipped_lane(job) for job in members):
+            covered.update(job['id'] for job in members)
+    return covered
+
+
+def actions_api(repository, endpoint):
+    return json.loads(subprocess.check_output(
+        ['gh', 'api', f'repos/{repository}/actions/{endpoint}'], cwd=ROOT, text=True))
 
 
 def identify_informational_workflows(checks, repository):
@@ -129,8 +182,12 @@ def main():
         f'repos/{repository}/commits/{sha}/check-runs?per_page=100'], cwd=ROOT, text=True))
     checks = [check for page in pages for check in page['check_runs']]
     identify_informational_workflows(checks, repository)
-    required = json.loads((ROOT / 'automation/ci/checks.json').read_text())['jobs']
-    failures = problems(checks, required, sha)
+    contract = json.loads((ROOT / 'automation/ci/checks.json').read_text())
+    groups = grouped.lanes_by_workflow(contract)
+    covered = grouped_coverage(checks, groups, sha, repository)
+    required = contract['jobs']
+    failures = problems(checks, required, sha, grouped_jobs={grouped.check_name(workflow) for workflow in groups},
+                        covered_jobs=covered)
     if failures:
         raise RuntimeError('Release blocked: CI is not green for ' + sha + '\n' + '\n'.join(failures))
     print(f'Release CI passed: {len(required)} required jobs at {sha}')

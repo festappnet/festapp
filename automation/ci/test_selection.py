@@ -1092,6 +1092,17 @@ class ReusePolicyTest(unittest.TestCase):
             self.assertTrue(self.evaluate()['run'])
             read.assert_not_called()
 
+    def test_grouped_reuse_does_not_hide_older_direct_execution(self):
+        run = dict(self.run, id=124, run_number=2)
+        lane = dict(self.job, run_id=124, id=457, conclusion='skipped', steps=[])
+        group = dict(self.job, run_id=124, id=458,
+                     name=selection.grouped.check_name('image-upload-regressions.yml'),
+                     steps=[{'name':selection.grouped.MARKER, 'conclusion':'success'}])
+        result = self.evaluate(runs=[run, self.run], jobs={124:[group, lane]}, consume=True)
+        self.assertFalse(result['run'])
+        self.assertEqual(result['runId'], self.run['id'])
+        self.assertTrue(self.evaluate(runs=[run, self.run], jobs={124:[{**group,'steps':[]}, lane]})['run'])
+
     def test_one_candidate_does_not_repeat_api_or_archive_per_unit(self):
         result=self.evaluate(consume=True)
         self.assertFalse(result['run'])

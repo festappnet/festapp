@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.pull_request.draft && '-draft' || '' }}
+  group: "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.pull_request.draft && '-draft' || '' }}${{ github.event_name == 'push' && github.run_attempt == 1 && startsWith(github.event.head_commit.message, 'CI verified reuse: ') && '-verified-inputs' || '' }}"
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -17,8 +17,42 @@ permissions:
   actions: read
   checks: read
 jobs:
+  grouped-proof:
+    name: verified-inputs-navigation-interactions
+    if: "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && startsWith(github.event.head_commit.message, 'CI verified reuse: ') }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      complete: ${{ steps.proof.outputs.complete }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.gitignore
+            /automation/ci/
+            /automation/client_test_inventory.json
+            /automation/client_test_inventory.py
+      - name: Verify the workflow's reusable CI evidence
+        id: proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 automation/ci/grouped.py navigation-interactions.yml "$RUNNER_TEMP/festapp-grouped-ci.json"
+      - name: Preserve grouped CI evidence
+        if: steps.proof.outputs.complete == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-grouped-navigation-interactions-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/festapp-grouped-ci.json
+          if-no-files-found: error
+      - name: Grouped lane coverage verified
+        if: steps.proof.outputs.complete == 'true'
+        run: echo 'Grouped lane coverage verified'
+
   navigation-interactions:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    needs: grouped-proof
+    if: ${{ !cancelled() && (needs.grouped-proof.result != 'success' || needs.grouped-proof.outputs.complete != 'true') && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     env:
       FVM_CACHE_PATH: /tmp/festapp-fvm

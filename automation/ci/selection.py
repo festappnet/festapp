@@ -20,6 +20,8 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar, copy_context
 from contextlib import contextmanager
 
+import grouped
+
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = 'automation/ci/checks.json'
 ACTIVE_RUN_STATUSES = {'queued', 'in_progress', 'requested', 'waiting', 'pending'}
@@ -604,10 +606,16 @@ def reusable(lane, sha, repository, contract, policy, *, main_push=False, pr_hea
                     ignored_cancellations.append({**candidate_details(run, job, candidates), 'phase':phase})
                     continue
             if run['status'] == 'completed' and run['conclusion'] == 'skipped':
-                if job['status'] == 'completed' and job['conclusion'] == 'skipped' and job['steps'] == []:
+                if grouped.skipped_lane(job):
                     # Draft workflows never entered the regression job.
                     continue
                 job = None
+            if (grouped.skipped_lane(job) and run['event'] == 'push' and run['head_branch'] == 'main' and
+                    definition(run['head_sha']) == trusted):
+                group = lane_job(repository, run, grouped.check_name(workflow), allow_missing=True, jobs=jobs)
+                if grouped.complete_job(group):
+                    # The group reused earlier proofs. The skipped lane has no execution verdict.
+                    continue
             if other_active_pr and (job is None or (job['status'] in ACTIVE_RUN_STATUSES and job['conclusion'] is None)):
                 # A pending lane on a separate ref gives no result about these
                 # inputs. Still check a terminal lane, including any failure.

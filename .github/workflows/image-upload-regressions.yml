@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.pull_request.draft && '-draft' || '' }}
+  group: "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.pull_request.draft && '-draft' || '' }}${{ github.event_name == 'push' && github.run_attempt == 1 && startsWith(github.event.head_commit.message, 'CI verified reuse: ') && '-verified-inputs' || '' }}"
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -17,8 +17,48 @@ permissions:
   actions: read
   checks: read
 jobs:
+  grouped-proof:
+    name: verified-inputs-image-upload-regressions
+    if: "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && startsWith(github.event.head_commit.message, 'CI verified reuse: ') }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      complete: ${{ steps.proof.outputs.complete }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.gitignore
+            /automation/ci/
+            /automation/client_test_inventory.json
+            /automation/client_test_inventory.py
+            /automation/check_repository_growth.py
+            /automation/tests/test_repository_growth.py
+      - name: Require justification for large repository growth
+        run: |
+          python3 -m unittest automation.tests.test_repository_growth
+          python3 automation/check_repository_growth.py
+      - name: Verify the workflow's reusable CI evidence
+        id: proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 automation/ci/grouped.py image-upload-regressions.yml "$RUNNER_TEMP/festapp-grouped-ci.json"
+      - name: Preserve grouped CI evidence
+        if: steps.proof.outputs.complete == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-grouped-image-upload-regressions-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/festapp-grouped-ci.json
+          if-no-files-found: error
+      - name: Grouped lane coverage verified
+        if: steps.proof.outputs.complete == 'true'
+        run: echo 'Grouped lane coverage verified'
+
   server-policy:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    needs: grouped-proof
+    if: ${{ !cancelled() && (needs.grouped-proof.result != 'success' || needs.grouped-proof.outputs.complete != 'true') && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     steps:
       - &policy-checkout
@@ -117,7 +157,8 @@ jobs:
           if-no-files-found: ignore
 
   backend-policy:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    needs: grouped-proof
+    if: ${{ !cancelled() && (needs.grouped-proof.result != 'success' || needs.grouped-proof.outputs.complete != 'true') && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     steps:
       - *policy-checkout
@@ -146,7 +187,8 @@ jobs:
       - *policy-artifact
 
   client-contract:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    needs: grouped-proof
+    if: ${{ !cancelled() && (needs.grouped-proof.result != 'success' || needs.grouped-proof.outputs.complete != 'true') && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     env:
       FVM_CACHE_PATH: /tmp/festapp-fvm
@@ -213,7 +255,8 @@ jobs:
           if-no-files-found: ignore
 
   client-browser-contract:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    needs: grouped-proof
+    if: ${{ !cancelled() && (needs.grouped-proof.result != 'success' || needs.grouped-proof.outputs.complete != 'true') && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     env:
       FVM_CACHE_PATH: /tmp/festapp-fvm
