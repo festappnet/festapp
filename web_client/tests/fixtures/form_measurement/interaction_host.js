@@ -121,6 +121,54 @@ window.openMultipage = async ({offer = false} = {}) => {
     };
 };
 
+window.openProgramOffer = async () => {
+    const [{FormPage}, {WaitlistCommands}, {LocalizationService}, {default: catalog}] = await Promise.all([
+        import('../../../src/components/forms/form_page.js'),
+        import('../../../src/components/forms/waitlist_commands.js'),
+        import('../../../src/services/localization_service.js'),
+        import('../../../../assets/translations/cs.json'),
+    ]);
+    LocalizationService.translations = catalog;
+    LocalizationService.currentLocale = 'cs';
+    const page = new FormPage(document.querySelector('main'));
+    page.startMeasurement = () => null;
+    page.attachOverview = async () => {};
+    page.init = async () => {};
+    page.waitlistScope = {offerId: '00000000-0000-4000-8000-000000000001', token: 'a'.repeat(64)};
+    window.programOfferRequests = [];
+    page.waitlistCommands = new WaitlistCommands({functions: {invoke: async (name, {body}) => {
+        window.programOfferRequests.push({name, body: structuredClone(body)});
+        return {data: {code: 200, order: {id: 20, order_symbol: '260015'}}};
+    }}});
+    const makeField = (id, title, type, selection, products) => ({
+        id, title, type: 'product_type', is_required: true, is_ticket_field: true,
+        data: {selection_type: selection}, product_type_data: {type, products: products.map(([id, title, price]) =>
+            ({id, title, price, currency_code: 'CZK'}))},
+    });
+    const model = new FormModel({
+        key: 'program-offer-fixture', title: 'Víkendové setkání', is_open: true, registrationMode: 'offer',
+        payments: {available: ['bank'], bank: {available: true}},
+        fields: [
+            {id: 1, title: 'Telefon', type: 'phone', is_required: true},
+            {id: 2, type: 'ticket', data: {max_tickets: 1}},
+            makeField(3, 'Ubytování + program (možnosti lze kombinovat)', 'spot', 'select_many', [
+                [21, 'Pouze program (na celou dobu)', 1150], [22, 'Pouze program - pátek', 500],
+                [23, 'Pouze program - sobota', 500], [24, 'Pouze program - neděle', 250],
+                [25, 'Pouze program - pátek až neděle', 900],
+            ]),
+            makeField(4, 'Tričko', 'other', 'select_one', [[31, 'Nechci', 0], [32, 'Velikost M', 200]]),
+            makeField(5, 'Občerstvení', 'other', 'select_many', [[41, 'Snídaně', 60], [42, 'Večeře', 120]]),
+        ],
+    });
+    model.offerBundle = {
+        expiresAt: '2099-01-01T00:00:00Z', pendingCount: 1, orderData: {},
+        tickets: [{id: 15, lifecycle: 'offered', displayName: 'Jana Nováková'}],
+        slots: [{ticketId: 15, outcome: 'pending'}],
+    };
+    window.programOfferPage = page;
+    page.renderForm(model, false);
+};
+
 window.openWeekendRegistration = async () => {
     const {FormPage} = await import('../../../src/components/forms/form_page.js');
     const {LocalizationService} = await import('../../../src/services/localization_service.js');

@@ -1,5 +1,6 @@
 import type { JSONContent } from '@tiptap/react';
 import { m } from './paraglide/messages.js';
+import { getLocale } from './paraglide/runtime.js';
 import { imageContentType } from './raster';
 import type { MailApi } from './api';
 
@@ -75,6 +76,12 @@ export type Catalog = {
   compositionTargets: { kind: Composition['kind']; occasionId: number; title: string; url: string | null }[];
 };
 export type MessagePreview = { html: string; text: string; subject: string; from: string; replyTo: string; imageSources: string[] };
+export type TestAvailability = {
+  status: 'ready' | 'unverified' | 'daily_limit' | 'capacity';
+  limit: number;
+  remaining: number;
+  retryAt: string | null;
+};
 export type RecipientReview = {
   preview: MessagePreview;
   recipientList: string[];
@@ -83,10 +90,11 @@ export type RecipientReview = {
   maxRecipients: number;
   previewKey: string;
   testAvailable: boolean;
+  testAvailability?: TestAvailability;
 };
 
 export class NewsletterError extends Error {
-  constructor(readonly code: string) { super(code); }
+  constructor(readonly code: string, readonly testAvailability?: TestAvailability) { super(code); }
 }
 
 export function newsletterUrl(organization: number, unit?: number, form?: number) {
@@ -131,7 +139,7 @@ export async function newsletterCommand<T>(api: MailApi, unitId: number, action:
   if (error) {
     const response: unknown = error.context;
     const body = response instanceof Response ? await response.json().catch(() => null) : null;
-    throw new NewsletterError(typeof body?.code === 'string' ? body.code : 'newsletter_command_failed');
+    throw new NewsletterError(typeof body?.code === 'string' ? body.code : 'newsletter_command_failed', body?.testAvailability);
   }
   if (data === null) throw new NewsletterError('newsletter_command_failed');
   return data;
@@ -144,11 +152,31 @@ export function newsletterExclusionMask(total: number, excluded: ReadonlySet<num
   return Array.from(mask, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+export function newsletterTestAvailabilityText(availability?: TestAvailability) {
+  switch (availability?.status) {
+    case 'ready': return m.newsletterTestsRemaining({ remaining: availability.remaining, limit: availability.limit });
+    case 'unverified': return m.newsletterTestUnverified();
+    case 'daily_limit': {
+      const retryAt = availability.retryAt ? new Date(availability.retryAt) : null;
+      return retryAt && Number.isFinite(retryAt.getTime())
+        ? m.newsletterTestRetryAt({ time: new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium', timeStyle: 'short' })
+          .format(new Date(Math.ceil(retryAt.getTime() / 60_000) * 60_000)) })
+        : m.newsletterTestLimit();
+    }
+    case 'capacity': return m.newsletterTestCapacity();
+    default: return '';
+  }
+}
+
 export function newsletterError(error: unknown) {
+  if (error instanceof NewsletterError && error.testAvailability) return newsletterTestAvailabilityText(error.testAvailability);
   const code = error instanceof NewsletterError ? error.code : '';
   if (code === 'newsletter_stale_draft' || code === 'newsletter_stale_preview' || code === 'newsletter_contacts_changed') return m.newsletterStale();
   if (code === 'newsletter_forbidden' || code === 'newsletter_unavailable' || code === 'newsletter_moved') return m.permissionDenied();
   if (code === 'newsletter_test_in_progress') return m.newsletterTestInProgress();
+  if (code === 'newsletter_test_address_unverified') return m.newsletterTestUnverified();
+  if (code === 'newsletter_test_limit') return m.newsletterTestLimit();
+  if (code === 'newsletter_send_budget') return m.newsletterTestCapacity();
   if (code === 'newsletter_invalid_image') return m.newsletterPhotoRejected();
   if (code.startsWith('newsletter_invalid') || code.startsWith('newsletter_composition')) return m.invalidInput();
   return m.operationFailed();

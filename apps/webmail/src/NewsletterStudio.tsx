@@ -8,9 +8,9 @@ import { MessageFrame } from './MessageFrame';
 import type { MailApi } from './api';
 import { m } from './paraglide/messages.js';
 import {
-  newsletterError, NewsletterError, newsletterCommand, newsletterExclusionMask, newsletterUnits, positiveId,
+  NewsletterError, newsletterError, newsletterTestAvailabilityText, newsletterCommand, newsletterExclusionMask, newsletterUnits, positiveId,
   type Campaign, type Catalog, type Draft,
-  type MessagePreview, type NewsletterUnit, type RecipientReview, uploadNewsletterPhoto,
+  type MessagePreview, type NewsletterUnit, type RecipientReview, type TestAvailability, uploadNewsletterPhoto,
 } from './newsletterApi';
 import { NewsletterContacts, NewsletterDelivery, NewsletterHistory } from './NewsletterRecords';
 import { NewsletterRichEditor } from './NewsletterRichEditor';
@@ -394,6 +394,35 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
     });
   }
   const selected = review ? review.count - excluded.size : 0;
+  const availability = review?.testAvailability;
+  const canTest = availability ? availability.status === 'ready' : review?.testAvailable === true;
+  const testNote = newsletterTestAvailabilityText(availability) || (!canTest ? m.newsletterTestUnverified() : '');
+  const testRetryAt = availability?.status === 'daily_limit' ? availability.retryAt : null;
+  useEffect(() => {
+    if (busy || !campaignId || campaignId !== routeId || !testRetryAt) return;
+    const deadline = Date.parse(testRetryAt);
+    if (!Number.isFinite(deadline)) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function checkAvailability() {
+      try {
+        const { testAvailability } = await newsletterCommand<{ testAvailability?: TestAvailability }>(
+          api, unit, 'status', { campaignId }, controller.signal,
+        );
+        if (controller.signal.aborted) return;
+        if (testAvailability && (testAvailability.status !== 'daily_limit' || testAvailability.retryAt !== testRetryAt)) {
+          setReview((previous) => previous?.testAvailability?.retryAt === testRetryAt
+            ? { ...previous, testAvailability } : previous);
+          return;
+        }
+      } catch {
+        // Keep the last confirmed state while the status request is unavailable.
+      }
+      if (!controller.signal.aborted) timer = setTimeout(checkAvailability, 30_000);
+    }
+    timer = setTimeout(checkAvailability, Math.max(0, deadline - Date.now()) + 1000);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [api, unit, busy, campaignId, routeId, testRetryAt]);
   function send() {
     if (!campaign || !review || selected < 1 || selected > review.maxRecipients || !confirming) return;
     confirmation.current ??= crypto.randomUUID();
@@ -409,12 +438,34 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
       await refresh();
     });
   }
+  function updateTestAvailability(testAvailability?: TestAvailability) {
+    if (testAvailability) setReview((previous) => previous && { ...previous, testAvailability });
+  }
+  function refreshTestAvailability() {
+    if (!campaign) return;
+    void run(async () => {
+      const result = await newsletterCommand<{ testAvailability?: TestAvailability }>(api, unit, 'status', { campaignId: campaign.id });
+      updateTestAvailability(result.testAvailability);
+    });
+  }
   function test() {
-    if (!campaign || dirty || !campaign.revision) return;
+    if (!campaign || dirty || !campaign.revision || !canTest) return;
     testRequest.current ??= crypto.randomUUID();
     void run(async () => {
-      await newsletterCommand(api, unit, 'test', { campaignId: campaign.id, revision: campaign.revision, requestId: testRequest.current });
-      setNotice(() => m.newsletterTestQueued);
+      try {
+        const result = await newsletterCommand<{ testAvailability?: TestAvailability }>(api, unit, 'test', {
+          campaignId: campaign.id, revision: campaign.revision, requestId: testRequest.current,
+        });
+        testRequest.current = undefined;
+        updateTestAvailability(result.testAvailability);
+        setNotice(() => m.newsletterTestQueued);
+      } catch (reason) {
+        if (reason instanceof NewsletterError && reason.testAvailability) {
+          updateTestAvailability(reason.testAvailability);
+          return;
+        }
+        throw reason;
+      }
     });
   }
   function confirmCampaignAction(action: 'stop' | 'deleteDraft') {
@@ -497,9 +548,11 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
                 </label>)}</div>
               {recipientLimit < review.count && <button disabled={busy || confirming} onClick={() => setRecipientLimit(recipientLimit + 50)}>{m.next()}</button>}
               {confirming && <p role="status">{m.newsletterSendConfirm({ count: selected })}</p>}
+              {!confirming && testNote && <p role="status">{testNote}</p>}
               <div className="newsletter-actions">
                 <button disabled={busy} onClick={() => back({ unit, view: confirming ? 'review' : 'campaign', campaignId: campaign.id })}>{confirming ? m.cancel() : m.newsletterBackToDraft()}</button>
-                {!confirming && review.testAvailable && <button disabled={busy} onClick={test}>{m.newsletterTest()}</button>}
+                {!confirming && <button disabled={busy || !canTest} onClick={test}>{m.newsletterTest()}</button>}
+                {!confirming && availability && !canTest && <button disabled={busy} onClick={refreshTestAvailability}>{m.newsletterRefreshTest()}</button>}
                 <button className="primary" disabled={busy || selected < 1 || selected > review.maxRecipients}
                   onClick={() => confirming ? send() : navigate({ unit, view: 'confirm', campaignId: campaign.id })}>{confirming ? m.newsletterConfirmSend() : m.send()}</button>
               </div>

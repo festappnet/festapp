@@ -355,6 +355,23 @@ Deno.serve(async (req) => {
       const status = /^PT(?:400|403|404|409|422|429)$/.test(error.code)
         ? Number(error.code.slice(2))
         : 500;
+      if (
+        action === "test" && error.details &&
+        ((status === 403 &&
+          error.message === "newsletter_test_address_unverified") ||
+          (status === 429 &&
+            ["newsletter_test_limit", "newsletter_send_budget"].includes(
+              error.message,
+            )))
+      ) {
+        const { status: availability, limit, remaining, retryAt } = JSON.parse(
+          error.details,
+        );
+        return response(status, {
+          code: error.message,
+          testAvailability: { status: availability, limit, remaining, retryAt },
+        });
+      }
       return response(status, {
         code: status === 500 ? "newsletter_command_failed" : error.message,
       });

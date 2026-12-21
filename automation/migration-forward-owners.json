@@ -4175,6 +4175,7 @@
     {
       "migration": "20261221002000_newsletter_audience_history.sql",
       "active": false,
+      "checkSources": true,
       "sha256": "72b203239d6a9a1aac6a673274c932ad28a7e6b95d54c6793be7f5802394d5b3",
       "header": "-- Read the current newsletter audience and paginate campaign history in organizer scope.",
       "sources": [
@@ -4262,9 +4263,28 @@
       }
     },
     {
-      "migration": "20261221005000_newsletter_delete_draft.sql",
+      "migration": "20261221005000_newsletter_test_availability.sql",
+      "active": false,
+      "checkSources": true,
+      "sha256": "cf2712bea2c60a3571e89e45e045c9b49f642187668bc0b04a3c1b77829f63fc",
+      "header": "-- Expose the test email allowance and distinguish it from shared sending capacity.",
+      "sources": [
+        "newsletter/capacity.sql",
+        "newsletter/commands.sql"
+      ],
+      "selectors": {
+        "newsletter/capacity.sql": [
+          "newsletter_test_availability_internal"
+        ],
+        "newsletter/commands.sql": [
+          "newsletter_command_internal"
+        ]
+      }
+    },
+    {
+      "migration": "20261221006000_newsletter_delete_draft.sql",
       "active": true,
-      "header": "-- Delete only a current draft within the verified organizer’s newsletter workspace.",
+      "header": "-- Delete only a current draft within the verified organizer newsletter workspace.",
       "sources": [
         "newsletter/commands.sql"
       ],

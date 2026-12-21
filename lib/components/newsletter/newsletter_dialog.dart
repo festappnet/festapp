@@ -139,6 +139,59 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       (_campaign['counts'] as Map<String, dynamic>?) ?? const {};
 
   bool get _testInFlight => _activeDelivery.contains(_testState);
+  Map? get _testAvailability => _preview?['testAvailability'] as Map?;
+  DateTime? get _testRetryAt {
+    final availability = _testAvailability;
+    if (availability?['status'] != 'daily_limit') return null;
+    return DateTime.tryParse(availability?['retryAt'] as String? ?? '');
+  }
+
+  bool get _canSendTest {
+    final availability = _testAvailability;
+    if (availability != null) return availability['status'] == 'ready';
+    return _preview?['testAvailable'] == true;
+  }
+
+  void _updateTestAvailability(Object? availability) {
+    if (availability is Map) _preview?['testAvailability'] = availability;
+  }
+
+  String? _testAvailabilityNote(BuildContext context) {
+    final availability = _testAvailability;
+    switch (availability?['status']) {
+      case 'ready':
+        return 'NewsletterCampaign.testsRemaining'.tr(
+          args: [
+            formatDisplayNumber(availability!['remaining'] as int),
+            formatDisplayNumber(availability['limit'] as int),
+          ],
+        );
+      case 'unverified':
+        return newsletterText('testUnavailable');
+      case 'daily_limit':
+        final timestamp = _testRetryAt;
+        if (timestamp == null) return newsletterText('testLimit');
+        final retry = DateTime.fromMillisecondsSinceEpoch(
+          ((timestamp.millisecondsSinceEpoch + 59999) ~/ 60000) * 60000,
+        );
+        final localizations = MaterialLocalizations.of(context);
+        return 'NewsletterCampaign.testRetryAt'.tr(
+          args: [
+            localizations.formatCompactDate(retry),
+            localizations.formatTimeOfDay(
+              TimeOfDay.fromDateTime(retry),
+              alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(
+                context,
+              ),
+            ),
+          ],
+        );
+      case 'capacity':
+        return newsletterText('testCapacity');
+      default:
+        return _canSendTest ? null : newsletterText('testUnavailable');
+    }
+  }
 
   bool get _canStop =>
       _campaign['state'] == 'queued' &&
@@ -198,6 +251,14 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
         Duration(seconds: onlyWaiting ? 30 : 5),
         _pollStatus,
       );
+    } else if (_testRetryAt case final retryAt?) {
+      final untilRetry = retryAt.difference(DateTime.now());
+      _statusTimer = Timer(
+        untilRetry.isNegative
+            ? const Duration(seconds: 30)
+            : untilRetry + const Duration(seconds: 1),
+        _pollStatus,
+      );
     } else if (_needsAudience) {
       _statusTimer = Timer(const Duration(seconds: 30), _pollStatus);
     }
@@ -207,7 +268,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     final generation = _statusGeneration;
     _checkingStatus = true;
     try {
-      if (!_testInFlight && !_campaignInFlight) {
+      if (!_testInFlight && !_campaignInFlight && _testRetryAt == null) {
         await _refresh(generation: generation);
         return;
       }
@@ -215,6 +276,7 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
       if (!mounted || generation != _statusGeneration) return;
       setState(() {
         if (!_draft) _campaign = result;
+        _updateTestAvailability(result['testAvailability']);
         if (_testState != null && result['testState'] is String) {
           _testState = result['testState'] as String;
           if (!_testInFlight) _testRequest = null;
@@ -407,18 +469,25 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     try {
       await task();
     } on FunctionException catch (error) {
-      final code = error.details is Map ? (error.details as Map)['code'] : null;
+      final details = error.details is Map ? error.details as Map : null;
+      final code = details?['code'];
+      final testAvailability = details?['testAvailability'];
+      if (mounted && _preview != null && testAvailability is Map) {
+        setState(() => _updateTestAvailability(testAvailability));
+        return;
+      }
       final key = switch (code) {
         'newsletter_audience_limit' => 'audienceLimit',
         'newsletter_stale_preview' || 'newsletter_stale_draft' => 'stale',
         'newsletter_test_address_unverified' => 'testUnavailable',
+        'newsletter_test_limit' => 'testLimit',
         'newsletter_invalid_sender' => 'invalidSender',
         'newsletter_send_budget' || 'abuse_limit_exceeded' => 'budget',
         _ => 'error',
       };
       if (mounted) {
-        setState(
-          () => _error = code == 'newsletter_invalid_image'
+        setState(() {
+          _error = code == 'newsletter_invalid_image'
               ? NewsletterLayoutStrings.invalidImage
               : code == 'newsletter_invalid_target'
               ? emailCompositionText('chooseTarget')
@@ -426,8 +495,8 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
               ? emailCompositionText('unavailable')
               : code == 'newsletter_composition_required'
               ? emailCompositionText('outdated')
-              : newsletterText(key),
-        );
+              : newsletterText(key);
+        });
       }
     } catch (_) {
       if (mounted) setState(() => _error = newsletterText('error'));
@@ -769,12 +838,26 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
     });
   }
 
+  Future<void> _refreshTestAvailability() => _run(() async {
+    final result = await _command('status', {'campaignId': _campaign['id']});
+    if (mounted) {
+      setState(() => _updateTestAvailability(result['testAvailability']));
+    }
+  });
+
   Future<void> _test() async {
+    if (!_canSendTest || _testInFlight) return;
     _testRequest ??= const Uuid().v4();
     await _run(() async {
-      await _command('test', {..._target, 'requestId': _testRequest});
+      final result = await _command('test', {
+        ..._target,
+        'requestId': _testRequest,
+      });
       if (!mounted) return;
-      setState(() => _testState = 'pending');
+      setState(() {
+        _testState = 'pending';
+        _updateTestAvailability(result['testAvailability']);
+      });
       _showFeedback();
       await _refresh();
     });
@@ -1505,6 +1588,8 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
                 ? newsletterText('noRecipients')
                 : newsletterContactsText('noEligibleContacts'),
           ),
+        if (_testAvailabilityNote(context) case final note?)
+          Semantics(liveRegion: true, child: Text(note)),
         if (selectedCount < _recipients.length)
           Text(BuyerEmailStrings.excluded(_recipients.length - selectedCount)),
         if (_recipients.isNotEmpty)
@@ -1716,12 +1801,20 @@ class _NewsletterDialogState extends State<NewsletterDialog> {
           onPressed: _busy ? null : () => _changed(dirty: false),
           child: Text(newsletterText('editDraft')),
         ),
-        if (_preview?['testAvailable'] == true)
+        TextButton(
+          onPressed:
+              !canSave ||
+                  !_canSendTest ||
+                  _testInFlight ||
+                  (_testAvailability == null && capacity == 0)
+              ? null
+              : _test,
+          child: Text(newsletterText('test')),
+        ),
+        if (_testAvailability != null && !_canSendTest)
           TextButton(
-            onPressed: !canSave || capacity == 0 || _testInFlight
-                ? null
-                : _test,
-            child: Text(newsletterText('test')),
+            onPressed: _busy ? null : _refreshTestAvailability,
+            child: Text(newsletterText('refreshTest')),
           ),
         FilledButton(
           onPressed: !canSave || selectedCount == 0 ? null : _confirm,
