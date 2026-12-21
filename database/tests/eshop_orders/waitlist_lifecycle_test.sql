@@ -98,6 +98,46 @@ BEGIN
  PERFORM assert_eq((SELECT count(*) FROM eshop.waitlist_offer_slots s JOIN eshop.waitlist_offers w ON w.id=s.offer_id WHERE w.form_id=f AND s.outcome='pending'),2::bigint,'manual allocation within both limits succeeds');
 END $$;
 DO $$
+DECLARE x jsonb:=pg_temp.fixture(1); f bigint:=(x->>'form')::bigint; pt bigint:=(x->>'type')::bigint;
+ admission_field bigint; extras_type bigint; extras_field bigint; extra bigint; alternate bigint;
+ regular bigint; source bigint; person bigint; offer jsonb; details jsonb; result jsonb;
+BEGIN
+ UPDATE form_fields SET is_ticket_field=true,is_required=true,data='{"selection_type":"select_many"}'
+ WHERE form=f AND product_type=pt RETURNING id INTO admission_field;
+ INSERT INTO form_fields(form,type,data) VALUES(f,'ticket','{"max_tickets":1}');
+ INSERT INTO eshop.products(title,product_type,price,currency_code,occasion)
+ VALUES('Alternate admission',pt,100,'CZK',(x->>'occasion')::bigint) RETURNING id INTO alternate;
+ INSERT INTO eshop.product_types(title,type,occasion)
+ VALUES('Extras','other',(x->>'occasion')::bigint) RETURNING id INTO extras_type;
+ INSERT INTO eshop.products(title,product_type,price,currency_code,occasion)
+ VALUES('Shirt declined',extras_type,0,'CZK',(x->>'occasion')::bigint) RETURNING id INTO extra;
+ INSERT INTO form_fields(form,type,product_type,is_ticket_field,is_required)
+ VALUES(f,'product_type',extras_type,true,true) RETURNING id INTO extras_field;
+ details:=jsonb_set(pg_temp.checkout(x),'{ticket,0,fields,1}',jsonb_build_object('_subFieldId',extras_field,'product_type',extra));
+ result:=public.create_ticket_order_internal_v1(details);
+ PERFORM assert_eq(result->>'code','200'::text,'regular registration with one admission and the extra');
+ regular:=(result#>>'{order,id}')::bigint;
+ source:=(pg_temp.register(x,1)->>'order')::bigint;
+ PERFORM public.update_order_and_tickets_to_storno_221(regular);
+ offer:=pg_temp.offer(x,source,1);
+ person:=(pg_temp.ticket_ids(source))[1];
+ details:=jsonb_set(details,'{ticket,0,ticketId}',to_jsonb(person));
+ result:=public.execute_waitlist_command_client_sync_v1('accept',jsonb_build_object(
+  'offerId',offer->'id','ticketIds',jsonb_build_array(person),'orderDetails',
+  jsonb_set(details,'{ticket,0,fields,2}',jsonb_build_object('_subFieldId',admission_field,'product_type',alternate))),
+  gen_random_uuid(),gen_random_uuid(),(x->>'actor')::uuid);
+ PERFORM assert_eq(result#>>'{data,errorCode}','ADMISSION_MULTIPLE_PRODUCTS'::text,'two admission variants fail');
+ PERFORM assert_eq((SELECT lifecycle FROM pg_temp.ticket_rows WHERE ticket_id=person),'offered'::text,'rejection retains the offer');
+ result:=public.execute_waitlist_command_client_sync_v1('accept',jsonb_build_object(
+  'offerId',offer->'id','ticketIds',jsonb_build_array(person),'orderDetails',details),
+  gen_random_uuid(),gen_random_uuid(),(x->>'actor')::uuid);
+ PERFORM assert_eq(result#>>'{data,code}','200'::text,'one admission and the extra accept the offer');
+ PERFORM assert_eq((SELECT lifecycle FROM pg_temp.ticket_rows WHERE ticket_id=person),'admitted'::text,'admit the same person');
+ PERFORM assert_eq((SELECT count(*) FROM pg_temp.ticket_rows WHERE form_id=f AND lifecycle='admitted'),1::bigint,'consume one place');
+ PERFORM assert_eq((SELECT array_agg(product ORDER BY product) FROM eshop.order_product_ticket WHERE ticket=person),
+  ARRAY[(x->>'product')::bigint,extra],'accepted products match the selection');
+END $$;
+DO $$
 DECLARE x jsonb:=pg_temp.fixture(3); f bigint:=(x->>'form')::bigint;
  first_order bigint; second_order bigint; first_ids bigint[]; proposal jsonb; places jsonb; regular bigint;
 BEGIN

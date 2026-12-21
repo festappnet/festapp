@@ -129,6 +129,74 @@ test('offer selects another person by stable identity and preserves partial draf
     assert.equal(model.offerBundle.slots[0].ticketId, 101);
 });
 
+test('offer validates product groups and lets the participant change their admission', async () => {
+    const { FormRenderer } = await import('../../src/components/forms/form_renderer.js');
+    const { FormValidator } = await import('../../src/components/forms/form_validator.js');
+    const dom = new JSDOM('<main></main>', { url: 'https://example.test/order' });
+    globalThis.document = dom.window.document;
+    globalThis.window = dom.window;
+    const previousRadioNodeList = globalThis.RadioNodeList;
+    globalThis.RadioNodeList = dom.window.RadioNodeList;
+    dom.window.HTMLElement.prototype.scrollIntoView = () => {};
+    try {
+        const model = new FormModel({ registrationMode: 'offer', fields: [fields[0],
+            { ...fields[2], title: 'Ubytování + program', data: { selection_type: 'select_many' }, product_type_data: {
+                type: 'spot', products: [
+                    { id: 21, title: 'Pouze program (na celou dobu)' },
+                    { id: 22, title: 'Pouze program - pátek' },
+                    { id: 23, title: 'Pouze program - sobota' },
+                    { id: 24, title: 'Pouze program - neděle' },
+                    { id: 25, title: 'Pouze program - pátek až neděle' },
+                ],
+            } },
+            { ...fields[2], id: 5, title: 'Doplňky', data: { selection_type: 'select_many' }, product_type_data: {
+                type: 'other', products: [{ id: 31, title: 'Večeře' }, { id: 32, title: 'Snídaně' }],
+            } },
+            { ...fields[2], id: 6, title: 'Tričko', product_type_data: {
+                type: 'other', products: [{ id: 41, title: 'Nechci' }, { id: 42, title: 'Velikost M' }],
+            } },
+        ] });
+        model.offerBundle = { pendingCount: 1, slots: [{ ticketId: 101, outcome: 'pending' }], tickets: [{ id: 101 }] };
+        const current = session(model);
+        prepareOfferSession(current, model);
+        FormRenderer.render(document.querySelector('main'), current, model, false, {
+            onInput(event, form) {
+                if (event.type === 'input') FormValidator.handleInputValidation(event, form, current);
+                current.handleInput(event, form);
+            },
+        });
+        const form = document.querySelector('form');
+        const programs = Array.from(form.querySelectorAll('input[name="1_0_3"]'));
+        assert.equal(programs.length, 5);
+        const [fullProgram, friday] = programs;
+        const [dinner, breakfast] = form.querySelectorAll('input[name="1_0_5"]');
+        const noShirt = form.querySelector('input[name="1_0_6"][value="41"]');
+        const valid = () => FormValidator.validateAndShowErrors(form, model, current);
+        assert.equal(valid(), false);
+        fullProgram.click();
+        dinner.click();
+        noShirt.click();
+        assert.equal(valid(), true, 'one choice satisfies each required group');
+        assert.deepEqual(current.state.validationErrors, {});
+        assert.ok(programs.every(input => input.type === 'radio'));
+        const productIds = () => current.payload.ticket[0].fields.map(field => field.product_type).sort();
+        assert.deepEqual(productIds(), ['21', '31', '41']);
+        friday.click();
+        breakfast.click();
+        assert.equal(fullProgram.checked, false);
+        assert.equal(valid(), true);
+        assert.deepEqual(productIds(), ['22', '31', '32', '41']);
+
+        current.state.tickets[0].fields.find(field => field._subFieldId === 3).product_type = '21 | 22';
+        const restored = session(model);
+        restored.restoreDraft(current);
+        assert.deepEqual(restored.payload.ticket[0].fields.map(field => field.product_type).sort(), ['31', '32', '41']);
+    } finally {
+        globalThis.RadioNodeList = previousRadioNodeList;
+        dom.window.close();
+    }
+});
+
 test('offer DOM can deselect all then swap people without inventing a ticket or exposing add/remove', async () => {
     const { FormRenderer } = await import('../../src/components/forms/form_renderer.js');
     const { renderWaitlistControls } = await import('../../src/components/forms/waitlist_form.js');
