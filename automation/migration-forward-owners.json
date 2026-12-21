@@ -4174,7 +4174,9 @@
     },
     {
       "migration": "20261221002000_newsletter_audience_history.sql",
-      "active": true,
+      "active": false,
+      "checkSources": true,
+      "sha256": "72b203239d6a9a1aac6a673274c932ad28a7e6b95d54c6793be7f5802394d5b3",
       "header": "-- Read the current newsletter audience and paginate campaign history in organizer scope.",
       "sources": [
         "newsletter/commands.sql",
@@ -4257,6 +4259,23 @@
         ],
         "eshop_orders/operator_orders.sql": [
           "manage_operator_order_v1"
+        ]
+      }
+    },
+    {
+      "migration": "20261221005000_newsletter_test_availability.sql",
+      "active": true,
+      "header": "-- Expose the test email allowance and distinguish it from shared sending capacity.",
+      "sources": [
+        "newsletter/capacity.sql",
+        "newsletter/commands.sql"
+      ],
+      "selectors": {
+        "newsletter/capacity.sql": [
+          "newsletter_test_availability_internal"
+        ],
+        "newsletter/commands.sql": [
+          "newsletter_command_internal"
         ]
       }
     }

@@ -579,6 +579,38 @@ BEGIN
     UPDATE public.email_messages SET opened_at=NULL,delivered_at=NULL,bounced_at=NULL WHERE message_id=queued.message_id;
     DELETE FROM public.newsletter_recipients WHERE id IN (test_recipient,waiting_recipient);
    END;
+   DECLARE
+    slots uuid[]:=ARRAY[]::uuid[];
+    state jsonb; oldest timestamptz:=now()+interval '10 minutes'; idx integer; slot uuid;
+   BEGIN
+    PERFORM assert_eq(public.newsletter_test_availability_internal(actor,false,1)->>'status','unverified'::text,
+     'test availability identifies an unverified mailbox');
+    PERFORM assert_eq(public.newsletter_test_availability_internal(actor,true,0)->>'status','capacity'::text,
+     'shared capacity is distinct from the test window');
+    FOR idx IN 1..20 LOOP
+     slot:=gen_random_uuid();
+     slots:=array_append(slots,slot);
+     INSERT INTO public.newsletter_runs(id,campaign_id,actor,content,render_context,expires_at)
+      VALUES(slot,campaign,actor,'{}','{}',oldest+make_interval(mins=>idx-1));
+     INSERT INTO public.newsletter_recipients(campaign_id,run_id,email_digest,test,request_id)
+      VALUES(campaign,slot,extensions.digest('test@example.invalid','sha256'),true,gen_random_uuid());
+     IF idx=3 THEN
+      state:=public.newsletter_test_availability_internal(actor,true,1);
+      PERFORM assert_eq(state->>'status','ready'::text,'three tests leave the increased allowance available');
+      PERFORM assert_eq((state->>'remaining')::int,17,'three tests use three of twenty slots');
+     END IF;
+    END LOOP;
+    state:=public.newsletter_test_availability_internal(actor,true,1);
+    PERFORM assert_eq((state->>'limit')::int,20,'the actor allowance is twenty tests');
+    PERFORM assert_eq(state->>'status','daily_limit'::text,'twenty tests exhaust the actor allowance');
+    PERFORM assert_eq((state->>'retryAt')::timestamptz,oldest,'the oldest active test releases the next slot');
+    UPDATE public.newsletter_runs SET expires_at=now()-interval '1 second' WHERE id=slots[1];
+    state:=public.newsletter_test_availability_internal(actor,true,1);
+    PERFORM assert_eq(state->>'status','ready'::text,'expiry releases a slot without a calendar reset');
+    PERFORM assert_eq((state->>'remaining')::int,1,'only one test slot is released');
+    DELETE FROM public.newsletter_recipients WHERE run_id=ANY(slots);
+    DELETE FROM public.newsletter_runs WHERE id=ANY(slots);
+   END;
    token_text:=public.newsletter_token_internal(recipient_id);
    PERFORM assert_true(public.newsletter_activity_allowed_internal(queued),'newsletter activity is enabled by default');
    PERFORM assert_true((public.newsletter_unit_command(actor,un,'status',argument)->>'canStop')::boolean,

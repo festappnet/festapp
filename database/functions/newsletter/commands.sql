@@ -193,7 +193,7 @@ DECLARE o public.occasions; u public.units; c public.newsletter_campaigns; a pub
  v_campaign_id uuid; command_id uuid; forms bigint[]; use_external boolean; sender uuid; recipient text; audience jsonb;
  render_context jsonb; identity jsonb; binding text; v_title text; run public.newsletter_runs;
  remaining integer; preferred_sender uuid; mask bytea; audience_count integer; confirmation_key text;
- v_form bigint; v_offset integer; v_search text; v_cursor public.newsletter_campaigns;
+ v_form bigint; v_offset integer; v_search text; v_cursor public.newsletter_campaigns; test_availability jsonb;
 BEGIN
  PERFORM public.require_service_role();
  IF jsonb_typeof(p_input) IS DISTINCT FROM 'object' OR
@@ -363,7 +363,9 @@ BEGIN
    LEFT JOIN public.email_messages m ON m.message_id=r.message_id
    WHERE r.campaign_id=c.id AND r.test AND rr.actor=p_actor
    ORDER BY rr.expires_at DESC,rr.id DESC LIMIT 1
-  ));
+  ),'testAvailability',CASE WHEN c.state='draft' THEN public.newsletter_test_availability_internal(
+    p_actor,public.buyer_email_test_address_internal(p_actor,c.organization) IS NOT NULL,
+    public.newsletter_remaining_internal(a,p_actor,u.id)) END);
  END IF;
  SELECT * INTO c FROM public.newsletter_campaigns z WHERE z.id=v_campaign_id
    AND (o.id IS NULL OR z.occasion=o.id) AND z.organization=u.organization AND z.unit_id=u.id
@@ -451,7 +453,12 @@ BEGIN
   END IF;
  END IF;
  IF p_action='test' AND EXISTS(SELECT 1 FROM public.newsletter_runs r
-   WHERE r.id=command_id AND r.actor=p_actor AND r.campaign_id=c.id) THEN RETURN public.newsletter_campaign_summary_internal(c); END IF;
+   WHERE r.id=command_id AND r.actor=p_actor AND r.campaign_id=c.id) THEN
+  test_availability:=public.newsletter_test_availability_internal(p_actor,
+    public.buyer_email_test_address_internal(p_actor,c.organization) IS NOT NULL,
+    public.newsletter_remaining_internal(a,p_actor,u.id));
+  RETURN public.newsletter_campaign_summary_internal(c)||jsonb_build_object('testAvailability',test_availability);
+ END IF;
  IF c.state<>'draft' OR c.revision IS DISTINCT FROM (p_input->>'revision')::int THEN
   RAISE SQLSTATE 'PT409' USING MESSAGE='newsletter_stale_draft';
  END IF;
@@ -463,6 +470,9 @@ BEGIN
   binding:=encode(extensions.digest(jsonb_build_array(p_actor,c.id,c.revision,c.content_hash,c.form_ids,c.include_external,
     c.sender_id,render_context,audience)::text,'sha256'),'hex');
   IF p_action='preview' THEN
+   remaining:=public.newsletter_remaining_internal(a,p_actor,u.id);
+   test_availability:=public.newsletter_test_availability_internal(p_actor,
+     public.buyer_email_test_address_internal(p_actor,c.organization) IS NOT NULL,remaining);
    UPDATE public.newsletter_campaigns z SET preview_hash=binding,previewed_at=clock_timestamp() WHERE z.id=c.id;
    RETURN public.newsletter_campaign_summary_internal(c)||jsonb_build_object(
     'recipientList',(SELECT coalesce(jsonb_agg(item->'address' ORDER BY pos),'[]'::jsonb)
@@ -472,9 +482,9 @@ BEGIN
       FROM jsonb_array_elements(audience) WITH ORDINALITY AS x(item,pos)
       LEFT JOIN public.newsletter_external_contacts e ON e.id=(item->>'external_id')::uuid
        AND e.unit_id=u.id AND e.organizer_revision=(identity->>'revision')::bigint),
-    'maxRecipients',public.newsletter_remaining_internal(a,p_actor,u.id),'count',jsonb_array_length(audience),
+    'maxRecipients',remaining,'count',jsonb_array_length(audience),
     'previewKey',binding,'content',c.content,'context',render_context,
-    'testAvailable',public.buyer_email_test_address_internal(p_actor,c.organization) IS NOT NULL);
+    'testAvailable',test_availability->>'status'='ready','testAvailability',test_availability);
   END IF;
   IF command_id IS NULL OR binding IS DISTINCT FROM p_input->>'previewKey' OR c.preview_hash IS DISTINCT FROM binding
    OR c.previewed_at IS NULL OR c.previewed_at<clock_timestamp()-interval '10 minutes' THEN
@@ -497,12 +507,18 @@ BEGIN
   END IF;
  ELSIF p_action='test' THEN
   recipient:=public.buyer_email_test_address_internal(p_actor,c.organization);
-  IF recipient IS NULL OR command_id IS NULL THEN RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_test_address_unverified'; END IF;
+  IF recipient IS NULL OR command_id IS NULL THEN
+   test_availability:=public.newsletter_test_availability_internal(p_actor,false,0);
+   RAISE SQLSTATE 'PT403' USING MESSAGE='newsletter_test_address_unverified',DETAIL=test_availability::text;
+  END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('buyer-email:capacity',0));
   remaining:=public.newsletter_remaining_internal(a,p_actor,u.id);
-  IF coalesce(remaining,0)<1 OR (SELECT count(*) FROM public.newsletter_recipients r
-   JOIN public.newsletter_runs rr ON rr.id=r.run_id WHERE rr.actor=p_actor AND r.test AND rr.expires_at>now())>=3 THEN
-   RAISE SQLSTATE 'PT429' USING MESSAGE='newsletter_send_budget';
+  test_availability:=public.newsletter_test_availability_internal(p_actor,true,remaining);
+  IF test_availability->>'status'='daily_limit' THEN
+   RAISE SQLSTATE 'PT429' USING MESSAGE='newsletter_test_limit',DETAIL=test_availability::text;
+  END IF;
+  IF test_availability->>'status'='capacity' THEN
+   RAISE SQLSTATE 'PT429' USING MESSAGE='newsletter_send_budget',DETAIL=test_availability::text;
   END IF;
  ELSE RAISE SQLSTATE 'PT400' USING MESSAGE='newsletter_invalid_action';
  END IF;
@@ -511,6 +527,9 @@ BEGIN
  RETURNING * INTO run;
  IF p_action='test' THEN
   PERFORM public.enqueue_newsletter_recipient_internal(c,run,NULL,recipient,true);
+  test_availability:=public.newsletter_test_availability_internal(p_actor,true,
+    public.newsletter_remaining_internal(a,p_actor,u.id));
+  RETURN public.newsletter_campaign_summary_internal(c)||jsonb_build_object('testAvailability',test_availability);
  ELSE
   UPDATE public.newsletter_campaigns z SET state='queued',queued_at=clock_timestamp(),confirm_id=command_id,
    actor=p_actor,preview_hash=confirmation_key,next_batch_at=clock_timestamp() WHERE z.id=c.id RETURNING * INTO c;
