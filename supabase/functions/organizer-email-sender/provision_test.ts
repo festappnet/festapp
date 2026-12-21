@@ -181,6 +181,79 @@ Deno.test("TXT and DKIM activate exact gateway authorization once", async () => 
   assertEquals(writes, 1);
 });
 
+Deno.test("restart failed Easy DKIM only after the current CNAME records are published", async () => {
+  const zone = "dkim.eu-central-1.amazonses.com";
+  const records = tokens.map((token) => ({
+    name: `${token}._domainkey.${domain}`,
+    value: `${token}.${zone}`,
+  }));
+  let status = "FAILED";
+  let policies = {};
+  let restarts = 0;
+  const sendFetch: typeof fetch = (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.hostname.startsWith("sts.")) {
+      return Promise.resolve(new Response(`<Account>${account}</Account>`));
+    }
+    if (init?.method === "PUT") {
+      assertEquals(status, "FAILED");
+      assertEquals(url.pathname, `/v2/email/identities/${domain}/dkim/signing`);
+      assertEquals(JSON.parse(String(init.body)), {
+        SigningAttributesOrigin: "AWS_SES",
+        SigningAttributes: { NextSigningKeyLength: "RSA_2048_BIT" },
+      });
+      restarts++;
+      status = "PENDING";
+      return Promise.resolve(
+        Response.json({ DkimStatus: status, DkimTokens: tokens }),
+      );
+    }
+    assertEquals(init?.method, "GET");
+    return Promise.resolve(Response.json({
+      IdentityType: "DOMAIN",
+      Tags: [{ Key: "FestappPurpose", Value: "organizer-email" }],
+      VerifiedForSendingStatus: false,
+      Policies: policies,
+      DkimAttributes: {
+        Tokens: tokens,
+        SigningHostedZone: zone,
+        SigningEnabled: true,
+        SigningAttributesOrigin: "AWS_SES",
+        NextSigningKeyLength: "RSA_2048_BIT",
+        Status: status,
+      },
+    }));
+  };
+  const publishedCname = (name: string) =>
+    Promise.resolve([
+      `${records.find((record) => record.name === name)!.value}.`,
+    ]);
+  const checkSender = (resolveCname: typeof publishedCname) =>
+    provisionOrganizerEmailSender(
+      domain,
+      challenge,
+      config,
+      account,
+      sendFetch,
+      resolveTxt,
+      resolveCname,
+    );
+  const pending = { status: "dkim_pending", records } as const;
+  assertEquals(
+    await checkSender(() => Promise.resolve(["unrelated.example."])),
+    pending,
+  );
+  assertEquals(restarts, 0);
+  policies = { [organizerGatewayPolicyName]: "{}" };
+  assertEquals(await checkSender(publishedCname), pending);
+  assertEquals(restarts, 0);
+
+  policies = {};
+  assertEquals(await checkSender(publishedCname), pending);
+  assertEquals(await checkSender(publishedCname), pending);
+  assertEquals(restarts, 1);
+});
+
 Deno.test("pre-existing untagged identities and unrelated SES accounts cannot be activated", async () => {
   const fetchExisting: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
