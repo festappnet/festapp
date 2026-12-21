@@ -196,6 +196,21 @@ void main() {
             findsOneWidget,
           );
           expect(find.byIcon(Icons.add_shopping_cart), findsNothing);
+
+          bundle.admission['registrationCombination'] = true;
+          await open(
+            tester,
+            ProductsDialog(
+              key: const ValueKey('registration-combination'),
+              ticketId: 1,
+              loadTicket: (_) async => bundle,
+            ),
+          );
+          expect(find.text('Balcony A1'), findsOneWidget);
+          expect(find.text('Standing'), findsOneWidget);
+          expect(find.textContaining('contains multiple admissions'), findsNothing);
+          expect(find.byIcon(Icons.edit_outlined), findsNWidgets(2));
+          expect(find.byIcon(Icons.delete_outline), findsNothing);
         }
       },
     );

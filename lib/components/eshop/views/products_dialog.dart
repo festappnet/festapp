@@ -38,8 +38,9 @@ class _ProductsDialogState extends State<ProductsDialog> {
   bool _loading = true;
   bool get _isProviderPayment => _bundle?.order.isProviderPayment == true;
   bool get _multipleAdmissions =>
-      (_bundle?.admission['spotCount'] as int? ?? 0) > 1 ||
-      _orig.where((p) => p.productTypeString == ProductModel.spotType).length > 1;
+      _bundle?.admission['registrationCombination'] != true &&
+      ((_bundle?.admission['spotCount'] as int? ?? 0) > 1 ||
+          _orig.where((p) => p.productTypeString == ProductModel.spotType).length > 1);
   bool get _ambiguous => _multipleAdmissions ||
       _bundle?.admission['reason'] == 'ADMISSION_DATA_AMBIGUOUS';
   bool get _canEditProducts => _canManageOrder && !_isProviderPayment &&

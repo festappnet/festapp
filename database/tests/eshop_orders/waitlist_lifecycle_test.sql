@@ -102,7 +102,7 @@ DECLARE x jsonb:=pg_temp.fixture(1); f bigint:=(x->>'form')::bigint; pt bigint:=
  admission_field bigint; extras_type bigint; extras_field bigint; extra bigint; alternate bigint;
  regular bigint; source bigint; person bigint; offer jsonb; details jsonb; result jsonb;
 BEGIN
- UPDATE form_fields SET is_ticket_field=true,is_required=true,data='{"selection_type":"select_many"}'
+ UPDATE form_fields SET is_ticket_field=true,is_required=true,data='{"selection_type":"select_one"}'
  WHERE form=f AND product_type=pt RETURNING id INTO admission_field;
  INSERT INTO form_fields(form,type,data) VALUES(f,'ticket','{"max_tickets":1}');
  INSERT INTO eshop.products(title,product_type,price,currency_code,occasion)
@@ -126,16 +126,23 @@ BEGIN
   'offerId',offer->'id','ticketIds',jsonb_build_array(person),'orderDetails',
   jsonb_set(details,'{ticket,0,fields,2}',jsonb_build_object('_subFieldId',admission_field,'product_type',alternate))),
   gen_random_uuid(),gen_random_uuid(),(x->>'actor')::uuid);
- PERFORM assert_eq(result#>>'{data,errorCode}','ADMISSION_MULTIPLE_PRODUCTS'::text,'two admission variants fail');
+ PERFORM assert_eq(result#>>'{data,errorCode}','ADMISSION_MULTIPLE_PRODUCTS'::text,'a single-choice field rejects two registration products');
  PERFORM assert_eq((SELECT lifecycle FROM pg_temp.ticket_rows WHERE ticket_id=person),'offered'::text,'rejection retains the offer');
+ UPDATE form_fields SET data='{"selection_type":"select_many"}' WHERE id=admission_field;
  result:=public.execute_waitlist_command_client_sync_v1('accept',jsonb_build_object(
-  'offerId',offer->'id','ticketIds',jsonb_build_array(person),'orderDetails',details),
+  'offerId',offer->'id','ticketIds',jsonb_build_array(person),'orderDetails',
+  jsonb_set(details,'{ticket,0,fields,2}',jsonb_build_object('_subFieldId',admission_field,'product_type',alternate))),
   gen_random_uuid(),gen_random_uuid(),(x->>'actor')::uuid);
- PERFORM assert_eq(result#>>'{data,code}','200'::text,'one admission and the extra accept the offer');
+ PERFORM assert_eq(result#>>'{data,code}','200'::text,'two selected registration products and the extra accept the offer');
  PERFORM assert_eq((SELECT lifecycle FROM pg_temp.ticket_rows WHERE ticket_id=person),'admitted'::text,'admit the same person');
  PERFORM assert_eq((SELECT count(*) FROM pg_temp.ticket_rows WHERE form_id=f AND lifecycle='admitted'),1::bigint,'consume one place');
  PERFORM assert_eq((SELECT array_agg(product ORDER BY product) FROM eshop.order_product_ticket WHERE ticket=person),
-  ARRAY[(x->>'product')::bigint,extra],'accepted products match the selection');
+  ARRAY[(x->>'product')::bigint,alternate,extra],'accepted products match the selection');
+ UPDATE form_fields SET data='{"selection_type":"select_one"}' WHERE id=admission_field;
+ PERFORM assert_true(public.ticket_admission_integrity_internal(source,person)->>'reason' IS NULL,
+  'an accepted combination remains valid after editing the field');
+ PERFORM assert_eq(public.ticket_admission_integrity_internal(source,person)->>'registrationCombination','true'::text,
+  'the organizer receives a valid registration combination');
 END $$;
 DO $$
 DECLARE x jsonb:=pg_temp.fixture(3); f bigint:=(x->>'form')::bigint;

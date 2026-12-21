@@ -275,11 +275,11 @@ try {
     await page.getByRole('radio', {name: 'Nechci'}).check();
     await offerNext.click();
     await page.getByText('Pole nemůže být prázdné', {exact: true}).first().waitFor({state: 'visible'});
-    for (const index of [1, 2, 3, 4, 0]) {
+    for (const [position, index] of [1, 2, 3, 4, 0].entries()) {
         await programOptions.nth(index).check();
-        assert.equal(await page.locator('input[name="2_0_3"]:checked').count(), 1);
-        assert.equal(await programOptions.nth(index).isChecked(), true);
+        assert.equal(await page.locator('input[name="2_0_3"]:checked').count(), position + 1);
     }
+    for (const index of [1, 3, 4]) await programOptions.nth(index).uncheck();
     await page.getByRole('checkbox', {name: /Snídaně/}).check();
     await page.getByRole('checkbox', {name: /Večeře/}).check();
     assert.equal(await page.getByText('Pole nemůže být prázdné', {exact: true}).filter({visible: true}).count(), 0);
@@ -287,10 +287,12 @@ try {
     const offerPreview = page.locator('#order-preview-overlay');
     await offerPreview.waitFor({state: 'visible'});
     assert.match(await offerPreview.innerText(), /Pouze program \(na celou dobu\)/);
-    assert.match(await offerPreview.locator('.preview-total-price').innerText(), /1\s?330\s*Kč/);
+    assert.match(await offerPreview.innerText(), /Pouze program - sobota/);
+    assert.match(await offerPreview.locator('.preview-total-price').innerText(), /1\s?830\s*Kč/);
     await offerPreview.locator('.btn-close-preview').click();
     await offerPreview.waitFor({state: 'hidden'});
     assert.equal(await programOptions.nth(0).isChecked(), true);
+    assert.equal(await programOptions.nth(2).isChecked(), true);
     await offerNext.click();
     await offerPreview.locator('.btn-submit-order').click();
     await page.locator('.fullscreen-result-overlay .result-title.success-color').waitFor({state: 'visible'});
@@ -299,10 +301,10 @@ try {
     assert.deepEqual(offerRequest.body.waitlistAcceptance.ticketIds, [15]);
     const [offerTicket] = offerRequest.body.orderDetails.ticket;
     assert.equal(offerTicket.ticketId, 15);
-    assert.deepEqual(offerTicket.fields.map(field => String(field.product_type)).sort(), ['21', '31', '41', '42']);
+    assert.deepEqual(offerTicket.fields.map(field => String(field.product_type)).sort(), ['21', '23', '31', '41', '42']);
     assert.ok(offerRequest.body.orderDetails.fields.some(field => field['1'] === '+420 777 123 456'));
     assert.equal(await run('window.programOfferRequests.length'), 1);
-    console.log('PASS: Czech waitlist offer changes admission, retains choices, and submits one participant with selected products and phone');
+    console.log('PASS: Czech waitlist offer combines registration products and submits one participant with the selected products and phone');
     await page.goto(`${origin}/form/test`);
     await page.waitForFunction('window.fixtureReady');
     await run('window.openGiftForm()');

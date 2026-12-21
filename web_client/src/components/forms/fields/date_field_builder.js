@@ -117,18 +117,26 @@ export class DateFieldBuilder {
             const iso = parseDate(text, monthFirst);
             let failure = '';
             let advice = '';
+            value.validationErrorHtml = null;
             if (!text && field.isRequired) failure = FormStrings.fieldCannotBeEmpty;
             else if (text && (!iso || iso > calendarDate(new Date()))) failure = FormStrings.invalidFormat;
             else if (iso && ((earliest && iso < earliest) || (latest && iso > latest))) {
-                const custom = String(field.data?.message ?? '').trim();
-                const message = custom ? custom.replace('{minAge}', minAge).replace('{maxAge}', maxAge)
-                    : hard ? FormStrings.birthDateError(minAge, maxAge) : FormStrings.birthDateWarning(minAge, maxAge);
-                if (hard) failure = message;
-                else advice = message;
+                const custom = String(field.data?.message ?? '').trim()
+                    .replace('{minAge}', minAge).replace('{maxAge}', maxAge);
+                const richMessage = renderRichHtml(custom);
+                const content = document.createElement('template');
+                content.innerHTML = richMessage;
+                const plainMessage = content.content.textContent.trim();
+                if (hard) {
+                    failure = plainMessage || FormStrings.birthDateError(minAge, maxAge);
+                    if (plainMessage) value.validationErrorHtml = richMessage;
+                } else {
+                    advice = plainMessage ? String(richMessage) : String(html`${FormStrings.birthDateWarning(minAge, maxAge)}`);
+                }
             }
             input.setCustomValidity(failure);
             value.value = iso;
-            if (warning.textContent !== advice) warning.textContent = advice;
+            if (warning.innerHTML !== advice) warning.innerHTML = advice;
             warning.style.color = advice ? ThemeService.warningColor : '';
         };
 

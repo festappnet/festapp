@@ -423,7 +423,11 @@ export class FormValidator {
                          control.setAttribute('aria-invalid', 'true');
                          control.dataset.validationDescription = errorDiv.id;
                          control.setAttribute('aria-describedby', [control.getAttribute('aria-describedby'), errorDiv.id].filter(Boolean).join(' '));
-                         errorDiv.textContent = message;
+                         if (input.validationErrorHtml && control.validationMessage === message) {
+                             errorDiv.innerHTML = input.validationErrorHtml;
+                         } else {
+                             errorDiv.textContent = message;
+                         }
                          errorDiv.style.display = 'block';
                      } else {
                          console.error('[FormValidator] Error div not found in container', fieldContainer);
