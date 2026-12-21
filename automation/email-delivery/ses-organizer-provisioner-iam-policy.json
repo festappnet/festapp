@@ -35,7 +35,10 @@
     {
       "Sid": "AuthorizeGatewayOnManagedDomains",
       "Effect": "Allow",
-      "Action": "ses:CreateEmailIdentityPolicy",
+      "Action": [
+        "ses:CreateEmailIdentityPolicy",
+        "ses:PutEmailIdentityDkimSigningAttributes"
+      ],
       "Resource": "arn:aws:ses:eu-central-1:274371802740:identity/*",
       "Condition": {
         "StringEquals": {
@@ -50,7 +53,8 @@
       "Action": [
         "ses:CreateEmailIdentity",
         "ses:TagResource",
-        "ses:CreateEmailIdentityPolicy"
+        "ses:CreateEmailIdentityPolicy",
+        "ses:PutEmailIdentityDkimSigningAttributes"
       ],
       "Resource": [
         "arn:aws:ses:eu-central-1:274371802740:identity/festapp.net",
