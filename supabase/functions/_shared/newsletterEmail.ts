@@ -7,6 +7,7 @@ import {
   normalizeComposition,
   renderComposition,
 } from "./emailCompositionBlocks.ts";
+import { newsletterDocument, type NewsletterDocument } from "./newsletterDocument.ts";
 import { emailGreeting } from "./emailCommunication.ts";
 import { escapeEmailHtml } from "./emailActionLink.ts";
 import { defaultEmailContentWrapper, usableEmailWrapper } from "./emailContentCompletion.ts";
@@ -36,6 +37,7 @@ export type NewsletterDraft = {
   action?: NewsletterAction;
   composition?: EmailComposition;
   edition?: NewsletterEdition;
+  document?: NewsletterDocument;
 };
 export type NewsletterContext = {
   title: string;
@@ -70,9 +72,16 @@ export function normalizeNewsletterDraft(
   const { subject, body, layout = "classic", images = [], action } =
     value as Record<string, unknown>;
   if (typeof subject !== "string" || typeof body !== "string") return null;
+  const rich = Object.hasOwn(value, "document")
+    ? parseDocument((value as Record<string, unknown>).document)
+    : undefined;
+  if (rich === null) return null;
+  if (rich && !live && !rich.hasText && !rich.images.some(({ alt }) => alt)) {
+    return null;
+  }
   const draft: NewsletterDraft = {
     subject: subject.normalize("NFC").trim(),
-    body: body.replace(/\r\n?/g, "\n").normalize("NFC").trim(),
+    body: rich?.text ?? body.replace(/\r\n?/g, "\n").normalize("NFC").trim(),
   };
   if (
     (!live && (!draft.subject || !draft.body)) ||
@@ -95,22 +104,22 @@ export function normalizeNewsletterDraft(
   if (
     typeof layout !== "string" || !Object.hasOwn(layouts, layout) ||
     !Array.isArray(images) ||
-    images.length > layouts[layout as NewsletterLayout]
+    images.length > (rich ? 3 : layouts[layout as NewsletterLayout])
   ) return null;
   if (layout !== "classic") draft.layout = layout as NewsletterLayout;
-  const acceptedImages: NewsletterImage[] = [];
-  for (const candidate of images) {
-    if (!candidate || typeof candidate !== "object") return null;
-    const { url, alt = "" } = candidate as Record<string, unknown>;
-    if (
-      typeof url !== "string" || url.length > 512 ||
-      !/^https:\/\/(?:a\.)?img\.festapp\.net\/images\/[a-zA-Z0-9._/-]+$/.test(
-        url,
-      ) ||
-      url.split("/").some((part) => part === "." || part === "..") ||
-      typeof alt !== "string" || !validLabel(alt, 160)
-    ) return null;
-    acceptedImages.push({ url, alt: alt.trim() });
+  const acceptedImages: NewsletterImage[] = rich?.images ?? [];
+  if (rich) {
+    draft.document = rich.document;
+    // A saved draft contains the derived images. Never trust a parallel list
+    // supplied by the editor to grant image access or add a second gallery.
+  } else {
+    for (const candidate of images) {
+      if (!candidate || typeof candidate !== "object") return null;
+      const { url, alt = "" } = candidate as Record<string, unknown>;
+      const image = normalizeImage(url, alt);
+      if (!image) return null;
+      acceptedImages.push(image);
+    }
   }
   if (acceptedImages.length) draft.images = acceptedImages;
   if (action != null) {
@@ -143,9 +152,9 @@ export function normalizeNewsletterDraft(
     if (
       !composition ||
       (!live && composition.kind === "invitation" && !draft.action) ||
-      (live
+      (!rich && (live
         ? layout === "gallery"
-        : layout !== (acceptedImages.length ? "featured" : "classic")) ||
+        : layout !== (acceptedImages.length ? "featured" : "classic"))) ||
       (!live && acceptedImages.some((image) => !image.alt)) ||
       (draft.action &&
         (/[?#]/.test(draft.action.url) || /<|>/.test(draft.action.label)))
@@ -154,6 +163,8 @@ export function normalizeNewsletterDraft(
     }
     draft.composition = composition;
   }
+  // SQL caps the whole command at 90 kB, including base64 sealed content.
+  if (rich && new TextEncoder().encode(JSON.stringify(draft)).length > 60000) return null;
   return draft;
 }
 
@@ -182,6 +193,20 @@ function normalizeEdition(value: unknown, live: boolean): NewsletterEdition | nu
 function validLabel(text: string, limit: number): boolean {
   return [...text].length <= limit && !controls.test(text) &&
     !/\{\{|\}\}/.test(text);
+}
+
+function normalizeImage(url: unknown, alt: unknown): NewsletterImage | null {
+  if (
+    typeof url !== "string" || url.length > 512 ||
+    !/^https:\/\/(?:a\.)?img\.festapp\.net\/images\/[a-zA-Z0-9._/-]+$/.test(url) ||
+    url.split("/").some((part) => part === "." || part === "..") ||
+    typeof alt !== "string" || !validLabel(alt, 160)
+  ) return null;
+  return { url, alt: alt.trim() };
+}
+
+function parseDocument(value: unknown) {
+  return newsletterDocument(value, normalizeImage, newsletterImage, colorAttributes("link"));
 }
 
 function newsletterImage(image: NewsletterImage, width: number): string {
@@ -328,6 +353,18 @@ function newsletterLayoutHtml(
       )
     }>${escapeEmailHtml(draft.action.label)}</a></p>`
     : "";
+  if (draft.document) {
+    const style = draft.edition?.style;
+    const inset = "padding:20px 4%;overflow-wrap:anywhere;";
+    const attrs = style === "feature"
+      ? colorAttributes("feature", inset + "font:17px/1.55 Georgia,serif;")
+      : style === "digest"
+      ? colorAttributes("digest", inset + "border-top:6px double #387568;")
+      : style === "bulletin"
+      ? colorAttributes("canvas", inset + "border-top:5px solid #78bafa;")
+      : 'style="padding-top:8px;overflow-wrap:anywhere"';
+    return `<div ${attrs}>${content}${cta}</div>`;
+  }
   if (draft.edition) return editionHtml(draft, content, cta);
   const lead = layout === "featured" && images[0]
     ? `<div style="margin:0 0 16px">${newsletterImage(images[0], 600)}</div>`
@@ -389,7 +426,7 @@ export function renderNewsletter(
     return url?.protocol === "https:" && !url.username && !url.password;
   });
   const image = draft.images?.[0];
-  const blocks = draft.composition && profile
+  const blocks = !draft.document && draft.composition && profile
     ? renderComposition(
       draft.composition,
       draft.body,
@@ -410,7 +447,9 @@ export function renderNewsletter(
       },
     )
     : null;
-  const paragraphs = draft.body.split(/\n{2,}/).map((part) =>
+  const rich = draft.document ? parseDocument(draft.document) : undefined;
+  if (rich === null) throw new Error("newsletter_invalid_document");
+  const paragraphs = rich?.html ?? draft.body.split(/\n{2,}/).map((part) =>
     `<p style="margin:0 0 12px;line-height:1.55">${
       escapeEmailHtml(part).replace(/\n/g, "<br>")
     }</p>`
@@ -442,10 +481,11 @@ export function renderNewsletter(
       `<p style="margin:0">${
         [linkHtml, unsubscribeHtml].filter(Boolean).join(" · ")
       }</p></div></div>`;
+  const edition = rich ? undefined : draft.edition;
   const text = [
-    ...(draft.edition ? [draft.edition.heading] : []),
-    blocks?.text ?? substituteEmailSubject(draft.body, values),
-    ...(draft.edition?.sections.map(({ heading, body }) => `${heading}\n${body}`) ?? []),
+    ...(edition ? [edition.heading] : []),
+    blocks?.text ?? substituteEmailSubject(rich?.text ?? draft.body, values),
+    ...(edition?.sections.map(({ heading, body }) => `${heading}\n${body}`) ?? []),
     ...(draft.action ? [`${draft.action.label}: ${draft.action.url}`] : []),
     `${context.organizer}\n${context.replyTo}`,
     ...privacyUrls.map((url) => `${privacy}: ${url}`),

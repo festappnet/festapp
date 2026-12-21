@@ -64,8 +64,8 @@ function recipientTotal(counts: Campaign['counts']) {
 
 type HistoryPage = { campaigns: Campaign[]; next: string | null };
 
-export function NewsletterHistory({ api, unit, open, busy }: {
-  api: MailApi; unit: number; open: (id: string) => void; busy: boolean;
+export function NewsletterHistory({ api, unit, open, busy, active }: {
+  api: MailApi; unit: number; active: boolean; open: (id: string) => void; busy: boolean;
 }) {
   const [result, setResult] = useState<HistoryPage>();
   const [search, setSearch] = useState('');
@@ -75,6 +75,7 @@ export function NewsletterHistory({ api, unit, open, busy }: {
   const afterId = cursor.at(-1);
 
   useEffect(() => {
+    if (!active) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       void newsletterCommand<HistoryPage>(api, unit, 'history', { search, afterId }, controller.signal).then((page) => {
@@ -82,7 +83,7 @@ export function NewsletterHistory({ api, unit, open, busy }: {
       }).catch((reason) => { if (!controller.signal.aborted) setError(reason); });
     }, search ? 180 : 0);
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [api, unit, search, afterId, reload]);
+  }, [api, unit, search, afterId, reload, active]);
 
   return <section className="panel newsletter-card newsletter-records">
     <header className="newsletter-record-header"><h2>{m.newsletterHistory()}</h2>

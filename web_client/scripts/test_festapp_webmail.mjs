@@ -1882,6 +1882,14 @@ async function assertNewsletters(browser, signedIn) {
   } }));
   await page.route('**/rest/v1/rpc/can_open_unit_newsletters', route =>
     route.fulfill({ json: allowed && route.request().postDataJSON().p_unit === 21 }));
+  const imageUrl = 'https://img.festapp.net/images/newsletter-browser-fixture.jpg';
+  const image = await readFile(join(dist, 'newsletter/concert.jpg'));
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization,content-type',
+    'Access-Control-Allow-Methods': 'POST,OPTIONS' };
+  await page.route('https://image-api.festapp.net/upload', route => route.request().method() === 'OPTIONS'
+    ? route.fulfill({ status: 204, headers: cors })
+    : route.fulfill({ json: { url: imageUrl }, headers: cors }));
+  await page.route(imageUrl, route => route.fulfill({ body: image, contentType: 'image/jpeg' }));
   await page.route('**/functions/v1/newsletter', route => {
     const data = route.request().postDataJSON();
     calls.push(data);
@@ -1900,10 +1908,18 @@ async function assertNewsletters(browser, signedIn) {
         return reply({ campaigns: rows.filter(row => !data.search || row.title.toLowerCase().includes(data.search.toLowerCase())), next: null });
       }
       case 'get': return reply(data.campaignId === campaign?.id ? campaign : archive.find(row => row.id === data.campaignId));
-      case 'renderDraft':
-        preview = { html: '<p>Letní program</p>', text: 'Letní program', subject: data.draft.subject,
-          from: first.address, replyTo: first.address, imageSources: [] };
+      case 'renderDraft': {
+        const nodes = data.draft.document?.content ?? [];
+        const html = nodes.map(row => {
+          if (row.type === 'image') return '<img src="' + imageUrl + '" alt="Klavír na pódiu" width="600">';
+          const content = (row.content ?? []).map(item => item.marks?.some(mark => mark.type === 'bold') ?
+            '<strong>' + item.text + '</strong>' : item.text).join('');
+          return row.type === 'heading' ? '<h2>' + content + '</h2>' : '<p>' + content + '</p>';
+        }).join('');
+        preview = { html, text: data.draft.body, subject: data.draft.subject,
+          from: first.address, replyTo: first.address, imageSources: nodes.some(row => row.type === 'image') ? [imageUrl] : [] };
         return reply({ preview });
+      }
       case 'save':
         campaign = { ...data, id: data.campaignId, revision: 1, state: 'draft', counts: {}, canStop: false };
         return reply(campaign);
@@ -1964,24 +1980,81 @@ async function assertNewsletters(browser, signedIn) {
   await mailLink.waitFor({ state: 'hidden' });
   assert.equal(await switcher.evaluate(element => element === document.activeElement), true);
   const button = name => page.getByRole('button', { name, exact: true });
+  const historyTitle = page.getByRole('heading', { name: 'Historie rozesílek', exact: true });
+  const subscribersTitle = page.getByRole('heading', { name: 'Odběratelé', exact: true });
+  await historyTitle.waitFor();
+  await button('Odběratelé').click();
+  await subscribersTitle.waitFor();
+  await page.goBack();
+  await historyTitle.waitFor();
+  await page.goForward();
+  await subscribersTitle.waitFor();
+  await page.goBack();
+  await historyTitle.waitFor();
   await button('Nový newsletter').click();
   assert.deepEqual(await page.locator('.newsletter-unit option').allTextContents(), ['Velehrad']);
-  await page.getByLabel('Název kampaně').fill('Letní setkání');
+  await page.getByRole('button', { name: /Pozvánka na koncert/ }).waitFor();
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-sablony.png') });
+  await page.getByRole('button', { name: /Pozvánka na koncert/ }).click();
+  const editor = page.getByRole('textbox', { name: 'Text zprávy', exact: true });
+  await editor.getByRole('heading', { name: 'Jazz z první řady' }).waitFor();
+  await page.locator('.newsletter-delivery-settings summary').click();
   await page.getByRole('checkbox', { name: /Registrace/ }).check();
-  await button('Bulletin').click();
+  await page.locator('.newsletter-delivery-settings summary').click();
   await page.getByLabel('Předmět', { exact: true }).fill('Letní program');
-  await page.getByLabel('Nadpis', { exact: true }).fill('Program');
-  await page.getByLabel('Úvod', { exact: true }).fill('Vítejte na Velehradě.');
-  await button('Přidat blok').click();
-  await page.locator('.newsletter-section').getByLabel('Nadpis').fill('Sobota');
-  await page.locator('.newsletter-section').getByLabel('Text zprávy').fill('Večerní koncert');
+  const draftHash = new URL(page.url()).hash;
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.goBack();
+  await page.waitForURL(url => url.hash === draftHash);
+  assert.equal(await page.getByLabel('Předmět', { exact: true }).inputValue(), 'Letní program');
+
+  await page.getByRole('button', { name: /HTML/ }).click();
+  const source = page.getByRole('textbox', { name: 'Upravit HTML zprávy' });
+  assert.match(await source.inputValue(), /Jazz z první řady/);
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-html-editor.png') });
+  await source.fill('<h2>Letní program</h2><p>Vítejte na Velehradě. <strong>Večerní koncert</strong> začíná v sobotu.</p>');
+  await button('Použít').click();
+  await editor.getByText('Večerní koncert').waitFor();
+  assert.equal(await editor.locator('strong').innerText(), 'Večerní koncert');
+
+  const pendingPhoto = page.waitForResponse(response => response.url().endsWith('/upload') && response.request().method() === 'POST');
+  await editor.evaluate((element, jpeg) => {
+    const bytes = Uint8Array.from(atob(jpeg), char => char.charCodeAt(0));
+    const drop = new DataTransfer();
+    drop.items.add(new File([bytes], 'koncert.jpg', { type: 'image/jpeg' }));
+    const bounds = element.getBoundingClientRect();
+    element.dispatchEvent(new DragEvent('drop', {
+      bubbles: true, cancelable: true, dataTransfer: drop, clientX: bounds.x + 15, clientY: bounds.bottom - 5,
+    }));
+  }, image.toString('base64'));
+  await pendingPhoto;
+  await editor.locator('img').waitFor();
+  await editor.locator('img').click();
+  await page.getByLabel('Alternativní text').fill('Klavír na pódiu');
   await page.locator('.newsletter-preview strong').filter({ hasText: 'Letní program' }).waitFor();
+  await page.locator('.newsletter-preview iframe').contentFrame().getByRole('img', { name: 'Klavír na pódiu' }).waitFor();
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-vizualni-editor.png') });
+  await page.setViewportSize(mobileViewport);
+  await editor.getByRole('heading', { name: 'Letní program' }).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.setViewportSize(desktopViewport);
   await button('Zkontrolovat příjemce').click();
-  await page.getByRole('checkbox', { name: /petr@example.org/ }).uncheck();
+  const omittedRecipient = page.getByRole('checkbox', { name: /petr@example.org/ });
+  await omittedRecipient.uncheck();
+  await page.goBack();
+  await editor.getByRole('heading', { name: 'Letní program' }).waitFor();
+  await page.goForward();
+  assert.equal(await omittedRecipient.isChecked(), false);
   assert.deepEqual(campaign.formIds, [45]);
-  assert.deepEqual(campaign.draft.edition, { style: 'bulletin', heading: 'Program', sections: [{ heading: 'Sobota', body: 'Večerní koncert' }] });
+  assert.equal(campaign.draft.edition.style, 'feature');
+  const authored = campaign.draft.document.content;
+  assert.ok(authored.some(row => row.type === 'heading' && row.content[0].text === 'Letní program'));
+  assert.ok(authored.some(row => row.type === 'image' && row.attrs.src === imageUrl && row.attrs.alt === 'Klavír na pódiu'));
   await button('Odeslat').click();
   await button('Potvrdit odeslání').waitFor();
+  await page.goBack();
+  await button('Odeslat').waitFor();
+  await page.goForward();
   assert.equal(calls.some(row => row.action === 'confirm'), false);
   await button('Potvrdit odeslání').click();
   await page.getByText('Newsletter byl zařazen do fronty.').waitFor();
@@ -1991,13 +2064,14 @@ async function assertNewsletters(browser, signedIn) {
   assert.equal(confirmations[0].previewKey, 'fixture-preview');
   assert.equal(confirmations[0].confirmedCount, 1);
   assert.equal(confirmations[0].excludedRecipientMask, '02');
-  await button('Historie rozesílek').click();
+  await page.getByRole('table', { name: 'Přehled doručení' }).waitFor();
+  await page.goBack();
   const history = page.getByRole('table', { name: 'Historie rozesílek' });
   await history.getByRole('button', { name: 'Jarní zprávy z Velehradu' }).waitFor();
   if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-historie.png') });
   await page.getByLabel('Vyhledat kampaň').fill('Letní');
   await history.getByRole('button', { name: 'Jarní zprávy z Velehradu' }).waitFor({ state: 'detached' });
-  await history.getByRole('button', { name: 'Letní setkání' }).click();
+  await history.getByRole('button', { name: 'Letní program' }).click();
   const report = page.getByRole('table', { name: 'Přehled doručení' });
   await report.getByRole('button', { name: 'alena.dvorakova@example.org' }).waitFor();
   if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-doruceni.png') });
