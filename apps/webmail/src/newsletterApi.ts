@@ -1,3 +1,4 @@
+import type { JSONContent } from '@tiptap/react';
 import { m } from './paraglide/messages.js';
 import { imageContentType } from './raster';
 import type { MailApi } from './api';
@@ -21,6 +22,7 @@ export type Composition = {
 export type Draft = {
   subject: string;
   body: string;
+  document?: JSONContent;
   layout?: 'classic' | 'featured' | 'gallery';
   images?: NewsletterPhoto[];
   action?: { label: string; url: string };

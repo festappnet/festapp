@@ -36,6 +36,7 @@ export type NewsletterDraft = {
   action?: NewsletterAction;
   composition?: EmailComposition;
   edition?: NewsletterEdition;
+  document?: NewsletterDocument;
 };
 export type NewsletterContext = {
   title: string;
@@ -70,9 +71,16 @@ export function normalizeNewsletterDraft(
   const { subject, body, layout = "classic", images = [], action } =
     value as Record<string, unknown>;
   if (typeof subject !== "string" || typeof body !== "string") return null;
+  const rich = Object.hasOwn(value, "document")
+    ? parseDocument((value as Record<string, unknown>).document)
+    : undefined;
+  if (rich === null) return null;
+  if (rich && !live && !rich.hasText && !rich.images.some(({ alt }) => alt)) {
+    return null;
+  }
   const draft: NewsletterDraft = {
     subject: subject.normalize("NFC").trim(),
-    body: body.replace(/\r\n?/g, "\n").normalize("NFC").trim(),
+    body: rich?.text ?? body.replace(/\r\n?/g, "\n").normalize("NFC").trim(),
   };
   if (
     (!live && (!draft.subject || !draft.body)) ||
@@ -95,22 +103,22 @@ export function normalizeNewsletterDraft(
   if (
     typeof layout !== "string" || !Object.hasOwn(layouts, layout) ||
     !Array.isArray(images) ||
-    images.length > layouts[layout as NewsletterLayout]
+    images.length > (rich ? 3 : layouts[layout as NewsletterLayout])
   ) return null;
   if (layout !== "classic") draft.layout = layout as NewsletterLayout;
-  const acceptedImages: NewsletterImage[] = [];
-  for (const candidate of images) {
-    if (!candidate || typeof candidate !== "object") return null;
-    const { url, alt = "" } = candidate as Record<string, unknown>;
-    if (
-      typeof url !== "string" || url.length > 512 ||
-      !/^https:\/\/(?:a\.)?img\.festapp\.net\/images\/[a-zA-Z0-9._/-]+$/.test(
-        url,
-      ) ||
-      url.split("/").some((part) => part === "." || part === "..") ||
-      typeof alt !== "string" || !validLabel(alt, 160)
-    ) return null;
-    acceptedImages.push({ url, alt: alt.trim() });
+  const acceptedImages: NewsletterImage[] = rich?.images ?? [];
+  if (rich) {
+    draft.document = rich.document;
+    // A saved draft contains the derived images. Never trust a parallel list
+    // supplied by the editor to grant image access or add a second gallery.
+  } else {
+    for (const candidate of images) {
+      if (!candidate || typeof candidate !== "object") return null;
+      const { url, alt = "" } = candidate as Record<string, unknown>;
+      const image = normalizeImage(url, alt);
+      if (!image) return null;
+      acceptedImages.push(image);
+    }
   }
   if (acceptedImages.length) draft.images = acceptedImages;
   if (action != null) {
@@ -143,9 +151,9 @@ export function normalizeNewsletterDraft(
     if (
       !composition ||
       (!live && composition.kind === "invitation" && !draft.action) ||
-      (live
+      (!rich && (live
         ? layout === "gallery"
-        : layout !== (acceptedImages.length ? "featured" : "classic")) ||
+        : layout !== (acceptedImages.length ? "featured" : "classic"))) ||
       (!live && acceptedImages.some((image) => !image.alt)) ||
       (draft.action &&
         (/[?#]/.test(draft.action.url) || /<|>/.test(draft.action.label)))
@@ -154,6 +162,8 @@ export function normalizeNewsletterDraft(
     }
     draft.composition = composition;
   }
+  // SQL caps the whole command at 90 kB, including base64 sealed content.
+  if (rich && new TextEncoder().encode(JSON.stringify(draft)).length > 60000) return null;
   return draft;
 }
 
@@ -182,6 +192,246 @@ function normalizeEdition(value: unknown, live: boolean): NewsletterEdition | nu
 function validLabel(text: string, limit: number): boolean {
   return [...text].length <= limit && !controls.test(text) &&
     !/\{\{|\}\}/.test(text);
+}
+
+function normalizeImage(url: unknown, alt: unknown): NewsletterImage | null {
+  if (
+    typeof url !== "string" || url.length > 512 ||
+    !/^https:\/\/(?:a\.)?img\.festapp\.net\/images\/[a-zA-Z0-9._/-]+$/.test(url) ||
+    url.split("/").some((part) => part === "." || part === "..") ||
+    typeof alt !== "string" || !validLabel(alt, 160)
+  ) return null;
+  return { url, alt: alt.trim() };
+}
+
+type NewsletterDocumentMark =
+  | { type: "bold" | "italic" | "strike" | "underline" }
+  | { type: "link"; attrs: { href: string } };
+type NewsletterDocumentNode = {
+  type: string;
+  attrs?: Record<string, string | number>;
+  text?: string;
+  marks?: NewsletterDocumentMark[];
+  content?: NewsletterDocumentNode[];
+};
+type NewsletterDocument = { type: "doc"; content: NewsletterDocumentNode[] };
+
+const tags = {
+  bold: "strong",
+  italic: "em",
+  strike: "s",
+  underline: "u",
+} as const;
+const blocks = [
+  "paragraph",
+  "heading",
+  "bulletList",
+  "orderedList",
+  "blockquote",
+  "horizontalRule",
+  "image",
+];
+const inline = ["text", "hardBreak"];
+
+function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function normalizeMarks(input: unknown): NewsletterDocumentMark[] | null {
+  if (!Array.isArray(input) || input.length > 5) return null;
+  const marks: NewsletterDocumentMark[] = [];
+  for (const mark of input) {
+    if (
+      !record(mark) || typeof mark.type !== "string" ||
+      marks.some(({ type }) => type === mark.type)
+    ) return null;
+    if (mark.type === "link") {
+      const href = record(mark.attrs) && mark.attrs.href;
+      if (
+        typeof href !== "string" || href.length > 2048 || controls.test(href) ||
+        /[{}]/.test(href) || !/^https:\/\//i.test(href)
+      ) return null;
+      const link = URL.parse(href);
+      if (
+        !link || link.protocol !== "https:" || link.username || link.password ||
+        link.href.length > 2048
+      ) return null;
+      marks.push({ type: "link", attrs: { href: link.href } });
+    } else if (Object.hasOwn(tags, mark.type)) {
+      marks.push({ type: mark.type as keyof typeof tags });
+    } else return null;
+  }
+  return marks;
+}
+
+type NewsletterDocumentFragment = { node: NewsletterDocumentNode; html: string; text: string };
+
+// Rebuild both the stored document and the email from the same closed set of
+// nodes. Never interpolate editor-provided HTML, styles, or arbitrary attributes.
+function newsletterDocument(
+  input: unknown,
+  imageFrom: (url: unknown, alt: unknown) => NewsletterImage | null,
+  renderImage: (image: NewsletterImage, width: number) => string,
+  linkStyle: string,
+) {
+  const images: NewsletterImage[] = [];
+  let nodes = 0, hasText = false;
+  function visit(
+    value: unknown,
+    allowed: string[],
+    depth: number,
+  ): NewsletterDocumentFragment | null {
+    if (
+      ++nodes > 512 || depth > 12 || !record(value) ||
+      typeof value.type !== "string" || !allowed.includes(value.type)
+    ) return null;
+    const type = value.type;
+    const attrs = value.attrs ?? {};
+    if (!record(attrs)) return null;
+    const node: NewsletterDocumentNode = { type };
+    const children = value.content === undefined ? [] : value.content;
+    if (
+      !Array.isArray(children) || children.length > 512 ||
+      (type !== "text" && value.text !== undefined) ||
+      (!inline.includes(type) && value.marks !== undefined)
+    ) return null;
+
+    if (inline.includes(type)) {
+      if (children.length) return null;
+      const marks = normalizeMarks(
+        value.marks === undefined ? [] : value.marks,
+      );
+      if (!marks) return null;
+      if (marks.length) node.marks = marks;
+      let text = "\n", html = "<br>";
+      if (type === "text") {
+        if (
+          typeof value.text !== "string" || !value.text ||
+          controls.test(value.text)
+        ) return null;
+        text = node.text = value.text.normalize("NFC");
+        if (text.trim()) hasText = true;
+        html = escapeEmailHtml(text);
+      }
+      for (const mark of marks) {
+        if (mark.type === "link") {
+          html = `<a ses:no-track href="${
+            escapeEmailHtml(mark.attrs.href)
+          }" ${linkStyle}>${html}</a>`;
+          if (type === "text" && text !== mark.attrs.href) {
+            text += ` (${mark.attrs.href})`;
+          }
+        } else {
+          const tag = tags[mark.type];
+          html = `<${tag}>${html}</${tag}>`;
+        }
+      }
+      return { node, html, text };
+    }
+    if (type === "image") {
+      const image = imageFrom(attrs.src, attrs.alt ?? "");
+      if (!image || images.length >= 3 || children.length) return null;
+      images.push(image);
+      node.attrs = { src: image.url, alt: image.alt };
+      return { node, html: renderImage(image, 600), text: image.alt };
+    }
+    if (type === "horizontalRule") {
+      return children.length ? null : {
+        node,
+        html: '<hr style="border:0;border-top:1px solid #999;margin:18px 0">',
+        text: "---",
+      };
+    }
+
+    const isList = type === "bulletList" || type === "orderedList";
+    const isInlineParent = type === "paragraph" || type === "heading";
+    if (!children.length && !isInlineParent && type !== "doc") return null;
+    const accepts = isList ? ["listItem"] : isInlineParent ? inline : blocks;
+    const parts: NewsletterDocumentFragment[] = [];
+    for (const child of children) {
+      const part = visit(child, accepts, depth + 1);
+      if (!part) return null;
+      parts.push(part);
+    }
+    if (parts.length || type === "doc") node.content = parts.map((p) => p.node);
+    let html = parts.map((p) => p.html).join("");
+    let text = parts.map((p) => p.text).join(
+      isInlineParent ? "" : type === "doc" ? "\n\n" : "\n",
+    );
+    let alignment = "";
+    if (isInlineParent && attrs.textAlign != null) {
+      const { textAlign } = attrs;
+      if (
+        textAlign !== "left" && textAlign !== "center" && textAlign !== "right"
+      ) return null;
+      node.attrs = { textAlign };
+      alignment = `text-align:${textAlign};`;
+    }
+    switch (type) {
+      case "doc":
+        break;
+      case "paragraph":
+        html = `<p style="${alignment}margin:0 0 12px;line-height:1.55">${
+          html || "<br>"
+        }</p>`;
+        break;
+      case "heading": {
+        const level = attrs.level;
+        if (level !== 1 && level !== 2 && level !== 3) return null;
+        node.attrs = { ...node.attrs, level };
+        html =
+          `<h${level} style="${alignment}margin:16px 0 10px;line-height:1.25;font-size:${
+            [28, 23, 19][level - 1]
+          }px">${html}</h${level}>`;
+        break;
+      }
+      case "blockquote":
+        html =
+          `<blockquote style="margin:12px 0;border-left:3px solid #999;padding-left:14px">${html}</blockquote>`;
+        text = text.replace(/^/gm, "> ");
+        break;
+      case "listItem":
+        if (parts[0].node.type !== "paragraph") return null;
+        html = `<li>${html}</li>`;
+        break;
+      case "orderedList":
+      case "bulletList": {
+        const ordered = type === "orderedList";
+        const start = attrs.start ?? 1;
+        if (
+          typeof start !== "number" || !Number.isInteger(start) || start < 1 ||
+          start > 9999
+        ) return null;
+        if (ordered) node.attrs = { start };
+        const tag = ordered ? "ol" : "ul";
+        html = `<${tag}${
+          ordered ? ` start="${start}"` : ""
+        } style="padding-left:24px;margin:0 0 12px">${html}</${tag}>`;
+        text = parts.map((p, i) =>
+          `${ordered ? start + i + "." : "-"} ${
+            p.text.replaceAll("\n", "\n  ")
+          }`
+        ).join("\n");
+        break;
+      }
+      default:
+        return null;
+    }
+    return { node, html, text };
+  }
+  const result = visit(input, ["doc"], 0);
+  if (!result) return null;
+  return {
+    document: result.node as NewsletterDocument,
+    images,
+    hasText,
+    html: result.html,
+    text: result.text.trim(),
+  };
+}
+
+function parseDocument(value: unknown) {
+  return newsletterDocument(value, normalizeImage, newsletterImage, colorAttributes("link"));
 }
 
 function newsletterImage(image: NewsletterImage, width: number): string {
@@ -328,6 +578,18 @@ function newsletterLayoutHtml(
       )
     }>${escapeEmailHtml(draft.action.label)}</a></p>`
     : "";
+  if (draft.document) {
+    const style = draft.edition?.style;
+    const inset = "padding:20px 4%;overflow-wrap:anywhere;";
+    const attrs = style === "feature"
+      ? colorAttributes("feature", inset + "font:17px/1.55 Georgia,serif;")
+      : style === "digest"
+      ? colorAttributes("digest", inset + "border-top:6px double #387568;")
+      : style === "bulletin"
+      ? colorAttributes("canvas", inset + "border-top:5px solid #78bafa;")
+      : 'style="padding-top:8px;overflow-wrap:anywhere"';
+    return `<div ${attrs}>${content}${cta}</div>`;
+  }
   if (draft.edition) return editionHtml(draft, content, cta);
   const lead = layout === "featured" && images[0]
     ? `<div style="margin:0 0 16px">${newsletterImage(images[0], 600)}</div>`
@@ -389,7 +651,7 @@ export function renderNewsletter(
     return url?.protocol === "https:" && !url.username && !url.password;
   });
   const image = draft.images?.[0];
-  const blocks = draft.composition && profile
+  const blocks = !draft.document && draft.composition && profile
     ? renderComposition(
       draft.composition,
       draft.body,
@@ -410,7 +672,9 @@ export function renderNewsletter(
       },
     )
     : null;
-  const paragraphs = draft.body.split(/\n{2,}/).map((part) =>
+  const rich = draft.document ? parseDocument(draft.document) : undefined;
+  if (rich === null) throw new Error("newsletter_invalid_document");
+  const paragraphs = rich?.html ?? draft.body.split(/\n{2,}/).map((part) =>
     `<p style="margin:0 0 12px;line-height:1.55">${
       escapeEmailHtml(part).replace(/\n/g, "<br>")
     }</p>`
@@ -442,10 +706,11 @@ export function renderNewsletter(
       `<p style="margin:0">${
         [linkHtml, unsubscribeHtml].filter(Boolean).join(" · ")
       }</p></div></div>`;
+  const edition = rich ? undefined : draft.edition;
   const text = [
-    ...(draft.edition ? [draft.edition.heading] : []),
-    blocks?.text ?? substituteEmailSubject(draft.body, values),
-    ...(draft.edition?.sections.map(({ heading, body }) => `${heading}\n${body}`) ?? []),
+    ...(edition ? [edition.heading] : []),
+    blocks?.text ?? substituteEmailSubject(rich?.text ?? draft.body, values),
+    ...(edition?.sections.map(({ heading, body }) => `${heading}\n${body}`) ?? []),
     ...(draft.action ? [`${draft.action.label}: ${draft.action.url}`] : []),
     `${context.organizer}\n${context.replyTo}`,
     ...privacyUrls.map((url) => `${privacy}: ${url}`),

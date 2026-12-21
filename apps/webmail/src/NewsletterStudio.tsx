@@ -1,4 +1,5 @@
-import { useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import type { JSONContent } from '@tiptap/react';
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { LanguagePicker } from './LanguagePicker';
 import { MailBrand } from './brand';
 import { MailIcon } from './MailIcon';
@@ -7,42 +8,112 @@ import type { MailApi } from './api';
 import { m } from './paraglide/messages.js';
 import {
   newsletterError, newsletterCommand, newsletterExclusionMask, newsletterUnits, positiveId,
-  type Campaign, type Catalog, type Composition, type Draft,
+  type Campaign, type Catalog, type Draft,
   type MessagePreview, type NewsletterUnit, type RecipientReview, uploadNewsletterPhoto,
 } from './newsletterApi';
 import { NewsletterContacts, NewsletterDelivery, NewsletterHistory } from './NewsletterRecords';
-
-const templates = ['digest', 'feature', 'bulletin', 'classic', 'featured', 'gallery'] as const;
-const editionNames = { digest: m.newsletterDigest, feature: m.newsletterFeature, bulletin: m.newsletterBulletin };
-const templateNames = { ...editionNames, classic: m.newsletterClassic, featured: m.newsletterFeatured, gallery: m.newsletterGallery };
-const presetNames: Record<string, () => string> = {
-  invitation: m.newsletterInvitation, registrationReminder: m.newsletterReminder, information: m.newsletterInformation,
-  program: m.newsletterProgram, practical: m.newsletterPractical, thanks: m.newsletterThanks,
-};
+import { NewsletterRichEditor } from './NewsletterRichEditor';
+import { NewsletterTemplatePicker } from './NewsletterTemplatePicker';
+import { listenToMailHistory } from './mailRoute';
+import { newsletterHash, parseNewsletterHash, readNewsletterEntry, writeNewsletterEntry, type NewsletterEntry, type NewsletterRoute } from './newsletterRoute';
 
 
-export function NewsletterStudio({ api, organization, signOut }: { api: MailApi; organization: number; signOut: () => void }) {
-  const query = new URLSearchParams(location.search);
-  const initialUnit = positiveId(query.get('unit'));
-  const initialForm = positiveId(query.get('form'));
+export function NewsletterStudio({ api, userId, organization, signOut }: {
+  api: MailApi; userId: string; organization: number; signOut: () => void;
+}) {
+  const [query] = useState(() => new URLSearchParams(location.search));
   const [units, setUnits] = useState<NewsletterUnit[]>();
-  const [unit, setUnit] = useState<number>();
+  const [route, setRoute] = useState<NewsletterRoute>();
   const [failed, setFailed] = useState(false);
   const [locked, setLocked] = useState(false);
+  const guard = useRef<() => boolean>(undefined);
+  const position = useRef<NewsletterEntry>(undefined);
+  const afterTraversal = useRef<{ route: NewsletterRoute; replace: boolean }>(undefined);
   const mailQuery = new URLSearchParams({ organization: String(organization) });
   for (const key of ['festapp', 'theme']) {
     const value = query.get(key);
     if (value) mailQuery.set(key, value);
   }
+
+  function navigate(next: NewsletterRoute, replace = false) {
+    const old = position.current;
+    const hash = newsletterHash(next);
+    if (old?.hash === hash && location.hash === hash) return;
+    const index = old ? old.position + Number(!replace) : 0;
+    position.current = writeNewsletterEntry(next, {
+      organization, userId, hash, position: index, parent: replace ? old?.parent : old?.hash,
+      editorPosition: next.view === 'campaign' ? index : old?.editorPosition,
+    }, replace || !old);
+    setRoute(next);
+  }
+
+  function back(fallback: NewsletterRoute) {
+    if (position.current?.parent === newsletterHash(fallback)) history.back();
+    else navigate(fallback, true);
+  }
+
+  function completed(next: NewsletterRoute) {
+    const current = position.current;
+    const editorPosition = current?.editorPosition;
+    // Replace the completed compose flow with its report. Back can return to
+    // the screen that opened the editor, without reopening send confirmation.
+    if (!current || editorPosition === undefined || current.position <= editorPosition) {
+      navigate(next, true);
+      return;
+    }
+    const destination = Math.max(0, editorPosition - 1);
+    afterTraversal.current = { route: next, replace: editorPosition === 0 };
+    history.go(destination - current.position);
+  }
+
+  const restore = useEffectEvent(() => {
+    const next = parseNewsletterHash(location.hash);
+    const entry = readNewsletterEntry(organization, userId);
+    if (!next || !units?.some(({ id }) => id === next.unit)) return;
+    if (afterTraversal.current) {
+      position.current = entry;
+      const action = afterTraversal.current;
+      afterTraversal.current = undefined;
+      navigate(action.route, action.replace);
+      return;
+    }
+    const current = position.current;
+    if (entry?.hash === current?.hash && entry?.position === current?.position) return;
+    if (guard.current && !guard.current()) {
+      if (current && entry && current.position !== entry.position) history.go(current.position - entry.position);
+      else if (current && route) position.current = writeNewsletterEntry(route, current, true);
+      return;
+    }
+    position.current = entry ?? writeNewsletterEntry(next, {
+      organization, userId, hash: newsletterHash(next), position: 0,
+    }, true);
+    setRoute(next);
+  });
+  useLayoutEffect(() => listenToMailHistory(() => restore(), 'newsletters'), []);
+
   useEffect(() => {
     const controller = new AbortController();
     void newsletterUnits(api, organization, controller.signal).then((rows) => {
       if (controller.signal.aborted) return;
       setUnits(rows);
-      setUnit(initialUnit === undefined ? rows[0]?.id : rows.find((row) => row.id === initialUnit)?.id);
+      const explicitUnit = positiveId(query.get('unit'));
+      const linked = parseNewsletterHash(location.hash);
+      const unit = linked?.unit ?? explicitUnit ?? rows[0]?.id;
+      if (!unit || !rows.some(({ id }) => id === unit)) return;
+      const form = positiveId(query.get('form'));
+      const initial: NewsletterRoute = linked ?? (form
+        ? { unit, view: 'campaign', campaignId: crypto.randomUUID(), newDraft: true, form }
+        : { unit, view: 'history' });
+      const entry = linked && readNewsletterEntry(organization, userId);
+      position.current = entry || writeNewsletterEntry(initial, {
+        organization, userId, hash: newsletterHash(initial), position: 0,
+        editorPosition: initial.view === 'campaign' ? 0 : undefined,
+      }, true);
+      setRoute(initial);
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [api, organization, initialUnit]);
+  }, [api, organization, query, userId]);
+
   return <div className="newsletter-studio">
     <header className="topbar">
       <h1><span className="newsletter-app-mark"><MailIcon name="newsletter" /></span>{m.newsletters()}</h1>
@@ -53,10 +124,11 @@ export function NewsletterStudio({ api, organization, signOut }: { api: MailApi;
     <main>
       {failed ? <p role="alert">{m.operationFailed()} <button onClick={() => location.reload()}>{m.reload()}</button></p>
         : !units ? <p role="status">{m.loading()}</p>
-        : !unit ? <p>{m.newsletterUnavailable()}</p>
-        : <UnitCampaigns key={unit} api={api} unit={unit} initialForm={unit === initialUnit ? initialForm : undefined} lock={setLocked}
+        : !route ? <p>{m.newsletterUnavailable()}</p>
+        : <UnitCampaigns key={route.unit} api={api} route={route} navigate={navigate} back={back} completed={completed}
+          guard={guard} lock={setLocked}
           organizerPicker={<label className="newsletter-unit">{m.newsletterOrganizer()}
-            <select value={unit} disabled={locked} onChange={(event) => setUnit(Number(event.target.value))}>
+            <select value={route.unit} disabled={locked} onChange={(event) => navigate({ unit: Number(event.target.value), view: 'history' })}>
               {units.map((row) => <option value={row.id} key={row.id}>{row.title}</option>)}
             </select>
           </label>} />}
@@ -94,17 +166,27 @@ function NewsletterAppSwitcher({ mailHref }: { mailHref: string }) {
   </details>;
 }
 
-function emptyCampaign(catalog: Catalog, form?: number): Campaign {
+function emptyCampaign(catalog: Catalog, id: string, form?: number): Campaign {
   return {
-    id: crypto.randomUUID(), title: '', revision: 0, state: 'draft', includeExternal: false,
+    id, title: '', revision: 0, state: 'draft', includeExternal: false,
     senderId: catalog.preferredSenderId, canStop: false, counts: {},
     formIds: form && catalog.forms.some((row) => row.id === form) ? [form] : [],
   };
 }
 
-function UnitCampaigns({ api, unit, initialForm, lock, organizerPicker }: {
-  api: MailApi; unit: number; initialForm?: number; lock: (value: boolean) => void; organizerPicker: ReactNode;
+function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, organizerPicker }: {
+  api: MailApi; route: NewsletterRoute; navigate: (next: NewsletterRoute, replace?: boolean) => void;
+  back: (fallback: NewsletterRoute) => void; completed: (next: NewsletterRoute) => void;
+  guard: { current: (() => boolean) | undefined }; lock: (value: boolean) => void; organizerPicker: ReactNode;
 }) {
+  const { unit } = route;
+  const historyView: NewsletterRoute = { unit, view: 'history' };
+  const campaignRoute = 'campaignId' in route ? route : undefined;
+  const routeId = campaignRoute?.campaignId;
+  const newDraft = campaignRoute?.newDraft;
+  const form = campaignRoute?.form;
+  const contacts = route.view === 'contacts';
+  const [loadingCampaign, setLoadingCampaign] = useState(false);
   const [catalog, setCatalog] = useState<Catalog>();
   const [campaign, setCampaign] = useState<Campaign>();
   const [draft, setDraft] = useState<Draft>({ subject: '', body: '' });
@@ -112,16 +194,17 @@ function UnitCampaigns({ api, unit, initialForm, lock, organizerPicker }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const [notice, setNotice] = useState<() => string>();
-  const [contacts, setContacts] = useState(false);
-  const [keepHistory, setKeepHistory] = useState(false);
   const [live, setLive] = useState<MessagePreview>();
   const [liveError, setLiveError] = useState<unknown>();
   const [livePending, setLivePending] = useState(false);
-  const [review, setReview] = useState<RecipientReview>();
+  const [preparedReview, setReview] = useState<RecipientReview>();
+  const confirming = route.view === 'confirm';
+  const review = route.view === 'review' || confirming ? preparedReview : undefined;
   const [excluded, setExcluded] = useState<Set<number>>(() => new Set());
   const [recipientSearch, setRecipientSearch] = useState('');
   const [recipientLimit, setRecipientLimit] = useState(50);
-  const [confirming, setConfirming] = useState(false);
+  const [editorPending, setEditorPending] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(true);
   const testRequest = useRef<string>(undefined);
   const confirmation = useRef<string>(undefined);
   const inFlight = useRef(false);
@@ -137,24 +220,26 @@ function UnitCampaigns({ api, unit, initialForm, lock, organizerPicker }: {
     void newsletterCommand<Catalog>(api, unit, 'list', {}, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
       setCatalog(result);
-      if (initialForm) reset(emptyCampaign(result, initialForm));
     }).catch((reason) => { if (!controller.signal.aborted) setError(reason); });
     return () => controller.abort();
-  }, [api, unit, initialForm]);
-  useEffect(() => { lock(dirty || busy); return () => lock(false); }, [dirty, busy, lock]);
+  }, [api, unit]);
+  useEffect(() => { lock(dirty || busy || editorPending); return () => lock(false); }, [dirty, busy, editorPending, lock]);
   useEffect(() => {
-    if (!dirty && !busy) return;
+    if (!dirty && !busy && !editorPending) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty, busy]);
+  }, [dirty, busy, editorPending]);
 
   const campaignId = campaign?.id;
   const senderId = campaign?.senderId;
   const formIds = campaign?.formIds;
   const draftOpen = campaign?.state === 'draft';
+  const hasBody = draft.document ? richDocumentHasContent(draft.document) : Boolean(draft.body.trim());
+  const canPreview = !draft.document || hasBody || Boolean(draft.subject.trim());
+  const canSave = !editorPending && hasBody && Boolean(campaign?.formIds.length || campaign?.includeExternal);
   useEffect(() => {
-    if (!campaignId || !draftOpen || review || contacts) return;
+    if (!campaignId || !draftOpen || !canPreview || review || contacts) return;
     const controller = new AbortController();
     setLivePending(true);
     setLiveError(undefined);
@@ -167,7 +252,7 @@ function UnitCampaigns({ api, unit, initialForm, lock, organizerPicker }: {
         .finally(() => { if (!controller.signal.aborted) setLivePending(false); });
     }, 350);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [api, unit, campaignId, draftOpen, senderId, formIds, draft, review, contacts]);
+  }, [api, unit, campaignId, draftOpen, senderId, formIds, draft, review, contacts, canPreview]);
 
   async function run(task: () => Promise<void>) {
     if (inFlight.current) return;
@@ -181,7 +266,16 @@ function UnitCampaigns({ api, unit, initialForm, lock, organizerPicker }: {
 
   function reset(next?: Campaign, content?: Draft) {
     setCampaign(next);
-    setDraft(content ?? { subject: '', body: '', edition: { style: 'digest', heading: '', sections: [] } });
+    if (content && next?.state === 'draft' && !content.document) {
+      setDraft({
+        ...content, document: legacyNewsletterDocument(content), images: undefined, layout: undefined,
+        action: content.composition ? content.action : undefined,
+      });
+    } else {
+      setDraft(content ?? { subject: '', body: '', document: { type: 'doc', content: [{ type: 'paragraph' }] } });
+    }
+    setEditorPending(false);
+    setTemplatesOpen(!content);
     setDirty(false);
     clearReview();
     setLive(undefined);
@@ -189,47 +283,82 @@ function UnitCampaigns({ api, unit, initialForm, lock, organizerPicker }: {
     setError(undefined);
     setNotice(undefined);
   }
+  const restoreCampaign = useEffectEvent(() => {
+    if (!catalog?.available || routeId === campaign?.id) return;
+    if (!routeId) {
+      reset();
+      setLoadingCampaign(false);
+      return;
+    }
+    if (newDraft) {
+      reset(emptyCampaign(catalog, routeId, form));
+      setLoadingCampaign(false);
+      return;
+    }
+    const controller = new AbortController();
+    reset();
+    setLoadingCampaign(true);
+    void newsletterCommand<Campaign & { draft: Draft }>(api, unit, 'get', { campaignId: routeId }, controller.signal)
+      .then((row) => { if (!controller.signal.aborted) reset(row, row.draft); })
+      .catch((reason) => { if (!controller.signal.aborted) setError(reason); })
+      .finally(() => { if (!controller.signal.aborted) setLoadingCampaign(false); });
+    return () => controller.abort();
+  });
+  useEffect(() => restoreCampaign(), [api, unit, catalog?.available, routeId, newDraft, form]);
+
+  const reviewUnavailable = useEffectEvent(() => {
+    if (!campaignRoute || campaign?.id !== routeId || campaignRoute.view === 'campaign' || preparedReview) return;
+    navigate({ ...campaignRoute, view: 'campaign' }, true);
+  });
+  useEffect(() => { reviewUnavailable(); }, [campaign?.id, routeId, route.view, preparedReview]);
+
   function clearReview() {
     setReview(undefined);
     setExcluded(new Set());
     setRecipientSearch('');
     setRecipientLimit(50);
-    setConfirming(false);
     confirmation.current = undefined;
   }
-  function canLeave() { return !dirty || window.confirm(m.newsletterDiscard()); }
+  function canLeave() {
+    return !inFlight.current && ((!dirty && !editorPending) || window.confirm(m.newsletterDiscard()));
+  }
+  useLayoutEffect(() => {
+    const allow = () => canLeave();
+    guard.current = allow;
+    return () => { if (guard.current === allow) guard.current = undefined; };
+  }, [guard, dirty, editorPending]);
   function changeDraft(delta: Partial<Draft>) {
     setDraft((previous) => ({ ...previous, ...delta }));
     setDirty(true);
+    if (preparedReview) clearReview();
   }
   function changeCampaign(delta: Partial<Campaign>) {
     setCampaign((previous) => previous && { ...previous, ...delta });
     setDirty(true);
   }
   function open(id: string) {
-    void run(async () => {
-      const row = await newsletterCommand<Campaign & { draft: Draft }>(api, unit, 'get', { campaignId: id });
-      reset(row, row.draft);
-    });
+    if (canLeave()) navigate({ unit, view: 'campaign', campaignId: id });
   }
   function save(event: FormEvent) {
     event.preventDefault();
-    if (!campaign) return;
+    if (!campaign || !canSave) return;
     const reviewRequested = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'review';
     void run(async () => {
       const saved = await newsletterCommand<Campaign>(api, unit, 'save', {
-        campaignId: campaign.id, revision: campaign.revision, title: campaign.title, senderId: campaign.senderId,
+        campaignId: campaign.id, revision: campaign.revision, title: campaign.title || draft.subject.trim(), senderId: campaign.senderId,
         formIds: campaign.formIds, includeExternal: campaign.includeExternal, draft: draftPayload(draft),
       });
       setCampaign(saved);
+      navigate({ unit, view: 'campaign', campaignId: saved.id }, true);
       setDirty(false);
       testRequest.current = undefined;
       setCatalog((previous) => previous && { ...previous, campaigns: [saved, ...previous.campaigns.filter((row) => row.id !== saved.id)] });
-      if (!reviewRequested) { setNotice(() => m.saved); return; }
       clearReview();
+      if (!reviewRequested) { setNotice(() => m.saved); return; }
       const next = await newsletterCommand<RecipientReview>(api, unit, 'preview', { campaignId: saved.id, revision: saved.revision });
       if (next.recipientList.length !== next.count) throw new Error('incomplete recipient list');
       setReview(next);
+      navigate({ unit, view: 'review', campaignId: saved.id });
     });
   }
   const selected = review ? review.count - excluded.size : 0;
@@ -243,6 +372,7 @@ function UnitCampaigns({ api, unit, initialForm, lock, organizerPicker }: {
         excludedRecipientMask: newsletterExclusionMask(review.count, excluded),
       });
       reset(queued);
+      completed({ unit, view: 'campaign', campaignId: queued.id });
       setNotice(() => m.newsletterQueued);
       await refresh();
     });
@@ -272,30 +402,32 @@ function UnitCampaigns({ api, unit, initialForm, lock, organizerPicker }: {
         <aside className="newsletter-sidebar">
           {organizerPicker}
           <button type="button" className="primary newsletter-new" disabled={busy} onClick={() => {
-            if (canLeave()) { reset(emptyCampaign(catalog)); setContacts(false); setKeepHistory(false); }
+            if (canLeave()) navigate({ unit, view: 'campaign', campaignId: crypto.randomUUID(), newDraft: true });
           }}><MailIcon name="compose" />{m.newsletterNew()}</button>
           <nav aria-label={m.newsletters()}>
             <button type="button" className="newsletter-folder" disabled={busy} aria-current={contacts ? 'page' : undefined} onClick={() => {
-              if (canLeave()) { reset(); setContacts(true); setKeepHistory(false); }
+              if (canLeave()) navigate({ unit, view: 'contacts' });
             }}><MailIcon name="people" />{m.newsletterContacts()}</button>
             <button type="button" className="newsletter-folder" disabled={busy}
-              aria-current={!contacts && !draftOpen ? 'page' : undefined} onClick={() => {
-                if (canLeave()) { reset(); setContacts(false); }
+              aria-current={route.view === 'history' || (route.view === 'campaign' && campaign && !draftOpen) ? 'page' : undefined} onClick={() => {
+                if (canLeave()) navigate(historyView);
               }}><MailIcon name="history" />{m.newsletterHistory()}</button>
           </nav>
           {catalog.campaigns.some((row) => row.state === 'draft') && <h2>{m.folderDrafts()}</h2>}
           {catalog.campaigns.filter((row) => row.state === 'draft').map((row) => <button type="button" className="newsletter-campaign" key={row.id} disabled={busy}
             aria-current={!contacts && campaign?.id === row.id ? 'page' : undefined}
-            onClick={() => { if (!busy && canLeave()) { setContacts(false); setKeepHistory(false); open(row.id); } }}>
+            onClick={() => open(row.id)}>
             <strong>{row.title}</strong>
           </button>)}
         </aside>
-        {!contacts && (!campaign || keepHistory) && <div hidden={Boolean(campaign)}>
-          <NewsletterHistory api={api} unit={unit} busy={busy} open={(id) => { setKeepHistory(true); open(id); }} />
-        </div>}
+        <div hidden={route.view !== 'history'}>
+          <NewsletterHistory api={api} unit={unit} active={route.view === 'history'} busy={busy} open={open} />
+        </div>
         {contacts ? <NewsletterContacts api={api} unit={unit} forms={catalog.forms} changed={refresh} />
-          : !campaign ? null
-          : !draftOpen ? <NewsletterDelivery key={campaign.id} api={api} unit={unit} campaign={campaign} busy={busy} stop={stop} back={() => reset()} />
+          : !routeId ? null
+          : loadingCampaign ? <p role="status">{m.loading()}</p>
+          : !campaign || campaign.id !== routeId ? null
+          : !draftOpen ? <NewsletterDelivery key={campaign.id} api={api} unit={unit} campaign={campaign} busy={busy} stop={stop} back={() => back(historyView)} />
           : <div className="newsletter-compose">
             {review ? <section className="panel newsletter-card">
               <h2>{m.newsletterReview()}</h2>
@@ -307,31 +439,38 @@ function UnitCampaigns({ api, unit, initialForm, lock, organizerPicker }: {
                 .slice(0, recipientLimit).map(({ address, name, index }) => <label className="newsletter-check" key={index}>
                   <input type="checkbox" checked={!excluded.has(index)} disabled={busy || confirming} onChange={(event) => {
                     const included = event.target.checked;
+                    confirmation.current = undefined;
                     setExcluded((previous) => { const next = new Set(previous); if (included) next.delete(index); else next.add(index); return next; });
                   }} /><span>{name ? name + ' · ' : ''}{address}</span>
                 </label>)}</div>
               {recipientLimit < review.count && <button disabled={busy || confirming} onClick={() => setRecipientLimit(recipientLimit + 50)}>{m.next()}</button>}
               {confirming && <p role="status">{m.newsletterSendConfirm({ count: selected })}</p>}
               <div className="newsletter-actions">
-                <button disabled={busy} onClick={() => confirming ? setConfirming(false) : clearReview()}>{confirming ? m.cancel() : m.newsletterBackToDraft()}</button>
+                <button disabled={busy} onClick={() => back({ unit, view: confirming ? 'review' : 'campaign', campaignId: campaign.id })}>{confirming ? m.cancel() : m.newsletterBackToDraft()}</button>
                 {!confirming && review.testAvailable && <button disabled={busy} onClick={test}>{m.newsletterTest()}</button>}
                 <button className="primary" disabled={busy || selected < 1 || selected > review.maxRecipients}
-                  onClick={() => confirming ? send() : setConfirming(true)}>{confirming ? m.newsletterConfirmSend() : m.send()}</button>
+                  onClick={() => confirming ? send() : navigate({ unit, view: 'confirm', campaignId: campaign.id })}>{confirming ? m.newsletterConfirmSend() : m.send()}</button>
               </div>
             </section> : <form className="panel newsletter-card newsletter-editor" onSubmit={save}>
               <header className="newsletter-pane-title">
                 <h2>{m.newsletterEditor()}</h2>
-                <a className="newsletter-jump" href="#newsletter-preview">{m.newsletterPreview()}</a>
+                <button type="button" className="quiet newsletter-jump" onClick={() => {
+                  const preview = document.getElementById('newsletter-preview');
+                  preview?.focus({ preventScroll: true });
+                  preview?.scrollIntoView();
+                }}>{m.newsletterPreview()}</button>
               </header>
               <fieldset disabled={busy} className="newsletter-fields">
-                <label>{m.newsletterTitle()}<input required maxLength={160} value={campaign.title} onChange={(event) => changeCampaign({ title: event.target.value })} /></label>
+                <label>{m.subject()}<input required maxLength={160} value={draft.subject} onChange={(event) => changeDraft({ subject: event.target.value })} /></label>
+                <details className="newsletter-template-choice newsletter-delivery-settings">
+                  <summary>{m.newsletterDeliverySettings()} <span>{campaign.formIds.length + Number(campaign.includeExternal)}</span></summary>
                 <label>{m.newsletterSender()}<select value={campaign.senderId ?? ''} onChange={(event) => changeCampaign({ senderId: event.target.value || null })}>
                   <option value="">{catalog.defaultFrom}</option>
                   {campaign.senderId && !catalog.senders.some((row) => row.id === campaign.senderId) && <option value={campaign.senderId} disabled>{m.senderUnavailable()}</option>}
                   {catalog.senders.map((row) => <option value={row.id} key={row.id}>{row.address}</option>)}
                 </select></label>
-                <details className="newsletter-audience" open>
-                  <summary>{m.newsletterAudience()} <span>{campaign.formIds.length + Number(campaign.includeExternal)}</span></summary>
+                <div className="newsletter-audience">
+                  <strong>{m.newsletterAudience()}</strong>
                   <div className="newsletter-audience-options">
                   {catalog.forms.map((row) => <label key={row.id} className="newsletter-check">
                     <input type="checkbox" checked={campaign.formIds.includes(row.id)} onChange={(event) => changeCampaign({
@@ -344,46 +483,35 @@ function UnitCampaigns({ api, unit, initialForm, lock, organizerPicker }: {
                     onChange={(event) => changeCampaign({ includeExternal: event.target.checked })} />
                     <span>{m.newsletterExternal({ count: catalog.externalCount })}</span></label>
                   </div>
+                </div>
                 </details>
-                <label>{m.subject()}<input required maxLength={160} value={draft.subject} onChange={(event) => changeDraft({ subject: event.target.value })} /></label>
-                <TemplateEditor catalog={catalog} draft={draft} existingComposition={Boolean(campaign.revision && draft.composition)} change={changeDraft} />
-                {draft.edition && <label>{m.newsletterHeading()}<input required maxLength={120} value={draft.edition.heading}
-                  onChange={(event) => changeDraft({ edition: { ...draft.edition!, heading: event.target.value } })} /></label>}
-                <label>{draft.edition ? m.newsletterIntro() : m.newsletterBody()}<textarea required rows={7} maxLength={12000} value={draft.body}
-                  onChange={(event) => changeDraft({ body: event.target.value })} /></label>
-                {draft.edition && <EditionSections edition={draft.edition} change={(edition) => changeDraft({ edition })} />}
-                {(draft.edition || draft.layout === 'featured' || draft.layout === 'gallery' || draft.composition) &&
-                  <PhotoFields draft={draft} change={changeDraft} upload={(file, index) => void run(async () => {
-                    const photo = await uploadNewsletterPhoto(api, unit, file);
-                    const images = [...(draft.images ?? [])];
-                    images[index] = { url: photo, alt: images[index]?.alt ?? '' };
-                    changeDraft({ images });
-                  })} />}
-                <label className="newsletter-check"><input type="checkbox" disabled={draft.composition?.kind === 'invitation'} checked={Boolean(draft.action)}
-                  onChange={(event) => changeDraft({ action: event.target.checked ? { label: '', url: '' } : undefined })} /><span>{m.newsletterAddAction()}</span></label>
-                {draft.action && <div className="newsletter-pair">
-                  <label>{m.newsletterActionLabel()}<input required maxLength={80} value={draft.action.label}
-                    onChange={(event) => changeDraft({ action: { ...draft.action!, label: event.target.value } })} /></label>
-                  {draft.composition ? <label>{m.newsletterActionUrl()}<select required value={draft.action.url}
-                    onChange={(event) => changeDraft({ action: { ...draft.action!, url: event.target.value } })}>
-                    <option value=""> {m.newsletterChooseLink()}</option>
-                    {catalog.compositionTargets.filter((row) => row.occasionId === draft.composition?.occasionId && row.kind === draft.composition?.kind && row.url)
-                      .map((row) => <option key={row.url} value={row.url!}>{row.title}</option>)}
-                  </select></label> : <label>{m.newsletterActionUrl()}<input required type="url" maxLength={2048} value={draft.action.url}
-                    onChange={(event) => changeDraft({ action: { ...draft.action!, url: event.target.value } })} /></label>}
-                </div>}
+                {!draft.composition && <details className="newsletter-template-choice" open={templatesOpen} onToggle={(event) => setTemplatesOpen(event.currentTarget.open)}>
+                  <summary>{m.newsletterTemplates()}</summary>
+                  <NewsletterTemplatePicker selected={draft.edition?.style ?? 'blank'} disabled={busy || editorPending} onChoose={(seed) => {
+                    if (hasBody && !window.confirm(m.newsletterReplaceTemplate())) return;
+                    setTemplatesOpen(false);
+                    changeDraft({
+                      document: seed.document, body: seed.body, subject: seed.subject || draft.subject,
+                      edition: seed.id === 'blank' ? null : { style: seed.style, heading: seed.subject, sections: [] },
+                    });
+                  }} />
+                </details>}
+                {draft.document && <NewsletterRichEditor key={campaign.id} document={draft.document} disabled={busy}
+                  upload={(file) => uploadNewsletterPhoto(api, unit, file)} onPendingChange={setEditorPending}
+                  onChange={(document, body) => changeDraft({ document, body })} />}
                 <div className="newsletter-actions newsletter-editor-actions">
-                  <button className="quiet" type="button" onClick={() => { if (canLeave()) reset(); }}>{m.close()}</button>
-                  <button type="submit" disabled={!campaign.formIds.length && !campaign.includeExternal}>{m.newsletterSave()}</button>
-                  <button className="primary" type="submit" value="review" disabled={!campaign.formIds.length && !campaign.includeExternal}>{m.newsletterReview()}</button>
+                  <button className="quiet" type="button" onClick={() => { if (canLeave()) back(historyView); }}>{m.close()}</button>
+                  <button type="submit" disabled={!canSave}>{m.newsletterSave()}</button>
+                  <button className="primary" type="submit" value="review" disabled={!canSave}>{m.newsletterReview()}</button>
                 </div>
               </fieldset>
             </form>}
             <section id="newsletter-preview" tabIndex={0} aria-labelledby="newsletter-preview-title" className="panel newsletter-card newsletter-preview">
               <header className="newsletter-pane-title"><h2 id="newsletter-preview-title">{m.newsletterPreview()}</h2></header>
-              {!review && liveError != null && <p className="newsletter-preview-status" role="alert">{newsletterError(liveError)}</p>}
-              {!review && !liveError && (livePending || !live) && <p className="newsletter-preview-status" role="status">{m.loading()}</p>}
-              {(review?.preview ?? live) && <Preview message={(review?.preview ?? live)!} />}
+              {!review && !canPreview && <p className="newsletter-preview-empty">{m.newsletterPreviewEmpty()}</p>}
+              {!review && canPreview && liveError != null && <p className="newsletter-preview-status" role="alert">{newsletterError(liveError)}</p>}
+              {!review && canPreview && !liveError && (livePending || !live) && <p className="newsletter-preview-status" role="status">{m.loading()}</p>}
+              {(review?.preview ?? (canPreview && live)) && <Preview message={(review?.preview ?? live)!} />}
             </section>
           </div>}
       </div>}
@@ -392,9 +520,39 @@ function UnitCampaigns({ api, unit, initialForm, lock, organizerPicker }: {
 
 function draftPayload(draft: Draft, live = false): Draft {
   const { action, images, edition, composition } = draft;
-  const photos = images?.filter((photo) => photo.url) ?? [];
-  const layout = edition ? 'gallery' : composition ? photos.length ? 'featured' : 'classic' : draft.layout ?? 'classic';
+  const photos = draft.document ? [] : images?.filter((photo) => photo.url) ?? [];
+  const layout = draft.document ? 'classic' : edition ? 'gallery' : composition ? photos.length ? 'featured' : 'classic' : draft.layout ?? 'classic';
   return { ...draft, edition: edition ?? null, layout, images: photos, action: live && (!action?.label.trim() || !action.url.trim()) ? undefined : action };
+}
+
+function richDocumentHasContent(node: JSONContent): boolean {
+  return Boolean(node.text?.trim() || (node.type === 'image' && node.attrs?.src && typeof node.attrs.alt === 'string' && node.attrs.alt.trim()) || node.content?.some(richDocumentHasContent));
+}
+
+function legacyNewsletterDocument(draft: Draft): JSONContent {
+  const block = (type: 'paragraph' | 'heading', text: string, level?: number): JSONContent => ({
+    type,
+    ...(level && { attrs: { level } }),
+    content: text.split('\n').flatMap((line, index) => [
+      ...(index ? [{ type: 'hardBreak' }] : []),
+      ...(line ? [{ type: 'text', text: line }] : []),
+    ]),
+  });
+  const body = draft.body.split(/\n{2,}/).filter(Boolean).map((text) => block('paragraph', text));
+  const images = (draft.images ?? []).filter((photo) => photo.url).map(({ url, alt }) =>
+    ({ type: 'image', attrs: { src: url, alt } }));
+  const sections = draft.edition?.sections.flatMap(({ heading, body }) =>
+    [...(heading ? [block('heading', heading, 2)] : []), ...(body ? [block('paragraph', body)] : [])]) ?? [];
+  const heading = draft.composition?.heading ?? draft.edition?.heading;
+  const title = heading ? [block('heading', heading, 1)] : [];
+  const eventDetails = [draft.composition?.summary, draft.composition?.when, draft.composition?.where]
+    .filter((text): text is string => Boolean(text)).map(text => block('paragraph', text));
+  const note = draft.composition?.note ? [block('paragraph', draft.composition.note)] : [];
+  const action: JSONContent[] = draft.action && !draft.composition ? [{
+    type: 'paragraph', content: [{ type: 'text', text: draft.action.label, marks: [{ type: 'link', attrs: { href: draft.action.url } }] }],
+  }] : [];
+  const content = [...title, ...images, ...eventDetails, ...body, ...sections, ...note, ...action];
+  return { type: 'doc', content: content.length ? content : [{ type: 'paragraph' }] };
 }
 
 function Preview({ message }: { message: MessagePreview }) {
@@ -408,97 +566,8 @@ function Preview({ message }: { message: MessagePreview }) {
       <button type="button" aria-pressed={compact} onClick={() => setCompact(!compact)}>{m.newsletterMobilePreview()}</button>
     </div>
     <div className="newsletter-preview-stage"><div className={compact ? 'newsletter-preview-compact' : undefined}>
-      <MessageFrame html={message.html} text={message.text} imageSettings={imageSettings} />
+      <MessageFrame html={message.html} text={message.text} imageSettings={imageSettings} trustedImageUrls={message.imageSources} />
     </div></div>
     <details className="newsletter-preview-text"><summary>{m.newsletterPlainText()}</summary><pre>{message.text}</pre></details>
   </>;
-}
-
-function TemplateEditor({ catalog, draft, change, existingComposition }: {
-  catalog: Catalog; draft: Draft; change: (delta: Partial<Draft>) => void; existingComposition: boolean;
-}) {
-  const chosen = draft.composition ? draft.composition.preset ?? draft.composition.kind : draft.edition?.style ?? draft.layout ?? 'classic';
-  function choose(template: typeof templates[number]) {
-    if (template === 'classic' || template === 'featured' || template === 'gallery') {
-      change({ edition: null, composition: undefined, layout: template, images: draft.images?.slice(0, template === 'classic' ? 0 : template === 'featured' ? 1 : 3) });
-      return;
-    }
-    change({ edition: { heading: draft.edition?.heading || draft.subject, sections: draft.edition?.sections ?? [], style: template }, composition: undefined });
-  }
-  const composition = draft.composition;
-  function chooseComposition(preset: string) {
-    const kind = preset === 'invitation' || preset === 'registrationReminder' ? 'invitation' : 'information';
-    change({
-      composition: { heading: draft.edition?.heading || draft.subject, summary: '', ...composition, kind, preset, occasionId: composition?.kind === kind ? composition.occasionId : undefined },
-      edition: null, images: draft.images?.slice(0, 1),
-      action: kind === 'invitation' ? { label: draft.action?.label || m.newsletterInvitation(), url: composition?.kind === kind ? draft.action?.url ?? '' : '' } : undefined,
-    });
-  }
-  return <fieldset className="newsletter-templates"><legend>{m.newsletterTemplates()}</legend>
-    {!existingComposition && <div className="newsletter-template-grid">
-      {templates.map((template) => <button type="button" key={template} data-template={template}
-        aria-pressed={chosen === template} onClick={() => choose(template)}>
-        <span className="newsletter-template-art" aria-hidden="true"><i /><i /><i /></span>{templateNames[template]()}
-      </button>)}
-    </div>}
-    {(catalog.compositionKinds.length > 0 || composition) && <label>{m.newsletterEventTemplates()}<select value={composition ? chosen : ''}
-      onChange={(event) => { if (event.target.value) chooseComposition(event.target.value); }}>
-      <option value="" disabled>{m.newsletterChooseTemplate()}</option>
-      {Object.entries(presetNames).map(([preset, label]) => <option key={preset} value={preset}>{label()}</option>)}
-    </select></label>}
-    {composition && <>
-      <label>{m.newsletterEvent()}<select required value={composition.occasionId ?? ''}
-        onChange={(event) => change({ composition: { ...composition, occasionId: positiveId(event.target.value) },
-          action: draft.action && { ...draft.action, url: '' } })}>
-        <option value="" disabled>{m.newsletterChooseEvent()}</option>
-        {[...new Map(catalog.compositionTargets.filter((row) => row.kind === composition.kind).map((row) => [row.occasionId, row])).values()]
-          .map((row) => <option value={row.occasionId} key={row.occasionId}>{row.title}</option>)}
-      </select></label>
-      {(['heading', 'summary', 'when', 'where', 'note'] as const).map((key) => <label key={key}>{
-        { heading: m.newsletterHeading, summary: m.newsletterSummary, when: m.newsletterWhen, where: m.newsletterWhere, note: m.newsletterNote }[key]()
-      }<input required={key === 'heading' || key === 'summary' || (composition.kind === 'invitation' && key !== 'note')}
-        maxLength={{ heading: 100, summary: 140, when: 100, where: 160, note: 300 }[key]} value={composition[key] ?? ''}
-        onChange={(event) => change({ composition: { ...composition, [key]: event.target.value } })} /></label>)}
-    </>}
-  </fieldset>;
-}
-
-function EditionSections({ edition, change }: {
-  edition: NonNullable<Draft['edition']>; change: (edition: NonNullable<Draft['edition']>) => void;
-}) {
-  const { sections } = edition;
-  return <fieldset className="newsletter-sections"><legend>{m.newsletterSections()}</legend>
-    {sections.map((section, index) => <div className="newsletter-section" key={index}>
-      <label>{m.newsletterHeading()}<input value={section.heading} required maxLength={120}
-        onChange={(event) => change({ ...edition, sections: sections.map((row, i) => i === index ? { ...row, heading: event.target.value } : row) })} /></label>
-      <label>{m.newsletterBody()}<textarea value={section.body} required rows={4} maxLength={1200}
-        onChange={(event) => change({ ...edition, sections: sections.map((row, i) => i === index ? { ...row, body: event.target.value } : row) })} /></label>
-      <button type="button" onClick={() => change({ ...edition, sections: sections.filter((_, i) => i !== index) })}>{m.newsletterRemoveSection()}</button>
-    </div>)}
-    {sections.length < 6 && <button type="button" onClick={() => change({ ...edition, sections: [...sections, { heading: '', body: '' }] })}>{m.newsletterAddSection()}</button>}
-  </fieldset>;
-}
-
-function PhotoFields({ draft, change, upload }: {
-  draft: Draft; change: (delta: Partial<Draft>) => void; upload: (file: File, index: number) => void;
-}) {
-  const images = draft.images ?? [];
-  const max = draft.edition || draft.layout === 'gallery' ? 3 : 1;
-  return <fieldset className="newsletter-sections"><legend>{m.newsletterPhotos()}</legend>
-    {images.map((photo, index) => <div className="newsletter-section" key={index}>
-      <label>{m.newsletterPhotoUrl()}<input type="url" value={photo.url} maxLength={512} required onChange={(event) =>
-        change({ images: images.map((row, i) => i === index ? { ...row, url: event.target.value } : row) })} /></label>
-      <label>{m.newsletterAlt()}<input required={Boolean(draft.edition || draft.composition)} maxLength={160} value={photo.alt} onChange={(event) =>
-        change({ images: images.map((row, i) => i === index ? { ...row, alt: event.target.value } : row) })} /></label>
-      <button type="button" onClick={() => change({ images: images.filter((_, i) => i !== index) })}>{m.newsletterRemovePhoto()}</button>
-    </div>)}
-    {images.length < max && <div className="newsletter-actions">
-      <label>{m.newsletterUploadPhoto()}<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" onChange={(event) => {
-        const file = event.target.files?.[0];
-        event.target.value = '';
-        if (file) upload(file, images.length);
-      }} /></label>
-      <button type="button" onClick={() => change({ images: [...images, { url: '', alt: '' }] })}>{m.newsletterAddPhotoLink()}</button>
-    </div>}
-  </fieldset>;
 }

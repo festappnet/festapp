@@ -1,3 +1,4 @@
+@import './NewsletterTemplatePicker.css';
 :root {
   color-scheme: light dark;
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
@@ -981,27 +982,12 @@ a.newsletter-app-option:hover { background: var(--hover); }
 .newsletter-editor > .newsletter-fields { padding: 16px 18px 0; }
 .newsletter-card fieldset:not(.newsletter-fields) { min-width: 0; margin: 0; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
 .newsletter-card legend { font-weight: 650; padding-inline: 5px; }
-.newsletter-audience, .newsletter-sections, .newsletter-templates { display: grid; gap: 8px; }
+.newsletter-audience, .newsletter-sections { display: grid; gap: 8px; }
 .newsletter-audience { border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; }
 .newsletter-audience summary { font-size: 13px; font-weight: 700; cursor: pointer; }
 .newsletter-audience summary span { color: var(--muted); padding-inline-start: 4px; }
 .newsletter-audience-options { display: grid; gap: 7px; max-height: 172px; margin-top: 9px; overflow: auto; }
 .newsletter-check { display: flex; gap: 9px; align-items: start; overflow-wrap: anywhere; }
-.newsletter-template-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
-.newsletter-template-grid button { display: grid; gap: 6px; justify-items: stretch; font-size: 12px; padding: 6px; border-radius: 8px; }
-.newsletter-template-grid button[aria-pressed=true] { border-color: var(--focus); background: var(--selected); }
-.newsletter-template-art { display: grid; gap: 3px; padding: 7px 10px; min-height: 45px; background: var(--secondary-surface); border: 1px solid var(--line); border-radius: 4px; }
-.newsletter-template-art i { display: block; height: 4px; background: var(--line); border-radius: 2px; }
-.newsletter-template-art i:first-child { height: 12px; background: var(--template-ink, var(--line)); }
-.newsletter-template-art i:last-child { width: 65%; }
-[data-template=digest] { --template-ink: color-mix(in srgb, var(--accent) 80%, var(--surface)); }
-[data-template=feature] { --template-ink: color-mix(in srgb, var(--tint) 70%, var(--surface)); }
-[data-template=bulletin] { --template-ink: color-mix(in srgb, var(--primary) 75%, var(--surface)); }
-[data-template=feature] .newsletter-template-art i:first-child { height: 18px; }
-[data-template=featured] .newsletter-template-art i:first-child { height: 17px; }
-[data-template=bulletin] .newsletter-template-art i:first-child { height: 5px; }
-[data-template=bulletin] .newsletter-template-art i:nth-child(2) { border-bottom: 1px solid var(--line); background: transparent; height: 9px; }
-[data-template=gallery] .newsletter-template-art i:last-child { width: 100%; height: 8px; border: 1px solid var(--control-line); background: var(--secondary-surface); }
 .newsletter-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .newsletter-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 9px; }
 .newsletter-section { display: grid; gap: 8px; padding: 10px; background: var(--secondary-surface); border-radius: 7px; }
@@ -1123,3 +1109,14 @@ a.newsletter-app-option:hover { background: var(--hover); }
 @media (max-width: 420px) {
   .newsletter-studio > .topbar h1 { flex-basis: 100%; }
 }
+
+.newsletter-template-choice { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.newsletter-template-choice summary { cursor: pointer; font-size: 13px; font-weight: 700; }
+.newsletter-template-choice[open] > summary { margin-bottom: 10px; }
+.newsletter-preview-empty { padding: clamp(24px, 5vw, 56px) 18px; text-align: center; color: var(--muted); }
+
+.newsletter-delivery-settings[open] { display: grid; gap: 8px; }
+.newsletter-delivery-settings[open] > summary { margin-bottom: 0; }
+.newsletter-delivery-settings summary span { color: var(--muted); margin-inline-start: 4px; }
+.newsletter-delivery-settings .newsletter-audience { border: 0; padding: 2px 0 0; }
+.newsletter-delivery-settings .newsletter-audience strong { font-size: 13px; }

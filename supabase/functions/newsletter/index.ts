@@ -320,12 +320,12 @@ Deno.serve(async (req) => {
       if (saved?.composition && !draft.composition) {
         return response(409, { code: "newsletter_composition_required" });
       }
-      if (saved && !draft.composition && !Object.hasOwn(submitted, "layout")) {
+      if (saved && !draft.document && !draft.composition && !Object.hasOwn(submitted, "layout")) {
         draft.layout ??= saved.layout;
         draft.images ??= saved.images;
         draft.action ??= saved.action;
       }
-      if (saved?.edition && !Object.hasOwn(submitted, "edition") && !draft.composition) {
+      if (saved?.edition && !draft.document && !Object.hasOwn(submitted, "edition") && !draft.composition) {
         draft.edition = saved.edition;
       }
       saved = draft;
@@ -369,7 +369,7 @@ Deno.serve(async (req) => {
     if (liveDraft) {
       return response(200, {
         preview: renderPreview(liveDraft, data.context),
-        ...(data.compositionEnabled
+        ...(data.compositionEnabled && !liveDraft.document
           ? {
             templatePreviews: renderNewsletterTemplatePreviews(
               liveDraft,

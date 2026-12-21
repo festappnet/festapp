@@ -1045,6 +1045,23 @@ Deno.test("structured email keeps a single inherited wrapper, family-owned links
   assert(preview.html.includes(action.url) && preview.text?.includes(action.url));
   assert(delivered.text?.includes("Sál A & B") && delivered.text.includes("/unsubscribe"));
   assert(!preview.text?.includes("/unsubscribe"));
+
+  const edited = normalizeNewsletterDraft({
+    ...base,
+    composition: invitation,
+    action,
+    document: {
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "Nový text pozvánky" }] }],
+    },
+  });
+  assert(edited?.document && edited.composition);
+  assertEquals(edited.composition.occasionId, invitation.occasionId);
+  const editedMessage = renderNewsletter(edited, context, prepared.to, "https://example.invalid/unsubscribe");
+  assert(editedMessage.html.includes("Nový text pozvánky") && editedMessage.html.includes(action.url));
+  assert(!editedMessage.html.includes("Sál A &amp; B"));
+  assertEquals(normalizeNewsletterDraft({ ...edited, action: undefined }), null);
+
   const news = renderNewsletter(normalizeNewsletterDraft({ ...base, composition: information })!, context, "", null);
   assert(!news.html.includes(action.url) && !news.html.includes('class="festapp-composition-button"'));
   assert(news.html.includes("background-color:#e7eef0;color:#263953"));
@@ -1148,4 +1165,90 @@ Deno.test("webmail folds validated References in order and appends the parent on
   const noParent = headers();
   assert(!noParent.includes("In-Reply-To:"));
   assertEquals(noParent.match(/<\d+@example.invalid>/g)?.length, 100);
+});
+
+Deno.test("newsletter documents derive both alternatives and image authority from editor order", () => {
+  const src = "https://img.festapp.net/images/concert.jpg";
+  const second = "https://a.img.festapp.net/images/second.jpg";
+  const paragraph = { type: "paragraph", content: [
+    { type: "text", text: "Hello {{occasionTitle}}" },
+    { type: "hardBreak" },
+    { type: "text", text: "<Tickets>", marks: [
+      ...["bold", "italic", "underline", "strike"].map(type => ({ type })),
+      { type: "link", attrs: { href: "https://example.invalid/?a=1&b=2", target: "discard-me" } },
+    ] },
+  ] };
+  const draft = normalizeNewsletterDraft({
+    subject: "News", body: "discard-me", images: [{ url: "discard-me" }],
+    edition: { style: "digest", heading: "discard-me", sections: [] },
+    action: { label: "Reserve", url: "https://example.invalid/book" },
+    document: { type: "doc", content: [
+      { type: "heading", attrs: { level: 2, textAlign: "center", style: "discard-me" }, content: [{ type: "text", text: "Concert" }] },
+      { type: "image", attrs: { src, alt: 'Photo "1"', onerror: "discard-me" } },
+      { type: "blockquote", content: [paragraph] },
+      { type: "horizontalRule" },
+      { type: "orderedList", attrs: { start: 3 }, content: [
+        { type: "listItem", content: [
+          { type: "paragraph", content: [{ type: "text", text: "Stage" }] },
+          { type: "bulletList", content: [{ type: "listItem", content: [
+            { type: "paragraph", content: [{ type: "text", text: "Doors" }] },
+            { type: "image", attrs: { src: second, alt: null } },
+          ] }] },
+        ] },
+      ] },
+    ] },
+  });
+  assert(draft);
+  assertEquals(draft.images, [{ url: src, alt: 'Photo "1"' }, { url: second, alt: "" }]);
+  assertEquals(normalizeNewsletterDraft(draft), draft);
+  assert(!JSON.stringify(draft.document).includes("discard-me"));
+  const message = renderNewsletter(draft, {
+    title: "Hall & Park", locale: "en", tone: "formal", trackAction: true,
+    organizer: "Organizer", from: prepared.from, replyTo: prepared.replyTo,
+    privacyUrls: [], wrapperHtml: "<main>{{content}}</main>",
+  }, prepared.to, "https://example.invalid/unsubscribe");
+  assert(!message.html.includes("discard-me") && !message.text?.includes("discard-me"));
+  assertEquals(message.html.split(src).length, 2);
+  assert(message.html.indexOf(src) < message.html.indexOf("Hello") && message.html.indexOf(second) > message.html.indexOf("Hello"));
+  assert(message.html.includes('<h2 style="text-align:center;'));
+  assert(message.html.includes("Hello Hall &amp; Park<br>"));
+  assert(message.html.includes("<s><u><em><strong>&lt;Tickets&gt;</strong></em></u></s>"));
+  assert(message.html.includes('<a ses:no-track href="https://example.invalid/?a=1&amp;b=2"'));
+  assert(message.html.includes('<a ses:no-track href="https://example.invalid/unsubscribe"'));
+  assert(message.html.includes('<a href="https://example.invalid/book"'));
+  assert(message.html.includes('class="festapp-newsletter-digest"'));
+  assert(message.text?.includes("Hello Hall & Park\n> <Tickets> (https://example.invalid/?a=1&b=2)"));
+  assert(message.text?.includes("3. Stage\n  - Doors"));
+  assert(message.text?.includes("Unsubscribe: https://example.invalid/unsubscribe"));
+});
+
+Deno.test("newsletter documents reject unsafe, oversized and structurally invalid input", () => {
+  const draft = (content: unknown[]) => ({ subject: "News", body: "Legacy", document: { type: "doc", content } });
+  const paragraph = (marks: unknown[] = [], text = "News") =>
+    ({ type: "paragraph", content: [{ type: "text", text, marks }] });
+  const image = (src: string) => ({ type: "image", attrs: { src } });
+  const empty = draft([{ type: "paragraph" }]);
+  assert(normalizeNewsletterDraft(empty, true));
+  assertEquals(normalizeNewsletterDraft(empty), null);
+  const photo = image("https://img.festapp.net/images/photo.jpg");
+  assertEquals(normalizeNewsletterDraft(draft([photo])), null);
+  const flyer = { ...photo, attrs: { ...photo.attrs, alt: "Concert on Friday at 19:00" } };
+  assertEquals(normalizeNewsletterDraft(draft([flyer]))?.body, flyer.attrs.alt);
+  assert(normalizeNewsletterDraft(draft([paragraph(), photo, photo, photo])));
+  assertEquals(normalizeNewsletterDraft(draft([paragraph(), photo, photo, photo, photo])), null);
+  assertEquals(normalizeNewsletterDraft({ ...empty, document: "<script>alert()</script>" }, true), null);
+  assertEquals(normalizeNewsletterDraft({ ...draft([paragraph()]), composition: {} }), null);
+  let nested: unknown = paragraph();
+  for (let i = 0; i < 13; i++) nested = { type: "blockquote", content: [nested] };
+  for (const bad of [
+    { ...paragraph(), attrs: { textAlign: "left;background:red" } },
+    nested, { type: "rawHtml" }, { type: "heading", attrs: { level: 4 } },
+    { type: "text", text: "orphan" }, { type: "bulletList", content: [paragraph()] },
+    image("https://img.festapp.net/images/../other"), image("https://example.invalid/images/test"),
+    paragraph([{ type: "script" }]), paragraph([{ type: "bold" }, { type: "bold" }]),
+    paragraph([], "{{paymentLink}}"), paragraph([], "a".repeat(24001)),
+    ...["javascript:alert(1)", "data:text/html,test", "https://user@host/", "http://host/", "https://host/{{greeting}}"]
+      .map(href => paragraph([{ type: "link", attrs: { href } }])),
+  ]) assertEquals(normalizeNewsletterDraft(draft([paragraph(), bad])), null);
+  assertEquals(normalizeNewsletterDraft(draft(Array(260).fill(paragraph()))), null);
 });

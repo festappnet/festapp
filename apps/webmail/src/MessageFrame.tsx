@@ -7,8 +7,8 @@ import { m } from './paraglide/messages.js';
 
 const MAX_FRAME_HEIGHT = 32_000;
 
-export const MessageFrame = memo(function MessageFrame({ html, text, images, imageSettings }: {
-  imageSettings?: MailImageSettings; html: string; text: string; images?: ReadonlyMap<string, string>;
+export const MessageFrame = memo(function MessageFrame({ html, text, images, imageSettings, trustedImageUrls }: {
+  imageSettings?: MailImageSettings; html: string; text: string; images?: ReadonlyMap<string, string>; trustedImageUrls?: readonly string[];
 }) {
   const inApp = Boolean(mobileFestapp());
   const mode = useContext(MailAppearance);
@@ -17,8 +17,10 @@ export const MessageFrame = memo(function MessageFrame({ html, text, images, ima
     [html, text, images, colorScheme]);
   const [approved, setApproved] = useState(false);
   const preference = imageSettings?.preference;
-  const hasRemoteImages = message.remote.length > 0;
-  const external = hasRemoteImages && (preference === 'always' || (preference === 'ask' && approved));
+  const trusted = useMemo(() => new Set(trustedImageUrls), [trustedImageUrls]);
+  const hasUntrustedImages = message.remote.some(url => !trusted.has(url));
+  const allowUntrusted = preference === 'always' || (preference === 'ask' && approved);
+  const external = message.remote.some(url => trusted.has(url) || allowUntrusted);
   const frame = useRef<HTMLIFrameElement>(null);
   const loadedDocument = useRef<Document | null>(null);
   const bodyObserver = useRef<ResizeObserver | null>(null);
@@ -28,7 +30,7 @@ export const MessageFrame = memo(function MessageFrame({ html, text, images, ima
     const element = frame.current;
     const doc = loadedDocument.current;
     if (external && element && doc && element.contentDocument === doc) showMessage(element, doc);
-  }, [message, external]);
+  }, [message, external, trusted, allowUntrusted]);
   function showMessage(element: HTMLIFrameElement, doc: Document) {
     if (external && message.page) {
       if (doc.location.pathname !== '/mail-api/image-frame') return;
@@ -37,9 +39,14 @@ export const MessageFrame = memo(function MessageFrame({ html, text, images, ima
       root.querySelector('meta[http-equiv]')?.remove();
       doc.documentElement.replaceWith(root);
       for (const image of root.querySelectorAll<HTMLImageElement>('img[data-remote-index]')) {
+        const url = message.remote[Number(image.dataset.remoteIndex)];
+        if (!trusted.has(url) && !allowUntrusted) {
+          image.replaceWith(image.alt);
+          continue;
+        }
         image.referrerPolicy = 'no-referrer';
         image.onerror = () => image.replaceWith(image.alt);
-        image.src = message.remote[Number(image.dataset.remoteIndex)];
+        image.src = url;
       }
     }
     const body = doc.body;
@@ -69,7 +76,7 @@ export const MessageFrame = memo(function MessageFrame({ html, text, images, ima
     };
   }
   return <>
-    {imageSettings && preference === 'ask' && !approved && hasRemoteImages && <div className="mail-image-prompt">
+    {imageSettings && preference === 'ask' && !approved && hasUntrustedImages && <div className="mail-image-prompt">
       <span>{m.remoteImagePrivacy()}</span>
       <div className="mail-image-actions">
         <button type="button" onClick={() => setApproved(true)}>{m.showImages()}</button>

@@ -13,11 +13,12 @@ users who can manage newsletters for an organizer in the current organization.
 Form audiences also require access to the orders
 in the source event.
 
-Choose a template for an edition, a feature story or a bulletin. Add a heading,
-introduction, content sections, photos and an action button. The organizer and
-campaigns are in the sidebar. Use **Email preview** to review the desktop,
-phone-width and plain-text versions. On a narrow screen, the link beside the
-editor heading jumps to the preview. Add external
+Choose one of the illustrated templates or start blank. Edit the sample
+content in the visual editor. Format headings, lists, quotes and links and
+drop images directly into the message. Select an image to edit its alt text,
+move it or remove it. The **HTML** view edits the same message body and keeps
+supported email formatting. Use **Email preview** to check desktop, phone-width
+and plain-text versions. Add external
 subscribers with evidence of consent individually or in a CSV or TSV file.
 Campaigns can combine external subscribers and opt-ins from selected forms.
 In **Subscribers**, use the subscription source to switch between imported
@@ -25,7 +26,8 @@ contacts and an event form. Open an address to review its consent. You can edit
 names, unsubscribe and export CSV for imported contacts.
 
 Save the draft, choose **Review recipients**, and deselect any addresses to
-exclude. A test is queued for your verified address. Confirm the recipient count
+exclude. Use the browser’s Back and Forward buttons to move between the
+list, editor, recipient review and campaign report. A test is queued for your verified address. Confirm the recipient count
 to queue the campaign. Open **Sending history** to find a campaign by name.
 Filter its **Delivery report** by email or status and open an address to see
 sending attempts and provider events. The report shows provider acceptance and

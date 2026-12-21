@@ -1,0 +1,67 @@
+.newsletter-rich {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--control-line);
+  border-radius: 9px;
+}
+.newsletter-rich:focus-within { border-color: var(--focus); }
+.newsletter-rich-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  min-height: 40px;
+  font-size: 13px;
+}
+.newsletter-rich-title button { padding: 5px; font-size: 13px; font-weight: 650; }
+.newsletter-rich-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 6px;
+  background: var(--secondary-surface);
+  border-block: 1px solid var(--line);
+}
+.newsletter-rich-tools button {
+  min-width: 32px;
+  min-height: 34px;
+  padding: 5px 7px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 14px;
+}
+.newsletter-rich-tools button[aria-pressed=true] {
+  border-color: var(--focus);
+  background: var(--selected);
+}
+.newsletter-rich-detail { padding: 10px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.newsletter-rich-detail label { flex: 1 1 100%; min-width: 0; }
+.newsletter-rich-source { display: grid; gap: 10px; padding: 0 10px 12px; }
+.newsletter-rich-source textarea { min-height: 18rem; font: 14px/1.5 ui-monospace, monospace; }
+.newsletter-rich > small { display: block; padding: 10px; }
+.newsletter-rich > [role=alert] { background: var(--notice); }
+.newsletter-rich-canvas .tiptap {
+  padding: 16px;
+  min-height: 16rem;
+  max-height: max(45dvh, 18rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  outline: none;
+  line-height: 1.55;
+  font-size: 16px;
+}
+.newsletter-rich-canvas .tiptap :is(h1,h2,h3) { line-height: 1.25; margin: .8em 0 .4em; }
+.newsletter-rich-canvas .tiptap h1 { font-size: 1.7em; }
+.newsletter-rich-canvas .tiptap h2 { font-size: 1.4em; }
+.newsletter-rich-canvas .tiptap h3 { font-size: 1.15em; }
+.newsletter-rich-canvas .tiptap p { margin: 0 0 .65em; }
+.newsletter-rich-canvas .tiptap :is(ol,ul) { padding-inline-start: 1.5em; }
+.newsletter-rich-canvas .tiptap blockquote { margin: 1em 0; border-inline-start: 3px solid var(--focus); padding-inline-start: 1em; }
+.newsletter-rich-canvas .tiptap > :first-child { margin-top: 0; }
+.newsletter-rich-canvas .tiptap > :last-child { margin-bottom: 0; }
+.newsletter-rich-canvas img { display: block; max-width: 100%; height: auto; margin-block: 12px; cursor: grab; }
+.newsletter-rich-canvas .ProseMirror-selectednode { outline: 2px solid var(--focus); outline-offset: 3px; }
+.newsletter-rich-canvas a { color: var(--link); text-decoration: underline; }
+@media (pointer: coarse) {
+  .newsletter-rich-tools button { min-width: 42px; min-height: 42px; }
+}
