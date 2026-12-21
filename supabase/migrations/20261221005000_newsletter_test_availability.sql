@@ -20,6 +20,8 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
   'retryAt',CASE WHEN p_verified AND used>=test_limit THEN expires[used-test_limit+1] END
  ) FROM budget;
 $$;
+REVOKE ALL ON FUNCTION public.newsletter_test_availability_internal(uuid,boolean,integer)
+ FROM PUBLIC,anon,authenticated,service_role;
 
 -- SOURCE: newsletter/commands.sql
 CREATE OR REPLACE FUNCTION public.newsletter_command_internal(p_actor uuid,p_occasion bigint,p_unit bigint,p_action text,p_input jsonb)

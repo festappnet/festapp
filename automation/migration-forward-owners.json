@@ -4279,6 +4279,11 @@
         "newsletter/commands.sql": [
           "newsletter_command_internal"
         ]
+      },
+      "privilegeSelectors": {
+        "newsletter/capacity.sql": [
+          "public.newsletter_test_availability_internal(uuid,boolean,integer)"
+        ]
       }
     },
     {
