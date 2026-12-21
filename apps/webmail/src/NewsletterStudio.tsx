@@ -424,7 +424,7 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
     return () => { clearTimeout(timer); controller.abort(); };
   }, [api, unit, busy, campaignId, routeId, testRetryAt]);
   function send() {
-    if (!campaign || !review || selected < 1 || selected > review.maxRecipients || !confirming) return;
+    if (!campaign || !review || selected < 1 || !confirming) return;
     confirmation.current ??= crypto.randomUUID();
     void run(async () => {
       const queued = await newsletterCommand<Campaign>(api, unit, 'confirm', {
@@ -535,6 +535,7 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
             {review ? <section className="panel newsletter-card">
               <h2>{m.newsletterReview()}</h2>
               <p>{m.newsletterAudienceCount({ selected, total: review.count, limit: review.maxRecipients })}</p>
+              {selected > review.maxRecipients && <p>{m.newsletterBatchCapacity()}</p>}
               <label>{m.newsletterSearchRecipients()}<input type="search" value={recipientSearch} maxLength={254}
                 disabled={busy || confirming} onChange={(event) => { setRecipientSearch(event.target.value); setRecipientLimit(50); }} /></label>
               <div className="newsletter-recipients">{review.recipientList.map((address, index) => ({ address, index, name: review.recipientNames[index] }))
@@ -553,7 +554,7 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
                 <button disabled={busy} onClick={() => back({ unit, view: confirming ? 'review' : 'campaign', campaignId: campaign.id })}>{confirming ? m.cancel() : m.newsletterBackToDraft()}</button>
                 {!confirming && <button disabled={busy || !canTest} onClick={test}>{m.newsletterTest()}</button>}
                 {!confirming && availability && !canTest && <button disabled={busy} onClick={refreshTestAvailability}>{m.newsletterRefreshTest()}</button>}
-                <button className="primary" disabled={busy || selected < 1 || selected > review.maxRecipients}
+                <button className="primary" disabled={busy || selected < 1}
                   onClick={() => confirming ? send() : navigate({ unit, view: 'confirm', campaignId: campaign.id })}>{confirming ? m.newsletterConfirmSend() : m.send()}</button>
               </div>
             </section> : <form className="panel newsletter-card newsletter-editor" onSubmit={save}>

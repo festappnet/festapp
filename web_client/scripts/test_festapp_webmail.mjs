@@ -1939,7 +1939,7 @@ async function assertNewsletters(browser, signedIn) {
         assert.equal(campaign?.state, 'draft');
         campaign = undefined;
         return reply({ deleted: true });
-      case 'preview': return reply({ preview, count: 2, maxRecipients: 10, testAvailable: false,
+      case 'preview': return reply({ preview, count: 2, maxRecipients: 0, testAvailable: false,
         recipientList: ['ada@example.org', 'petr@example.org'], recipientNames: ['Ada', 'Petr'], previewKey: 'fixture-preview' });
       case 'confirm':
         campaign = { ...campaign, queuedAt, state: 'queued', canStop: true, deliveredCount: 6, counts: { delivery: 5, bounce: 1, accepted: 1, open: 1, waiting: 1 } };
@@ -2092,6 +2092,7 @@ async function assertNewsletters(browser, signedIn) {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.setViewportSize(desktopViewport);
   await button('Zkontrolovat příjemce').click();
+  await page.getByText('Příjemci nad okamžitou kapacitu zůstanou ve frontě.', { exact: false }).waitFor();
   const omittedRecipient = page.getByRole('checkbox', { name: /petr@example.org/ });
   await omittedRecipient.uncheck();
   await page.goBack();

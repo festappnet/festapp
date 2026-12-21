@@ -29,7 +29,7 @@ names, unsubscribe and export CSV for imported contacts.
 Save the draft, choose **Review recipients**, and deselect any addresses to
 exclude. Use the browser’s Back and Forward buttons to move between the
 list, editor, recipient review and campaign report. A test is queued for your verified address. Confirm the recipient count
-to queue the campaign. Open **Sending history** to find a campaign by name.
+to queue the campaign. When immediate capacity is lower than the selection, the queue sends the remaining recipients in later batches. Open **Sending history** to find a campaign by name.
 Filter its **Delivery report** by email or status and open an address to see
 sending attempts and provider events. The report shows provider acceptance and
 confirmed delivery separately. Use **Stop campaign** to stop messages that have yet to start sending. Open a saved draft and choose **Delete draft** to remove it.
