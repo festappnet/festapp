@@ -177,6 +177,12 @@ newsletter migrations together and registers the DNS check every five minutes
 in the `postgres` control database. The application database retains its cron
 stubs. Install and restart the matching Functions bundle before resuming mail.
 
+When SES marks a new Easy DKIM identity as failed, the verifier checks all three
+current CNAME targets before restarting the provider check with its existing key
+length. The provisioner needs `ses:PutEmailIdentityDkimSigningAttributes`
+restricted to tagged organizer identities. Identities already authorized for
+sending and non-Easy-DKIM identities are excluded from this restart.
+
 The default sending identity is `newsletter@news.vstupenky.online` in SES
 `eu-central-1`. The queue worker uses `EMAIL_SES_NEWSLETTER_SET=festapp-marketing`
 and `EMAIL_SES_NEWSLETTER_FROM=newsletter@news.vstupenky.online`.
