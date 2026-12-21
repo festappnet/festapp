@@ -63,16 +63,7 @@ export class FormFieldModel {
         this.productTypeId = data.product_type;
         this.data = data.data || {};
         this.productTypeData = data.product_type_data || this.data.product_type_data || null;
-        // Checkout permits one admission product per ticket, including on legacy forms.
-        if (this.type === 'product_type' && this.productTypeData?.type === 'spot' &&
-            this.data.selection_type === 'select_many') {
-            const configuredDefault = this.data.default_value;
-            this.data = { ...this.data, selection_type: 'select_one' };
-            if (Array.isArray(configuredDefault)) {
-                this.data.default_value = configuredDefault.length === 1 ? configuredDefault[0] : null;
-            }
-        }
-        
+
         if (this.data && this.data[FormFieldModel.metaFields]) {
              // Recursively create models for subfields (important for product logic)
              // Store back in data or a new property?

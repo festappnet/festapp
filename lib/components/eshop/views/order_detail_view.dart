@@ -494,7 +494,8 @@ class _OrderDetailViewState extends State<OrderDetailView>
   String? _admissionMessage(Map<String, dynamic> ticket) {
     if (_waitlistEntryStatus(ticket) != null) return null;
     final admission = ticket['admission'];
-    final multiple = (admission?['spotCount'] as int? ?? 0) > 1;
+    final multiple = admission?['registrationCombination'] != true &&
+        (admission?['spotCount'] as int? ?? 0) > 1;
     final reason = admission?['reason'] as String?;
     // In the worklist projection PRODUCT_MISMATCH means missing plan
     // coverage. A rejected seat assignment has its own command response.

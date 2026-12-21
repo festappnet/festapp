@@ -118,12 +118,9 @@ export class FormSession extends EventTarget {
             }
             if (!['product_type', 'select_many'].includes(def.type)) return value;
             const ids = Array.isArray(value) ? value : String(value ?? '').split(' | ');
-            const availableIds = ids.filter(id => optionsFor(def).some(option =>
+            return ids.filter(id => optionsFor(def).some(option =>
                 String(option.id ?? option.title ?? option.value) === String(id) && option.isAvailable !== false
-            ));
-            // An old draft with several admission choices needs a fresh selection.
-            if (def.type === 'product_type' && def.productTypeData?.type === 'spot' && ids.length > 1) return '';
-            return availableIds.join(' | ');
+            )).join(' | ');
         };
         const fieldsById = model => new Map(model.visibleFields.map(field => [String(field.id), field]));
         const currentFields = fieldsById(this.formModel);

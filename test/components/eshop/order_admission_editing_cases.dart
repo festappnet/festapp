@@ -144,9 +144,15 @@ void main() {
     },
   );
 
-  for (final multiple in [false, true]) {
+  for (final configuration in [
+    (multiple: false, combination: false),
+    (multiple: true, combination: false),
+    (multiple: true, combination: true),
+  ]) {
+    final (:multiple, :combination) = configuration;
+    final ambiguous = multiple && !combination;
     testWidgets(
-      'Stored admission price stays visible and protected with multiple=$multiple',
+      'Stored admission products stay visible with $configuration',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(950, 1400));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -176,6 +182,7 @@ void main() {
           admission: {
             'spotCount': multiple ? 2 : 1,
             'recordedPlaces': ['A1'],
+            if (combination) 'registrationCombination': true,
           },
         );
         await open(
@@ -186,16 +193,18 @@ void main() {
         expect(find.byIcon(Icons.delete_outline), findsNothing);
         expect(
           find.byIcon(Icons.edit_outlined),
-          multiple ? findsNothing : findsOneWidget,
+          ambiguous ? findsNothing : findsNWidgets(multiple ? 2 : 1),
         );
-        if (multiple) {
-          expect(find.text('Standing'), findsOneWidget);
+        if (multiple) expect(find.text('Standing'), findsOneWidget);
+        if (ambiguous) {
           expect(find.text('Recorded place: A1'), findsOneWidget);
           expect(
             find.textContaining('contains multiple admissions'),
             findsOneWidget,
           );
           expect(find.byIcon(Icons.add_shopping_cart), findsNothing);
+        } else {
+          expect(find.textContaining('contains multiple admissions'), findsNothing);
         }
       },
     );

@@ -129,7 +129,7 @@ test('offer selects another person by stable identity and preserves partial draf
     assert.equal(model.offerBundle.slots[0].ticketId, 101);
 });
 
-test('offer validates product groups and lets the participant change their admission', async () => {
+test('offer validates product groups and lets the participant combine their registration choices', async () => {
     const { FormRenderer } = await import('../../src/components/forms/form_renderer.js');
     const { FormValidator } = await import('../../src/components/forms/form_validator.js');
     const dom = new JSDOM('<main></main>', { url: 'https://example.test/order' });
@@ -178,19 +178,19 @@ test('offer validates product groups and lets the participant change their admis
         noShirt.click();
         assert.equal(valid(), true, 'one choice satisfies each required group');
         assert.deepEqual(current.state.validationErrors, {});
-        assert.ok(programs.every(input => input.type === 'radio'));
+        assert.ok(programs.every(input => input.type === 'checkbox'));
         const productIds = () => current.payload.ticket[0].fields.map(field => field.product_type).sort();
         assert.deepEqual(productIds(), ['21', '31', '41']);
         friday.click();
         breakfast.click();
-        assert.equal(fullProgram.checked, false);
+        assert.equal(fullProgram.checked, true);
         assert.equal(valid(), true);
-        assert.deepEqual(productIds(), ['22', '31', '32', '41']);
+        assert.deepEqual(productIds(), ['21', '22', '31', '32', '41']);
 
         current.state.tickets[0].fields.find(field => field._subFieldId === 3).product_type = '21 | 22';
         const restored = session(model);
         restored.restoreDraft(current);
-        assert.deepEqual(restored.payload.ticket[0].fields.map(field => field.product_type).sort(), ['31', '32', '41']);
+        assert.deepEqual(restored.payload.ticket[0].fields.map(field => field.product_type).sort(), ['21', '22', '31', '32', '41']);
     } finally {
         globalThis.RadioNodeList = previousRadioNodeList;
         dom.window.close();
