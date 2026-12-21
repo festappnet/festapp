@@ -583,6 +583,15 @@ BEGIN
     slots uuid[]:=ARRAY[]::uuid[];
     state jsonb; oldest timestamptz:=now()+interval '10 minutes'; idx integer; slot uuid;
    BEGIN
+    PERFORM assert_false(has_function_privilege('anon',
+     'public.newsletter_test_availability_internal(uuid,boolean,integer)','EXECUTE'),
+     'anonymous callers cannot inspect another account''s test usage');
+    PERFORM assert_false(has_function_privilege('authenticated',
+     'public.newsletter_test_availability_internal(uuid,boolean,integer)','EXECUTE'),
+     'authenticated callers must use the authorized newsletter command');
+    PERFORM assert_false(has_function_privilege('service_role',
+     'public.newsletter_test_availability_internal(uuid,boolean,integer)','EXECUTE'),
+     'the test availability helper is private to the command owner');
     PERFORM assert_eq(public.newsletter_test_availability_internal(actor,false,1)->>'status','unverified'::text,
      'test availability identifies an unverified mailbox');
     PERFORM assert_eq(public.newsletter_test_availability_internal(actor,true,0)->>'status','capacity'::text,
