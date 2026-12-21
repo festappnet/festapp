@@ -144,15 +144,9 @@ void main() {
     },
   );
 
-  for (final configuration in [
-    (multiple: false, combination: false),
-    (multiple: true, combination: false),
-    (multiple: true, combination: true),
-  ]) {
-    final (:multiple, :combination) = configuration;
-    final ambiguous = multiple && !combination;
+  for (final multiple in [false, true]) {
     testWidgets(
-      'Stored admission products stay visible with $configuration',
+      'Stored admission price stays visible and protected with multiple=$multiple',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(950, 1400));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -182,7 +176,6 @@ void main() {
           admission: {
             'spotCount': multiple ? 2 : 1,
             'recordedPlaces': ['A1'],
-            if (combination) 'registrationCombination': true,
           },
         );
         await open(
@@ -193,18 +186,31 @@ void main() {
         expect(find.byIcon(Icons.delete_outline), findsNothing);
         expect(
           find.byIcon(Icons.edit_outlined),
-          ambiguous ? findsNothing : findsNWidgets(multiple ? 2 : 1),
+          multiple ? findsNothing : findsOneWidget,
         );
-        if (multiple) expect(find.text('Standing'), findsOneWidget);
-        if (ambiguous) {
+        if (multiple) {
+          expect(find.text('Standing'), findsOneWidget);
           expect(find.text('Recorded place: A1'), findsOneWidget);
           expect(
             find.textContaining('contains multiple admissions'),
             findsOneWidget,
           );
           expect(find.byIcon(Icons.add_shopping_cart), findsNothing);
-        } else {
+
+          bundle.admission['registrationCombination'] = true;
+          await open(
+            tester,
+            ProductsDialog(
+              key: const ValueKey('registration-combination'),
+              ticketId: 1,
+              loadTicket: (_) async => bundle,
+            ),
+          );
+          expect(find.text('Balcony A1'), findsOneWidget);
+          expect(find.text('Standing'), findsOneWidget);
           expect(find.textContaining('contains multiple admissions'), findsNothing);
+          expect(find.byIcon(Icons.edit_outlined), findsNWidgets(2));
+          expect(find.byIcon(Icons.delete_outline), findsNothing);
         }
       },
     );
