@@ -148,6 +148,7 @@ export function newsletterError(error: unknown) {
   const code = error instanceof NewsletterError ? error.code : '';
   if (code === 'newsletter_stale_draft' || code === 'newsletter_stale_preview' || code === 'newsletter_contacts_changed') return m.newsletterStale();
   if (code === 'newsletter_forbidden' || code === 'newsletter_unavailable' || code === 'newsletter_moved') return m.permissionDenied();
+  if (code === 'newsletter_test_in_progress') return m.newsletterTestInProgress();
   if (code === 'newsletter_invalid_image') return m.newsletterPhotoRejected();
   if (code.startsWith('newsletter_invalid') || code.startsWith('newsletter_composition')) return m.invalidInput();
   return m.operationFailed();

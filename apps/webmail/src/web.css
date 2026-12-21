@@ -998,7 +998,7 @@ a.newsletter-app-option:hover { background: var(--hover); }
   position: sticky; bottom: 0; justify-content: flex-end; z-index: 1;
   background: var(--surface); border-top: 1px solid var(--line); padding: 10px 12px; margin-inline: -18px;
 }
-.newsletter-editor-actions .quiet { margin-inline-end: auto; }
+.newsletter-editor-actions .quiet:first-child { margin-inline-end: auto; }
 .newsletter-preview { position: sticky; top: 80px; max-height: calc(100dvh - 96px); overflow: auto; scroll-margin-top: 82px; align-content: start; }
 .newsletter-preview:focus-visible { outline-offset: -3px; }
 .newsletter-preview .newsletter-preview-status { padding: 8px 18px; font-size: 13px; color: var(--muted); }

@@ -70,6 +70,9 @@ DECLARE
  manager uuid:=(x->>'manager')::uuid;
  editor uuid:=(x->>'editor')::uuid;
  action text;
+ draft_id uuid:=gen_random_uuid();
+ queued_id uuid:=gen_random_uuid();
+ request jsonb;
 BEGIN
  PERFORM public.save_unit_legal_profile(un,0,pg_temp.legal_data());
  PERFORM public.submit_unit_verification(un,1);
@@ -87,7 +90,7 @@ BEGIN
   'legacy clients remain available to an organization before its cutover');
 
  UPDATE public.newsletter_delivery_activation SET mail_workspace_only=true WHERE organization=org;
- FOREACH action IN ARRAY ARRAY['list','contacts','history','renderDraft','save','preview','test','confirm'] LOOP
+ FOREACH action IN ARRAY ARRAY['list','contacts','history','renderDraft','save','preview','test','confirm','deleteDraft','stop'] LOOP
   BEGIN
    PERFORM public.newsletter_unit_command(manager,un,action,'{}');
    RAISE EXCEPTION 'retired client still accesses newsletters';
@@ -103,4 +106,36 @@ BEGIN
  END;
  PERFORM assert_true((public.newsletter_unit_command(manager,un,'list','{"workspace":"mail"}')->>'available')::boolean,
   'the authorized Mail workspace opens the same campaign catalog after cutover');
+ INSERT INTO public.newsletter_campaigns(id,organization,unit_id,actor,title,form_ids,state,content_hash,content)
+ VALUES (draft_id,org,un,manager,'Draft','{}','draft',repeat('a',64),'{}'),
+        (queued_id,org,un,manager,'Queued','{}','queued',repeat('b',64),'{}');
+ request:=jsonb_build_object('workspace','mail','campaignId',draft_id,'revision',1);
+ BEGIN
+  PERFORM public.newsletter_unit_command(editor,un,'deleteDraft',request);
+  RAISE EXCEPTION 'a non-manager deleted a draft';
+ EXCEPTION WHEN SQLSTATE 'PT403' THEN
+  PERFORM assert_eq(SQLERRM,'newsletter_forbidden'::text,'draft deletion requires organizer authority');
+ END;
+ BEGIN
+  PERFORM public.newsletter_unit_command(manager,(x->>'spare')::bigint,'deleteDraft',request);
+  RAISE EXCEPTION 'a manager deleted a draft in a different unit';
+ EXCEPTION WHEN SQLSTATE 'PT404' THEN
+  PERFORM assert_eq(SQLERRM,'newsletter_campaign_missing'::text,'draft deletion is scoped to the selected organizer');
+ END;
+ BEGIN
+  PERFORM public.newsletter_unit_command(manager,un,'deleteDraft',request||'{"revision":2}');
+  RAISE EXCEPTION 'deletion ignored the stored revision';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN
+  PERFORM assert_eq(SQLERRM,'newsletter_stale_draft'::text,'draft deletion rejects a stale revision');
+ END;
+ BEGIN
+  PERFORM public.newsletter_unit_command(manager,un,'deleteDraft',request||jsonb_build_object('campaignId',queued_id));
+  RAISE EXCEPTION 'deletion removed a queued campaign';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN
+  PERFORM assert_eq(SQLERRM,'newsletter_stale_draft'::text,'queued campaign history is preserved');
+ END;
+ PERFORM assert_true((public.newsletter_unit_command(manager,un,'deleteDraft',request)->>'deleted')::boolean,
+  'the organizer administrator can delete a current draft');
+ PERFORM assert_false(EXISTS(SELECT FROM public.newsletter_campaigns WHERE id=draft_id),'draft row was removed');
+ PERFORM assert_true(EXISTS(SELECT FROM public.newsletter_campaigns WHERE id=queued_id),'queued campaign was retained');
 END $$;

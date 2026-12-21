@@ -46,6 +46,7 @@ const keys: Record<string, string[]> = {
   deliveryPage: ["campaignId", "afterId", "limit", "search", "state"],
   deliveryDetail: ["campaignId", "recipientId"],
   stop: ["campaignId"],
+  deleteDraft: ["campaignId", "revision"],
   save: [
     "campaignId",
     "revision",
@@ -177,6 +178,7 @@ Deno.serve(async (req) => {
     (payload.senderId != null && !isUUID(payload.senderId))
   ) return invalid();
   if (
+    (action === "deleteDraft" && (payload.revision < 1 || payload.revision > 2147483647)) ||
     (action === "deliveryPage" &&
       (("afterId" in payload && !isUUID(payload.afterId)) ||
         ("limit" in payload && (!Number.isSafeInteger(payload.limit) ||

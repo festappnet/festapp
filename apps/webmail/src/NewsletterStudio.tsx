@@ -8,7 +8,7 @@ import { MessageFrame } from './MessageFrame';
 import type { MailApi } from './api';
 import { m } from './paraglide/messages.js';
 import {
-  newsletterError, newsletterCommand, newsletterExclusionMask, newsletterUnits, positiveId,
+  newsletterError, NewsletterError, newsletterCommand, newsletterExclusionMask, newsletterUnits, positiveId,
   type Campaign, type Catalog, type Draft,
   type MessagePreview, type NewsletterUnit, type RecipientReview, uploadNewsletterPhoto,
 } from './newsletterApi';
@@ -19,8 +19,8 @@ import { listenToMailHistory } from './mailRoute';
 import { newsletterHash, parseNewsletterHash, readNewsletterEntry, writeNewsletterEntry, type NewsletterEntry, type NewsletterRoute } from './newsletterRoute';
 
 
-export function NewsletterStudio({ api, userId, organization, signOut }: {
-  api: MailApi; userId: string; organization: number; signOut: () => void;
+export function NewsletterStudio({ api, userId, organization, signOut, mailAvailable }: {
+  api: MailApi; userId: string; organization: number; signOut: () => void; mailAvailable: boolean;
 }) {
   const [query] = useState(() => new URLSearchParams(location.search));
   const [units, setUnits] = useState<NewsletterUnit[]>();
@@ -120,7 +120,7 @@ export function NewsletterStudio({ api, userId, organization, signOut }: {
       <h1><span className="newsletter-app-mark"><MailIcon name="newsletter" /></span>{m.newsletters()}</h1>
       <LanguagePicker />
       <button className="quiet" onClick={signOut} disabled={locked}>{m.signOut()}</button>
-      <NewsletterAppSwitcher mailHref={'/?' + mailQuery} />
+      {mailAvailable && <NewsletterAppSwitcher mailHref={'/?' + mailQuery} />}
     </header>
     <main>
       {failed ? <p role="alert">{m.operationFailed()} <button onClick={() => location.reload()}>{m.reload()}</button></p>
@@ -206,7 +206,9 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
   const [recipientLimit, setRecipientLimit] = useState(50);
   const [editorPending, setEditorPending] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(true);
-  const [templateToReplace, setTemplateToReplace] = useState<NewsletterTemplate>();
+  const [pendingConfirmation, setPendingConfirmation] = useState<
+    { type: 'template'; template: NewsletterTemplate } | { type: 'stop' | 'deleteDraft' }
+  >();
   const templatePhotos = useRef(new Map<string, string>());
   const testRequest = useRef<string>(undefined);
   const confirmation = useRef<string>(undefined);
@@ -279,7 +281,7 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
     }
     setEditorPending(false);
     setTemplatesOpen(!content);
-    setTemplateToReplace(undefined);
+    setPendingConfirmation(undefined);
     setDirty(false);
     clearReview();
     setLive(undefined);
@@ -415,13 +417,33 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
       setNotice(() => m.newsletterTestQueued);
     });
   }
-  function stop() {
-    if (!campaign || !window.confirm(m.newsletterStopConfirm())) return;
+  function confirmCampaignAction(action: 'stop' | 'deleteDraft') {
+    if (!campaign) return;
     void run(async () => {
-      setCampaign(await newsletterCommand<Campaign>(api, unit, 'stop', { campaignId: campaign.id }));
+      if (action === 'stop') {
+        setCampaign(await newsletterCommand<Campaign>(api, unit, action, { campaignId: campaign.id }));
+      } else {
+        try {
+          await newsletterCommand(api, unit, action, { campaignId: campaign.id, revision: campaign.revision });
+        } catch (reason) {
+          if (!(reason instanceof NewsletterError) || reason.code !== 'newsletter_campaign_missing') throw reason;
+        }
+        reset();
+        navigate(historyView, true);
+        setNotice(() => m.newsletterDraftDeleted);
+      }
       await refresh();
     });
   }
+
+  const startingBlank = pendingConfirmation?.type === 'template' && pendingConfirmation.template.id === 'blank';
+  const confirmationLabels = pendingConfirmation?.type === 'deleteDraft'
+    ? { title: m.newsletterDeleteDraftQuestion(), description: m.newsletterDeleteDraftDescription(), action: m.newsletterDeleteDraft() }
+    : pendingConfirmation?.type === 'stop'
+      ? { title: m.newsletterStopQuestion(), description: m.newsletterStopConfirm(), action: m.newsletterStop() }
+      : { title: m.newsletterReplaceTemplate(),
+        description: startingBlank ? m.newsletterStartBlankDescription() : m.newsletterReplaceTemplateDescription(),
+        action: startingBlank ? m.newsletterStartBlank() : m.newsletterReplaceTemplateAction() };
 
   return <>
     {error != null && <p className="error notice" role="alert">{newsletterError(error)}{' '}
@@ -457,7 +479,7 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
           : !routeId ? null
           : loadingCampaign ? <p role="status">{m.loading()}</p>
           : !campaign || campaign.id !== routeId ? null
-          : !draftOpen ? <NewsletterDelivery key={campaign.id} api={api} unit={unit} campaign={campaign} busy={busy} stop={stop} back={() => back(historyView)} />
+          : !draftOpen ? <NewsletterDelivery key={campaign.id} api={api} unit={unit} campaign={campaign} busy={busy} stop={() => setPendingConfirmation({ type: 'stop' })} back={() => back(historyView)} />
           : <div className="newsletter-compose">
             {review ? <section className="panel newsletter-card">
               <h2>{m.newsletterReview()}</h2>
@@ -518,7 +540,7 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
                 {!draft.composition && <details className="newsletter-template-choice" open={templatesOpen} onToggle={(event) => setTemplatesOpen(event.currentTarget.open)}>
                   <summary>{m.newsletterTemplates()}</summary>
                   <NewsletterTemplatePicker selected={draft.edition?.style ?? 'blank'} disabled={busy || editorPending} onChoose={(template) => {
-                    if (hasBody || (template.subject && draft.subject.trim())) setTemplateToReplace(template);
+                    if (hasBody || (template.subject && draft.subject.trim())) setPendingConfirmation({ type: 'template', template });
                     else applyTemplate(template);
                   }} />
                 </details>}
@@ -527,6 +549,8 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
                   onChange={(document, body) => changeDraft({ document, body })} />}
                 <div className="newsletter-actions newsletter-editor-actions">
                   <button className="quiet" type="button" onClick={() => { if (canLeave()) back(historyView); }}>{m.close()}</button>
+                  {campaign.revision > 0 && <button className="quiet" type="button" disabled={editorPending}
+                    onClick={() => setPendingConfirmation({ type: 'deleteDraft' })}>{m.newsletterDeleteDraft()}</button>}
                   <button type="submit" disabled={!canSave}>{m.newsletterSave()}</button>
                   <button className="primary" type="submit" value="review" disabled={!canSave}>{m.newsletterReview()}</button>
                 </div>
@@ -541,21 +565,21 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
             </section>
           </div>}
       </div>}
-    {templateToReplace && <dialog {...dialogBackdrop} className="panel mail-confirmation"
-      aria-labelledby="newsletter-replace-title" aria-describedby="newsletter-replace-description"
+    {pendingConfirmation && <dialog {...dialogBackdrop} className="panel mail-confirmation"
+      aria-labelledby="newsletter-confirm-title" aria-describedby="newsletter-confirm-description"
       ref={(dialog) => { if (dialog && !dialog.open) dialog.showModal(); }}
       onClose={(event) => {
-        setTemplateToReplace(undefined);
-        if (event.currentTarget.returnValue === 'replace') applyTemplate(templateToReplace);
+        setPendingConfirmation(undefined);
+        if (event.currentTarget.returnValue !== 'confirm') return;
+        if (pendingConfirmation.type === 'template') applyTemplate(pendingConfirmation.template);
+        else confirmCampaignAction(pendingConfirmation.type);
       }}>
       <form method="dialog">
-        <h2 id="newsletter-replace-title">{m.newsletterReplaceTemplate()}</h2>
-        <p id="newsletter-replace-description">{templateToReplace.id === 'blank' ? m.newsletterStartBlankDescription() : m.newsletterReplaceTemplateDescription()}</p>
+        <h2 id="newsletter-confirm-title">{confirmationLabels.title}</h2>
+        <p id="newsletter-confirm-description">{confirmationLabels.description}</p>
         <div className="actions">
           <button type="submit" value="cancel" autoFocus>{m.cancel()}</button>
-          <button className="primary" type="submit" value="replace">
-            {templateToReplace.id === 'blank' ? m.newsletterStartBlank() : m.newsletterReplaceTemplateAction()}
-          </button>
+          <button className="primary" type="submit" value="confirm">{confirmationLabels.action}</button>
         </div>
       </form>
     </dialog>}

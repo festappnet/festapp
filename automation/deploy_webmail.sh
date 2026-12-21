@@ -67,27 +67,53 @@ fi
 # The server-side organization flag is independent of the compile-time branch
 # flag. Confirm it through the scoped organization administrator session first.
 if node --input-type=module <<'JS'
+import { readFileSync, statSync } from 'node:fs';
+
 const {
   BACKEND_ACTIVATION_CANONICAL_SUPABASE_URL: api,
   BACKEND_ACTIVATION_CANONICAL_SUPABASE_ANON_KEY: key,
   BACKEND_ACTIVATION_CANONICAL_ORGANIZATION_ID: id,
   FESTAPP_WEBMAIL_ADMIN_JWT: token,
+  FESTAPP_WEBMAIL_SECRETS_FILE: settings,
+  WEBMAIL_ORIGIN: mailOrigin,
+  WEB_LINK: appOrigin,
 } = process.env;
 if (api !== 'https://api.festapp.net' || !key || !token) {
   console.error('Canonical API and an organization administrator session are required.');
   process.exit(1);
 }
-try {
-  const response = await fetch(new URL('/rest/v1/rpc/webmail', api), {
+async function rpc(name, payload) {
+  const response = await fetch(new URL('/rest/v1/rpc/' + name, api), {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
     headers: { apikey: key, authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ p_action: 'context', p_data: {} }),
+    body: JSON.stringify(payload),
   });
-  if (!response.ok) throw new Error('Unable to verify mail settings.');
-  const state = (await response.json()).organizations.find((row) => row.id === Number(id) && row.admin === true);
+  if (!response.ok) throw new Error('Unable to verify Mail or newsletter access.');
+  return response.json();
+}
+try {
+  const { organizations } = await rpc('webmail', { p_action: 'context', p_data: {} });
+  const state = organizations.find((row) => row.id === Number(id) && row.admin === true);
   if (!state) throw new Error('Mail settings are outside this administrator session.');
-  if (state.enabled !== true) { console.log('Webmail is disabled for this organization.'); process.exit(3); }
-} catch (error) { console.error(error.message); process.exit(1); }
+  const scope = settings && !(statSync(settings).mode & 0o077)
+    ? JSON.parse(JSON.parse(readFileSync(settings, 'utf8')).LOGIN_ORGANIZATIONS)
+      .find((row) => row.id === Number(id) && row.mailOrigin === mailOrigin && row.appOrigin === appOrigin)
+    : undefined;
+  if (scope?.newsletterOnly === true) {
+    const { units } = await rpc('get_operator_access_v1', { p_organization: Number(id) });
+    let allowed = false;
+    for (const { id: unitId } of units) {
+      if (await rpc('can_open_unit_newsletters', { p_unit: unitId }) === true) { allowed = true; break; }
+    }
+    if (!allowed) throw new Error('The deployment session cannot open newsletters for this organization.');
+  } else if (state.enabled !== true) {
+    console.log('Webmail is disabled for this organization.');
+    process.exit(3);
+  }
+} catch (error) {
+  console.error(error instanceof SyntaxError ? 'Unable to read protected Mail organization settings.' : error.message);
+  process.exit(1);
+}
 JS
 then
   :

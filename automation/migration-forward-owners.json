@@ -4174,7 +4174,8 @@
     },
     {
       "migration": "20261221002000_newsletter_audience_history.sql",
-      "active": true,
+      "active": false,
+      "sha256": "72b203239d6a9a1aac6a673274c932ad28a7e6b95d54c6793be7f5802394d5b3",
       "header": "-- Read the current newsletter audience and paginate campaign history in organizer scope.",
       "sources": [
         "newsletter/commands.sql",
@@ -4257,6 +4258,19 @@
         ],
         "eshop_orders/operator_orders.sql": [
           "manage_operator_order_v1"
+        ]
+      }
+    },
+    {
+      "migration": "20261221005000_newsletter_delete_draft.sql",
+      "active": true,
+      "header": "-- Delete only a current draft within the verified organizer’s newsletter workspace.",
+      "sources": [
+        "newsletter/commands.sql"
+      ],
+      "selectors": {
+        "newsletter/commands.sql": [
+          "newsletter_command_internal"
         ]
       }
     }

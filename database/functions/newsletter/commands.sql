@@ -368,6 +368,20 @@ BEGIN
  SELECT * INTO c FROM public.newsletter_campaigns z WHERE z.id=v_campaign_id
    AND (o.id IS NULL OR z.occasion=o.id) AND z.organization=u.organization AND z.unit_id=u.id
    AND public.newsletter_campaign_authority_internal(p_actor,z,false) FOR UPDATE;
+ IF p_action='deleteDraft' THEN
+  IF c.id IS NULL THEN RAISE SQLSTATE 'PT404' USING MESSAGE='newsletter_campaign_missing'; END IF;
+  IF c.state<>'draft' OR c.revision IS DISTINCT FROM (p_input->>'revision')::int THEN
+   RAISE SQLSTATE 'PT409' USING MESSAGE='newsletter_stale_draft';
+  END IF;
+  IF EXISTS(
+   SELECT FROM public.newsletter_recipients r JOIN public.email_messages m ON m.message_id=r.message_id
+   WHERE r.campaign_id=c.id AND r.test AND m.message_kind='newsletter' AND m.workflow_state='sending'
+  ) THEN
+   RAISE SQLSTATE 'PT409' USING MESSAGE='newsletter_test_in_progress';
+  END IF;
+  DELETE FROM public.newsletter_campaigns WHERE id=c.id;
+  RETURN jsonb_build_object('deleted',true);
+ END IF;
  IF p_action='get' OR p_action='stop' THEN
   IF c.id IS NULL THEN RAISE SQLSTATE 'PT404' USING MESSAGE='newsletter_campaign_missing'; END IF;
   IF p_action='stop' AND public.newsletter_campaign_can_stop_internal(c) THEN
