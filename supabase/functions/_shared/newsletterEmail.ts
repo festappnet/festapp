@@ -477,6 +477,14 @@ const colorVariants = {
     "background-color:#24614b;color:#ffffff",
     "background-color:#9cdbc0;color:#142d23",
   ],
+  invitation: [
+    "background-color:#fff8f1;color:#2d2421",
+    "background-color:#292121;color:#f6e8df",
+  ],
+  programme: [
+    "background-color:#f8f8ef;color:#282d22",
+    "background-color:#242a21;color:#e9eddf",
+  ],
   link: ["color:#1a4c86", "color:#a1c8ee"],
   divider: ["border-top-color:#d0d5dd", "border-top-color:#555d69"],
 } as const;
@@ -582,9 +590,9 @@ function newsletterLayoutHtml(
     const style = draft.edition?.style;
     const inset = "padding:20px 4%;overflow-wrap:anywhere;";
     const attrs = style === "feature"
-      ? colorAttributes("feature", inset + "font:17px/1.55 Georgia,serif;")
+      ? colorAttributes("invitation", inset + "border-top:5px solid #8a433b;font:16px/1.55 Arial,sans-serif;")
       : style === "digest"
-      ? colorAttributes("digest", inset + "border-top:6px double #387568;")
+      ? colorAttributes("programme", inset + "border-top:5px solid #687142;font:16px/1.55 Arial,sans-serif;")
       : style === "bulletin"
       ? colorAttributes("canvas", inset + "border-top:5px solid #78bafa;")
       : 'style="padding-top:8px;overflow-wrap:anywhere"';

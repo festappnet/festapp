@@ -104,9 +104,11 @@ textarea { min-height: 80px; resize: vertical; }
 .brand img { flex: none; object-fit: contain; }
 .brand i { display: grid; place-items: center; font-style: normal; color: var(--on-primary); background: var(--primary); border-radius: 8px; width: 34px; height: 34px; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
-.trash-confirmation { width: min(384px, calc(100% - 32px)); padding: 20px; color: var(--ink); }
-.trash-confirmation::backdrop { background: color-mix(in srgb, CanvasText 42%, transparent); }
-.trash-confirmation .actions { justify-content: flex-end; margin-top: 16px; }
+.mail-confirmation { position: fixed; inset: 0; height: fit-content; margin: auto; width: min(384px, calc(100% - 32px)); padding: 20px; color: var(--ink); }
+.mail-confirmation::backdrop { background: color-mix(in srgb, CanvasText 42%, transparent); }
+.mail-confirmation h2 { font-size: 19px; margin: 0 0 8px; }
+.mail-confirmation p { margin: 0; }
+.mail-confirmation .actions { justify-content: flex-end; margin-top: 16px; }
 .panel-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 17px 18px; border-bottom: 1px solid var(--line); }
 .panel-heading p { font-size: 13px; color: var(--muted); margin-top: 4px; }
 .login-wrap { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
@@ -953,7 +955,7 @@ select.language-picker { width: auto; justify-self: end; font-size: 13px; }
 .newsletter-app-option[aria-current] { background: var(--selected); font-weight: 650; }
 a.newsletter-app-option:hover { background: var(--hover); }
 .newsletter-studio > main { padding: 0 clamp(12px, 2vw, 24px) 24px 0; max-width: 1620px; margin: auto; }
-.newsletter-studio > main > :not(.newsletter-workspace) { margin-inline: 16px; }
+.newsletter-studio > main > :not(.newsletter-workspace, dialog) { margin-inline: 16px; }
 .newsletter-studio label:not(.newsletter-check) { display: grid; gap: 5px; font-size: 13px; font-weight: 650; }
 .newsletter-workspace { display: grid; grid-template-columns: clamp(200px, 17vw, 248px) minmax(0, 1fr); align-items: start; gap: 14px; }
 .newsletter-sidebar {

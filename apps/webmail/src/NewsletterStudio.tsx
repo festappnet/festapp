@@ -3,6 +3,7 @@ import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useStat
 import { LanguagePicker } from './LanguagePicker';
 import { MailBrand } from './brand';
 import { MailIcon } from './MailIcon';
+import { dialogBackdrop } from './dialogBackdrop';
 import { MessageFrame } from './MessageFrame';
 import type { MailApi } from './api';
 import { m } from './paraglide/messages.js';
@@ -13,7 +14,7 @@ import {
 } from './newsletterApi';
 import { NewsletterContacts, NewsletterDelivery, NewsletterHistory } from './NewsletterRecords';
 import { NewsletterRichEditor } from './NewsletterRichEditor';
-import { NewsletterTemplatePicker } from './NewsletterTemplatePicker';
+import { NewsletterTemplatePicker, type NewsletterTemplate } from './NewsletterTemplatePicker';
 import { listenToMailHistory } from './mailRoute';
 import { newsletterHash, parseNewsletterHash, readNewsletterEntry, writeNewsletterEntry, type NewsletterEntry, type NewsletterRoute } from './newsletterRoute';
 
@@ -205,6 +206,8 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
   const [recipientLimit, setRecipientLimit] = useState(50);
   const [editorPending, setEditorPending] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(true);
+  const [templateToReplace, setTemplateToReplace] = useState<NewsletterTemplate>();
+  const templatePhotos = useRef(new Map<string, string>());
   const testRequest = useRef<string>(undefined);
   const confirmation = useRef<string>(undefined);
   const inFlight = useRef(false);
@@ -276,6 +279,7 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
     }
     setEditorPending(false);
     setTemplatesOpen(!content);
+    setTemplateToReplace(undefined);
     setDirty(false);
     clearReview();
     setLive(undefined);
@@ -331,6 +335,32 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
     setDraft((previous) => ({ ...previous, ...delta }));
     setDirty(true);
     if (preparedReview) clearReview();
+  }
+  function applyTemplate(template: NewsletterTemplate) {
+    void run(async () => {
+      const { photo } = template;
+      let document = template.document;
+      if (photo) {
+        let url = templatePhotos.current.get(photo.path);
+        if (!url) {
+          const image = await fetch(photo.path, { signal: AbortSignal.timeout(15_000) });
+          if (!image.ok) throw new Error('Newsletter template photo is unavailable');
+          const file = new File([await image.blob()], 'newsletter.jpg', { type: 'image/jpeg' });
+          url = await uploadNewsletterPhoto(api, unit, file);
+          templatePhotos.current.set(photo.path, url);
+        }
+        document = {
+          ...document,
+          content: [{ type: 'image', attrs: { src: url, alt: photo.alt } }, ...(document.content ?? [])],
+        };
+      }
+      changeDraft({
+        document, body: template.body, images: undefined, layout: undefined, action: undefined,
+        subject: template.subject || draft.subject,
+        edition: template.id === 'blank' ? null : { style: template.id, heading: template.subject, sections: [] },
+      });
+      setTemplatesOpen(false);
+    });
   }
   function changeCampaign(delta: Partial<Campaign>) {
     setCampaign((previous) => previous && { ...previous, ...delta });
@@ -487,13 +517,9 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
                 </details>
                 {!draft.composition && <details className="newsletter-template-choice" open={templatesOpen} onToggle={(event) => setTemplatesOpen(event.currentTarget.open)}>
                   <summary>{m.newsletterTemplates()}</summary>
-                  <NewsletterTemplatePicker selected={draft.edition?.style ?? 'blank'} disabled={busy || editorPending} onChoose={(seed) => {
-                    if (hasBody && !window.confirm(m.newsletterReplaceTemplate())) return;
-                    setTemplatesOpen(false);
-                    changeDraft({
-                      document: seed.document, body: seed.body, subject: seed.subject || draft.subject,
-                      edition: seed.id === 'blank' ? null : { style: seed.style, heading: seed.subject, sections: [] },
-                    });
+                  <NewsletterTemplatePicker selected={draft.edition?.style ?? 'blank'} disabled={busy || editorPending} onChoose={(template) => {
+                    if (hasBody || (template.subject && draft.subject.trim())) setTemplateToReplace(template);
+                    else applyTemplate(template);
                   }} />
                 </details>}
                 {draft.document && <NewsletterRichEditor key={campaign.id} document={draft.document} disabled={busy}
@@ -515,6 +541,24 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
             </section>
           </div>}
       </div>}
+    {templateToReplace && <dialog {...dialogBackdrop} className="panel mail-confirmation"
+      aria-labelledby="newsletter-replace-title" aria-describedby="newsletter-replace-description"
+      ref={(dialog) => { if (dialog && !dialog.open) dialog.showModal(); }}
+      onClose={(event) => {
+        setTemplateToReplace(undefined);
+        if (event.currentTarget.returnValue === 'replace') applyTemplate(templateToReplace);
+      }}>
+      <form method="dialog">
+        <h2 id="newsletter-replace-title">{m.newsletterReplaceTemplate()}</h2>
+        <p id="newsletter-replace-description">{templateToReplace.id === 'blank' ? m.newsletterStartBlankDescription() : m.newsletterReplaceTemplateDescription()}</p>
+        <div className="actions">
+          <button type="submit" value="cancel" autoFocus>{m.cancel()}</button>
+          <button className="primary" type="submit" value="replace">
+            {templateToReplace.id === 'blank' ? m.newsletterStartBlank() : m.newsletterReplaceTemplateAction()}
+          </button>
+        </div>
+      </form>
+    </dialog>}
   </>;
 }
 

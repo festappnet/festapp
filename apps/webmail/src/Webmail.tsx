@@ -920,7 +920,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
           <div ref={inlineSlot} className="thread-reply" />
         </section>)}
     </main>
-    {trashSelection?.navigation === navigation && <dialog {...dialogBackdrop} className="panel trash-confirmation" aria-labelledby="trash-confirmation-text"
+    {trashSelection?.navigation === navigation && <dialog {...dialogBackdrop} className="panel mail-confirmation" aria-labelledby="mail-confirmation-text"
       ref={(dialog) => { if (dialog && !dialog.open) dialog.showModal(); }}
       onClose={(event) => {
         setTrashSelection(undefined);
@@ -929,7 +929,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
         }
       }}>
       <form method="dialog">
-        <p id="trash-confirmation-text">{m.confirmDeleteTrashSelection({ count: trashSelection.ids.length })}</p>
+        <p id="mail-confirmation-text">{m.confirmDeleteTrashSelection({ count: trashSelection.ids.length })}</p>
         <div className="actions">
           <button type="submit" value="cancel" autoFocus>{m.cancel()}</button>
           <button type="submit" value="delete">{m.deletePermanently()}</button>

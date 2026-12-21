@@ -1883,13 +1883,22 @@ async function assertNewsletters(browser, signedIn) {
   await page.route('**/rest/v1/rpc/can_open_unit_newsletters', route =>
     route.fulfill({ json: allowed && route.request().postDataJSON().p_unit === 21 }));
   const imageUrl = 'https://img.festapp.net/images/newsletter-browser-fixture.jpg';
-  const image = await readFile(join(dist, 'newsletter/concert.jpg'));
+  const templates = await Promise.all(['gathering', 'events'].map(async name => ({
+    url: imageUrl.replace('fixture', name),
+    bytes: await readFile(join(dist, 'newsletter', name + '.jpg')),
+  })));
+  const image = Buffer.concat([templates[0].bytes, Buffer.from('webmail-drop-fixture')]);
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization,content-type',
     'Access-Control-Allow-Methods': 'POST,OPTIONS' };
-  await page.route('https://image-api.festapp.net/upload', route => route.request().method() === 'OPTIONS'
-    ? route.fulfill({ status: 204, headers: cors })
-    : route.fulfill({ json: { url: imageUrl }, headers: cors }));
-  await page.route(imageUrl, route => route.fulfill({ body: image, contentType: 'image/jpeg' }));
+  await page.route('https://image-api.festapp.net/upload', route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const upload = route.request().postDataBuffer();
+    const asset = upload?.includes(image) ? undefined : templates.find(({ bytes }) => upload?.includes(bytes));
+    return route.fulfill({ json: { url: asset?.url ?? imageUrl }, headers: cors });
+  });
+  for (const { url, bytes } of [...templates, { url: imageUrl, bytes: image }]) {
+    await page.route(url, route => route.fulfill({ body: bytes, contentType: 'image/jpeg' }));
+  }
   await page.route('**/functions/v1/newsletter', route => {
     const data = route.request().postDataJSON();
     calls.push(data);
@@ -1911,13 +1920,14 @@ async function assertNewsletters(browser, signedIn) {
       case 'renderDraft': {
         const nodes = data.draft.document?.content ?? [];
         const html = nodes.map(row => {
-          if (row.type === 'image') return '<img src="' + imageUrl + '" alt="Klavír na pódiu" width="600">';
+          if (row.type === 'image') return '<img src="' + row.attrs.src + '" alt="' + row.attrs.alt + '" width="600">';
+          if (row.type === 'horizontalRule') return '<hr>';
           const content = (row.content ?? []).map(item => item.marks?.some(mark => mark.type === 'bold') ?
             '<strong>' + item.text + '</strong>' : item.text).join('');
           return row.type === 'heading' ? '<h2>' + content + '</h2>' : '<p>' + content + '</p>';
         }).join('');
         preview = { html, text: data.draft.body, subject: data.draft.subject,
-          from: first.address, replyTo: first.address, imageSources: nodes.some(row => row.type === 'image') ? [imageUrl] : [] };
+          from: first.address, replyTo: first.address, imageSources: nodes.filter(row => row.type === 'image').map(row => row.attrs.src) };
         return reply({ preview });
       }
       case 'save':
@@ -1993,11 +2003,44 @@ async function assertNewsletters(browser, signedIn) {
   await historyTitle.waitFor();
   await button('Nový newsletter').click();
   assert.deepEqual(await page.locator('.newsletter-unit option').allTextContents(), ['Velehrad']);
-  await page.getByRole('button', { name: /Pozvánka na koncert/ }).waitFor();
+  const invitation = button('Pozvánka na setkání');
+  const digest = button('Přehled nadcházejících akcí');
+  const templatesToggle = page.locator('.newsletter-template-choice:has(.newsletter-picker) > summary');
+  await invitation.waitFor();
   if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-sablony.png') });
-  await page.getByRole('button', { name: /Pozvánka na koncert/ }).click();
+  await invitation.click();
   const editor = page.getByRole('textbox', { name: 'Text zprávy', exact: true });
-  await editor.getByRole('heading', { name: 'Jazz z první řady' }).waitFor();
+  const emailPreview = page.locator('.newsletter-preview iframe').contentFrame();
+  const invitationTitle = editor.getByRole('heading', { name: 'Víkend pro setkání a rozhovory' });
+  await invitationTitle.waitFor();
+  const invitationPhoto = emailPreview.getByRole('img', { name: 'Přátelé u společného stolu na nádvoří' });
+  await invitationPhoto.waitFor();
+  await invitationPhoto.evaluate(image => image.decode());
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-pozvanka.png') });
+  await templatesToggle.click();
+  await digest.click();
+  const replaceTemplate = page.getByRole('dialog', { name: 'Nahradit obsah newsletteru?' });
+  await replaceTemplate.waitFor();
+  assert.ok(await replaceTemplate.evaluate(dialog => {
+    const { x, y, width, height } = dialog.getBoundingClientRect();
+    return Math.abs(x + width / 2 - innerWidth / 2) < 2 && Math.abs(y + height / 2 - innerHeight / 2) < 2;
+  }));
+  assert.equal(await replaceTemplate.getByRole('button', { name: 'Zrušit' }).evaluate(button => button === document.activeElement), true);
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-zmena-sablony.png') });
+  await page.keyboard.press('Escape');
+  await replaceTemplate.waitFor({ state: 'hidden' });
+  await invitationTitle.waitFor();
+  await digest.click();
+  await replaceTemplate.getByRole('button', { name: 'Použít šablonu' }).click();
+  await editor.getByRole('heading', { name: 'Potkáme se na podzim' }).waitFor();
+  const digestPhoto = emailPreview.getByRole('img', { name: 'Návštěvníci přicházejí na večerní setkání' });
+  await digestPhoto.waitFor();
+  await digestPhoto.evaluate(image => image.decode());
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-prehled-akci.png') });
+  await templatesToggle.click();
+  await invitation.click();
+  await replaceTemplate.getByRole('button', { name: 'Použít šablonu' }).click();
+  await invitationTitle.waitFor();
   await page.locator('.newsletter-delivery-settings summary').click();
   await page.getByRole('checkbox', { name: /Registrace/ }).check();
   await page.locator('.newsletter-delivery-settings summary').click();
@@ -2010,7 +2053,7 @@ async function assertNewsletters(browser, signedIn) {
 
   await page.getByRole('button', { name: /HTML/ }).click();
   const source = page.getByRole('textbox', { name: 'Upravit HTML zprávy' });
-  assert.match(await source.inputValue(), /Jazz z první řady/);
+  assert.match(await source.inputValue(), /Víkend pro setkání a rozhovory/);
   if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-html-editor.png') });
   await source.fill('<h2>Letní program</h2><p>Vítejte na Velehradě. <strong>Večerní koncert</strong> začíná v sobotu.</p>');
   await button('Použít').click();

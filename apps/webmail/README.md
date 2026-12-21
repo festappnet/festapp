@@ -13,8 +13,9 @@ users who can manage newsletters for an organizer in the current organization.
 Form audiences also require access to the orders
 in the source event.
 
-Choose one of the illustrated templates or start blank. Edit the sample
-content in the visual editor. Format headings, lists, quotes and links and
+Choose **Gathering invitation** or **Upcoming events digest**, or start blank.
+The template photo is part of the message and appears in the visual editor and
+email preview. When you switch templates, confirm replacing the draft content. Format headings, lists, quotes and links and
 drop images directly into the message. Select an image to edit its alt text,
 move it or remove it. The **HTML** view edits the same message body and keeps
 supported email formatting. Use **Email preview** to check desktop, phone-width
