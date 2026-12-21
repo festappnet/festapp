@@ -1202,11 +1202,15 @@ Deno.test("newsletter documents derive both alternatives and image authority fro
   assertEquals(draft.images, [{ url: src, alt: 'Photo "1"' }, { url: second, alt: "" }]);
   assertEquals(normalizeNewsletterDraft(draft), draft);
   assert(!JSON.stringify(draft.document).includes("discard-me"));
-  const message = renderNewsletter(draft, {
+  const context = {
     title: "Hall & Park", locale: "en", tone: "formal", trackAction: true,
     organizer: "Organizer", from: prepared.from, replyTo: prepared.replyTo,
     privacyUrls: [], wrapperHtml: "<main>{{content}}</main>",
-  }, prepared.to, "https://example.invalid/unsubscribe");
+  };
+  const message = renderNewsletter(draft, context, prepared.to, "https://example.invalid/unsubscribe");
+  const invitation = renderNewsletter({ ...draft, edition: { ...draft.edition!, style: "feature" } }, context, "", null);
+  assert(invitation.html.includes('class="festapp-newsletter-invitation" style="padding:20px 4%;overflow-wrap:anywhere;border-top:5px solid #8a433b;'));
+  assert(invitation.html.includes("background-color:#fff8f1;color:#2d2421"));
   assert(!message.html.includes("discard-me") && !message.text?.includes("discard-me"));
   assertEquals(message.html.split(src).length, 2);
   assert(message.html.indexOf(src) < message.html.indexOf("Hello") && message.html.indexOf(second) > message.html.indexOf("Hello"));
@@ -1216,7 +1220,8 @@ Deno.test("newsletter documents derive both alternatives and image authority fro
   assert(message.html.includes('<a ses:no-track href="https://example.invalid/?a=1&amp;b=2"'));
   assert(message.html.includes('<a ses:no-track href="https://example.invalid/unsubscribe"'));
   assert(message.html.includes('<a href="https://example.invalid/book"'));
-  assert(message.html.includes('class="festapp-newsletter-digest"'));
+  assert(message.html.includes('class="festapp-newsletter-programme"'));
+  assert(message.html.includes('background-color:#f8f8ef;color:#282d22'));
   assert(message.text?.includes("Hello Hall & Park\n> <Tickets> (https://example.invalid/?a=1&b=2)"));
   assert(message.text?.includes("3. Stage\n  - Doors"));
   assert(message.text?.includes("Unsubscribe: https://example.invalid/unsubscribe"));

@@ -173,6 +173,7 @@ export function newsletterError(error: unknown) {
   const code = error instanceof NewsletterError ? error.code : '';
   if (code === 'newsletter_stale_draft' || code === 'newsletter_stale_preview' || code === 'newsletter_contacts_changed') return m.newsletterStale();
   if (code === 'newsletter_forbidden' || code === 'newsletter_unavailable' || code === 'newsletter_moved') return m.permissionDenied();
+  if (code === 'newsletter_test_in_progress') return m.newsletterTestInProgress();
   if (code === 'newsletter_test_address_unverified') return m.newsletterTestUnverified();
   if (code === 'newsletter_test_limit') return m.newsletterTestLimit();
   if (code === 'newsletter_send_budget') return m.newsletterTestCapacity();

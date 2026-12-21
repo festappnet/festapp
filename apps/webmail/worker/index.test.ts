@@ -49,11 +49,11 @@ test('public config does not leak service credentials and invalid storage auth f
 test('a configured mail origin identifies only its own organization', async () => {
   const organizations = [
     { id: 8, name: 'Velehrad', mailOrigin: 'https://mail.example.org', appOrigin: 'https://app.example.org', timeZone: 'Europe/Prague' },
-    { id: 3, name: 'Vstupenky', mailOrigin: 'https://mail.example.net', appOrigin: 'https://app.example.net' },
+    { id: 3, name: 'Vstupenky', mailOrigin: 'https://mail.festapp.net', appOrigin: 'https://vstupenky.online', newsletterOnly: true },
   ];
   const env = { SUPABASE_URL: 'https://backend.example.org', SUPABASE_ANON_KEY: 'public',
     LOGIN_ORGANIZATIONS: JSON.stringify(organizations) } as Parameters<typeof worker.fetch>[1];
-  for (const [origin, expected] of [['https://mail.example.org', [organizations[0]]], ['https://other.example.org', []]] as const) {
+  for (const [origin, expected] of [['https://mail.example.org', [organizations[0]]], ['https://mail.festapp.net', [organizations[1]]], ['https://other.example.org', []]] as const) {
     const config = await worker.fetch(new Request(`${origin}/mail-api/config`) as Parameters<typeof worker.fetch>[0], env);
     assert.deepEqual((await config.json() as { organizations: unknown[] }).organizations, expected);
   }

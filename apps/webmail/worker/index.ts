@@ -22,7 +22,7 @@ type Env = InboundBindings & {
 
 type Attachment = { id: string; name: string; type: string; size: number; cid?: string };
 type Scope = { ok: boolean; key?: string; name?: string; type?: string; size?: number };
-type OrganizationConfig = { id: number; name: string; brandName?: string; mailOrigin?: string; appOrigin?: string; prefixEmail?: boolean; palette?: unknown; timeZone?: string; iosStoreUrl?: string; androidStoreUrl?: string; mailboxNoticeSender?: string; mailboxNoticeWrapper?: string; mailboxNoticeGuide?: { login: string; mailbox: string } };
+type OrganizationConfig = { id: number; name: string; brandName?: string; mailOrigin?: string; appOrigin?: string; newsletterOnly?: boolean; prefixEmail?: boolean; palette?: unknown; timeZone?: string; iosStoreUrl?: string; androidStoreUrl?: string; mailboxNoticeSender?: string; mailboxNoticeWrapper?: string; mailboxNoticeGuide?: { login: string; mailbox: string } };
 const FILE_ROOT = 'mail';
 const paidSenderCache = new Map<string, number>();
 const PAID_SENDER_CACHE_MS = 60_000;
@@ -442,9 +442,9 @@ async function handle(request: Request, env: Env) {
       return await appVersion(organization?.appOrigin);
     }
     return response({ url: env.SUPABASE_URL, anonKey: env.SUPABASE_ANON_KEY,
-      organizations: selected.map(({ id, name, brandName, mailOrigin, appOrigin, prefixEmail, palette, timeZone, iosStoreUrl, androidStoreUrl, mailboxNoticeSender, mailboxNoticeWrapper, mailboxNoticeGuide }) => ({
+      organizations: selected.map(({ id, name, brandName, mailOrigin, appOrigin, newsletterOnly, prefixEmail, palette, timeZone, iosStoreUrl, androidStoreUrl, mailboxNoticeSender, mailboxNoticeWrapper, mailboxNoticeGuide }) => ({
         id, name, brandName: webmailBrand(brandName),
-        mailOrigin, appOrigin, prefixEmail, palette: readMailPalette(palette) ?? undefined,
+        mailOrigin, appOrigin, newsletterOnly: newsletterOnly === true || undefined, prefixEmail, palette: readMailPalette(palette) ?? undefined,
         iosStoreUrl, androidStoreUrl, mailboxNoticeSender, mailboxNoticeWrapper, mailboxNoticeGuide,
         timeZone: typeof timeZone === 'string' && timeZone.length <= 64 ? timeZone : undefined,
       })) });

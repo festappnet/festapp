@@ -920,7 +920,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
           <div ref={inlineSlot} className="thread-reply" />
         </section>)}
     </main>
-    {trashSelection?.navigation === navigation && <dialog {...dialogBackdrop} className="panel trash-confirmation" aria-labelledby="trash-confirmation-text"
+    {trashSelection?.navigation === navigation && <dialog {...dialogBackdrop} className="panel mail-confirmation" aria-labelledby="mail-confirmation-text"
       ref={(dialog) => { if (dialog && !dialog.open) dialog.showModal(); }}
       onClose={(event) => {
         setTrashSelection(undefined);
@@ -929,7 +929,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
         }
       }}>
       <form method="dialog">
-        <p id="trash-confirmation-text">{m.confirmDeleteTrashSelection({ count: trashSelection.ids.length })}</p>
+        <p id="mail-confirmation-text">{m.confirmDeleteTrashSelection({ count: trashSelection.ids.length })}</p>
         <div className="actions">
           <button type="submit" value="cancel" autoFocus>{m.cancel()}</button>
           <button type="submit" value="delete">{m.deletePermanently()}</button>
@@ -1079,7 +1079,8 @@ function FestappMailSession({ connection, organization }: {
   connection: Connection; organization: number;
 }) {
   const mobile = mobileFestapp();
-  const newsletters = !mobile && new URLSearchParams(location.search).get('view') === 'newsletters';
+  const newsletterOnly = connection.organizations.some(({ id, newsletterOnly }) => id === organization && newsletterOnly);
+  const newsletters = !mobile && (newsletterOnly || new URLSearchParams(location.search).get('view') === 'newsletters');
   const [offlineImages, setOfflineImages] = useState<boolean>();
   const relay = useMemo(() => festappSession(connection.organizations, organization, setOfflineImages),
     [connection, organization]);
@@ -1174,7 +1175,7 @@ function FestappMailSession({ connection, organization }: {
     }
     setUnavailable(true);
   }
-  if (newsletters && user) return <NewsletterStudio key={user.id} api={api} userId={user.id} organization={organization} signOut={signOut} />;
+  if (newsletters && user) return <NewsletterStudio key={user.id} api={api} userId={user.id} organization={organization} signOut={signOut} mailAvailable={!newsletterOnly} />;
   return <>
     {reconnecting && <SessionStatus message={m.mobileSessionReconnecting()} action={m.reload()} activate={verify} />}
     {!user && !reconnecting && <SessionStatus message={m.verifying()} />}
@@ -1190,8 +1191,9 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
   const token = session?.access_token;
   const params = new URLSearchParams(location.search);
   const scope = connection.tenant?.id ?? positiveId(params.get('organization'));
-  const newsletterOrganization = params.get('view') === 'newsletters' &&
-    connection.organizations.some(({ id }) => id === scope) ? scope : undefined;
+  const scopedTenant = connection.organizations.find(({ id }) => id === scope);
+  const newsletterOrganization = scopedTenant && (scopedTenant.newsletterOnly || params.get('view') === 'newsletters')
+    ? scopedTenant.id : undefined;
   const organization = newsletterOrganization ?? connection.tenant?.id;
   const assurance = checked?.token === token ? checked?.decision : undefined;
   const api = useMemo(() => new MailApi(connection.client), [connection]);
@@ -1226,7 +1228,7 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
   if (!assurance) return <SessionStatus message={m.verifying()} />;
   if (assurance !== 'allowed') return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1><MailBrandLabel /></h1><p>{m.verificationRequired()}</p><button onClick={signOut}>{m.signOut()}</button></div></main>;
   if (newsletterOrganization) {
-    return <NewsletterStudio key={session.user.id} api={api} userId={session.user.id} organization={newsletterOrganization} signOut={signOut} />;
+    return <NewsletterStudio key={session.user.id} api={api} userId={session.user.id} organization={newsletterOrganization} signOut={signOut} mailAvailable={!scopedTenant?.newsletterOnly} />;
   }
   return <Desk key={session.user.id} api={api} userId={session.user.id} tenant={connection.tenant?.id}
     configuredOrganizations={connection.organizations} signOut={signOut} />;

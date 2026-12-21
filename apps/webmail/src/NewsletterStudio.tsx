@@ -3,6 +3,7 @@ import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useStat
 import { LanguagePicker } from './LanguagePicker';
 import { MailBrand } from './brand';
 import { MailIcon } from './MailIcon';
+import { dialogBackdrop } from './dialogBackdrop';
 import { MessageFrame } from './MessageFrame';
 import type { MailApi } from './api';
 import { m } from './paraglide/messages.js';
@@ -13,13 +14,13 @@ import {
 } from './newsletterApi';
 import { NewsletterContacts, NewsletterDelivery, NewsletterHistory } from './NewsletterRecords';
 import { NewsletterRichEditor } from './NewsletterRichEditor';
-import { NewsletterTemplatePicker } from './NewsletterTemplatePicker';
+import { NewsletterTemplatePicker, type NewsletterTemplate } from './NewsletterTemplatePicker';
 import { listenToMailHistory } from './mailRoute';
 import { newsletterHash, parseNewsletterHash, readNewsletterEntry, writeNewsletterEntry, type NewsletterEntry, type NewsletterRoute } from './newsletterRoute';
 
 
-export function NewsletterStudio({ api, userId, organization, signOut }: {
-  api: MailApi; userId: string; organization: number; signOut: () => void;
+export function NewsletterStudio({ api, userId, organization, signOut, mailAvailable }: {
+  api: MailApi; userId: string; organization: number; signOut: () => void; mailAvailable: boolean;
 }) {
   const [query] = useState(() => new URLSearchParams(location.search));
   const [units, setUnits] = useState<NewsletterUnit[]>();
@@ -119,7 +120,7 @@ export function NewsletterStudio({ api, userId, organization, signOut }: {
       <h1><span className="newsletter-app-mark"><MailIcon name="newsletter" /></span>{m.newsletters()}</h1>
       <LanguagePicker />
       <button className="quiet" onClick={signOut} disabled={locked}>{m.signOut()}</button>
-      <NewsletterAppSwitcher mailHref={'/?' + mailQuery} />
+      {mailAvailable && <NewsletterAppSwitcher mailHref={'/?' + mailQuery} />}
     </header>
     <main>
       {failed ? <p role="alert">{m.operationFailed()} <button onClick={() => location.reload()}>{m.reload()}</button></p>
@@ -205,6 +206,10 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
   const [recipientLimit, setRecipientLimit] = useState(50);
   const [editorPending, setEditorPending] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(true);
+  const [pendingConfirmation, setPendingConfirmation] = useState<
+    { type: 'template'; template: NewsletterTemplate } | { type: 'stop' | 'deleteDraft' }
+  >();
+  const templatePhotos = useRef(new Map<string, string>());
   const testRequest = useRef<string>(undefined);
   const confirmation = useRef<string>(undefined);
   const inFlight = useRef(false);
@@ -276,6 +281,7 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
     }
     setEditorPending(false);
     setTemplatesOpen(!content);
+    setPendingConfirmation(undefined);
     setDirty(false);
     clearReview();
     setLive(undefined);
@@ -331,6 +337,32 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
     setDraft((previous) => ({ ...previous, ...delta }));
     setDirty(true);
     if (preparedReview) clearReview();
+  }
+  function applyTemplate(template: NewsletterTemplate) {
+    void run(async () => {
+      const { photo } = template;
+      let document = template.document;
+      if (photo) {
+        let url = templatePhotos.current.get(photo.path);
+        if (!url) {
+          const image = await fetch(photo.path, { signal: AbortSignal.timeout(15_000) });
+          if (!image.ok) throw new Error('Newsletter template photo is unavailable');
+          const file = new File([await image.blob()], 'newsletter.jpg', { type: 'image/jpeg' });
+          url = await uploadNewsletterPhoto(api, unit, file);
+          templatePhotos.current.set(photo.path, url);
+        }
+        document = {
+          ...document,
+          content: [{ type: 'image', attrs: { src: url, alt: photo.alt } }, ...(document.content ?? [])],
+        };
+      }
+      changeDraft({
+        document, body: template.body, images: undefined, layout: undefined, action: undefined,
+        subject: template.subject || draft.subject,
+        edition: template.id === 'blank' ? null : { style: template.id, heading: template.subject, sections: [] },
+      });
+      setTemplatesOpen(false);
+    });
   }
   function changeCampaign(delta: Partial<Campaign>) {
     setCampaign((previous) => previous && { ...previous, ...delta });
@@ -392,7 +424,7 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
     return () => { clearTimeout(timer); controller.abort(); };
   }, [api, unit, busy, campaignId, routeId, testRetryAt]);
   function send() {
-    if (!campaign || !review || selected < 1 || selected > review.maxRecipients || !confirming) return;
+    if (!campaign || !review || selected < 1 || !confirming) return;
     confirmation.current ??= crypto.randomUUID();
     void run(async () => {
       const queued = await newsletterCommand<Campaign>(api, unit, 'confirm', {
@@ -436,13 +468,33 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
       }
     });
   }
-  function stop() {
-    if (!campaign || !window.confirm(m.newsletterStopConfirm())) return;
+  function confirmCampaignAction(action: 'stop' | 'deleteDraft') {
+    if (!campaign) return;
     void run(async () => {
-      setCampaign(await newsletterCommand<Campaign>(api, unit, 'stop', { campaignId: campaign.id }));
+      if (action === 'stop') {
+        setCampaign(await newsletterCommand<Campaign>(api, unit, action, { campaignId: campaign.id }));
+      } else {
+        try {
+          await newsletterCommand(api, unit, action, { campaignId: campaign.id, revision: campaign.revision });
+        } catch (reason) {
+          if (!(reason instanceof NewsletterError) || reason.code !== 'newsletter_campaign_missing') throw reason;
+        }
+        reset();
+        navigate(historyView, true);
+        setNotice(() => m.newsletterDraftDeleted);
+      }
       await refresh();
     });
   }
+
+  const startingBlank = pendingConfirmation?.type === 'template' && pendingConfirmation.template.id === 'blank';
+  const confirmationLabels = pendingConfirmation?.type === 'deleteDraft'
+    ? { title: m.newsletterDeleteDraftQuestion(), description: m.newsletterDeleteDraftDescription(), action: m.newsletterDeleteDraft() }
+    : pendingConfirmation?.type === 'stop'
+      ? { title: m.newsletterStopQuestion(), description: m.newsletterStopConfirm(), action: m.newsletterStop() }
+      : { title: m.newsletterReplaceTemplate(),
+        description: startingBlank ? m.newsletterStartBlankDescription() : m.newsletterReplaceTemplateDescription(),
+        action: startingBlank ? m.newsletterStartBlank() : m.newsletterReplaceTemplateAction() };
 
   return <>
     {error != null && <p className="error notice" role="alert">{newsletterError(error)}{' '}
@@ -478,11 +530,12 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
           : !routeId ? null
           : loadingCampaign ? <p role="status">{m.loading()}</p>
           : !campaign || campaign.id !== routeId ? null
-          : !draftOpen ? <NewsletterDelivery key={campaign.id} api={api} unit={unit} campaign={campaign} busy={busy} stop={stop} back={() => back(historyView)} />
+          : !draftOpen ? <NewsletterDelivery key={campaign.id} api={api} unit={unit} campaign={campaign} busy={busy} stop={() => setPendingConfirmation({ type: 'stop' })} back={() => back(historyView)} />
           : <div className="newsletter-compose">
             {review ? <section className="panel newsletter-card">
               <h2>{m.newsletterReview()}</h2>
               <p>{m.newsletterAudienceCount({ selected, total: review.count, limit: review.maxRecipients })}</p>
+              {selected > review.maxRecipients && <p>{m.newsletterBatchCapacity()}</p>}
               <label>{m.newsletterSearchRecipients()}<input type="search" value={recipientSearch} maxLength={254}
                 disabled={busy || confirming} onChange={(event) => { setRecipientSearch(event.target.value); setRecipientLimit(50); }} /></label>
               <div className="newsletter-recipients">{review.recipientList.map((address, index) => ({ address, index, name: review.recipientNames[index] }))
@@ -501,7 +554,7 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
                 <button disabled={busy} onClick={() => back({ unit, view: confirming ? 'review' : 'campaign', campaignId: campaign.id })}>{confirming ? m.cancel() : m.newsletterBackToDraft()}</button>
                 {!confirming && <button disabled={busy || !canTest} onClick={test}>{m.newsletterTest()}</button>}
                 {!confirming && availability && !canTest && <button disabled={busy} onClick={refreshTestAvailability}>{m.newsletterRefreshTest()}</button>}
-                <button className="primary" disabled={busy || selected < 1 || selected > review.maxRecipients}
+                <button className="primary" disabled={busy || selected < 1}
                   onClick={() => confirming ? send() : navigate({ unit, view: 'confirm', campaignId: campaign.id })}>{confirming ? m.newsletterConfirmSend() : m.send()}</button>
               </div>
             </section> : <form className="panel newsletter-card newsletter-editor" onSubmit={save}>
@@ -540,13 +593,9 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
                 </details>
                 {!draft.composition && <details className="newsletter-template-choice" open={templatesOpen} onToggle={(event) => setTemplatesOpen(event.currentTarget.open)}>
                   <summary>{m.newsletterTemplates()}</summary>
-                  <NewsletterTemplatePicker selected={draft.edition?.style ?? 'blank'} disabled={busy || editorPending} onChoose={(seed) => {
-                    if (hasBody && !window.confirm(m.newsletterReplaceTemplate())) return;
-                    setTemplatesOpen(false);
-                    changeDraft({
-                      document: seed.document, body: seed.body, subject: seed.subject || draft.subject,
-                      edition: seed.id === 'blank' ? null : { style: seed.style, heading: seed.subject, sections: [] },
-                    });
+                  <NewsletterTemplatePicker selected={draft.edition?.style ?? 'blank'} disabled={busy || editorPending} onChoose={(template) => {
+                    if (hasBody || (template.subject && draft.subject.trim())) setPendingConfirmation({ type: 'template', template });
+                    else applyTemplate(template);
                   }} />
                 </details>}
                 {draft.document && <NewsletterRichEditor key={campaign.id} document={draft.document} disabled={busy}
@@ -554,6 +603,8 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
                   onChange={(document, body) => changeDraft({ document, body })} />}
                 <div className="newsletter-actions newsletter-editor-actions">
                   <button className="quiet" type="button" onClick={() => { if (canLeave()) back(historyView); }}>{m.close()}</button>
+                  {campaign.revision > 0 && <button className="quiet" type="button" disabled={editorPending}
+                    onClick={() => setPendingConfirmation({ type: 'deleteDraft' })}>{m.newsletterDeleteDraft()}</button>}
                   <button type="submit" disabled={!canSave}>{m.newsletterSave()}</button>
                   <button className="primary" type="submit" value="review" disabled={!canSave}>{m.newsletterReview()}</button>
                 </div>
@@ -568,6 +619,24 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
             </section>
           </div>}
       </div>}
+    {pendingConfirmation && <dialog {...dialogBackdrop} className="panel mail-confirmation"
+      aria-labelledby="newsletter-confirm-title" aria-describedby="newsletter-confirm-description"
+      ref={(dialog) => { if (dialog && !dialog.open) dialog.showModal(); }}
+      onClose={(event) => {
+        setPendingConfirmation(undefined);
+        if (event.currentTarget.returnValue !== 'confirm') return;
+        if (pendingConfirmation.type === 'template') applyTemplate(pendingConfirmation.template);
+        else confirmCampaignAction(pendingConfirmation.type);
+      }}>
+      <form method="dialog">
+        <h2 id="newsletter-confirm-title">{confirmationLabels.title}</h2>
+        <p id="newsletter-confirm-description">{confirmationLabels.description}</p>
+        <div className="actions">
+          <button type="submit" value="cancel" autoFocus>{m.cancel()}</button>
+          <button className="primary" type="submit" value="confirm">{confirmationLabels.action}</button>
+        </div>
+      </form>
+    </dialog>}
   </>;
 }
 

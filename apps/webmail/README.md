@@ -13,8 +13,9 @@ users who can manage newsletters for an organizer in the current organization.
 Form audiences also require access to the orders
 in the source event.
 
-Choose one of the illustrated templates or start blank. Edit the sample
-content in the visual editor. Format headings, lists, quotes and links and
+Choose **Talk invitation** or **Events digest**, or start blank.
+The template photo is part of the message and appears in the visual editor and
+email preview. When you switch templates, confirm replacing the draft content. Format headings, lists, quotes and links and
 drop images directly into the message. Select an image to edit its alt text,
 move it or remove it. The **HTML** view edits the same message body and keeps
 supported email formatting. Use **Email preview** to check desktop, phone-width
@@ -28,16 +29,15 @@ names, unsubscribe and export CSV for imported contacts.
 Save the draft, choose **Review recipients**, and deselect any addresses to
 exclude. Use the browser’s Back and Forward buttons to move between the
 list, editor, recipient review and campaign report. A test is queued for your verified address. Confirm the recipient count
-to queue the campaign. Open **Sending history** to find a campaign by name.
+to queue the campaign. When immediate capacity is lower than the selection, the queue sends the remaining recipients in later batches. Open **Sending history** to find a campaign by name.
 Filter its **Delivery report** by email or status and open an address to see
 sending attempts and provider events. The report shows provider acceptance and
-confirmed delivery separately. Stop messages that have yet to start sending
-from the same report.
+confirmed delivery separately. Use **Stop campaign** to stop messages that have yet to start sending. Open a saved draft and choose **Delete draft** to remove it.
 
 ### Organizer rollout
 
-Apply the newsletter workspace and audience history migrations before publishing
-the newsletter Edge Function and renderer. Deploy Mail and the tenant app shortcuts, then
+Apply the newsletter workspace, audience history and draft deletion migrations
+before publishing the newsletter Edge Function and renderer. Deploy Mail and the tenant app shortcuts, then
 verify that an organizer manager can open a saved campaign from Mail. Enable
 `newsletter_delivery_activation.mail_workspace_only` for the selected
 organization after both entry points work. This retires campaign commands
@@ -45,6 +45,16 @@ from older clients for that organization. Pending messages, checkout consent,
 unsubscribe links and delivery reports use the existing queue and stored
 records. Enable the tenant's exact Mail origin in the Image Worker's upload
 CORS configuration before checking photo uploads.
+
+For vstupenky.online, set the selected tenant’s `WEBMAIL_ORIGIN` to
+`https://mail.festapp.net`. Add organization 3 with
+`appOrigin: "https://vstupenky.online"`, the matching `mailOrigin`, and
+`newsletterOnly: true` to `LOGIN_ORGANIZATIONS`. Preserve the existing
+organization entries. With that flag, authorized organizers land in the
+newsletter workspace when they open the host directly. The deploy check
+requires an organization administrator who can open Newslettery for a
+verified organizer. This route uses the existing newsletter queue and sender
+settings.
 
 ## Shared mailboxes
 
@@ -153,7 +163,7 @@ Verify the SES identity in the same region as the current queue. IAM must explic
 
 ## Enabling Mail for a tenant
 
-In the selected tenant branch, set `WEBMAIL_ENABLED=true` and `WEBMAIL_ORIGIN` in `automation/project.conf`. The origin must match a custom domain in Wrangler and an entry in `LOGIN_ORGANIZATIONS`. Mail settings appear in the organization administration area with access to the list of users and their mailboxes. After enabling Mail for the organization, run `bash automation/deploy_webmail.sh --build` or `--deploy` from the same branch. The command requires a current, verified organization session in the protected `FESTAPP_WEBMAIL_ADMIN_JWT` variable. The `--deploy` option reads the protected Worker JSON from the file referenced by `FESTAPP_WEBMAIL_SECRETS_FILE` and uses the administration colors generated from the same tenant configuration. The Expo build runs only when Mail is enabled for both the branch and the organization.
+In the selected tenant branch, set `WEBMAIL_ENABLED=true` and `WEBMAIL_ORIGIN` in `automation/project.conf`. The origin must match a custom domain in Wrangler and an entry in `LOGIN_ORGANIZATIONS`. Mail settings appear in the organization administration area with access to the list of users and their mailboxes. After enabling Mail for the organization, run `bash automation/deploy_webmail.sh --build` or `--deploy` from the same branch. The command requires a current, verified organization session in the protected `FESTAPP_WEBMAIL_ADMIN_JWT` variable. The `--deploy` option reads the protected Worker JSON from the file referenced by `FESTAPP_WEBMAIL_SECRETS_FILE` and uses the administration colors generated from the same tenant configuration. The Expo build requires Mail to be enabled for the branch and organization, or a verified newsletter-only organization configuration.
 
 Signed-in users with mailbox access can open **Mail** from the menu under their avatar or initial in the upper-right corner. Mail opens at `WEBMAIL_ORIGIN` in a new tab and uses the existing session from the original Festapp window. Administrators can also open Mail administration from the organization settings. Both windows verify the exact origin, session, and permissions. If you visit the mail subdomain directly, the sign-in dialog opens in Mail. Use your Festapp account email and password. If your account requires a code from an authenticator app, enter it in Mail. Once enabled for the mail domain, you can also sign in with Google or with a passkey registered in the app. Sign-in uses your existing account, and an administrator grants mailbox access.
 

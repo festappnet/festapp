@@ -1,100 +1,163 @@
 import type { JSONContent } from '@tiptap/react';
+import { m } from './paraglide/messages.js';
 import { getLocale } from './paraglide/runtime.js';
 
-type Seed = {
-  id: string;
+export type NewsletterTemplate = {
+  id: 'feature' | 'digest' | 'blank';
   document: JSONContent;
   body: string;
   subject: string;
-  style: 'digest' | 'feature' | 'bulletin';
+  photo?: { path: string; alt: string };
 };
 
+type Block = { title: string; details: string; description: string };
 type Example = {
-  style: 'feature' | 'digest';
   name: string;
   subject: string;
   title: string;
-  date: string;
   intro: string;
-  details: string[];
-  action: string;
+  photoAlt: string;
+  blocks: Block[];
+  closing: string;
 };
 
-const examples: Record<'cs' | 'en', Example[]> = {
-  cs: [
-    {
-      style: 'feature', name: 'Pozvánka na koncert', subject: 'V pátek hrajeme v Malém sále',
-      title: 'Jazz z první řady', date: '18. června · 19.30 · Malý sál',
-      intro: 'V pátek postavíme pódium doprostřed sálu. Usaďte se na dosah klavíru a poslechněte si naše nové trio.',
-      details: ['Dveře otevřeme v 19 hodin. Po koncertě si s námi můžete zahrát, tak vezměte nástroj s sebou.'],
-      action: 'Chcete podržet místo? Napište nám, kolik vás přijde.',
+const examples: Record<'cs' | 'en', Record<'feature' | 'digest', Example>> = {
+  cs: {
+    feature: {
+      name: 'Pozvánka na přednášku',
+      subject: 'Jak vzniká město: přednáška a debata',
+      title: 'Jak vzniká město',
+      intro: 'Co rozhoduje o tom, jestli se na náměstí zastavíme, nebo jím jen projdeme? Na příkladech z Brna si ukážeme, jak veřejný prostor ovlivňuje každodenní život.',
+      photoAlt: 'Pult s knihou o architektuře a mikrofonem v prázdném sále',
+      blocks: [{
+        title: 'Kdy a kde',
+        details: '15. října · 18.00 · přednáškový sál v Brně',
+        description: 'Sál otevřeme v 17.30. Po přednášce bude čas na dotazy a společnou debatu.',
+      }, {
+        title: 'Rezervace místa',
+        details: 'Do 12. října',
+        description: 'Pro rezervaci odpovězte na tento e-mail a napište počet míst.',
+      }],
+      closing: 'Těšíme se na vaše otázky!',
     },
-    {
-      style: 'digest', name: 'Víkendový program', subject: 'Víkend na pasece od páteční večeře po nedělní výlet',
-      title: 'Víkend na pasece', date: '16.-18. dubna · Chata U Jedle',
-      intro: 'V pátek v šest se sejdeme u společné večeře. V sobotu i v neděli vyrazíme ven rovnou po snídani.',
-      details: ['Sobota v 9.00 · Po stopách zvěře', 'Neděle v 9.30 · K prameni potoka'],
-      action: 'Hledáte spolujízdu? Odpovězte nám, odkud pojedete.',
+    digest: {
+      name: 'Přehled akcí',
+      subject: 'Pozvánky na nadcházející akce',
+      title: 'Co nás čeká',
+      intro: 'Vybrali jsme tři akce na příští týdny. Podívejte se na termíny a vyberte si, co vás zajímá.',
+      photoAlt: 'Otevřený plánovač a pero na dřevěném stole',
+      blocks: [{
+        title: 'Dílna knižní vazby',
+        details: '12. září · 15.00 · komunitní centrum',
+        description: 'Naučíte se svázat vlastní zápisník. Materiál i pomůcky budou připravené.',
+      }, {
+        title: 'Procházka za architekturou',
+        details: '19. září · 10.00 · sraz u radnice',
+        description: 'Společně projdeme centrum a zastavíme se u staveb, které běžně míjíme.',
+      }, {
+        title: 'Komorní koncert',
+        details: '26. září · 18.00 · malý sál',
+        description: 'Smyčcové trio zahraje krátký večerní program. Sál se otevře půl hodiny před začátkem.',
+      }],
+      closing: 'Máte dotaz k některé akci? Odpovězte na tento e-mail.',
     },
-  ],
-  en: [
-    {
-      style: 'feature', name: 'Concert invitation', subject: 'Join us at the Little Hall this Friday',
-      title: 'Front row jazz', date: '18 June · 7:30 pm · Little Hall',
-      intro: 'This Friday the stage moves to the middle of the hall. Take a seat by the piano and hear our new trio play.',
-      details: ['Doors open at 7 pm. Bring an instrument and join us for a jam after the show.'],
-      action: 'Want us to save you a seat? Reply with your party size.',
+  },
+  en: {
+    feature: {
+      name: 'Talk invitation',
+      subject: 'How cities take shape: a talk and discussion',
+      title: 'How cities take shape',
+      intro: 'What makes us stop in a town square instead of walking straight through? Explore how public spaces shape daily life through examples from Brno.',
+      photoAlt: 'A lectern with an architecture book and microphone in an empty hall',
+      blocks: [{
+        title: 'When and where',
+        details: '15 October · 6 pm · Lecture hall in Brno',
+        description: 'Doors open at 5:30 pm. Stay for questions and a discussion after the talk.',
+      }, {
+        title: 'Reserve a seat',
+        details: 'By 12 October',
+        description: 'Reply to this email with the number of seats you would like to reserve.',
+      }],
+      closing: 'We look forward to your questions!',
     },
-    {
-      style: 'digest', name: 'Weekend programme', subject: 'Your weekend at Pine Lodge, from Friday dinner to the Sunday walk',
-      title: 'A woodland weekend', date: '16-18 April · Pine Lodge',
-      intro: 'Join us for dinner at six on Friday. On Saturday and Sunday we’ll head out straight after breakfast.',
-      details: ['Saturday at 9 am · Tracking wildlife', 'Sunday at 9:30 am · Walk to the spring'],
-      action: 'Need a lift? Reply and tell us where you’re travelling from.',
+    digest: {
+      name: 'Events digest',
+      subject: 'Invitations to upcoming events',
+      title: 'What’s coming up',
+      intro: 'We’ve picked three events for the next few weeks. Check the dates and choose what interests you.',
+      photoAlt: 'An open planner and pen on a wooden desk',
+      blocks: [{
+        title: 'Bookbinding workshop',
+        details: '12 September · 3 pm · Community centre',
+        description: 'Learn to bind your own notebook. We’ll provide the materials and tools.',
+      }, {
+        title: 'Architecture walk',
+        details: '19 September · 10 am · Meet at the town hall',
+        description: 'Explore the town centre and discover the stories behind buildings we usually walk past.',
+      }, {
+        title: 'Chamber concert',
+        details: '26 September · 6 pm · Small hall',
+        description: 'A string trio will play a short evening programme. Doors open half an hour before the concert.',
+      }],
+      closing: 'Questions about an event? Just reply to this email.',
     },
-  ],
+  },
 };
 
-function seed(example: Example): Seed {
-  const { style, subject, title, date, intro, details, action } = example;
-  const blocks = [title, date, intro, ...details, action];
-  const content: JSONContent[] = blocks.map((text, index) => ({
-    ...(index === 0 ? { type: 'heading', attrs: { level: 2 } } : { type: 'paragraph' }),
-    content: [{ type: 'text', text, ...(index === 1 || index === blocks.length - 1 ? { marks: [{ type: 'bold' }] } : {}) }],
-  }));
-  return { id: style, style, subject, body: blocks.join('\n\n'), document: { type: 'doc', content } };
+const photoPaths = { feature: '/newsletter/lecture.jpg', digest: '/newsletter/events-digest.jpg' };
+
+function seed(id: 'feature' | 'digest', example: Example): NewsletterTemplate {
+  function block(text: string, level?: number, bold = false): JSONContent {
+    return {
+      ...(level ? { type: 'heading', attrs: { level } } : { type: 'paragraph' }),
+      content: [{ type: 'text', text, ...(bold && { marks: [{ type: 'bold' }] }) }],
+    };
+  }
+  const content = [
+    block(example.title, 1),
+    block(example.intro),
+    ...example.blocks.flatMap(({ title, details, description }) => [
+      { type: 'horizontalRule' }, block(title, 2), block(details, undefined, true), block(description),
+    ]),
+    block(example.closing),
+  ];
+  return {
+    id, subject: example.subject, document: { type: 'doc', content },
+    body: content.flatMap((node) => node.content?.map(({ text }) => text ?? '') ?? []).join('\n\n'),
+    photo: { path: photoPaths[id], alt: example.photoAlt },
+  };
 }
 
 export function NewsletterTemplatePicker({ selected, onChoose, disabled }: {
   selected?: string;
-  onChoose: (seed: Seed) => void;
+  onChoose: (seed: NewsletterTemplate) => void;
   disabled?: boolean;
 }) {
   const locale = getLocale();
   return <div className="newsletter-picker">
     <div className="newsletter-picker-options">
-      <span>{locale === 'cs' ? 'Fotografie jsou pouze v náhledu. V editoru můžete vložit vlastní.' :
-        'Photos appear only in these previews. Add your own in the editor.'}</span>
       <button type="button" disabled={disabled} aria-pressed={selected === 'blank'} onClick={() => onChoose({
-        id: 'blank', style: 'bulletin', subject: '', body: '', document: { type: 'doc', content: [{ type: 'paragraph' }] },
-      })}>{locale === 'cs' ? 'Začít bez šablony' : 'Start blank'}</button>
+        id: 'blank', subject: '', body: '', document: { type: 'doc', content: [{ type: 'paragraph' }] },
+      })}>{m.newsletterStartBlank()}</button>
     </div>
     <div className="newsletter-examples">
-      {examples[locale].map((example) => (
-        <button type="button" className="newsletter-example" key={example.style} data-template={example.style}
-          disabled={disabled} aria-pressed={selected === example.style} onClick={() => onChoose(seed(example))}>
+      {(['feature', 'digest'] as const).map((id) => {
+        const example = examples[locale][id];
+        return <button type="button" className="newsletter-example" key={id} data-template={id}
+          disabled={disabled} aria-label={example.name} aria-pressed={selected === id} onClick={() => onChoose(seed(id, example))}>
           <span className="newsletter-example-label">{example.name}
-            {selected === example.style && <span aria-hidden="true">✓</span>}
+            {selected === id && <span aria-hidden="true">✓</span>}
           </span>
-          <strong>{example.title}</strong>
-          <span className="newsletter-example-date">{example.date}</span>
-          <img alt="" src={example.style === 'feature' ? '/newsletter/concert.jpg' : '/newsletter/weekend.jpg'} />
-          <span>{example.intro}</span>
-          {example.style === 'digest' && example.details.map((line) => <span className="newsletter-example-time" key={line}>{line}</span>)}
-          <span className="newsletter-example-action">{example.action}</span>
-        </button>
-      ))}
+          <img alt="" src={photoPaths[id]} />
+          <span className="newsletter-example-body">
+            <strong>{example.title}</strong>
+            <span>{example.intro}</span>
+            {example.blocks.map(({ title, details }) => <span className="newsletter-example-event" key={title}>
+              <b>{title}</b><span>{details}</span>
+            </span>)}
+          </span>
+        </button>;
+      })}
     </div>
-
   </div>;
 }

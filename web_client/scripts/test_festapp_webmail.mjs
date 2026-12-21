@@ -1883,13 +1883,22 @@ async function assertNewsletters(browser, signedIn) {
   await page.route('**/rest/v1/rpc/can_open_unit_newsletters', route =>
     route.fulfill({ json: allowed && route.request().postDataJSON().p_unit === 21 }));
   const imageUrl = 'https://img.festapp.net/images/newsletter-browser-fixture.jpg';
-  const image = await readFile(join(dist, 'newsletter/concert.jpg'));
+  const templates = await Promise.all(['lecture', 'events-digest'].map(async name => ({
+    url: imageUrl.replace('fixture', name),
+    bytes: await readFile(join(dist, 'newsletter', name + '.jpg')),
+  })));
+  const image = Buffer.concat([templates[0].bytes, Buffer.from('webmail-drop-fixture')]);
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization,content-type',
     'Access-Control-Allow-Methods': 'POST,OPTIONS' };
-  await page.route('https://image-api.festapp.net/upload', route => route.request().method() === 'OPTIONS'
-    ? route.fulfill({ status: 204, headers: cors })
-    : route.fulfill({ json: { url: imageUrl }, headers: cors }));
-  await page.route(imageUrl, route => route.fulfill({ body: image, contentType: 'image/jpeg' }));
+  await page.route('https://image-api.festapp.net/upload', route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const upload = route.request().postDataBuffer();
+    const asset = upload?.includes(image) ? undefined : templates.find(({ bytes }) => upload?.includes(bytes));
+    return route.fulfill({ json: { url: asset?.url ?? imageUrl }, headers: cors });
+  });
+  for (const { url, bytes } of [...templates, { url: imageUrl, bytes: image }]) {
+    await page.route(url, route => route.fulfill({ body: bytes, contentType: 'image/jpeg' }));
+  }
   await page.route('**/functions/v1/newsletter', route => {
     const data = route.request().postDataJSON();
     calls.push(data);
@@ -1911,24 +1920,35 @@ async function assertNewsletters(browser, signedIn) {
       case 'renderDraft': {
         const nodes = data.draft.document?.content ?? [];
         const html = nodes.map(row => {
-          if (row.type === 'image') return '<img src="' + imageUrl + '" alt="Klavír na pódiu" width="600">';
+          if (row.type === 'image') return '<img src="' + row.attrs.src + '" alt="' + row.attrs.alt + '" width="600">';
+          if (row.type === 'horizontalRule') return '<hr>';
           const content = (row.content ?? []).map(item => item.marks?.some(mark => mark.type === 'bold') ?
             '<strong>' + item.text + '</strong>' : item.text).join('');
           return row.type === 'heading' ? '<h2>' + content + '</h2>' : '<p>' + content + '</p>';
         }).join('');
         preview = { html, text: data.draft.body, subject: data.draft.subject,
-          from: first.address, replyTo: first.address, imageSources: nodes.some(row => row.type === 'image') ? [imageUrl] : [] };
+          from: first.address, replyTo: first.address, imageSources: nodes.filter(row => row.type === 'image').map(row => row.attrs.src) };
         return reply({ preview });
       }
       case 'save':
         campaign = { ...data, id: data.campaignId, revision: 1, state: 'draft', counts: {}, canStop: false };
         return reply(campaign);
-      case 'preview': return reply({ preview, count: 2, maxRecipients: 10, testAvailable: false,
+      case 'deleteDraft':
+        assert.equal(data.campaignId, campaign?.id);
+        assert.equal(data.revision, campaign?.revision);
+        assert.equal(campaign?.state, 'draft');
+        campaign = undefined;
+        return reply({ deleted: true });
+      case 'preview': return reply({ preview, count: 2, maxRecipients: 0, testAvailable: false,
         recipientList: ['ada@example.org', 'petr@example.org'], recipientNames: ['Ada', 'Petr'], previewKey: 'fixture-preview' });
       case 'confirm':
-        campaign = { ...campaign, queuedAt, state: 'materialized', deliveredCount: 6, counts: { delivery: 5, bounce: 1, accepted: 1, open: 1 } };
+        campaign = { ...campaign, queuedAt, state: 'queued', canStop: true, deliveredCount: 6, counts: { delivery: 5, bounce: 1, accepted: 1, open: 1, waiting: 1 } };
         return reply(campaign);
       case 'status': return reply(campaign);
+      case 'stop':
+        assert.equal(data.campaignId, campaign?.id);
+        campaign = { ...campaign, state: 'stopped', canStop: false };
+        return reply(campaign);
       case 'deliveryPage': return reply({ rows: deliveries.filter(row =>
         (!data.state || row.state === data.state || (data.state === 'confirmed' && row.delivered_at)) && row.recipient.includes(data.search)), next: null });
       case 'deliveryDetail': {
@@ -1993,11 +2013,44 @@ async function assertNewsletters(browser, signedIn) {
   await historyTitle.waitFor();
   await button('Nový newsletter').click();
   assert.deepEqual(await page.locator('.newsletter-unit option').allTextContents(), ['Velehrad']);
-  await page.getByRole('button', { name: /Pozvánka na koncert/ }).waitFor();
+  const invitation = button('Pozvánka na přednášku');
+  const digest = button('Přehled akcí');
+  const templatesToggle = page.locator('.newsletter-template-choice:has(.newsletter-picker) > summary');
+  await invitation.waitFor();
   if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-sablony.png') });
-  await page.getByRole('button', { name: /Pozvánka na koncert/ }).click();
+  await invitation.click();
   const editor = page.getByRole('textbox', { name: 'Text zprávy', exact: true });
-  await editor.getByRole('heading', { name: 'Jazz z první řady' }).waitFor();
+  const emailPreview = page.locator('.newsletter-preview iframe').contentFrame();
+  const invitationTitle = editor.getByRole('heading', { name: 'Jak vzniká město' });
+  await invitationTitle.waitFor();
+  const invitationPhoto = emailPreview.getByRole('img', { name: 'Pult s knihou o architektuře a mikrofonem v prázdném sále' });
+  await invitationPhoto.waitFor();
+  await invitationPhoto.evaluate(image => image.decode());
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-pozvanka.png') });
+  await templatesToggle.click();
+  await digest.click();
+  const replaceTemplate = page.getByRole('dialog', { name: 'Nahradit obsah newsletteru?' });
+  await replaceTemplate.waitFor();
+  assert.ok(await replaceTemplate.evaluate(dialog => {
+    const { x, y, width, height } = dialog.getBoundingClientRect();
+    return Math.abs(x + width / 2 - innerWidth / 2) < 2 && Math.abs(y + height / 2 - innerHeight / 2) < 2;
+  }));
+  assert.equal(await replaceTemplate.getByRole('button', { name: 'Zrušit' }).evaluate(button => button === document.activeElement), true);
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-zmena-sablony.png') });
+  await page.keyboard.press('Escape');
+  await replaceTemplate.waitFor({ state: 'hidden' });
+  await invitationTitle.waitFor();
+  await digest.click();
+  await replaceTemplate.getByRole('button', { name: 'Použít šablonu' }).click();
+  await editor.getByRole('heading', { name: 'Co nás čeká' }).waitFor();
+  const digestPhoto = emailPreview.getByRole('img', { name: 'Otevřený plánovač a pero na dřevěném stole' });
+  await digestPhoto.waitFor();
+  await digestPhoto.evaluate(image => image.decode());
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-prehled-akci.png') });
+  await templatesToggle.click();
+  await invitation.click();
+  await replaceTemplate.getByRole('button', { name: 'Použít šablonu' }).click();
+  await invitationTitle.waitFor();
   await page.locator('.newsletter-delivery-settings summary').click();
   await page.getByRole('checkbox', { name: /Registrace/ }).check();
   await page.locator('.newsletter-delivery-settings summary').click();
@@ -2010,7 +2063,7 @@ async function assertNewsletters(browser, signedIn) {
 
   await page.getByRole('button', { name: /HTML/ }).click();
   const source = page.getByRole('textbox', { name: 'Upravit HTML zprávy' });
-  assert.match(await source.inputValue(), /Jazz z první řady/);
+  assert.match(await source.inputValue(), /Jak vzniká město/);
   if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-html-editor.png') });
   await source.fill('<h2>Letní program</h2><p>Vítejte na Velehradě. <strong>Večerní koncert</strong> začíná v sobotu.</p>');
   await button('Použít').click();
@@ -2039,6 +2092,7 @@ async function assertNewsletters(browser, signedIn) {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.setViewportSize(desktopViewport);
   await button('Zkontrolovat příjemce').click();
+  await page.getByText('Příjemci nad okamžitou kapacitu zůstanou ve frontě.', { exact: false }).waitFor();
   const omittedRecipient = page.getByRole('checkbox', { name: /petr@example.org/ });
   await omittedRecipient.uncheck();
   await page.goBack();
@@ -2086,6 +2140,11 @@ async function assertNewsletters(browser, signedIn) {
   if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-detail-doruceni.png') });
   await page.keyboard.press('Escape');
   await detail.waitFor({ state: 'detached' });
+  await button('Zastavit kampaň').click();
+  const stopDialog = page.getByRole('dialog', { name: 'Zastavit kampaň?' });
+  await stopDialog.getByRole('button', { name: 'Zastavit kampaň' }).click();
+  await page.getByText('Zastaveno', { exact: true }).waitFor();
+  assert.equal(calls.filter(row => row.action === 'stop').length, 1);
   await button('Zpět na historii').click();
   assert.equal(await page.getByLabel('Vyhledat kampaň').inputValue(), 'Letní');
   await button('Odběratelé').click();
@@ -2106,10 +2165,38 @@ async function assertNewsletters(browser, signedIn) {
   assert.ok(calls.some(row => row.action === 'contacts' && row.formId === 45));
   assert.ok(calls.every(row => row.unitId === 21 && row.workspace === 'mail'));
   await page.keyboard.press('Escape');
+  await button('Nový newsletter').click();
+  await invitation.click();
+  await invitationTitle.waitFor();
+  await page.getByLabel('Předmět', { exact: true }).fill('Koncept k odstranění');
+  await page.locator('.newsletter-delivery-settings summary').click();
+  await page.getByRole('checkbox', { name: /Registrace/ }).check();
+  await button('Uložit koncept').click();
+  await button('Smazat koncept').click();
+  const deleteDialog = page.getByRole('dialog', { name: 'Smazat koncept newsletteru?' });
+  await deleteDialog.getByRole('button', { name: 'Zrušit' }).click();
+  assert.equal(calls.some(row => row.action === 'deleteDraft'), false);
+  await button('Smazat koncept').click();
+  await deleteDialog.getByRole('button', { name: 'Smazat koncept' }).click();
+  await page.getByText('Koncept byl smazán.').waitFor();
+  await historyTitle.waitFor();
+  await button('Koncept k odstranění').waitFor({ state: 'detached' });
+  assert.equal(calls.filter(row => row.action === 'deleteDraft').length, 1);
   await switcher.click();
   await mailLink.click();
   await page.waitForURL(start);
   await page.getByRole('link', { name: 'Newslettery' }).waitFor();
+  await page.route('**/mail-api/config', route => route.fulfill({ json: {
+    url: loopback(server), anonKey: 'fixture', organizations: [{
+      id: 3, name: 'vstupenky.online', mailOrigin: loopback(server), appOrigin: loopback(festappSource), newsletterOnly: true,
+    }],
+  } }));
+  const ticketsAccess = page.waitForRequest(request => request.url().endsWith('/get_operator_access_v1') &&
+    request.postDataJSON().p_organization === 3);
+  await page.goto(loopback(server));
+  await ticketsAccess;
+  await historyTitle.waitFor();
+  assert.equal(await switcher.count(), 0);
   assert.deepEqual(errors, []);
   await page.close();
 }
