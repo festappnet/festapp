@@ -4266,7 +4266,7 @@
       "migration": "20261221005000_newsletter_test_availability.sql",
       "active": false,
       "checkSources": true,
-      "sha256": "cf2712bea2c60a3571e89e45e045c9b49f642187668bc0b04a3c1b77829f63fc",
+      "sha256": "59c77c0cad1e7a4b2a965cfb698c764641dd81f2d5f22adb14b4003f3c87aac3",
       "header": "-- Expose the test email allowance and distinguish it from shared sending capacity.",
       "sources": [
         "newsletter/capacity.sql",
@@ -4291,14 +4291,8 @@
       "active": true,
       "header": "-- Delete only a current draft within the verified organizer newsletter workspace.",
       "sources": [
-        "newsletter/commands.sql",
-        "newsletter/capacity.sql"
+        "newsletter/commands.sql"
       ],
-      "privilegeSelectors": {
-        "newsletter/capacity.sql": [
-          "public.newsletter_test_availability_internal(uuid,boolean,integer)"
-        ]
-      },
       "selectors": {
         "newsletter/commands.sql": [
           "newsletter_command_internal"

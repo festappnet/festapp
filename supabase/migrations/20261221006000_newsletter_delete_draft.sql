@@ -369,7 +369,3 @@ BEGIN
  END IF;
  RETURN public.newsletter_campaign_summary_internal(c);
 END $$;
-
--- SOURCE: newsletter/capacity.sql
-REVOKE ALL ON FUNCTION public.newsletter_test_availability_internal(uuid,boolean,integer)
- FROM PUBLIC,anon,authenticated,service_role;
