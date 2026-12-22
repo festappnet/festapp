@@ -1292,6 +1292,7 @@ DECLARE
  session_id uuid; actor_id uuid; claims jsonb; admin_claims jsonb; params jsonb; primary_address text;
  alias_address text; domain_name text; draft_id uuid:=gen_random_uuid(); saved jsonb; queue_row public.email_messages;
  legacy jsonb; member_revision text; queue_token uuid:=gen_random_uuid(); queue_attempt uuid;
+ managed_box uuid; managed_params jsonb; managed_alias text; limit_count integer;
 BEGIN
  INSERT INTO public.organizations(title) VALUES('Finance team') RETURNING id INTO org;
  INSERT INTO public.organizations(title) VALUES('Another organization') RETURNING id INTO foreign_org;
@@ -1411,5 +1412,54 @@ BEGIN
   OR public.webmail_intent_valid_internal(queue_row)
   OR NOT EXISTS(SELECT 1 FROM mail.webmail_deliveries WHERE queue_id=queue_row.message_id AND sender_revoked)
   THEN RAISE EXCEPTION 'alias removal left a route, preference, or send intent'; END IF;
+
+ limit_count:=public.webmail_alias_limit_internal();
+ managed_alias:='support-it@'||domain_name;
+ managed_box:=(public.webmail('mailbox',jsonb_build_object('organization',org,'name','IT team',
+  'address','team-it@'||domain_name,'aliases',(SELECT jsonb_agg('existing-'||n||'@'||domain_name)
+   FROM generate_series(1,limit_count-1) n)))->>'id')::uuid;
+ managed_params:=jsonb_build_object('organization',org,'mailboxId',managed_box);
+ PERFORM public.webmail('member',managed_params||jsonb_build_object('userId',member_id,'sendAs','[]'::jsonb));
+ PERFORM set_config('request.jwt.claim.sub',member_id::text,true);
+ PERFORM set_config('request.jwt.claims',claims::text,true);
+ BEGIN
+  PERFORM public.webmail('alias_add',managed_params||jsonb_build_object('address',managed_alias));
+  RAISE EXCEPTION 'reader could create an alias';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'webmail_access_denied' THEN RAISE; END IF; END;
+ PERFORM set_config('request.jwt.claim.sub',admin_id::text,true);
+ PERFORM set_config('request.jwt.claims',admin_claims::text,true);
+ PERFORM public.webmail('member',managed_params||jsonb_build_object('userId',member_id,'manage',true,'sendAs','[]'::jsonb));
+ PERFORM set_config('request.jwt.claim.sub',member_id::text,true);
+ PERFORM set_config('request.jwt.claims',claims::text,true);
+ BEGIN
+  PERFORM public.webmail('alias_add',managed_params||jsonb_build_object('address',primary_address));
+  RAISE EXCEPTION 'an existing primary address could be claimed as an alias';
+ EXCEPTION WHEN unique_violation THEN IF SQLERRM<>'webmail_address_taken' THEN RAISE; END IF; END;
+ BEGIN
+  PERFORM public.webmail('alias_add',managed_params||jsonb_build_object('organization',foreign_org,'address',managed_alias));
+  RAISE EXCEPTION 'manager could change the organization of a mailbox';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'webmail_access_denied' THEN RAISE; END IF; END;
+ PERFORM public.webmail('alias_add',jsonb_build_object('mailboxId',managed_box,'address',upper(managed_alias)));
+ saved:=public.webmail('settings',managed_params);
+ IF jsonb_array_length(saved->'aliases')<>limit_count
+  OR (saved->>'aliasLimit')::integer IS DISTINCT FROM limit_count
+  OR NOT saved->'aliasDomains' ? domain_name
+  OR jsonb_array_length(saved->'sendAs')<>0
+  OR (public.webmail_resolve_recipient(managed_alias)->>'mailboxId')::uuid IS DISTINCT FROM managed_box
+  THEN RAISE EXCEPTION 'alias creation did not preserve the manager scope, limit or sending rights'; END IF;
+ BEGIN
+  PERFORM public.webmail('alias_add',managed_params||jsonb_build_object('address','over-limit@'||domain_name));
+  RAISE EXCEPTION 'manager exceeded the mailbox alias limit';
+ EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'webmail_alias_limit' THEN RAISE; END IF; END;
+ BEGIN
+  PERFORM public.webmail('alias_remove',managed_params||jsonb_build_object('address',managed_alias));
+  RAISE EXCEPTION 'manager unexpectedly obtained organization alias removal access';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'webmail_admin_denied' THEN RAISE; END IF; END;
+ PERFORM set_config('request.jwt.claim.sub',admin_id::text,true);
+ PERFORM set_config('request.jwt.claims',admin_claims::text,true);
+ BEGIN
+  PERFORM public.webmail('alias_add',managed_params||jsonb_build_object('address','over-limit@'||domain_name));
+  RAISE EXCEPTION 'organization administrator exceeded the mailbox alias limit';
+ EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'webmail_alias_limit' THEN RAISE; END IF; END;
 END $$;
 ROLLBACK;

@@ -7,6 +7,7 @@ import { MailboxTransportInfo } from './MailboxTransportInfo';
 import { SettingsNav } from './SettingsNav';
 import { AppVersion } from './AppVersion';
 import { dialogBackdrop } from './dialogBackdrop';
+import { AddMailboxAlias } from './MailboxAliases';
 
 export function Admin({ api, organization, userId, change, noticeTenant, noticeSender }: {
   api: MailApi; organization: Organization; userId: string; change: () => Promise<void>;
@@ -181,7 +182,7 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
         <div className="actions"><button className="primary" disabled={busy}>{editing ? m.saveMailbox() : m.createMailbox()}</button>
           <button type="button" disabled={busy} onClick={() => { closeBox(); setError(); }}>{m.cancel()}</button></div>
       </form>
-      {editing && <MailboxAddresses key={editing.id} mailbox={editing} domains={data.domains} busy={busy} apply={apply}
+      {editing && <MailboxAddresses key={editing.id} mailbox={editing} domains={data.domains} aliasLimit={data.aliasLimit} busy={busy} apply={apply}
         refresh={() => { void refresh().catch(reportError); }} />}
     </section>}
     </section>}
@@ -193,21 +194,15 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
   </section>;
 }
 
-function MailboxAddresses({ mailbox, domains, busy, apply, refresh }: {
-  mailbox: AdminData['mailboxes'][number]; domains: AdminData['domains']; busy: boolean;
+function MailboxAddresses({ mailbox, domains, aliasLimit, busy, apply, refresh }: {
+  mailbox: AdminData['mailboxes'][number]; domains: AdminData['domains']; aliasLimit?: number; busy: boolean;
   apply: (action: string, values: object) => Promise<boolean>; refresh: () => void;
 }) {
   const title = useId();
   const confirmTitle = useId();
   const confirmDetails = useId();
-  const [local, setLocal] = useState('');
-  const [selectedDomain, setDomain] = useState('');
   const [removing, setRemoving] = useState<string>();
   const sectionHeading = useRef<HTMLHeadingElement>(null);
-  const localInput = useRef<HTMLInputElement>(null);
-  const available = domains.filter(({ receive }) => receive);
-  const domain = available.some((row) => row.domain === selectedDomain) ? selectedDomain : available[0]?.domain;
-  const preview = local.trim() && domain ? `${local.trim().toLowerCase()}@${domain}` : '';
   const rows = mailbox.addresses ?? [mailbox.address, ...mailbox.aliases].map((address, index) => {
     const settings = domains.find((row) => row.domain === address.split('@')[1]);
     return { address, primary: index === 0, receive: Boolean(settings?.receive), send: Boolean(settings?.send) };
@@ -224,25 +219,9 @@ function MailboxAddresses({ mailbox, domains, busy, apply, refresh }: {
       {!row.primary && <button type="button" disabled={busy} aria-label={m.removeAliasNamed({ address: row.address })}
         onClick={() => setRemoving(row.address)}>{m.removeAlias()}</button>}
     </li>)}</ul>
-    {domain ? <form onSubmit={async (event) => {
-      event.preventDefault();
-      if (preview && await apply('alias_add', { mailboxId: mailbox.id, address: preview })) {
-        setLocal('');
-        requestAnimationFrame(() => localInput.current?.focus());
-      }
-    }}>
-      <fieldset disabled={busy}><legend>{m.addAlias()}</legend>
-        <div className="actions">
-          <label>{m.aliasLocalPart()}<input ref={localInput} value={local} onChange={(event) => setLocal(event.currentTarget.value)}
-            autoCapitalize="none" spellCheck={false} maxLength={64} required /></label>
-          <label>{m.mailDomain()}<select value={domain} onChange={(event) => setDomain(event.currentTarget.value)}>
-            {available.map((row) => <option key={row.domain}>{row.domain}</option>)}
-          </select></label>
-        </div>
-        {preview && <p className="mail-address">{m.aliasPreview({ address: preview })}</p>}
-        <button type="submit">{m.addAlias()}</button>
-      </fieldset>
-    </form> : <p>{m.noAliasDomains()}</p>}
+    <AddMailboxAlias domains={domains.filter((row) => row.receive).map((row) => row.domain)}
+      count={mailbox.aliases.length} limit={aliasLimit} busy={busy}
+      add={(address) => apply('alias_add', { mailboxId: mailbox.id, address })} />
     {removing && <dialog {...dialogBackdrop} className="panel mail-confirmation"
       aria-labelledby={confirmTitle} aria-describedby={confirmDetails}
       ref={(dialog) => { if (dialog && !dialog.open) dialog.showModal(); }}

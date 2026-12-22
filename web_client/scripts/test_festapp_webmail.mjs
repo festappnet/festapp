@@ -103,6 +103,7 @@ function projectReplyStatus(mail) {
   return reply ? { ...mail, replied: true } : mail;
 }
 let contextMailboxes = [first, second];
+let organizationAdmin = true;
 let deliveryDetails;
 const fixtureAlias = 'hoste@example.org';
 let exportFixture;
@@ -426,7 +427,7 @@ const server = createServer(async (request, response) => {
     if (pathname === '/rest/v1/rpc/webmail') {
       const { p_action: action, p_data: data } = JSON.parse(await body(request));
       if (action === 'context') return json(response, { profile: { name: ownUser.name, email: ownUser.email },
-        organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true, digestAgeHours: 48, digestIntervalHours: 24, historyCutoff: editionCutoff, ...mobileAccess }], mailboxes: contextMailboxes });
+        organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: organizationAdmin, digestAgeHours: 48, digestIntervalHours: 24, historyCutoff: editionCutoff, ...mobileAccess }], mailboxes: contextMailboxes });
       if (action === 'recipient_suggestions') {
         if (data.mailboxId === first.id) return json(response, []);
         assert.equal(data.mailboxId, second.id);
@@ -2060,7 +2061,28 @@ async function assertAliases(page, desktop) {
   assert.equal(await settings.getByRole('combobox', { name: 'Výchozí adresa odesílatele' }).count(), 0);
 
   // The SQL suite exercises granting rights via the real Access RPC.
+  organizationAdmin = false;
+  replace({ sendAs: [], manage: false, aliasLimit: 5, aliasDomains: null });
+  await page.goto(`${loopback(server)}/#mail/8/${second.id}/inbox`);
+  await page.reload();
+  await navigate('Nastavení schránky');
+  await settings.getByRole('heading', { name: 'Nastavení schránky' }).waitFor();
+  assert.equal(await settings.getByRole('button', { name: 'Aliasy', exact: true }).count(), 0);
+
+  replace({ manage: true, aliasDomains: ['example.org'] });
+  await page.reload();
+  await navigate('Nastavení schránky');
+  await settings.getByRole('button', { name: 'Aliasy', exact: true }).click();
+  await settings.getByText('Počet aliasů 1 z 5', { exact: true }).waitFor();
+  await settings.getByLabel('Část před @', { exact: true }).fill('harmonogram');
+  await settings.getByRole('button', { name: 'Přidat alias', exact: true }).click();
+  await settings.getByText('harmonogram@example.org', { exact: true }).waitFor();
+  assert.deepEqual(writes.at(-1), { action: 'alias_add', data: { mailboxId: second.id, address: 'harmonogram@example.org' } });
+  assert.deepEqual(projected().sendAs, []);
+
+  organizationAdmin = true;
   replace({ sendAs: [second.address, fixtureAlias] });
+  await page.goto(`${loopback(server)}/#mail/8/${second.id}/inbox`);
   await page.reload();
   await navigate('Nastavení schránky');
   const senderRadio = settings.getByRole('radio', { name: 'Použít adresu, na kterou zpráva přišla' });

@@ -197,7 +197,7 @@ BEGIN
     AND m.period=date_trunc('month',statement_timestamp() AT TIME ZONE 'UTC')::date);
  END IF;
  IF p_action='admin' THEN
-  RETURN jsonb_build_object('domains',coalesce((SELECT jsonb_agg(jsonb_build_object(
+  RETURN jsonb_build_object('aliasLimit',public.webmail_alias_limit_internal(),'domains',coalesce((SELECT jsonb_agg(jsonb_build_object(
    'domain',d.domain,'receive',d.receive,'send',d.send) ORDER BY d.domain)
    FROM mail.webmail_domains d WHERE d.organization=org),'[]'),
    'mailboxes',coalesce((SELECT jsonb_agg(jsonb_build_object('id',b.id,'name',b.name,
@@ -275,20 +275,16 @@ BEGIN
    UPDATE mail.webmail_boxes SET name=p_data->>'name' WHERE id=box;
   END IF;
   result:=jsonb_build_object('id',box);
- ELSIF p_action IN ('alias_add','alias_remove') THEN
+ ELSIF p_action='alias_remove' THEN
   IF NOT EXISTS(SELECT 1 FROM mail.webmail_boxes WHERE id=box AND organization=org)
    THEN RAISE EXCEPTION 'webmail_admin_denied'; END IF;
-  IF p_action='alias_add' THEN
-   alias_address:=public.webmail_add_address_internal(org,box,p_data->>'address',false,true);
-  ELSE
-   alias_address:=lower(btrim(p_data->>'address'));
-   DELETE FROM mail.webmail_addresses WHERE mailbox=box AND address=alias_address AND NOT is_primary;
-   IF NOT FOUND THEN RAISE EXCEPTION 'webmail_alias_missing'; END IF;
-   UPDATE mail.webmail_members SET send_as=array_remove(send_as,alias_address),
-    preferred_sender=CASE WHEN preferred_sender=alias_address THEN NULL ELSE preferred_sender END
-    WHERE mailbox=box AND (alias_address=ANY(send_as) OR preferred_sender=alias_address);
-   PERFORM public.webmail_fence_revoked_senders_internal(org,box,NULL);
-  END IF;
+  alias_address:=lower(btrim(p_data->>'address'));
+  DELETE FROM mail.webmail_addresses WHERE mailbox=box AND address=alias_address AND NOT is_primary;
+  IF NOT FOUND THEN RAISE EXCEPTION 'webmail_alias_missing'; END IF;
+  UPDATE mail.webmail_members SET send_as=array_remove(send_as,alias_address),
+   preferred_sender=CASE WHEN preferred_sender=alias_address THEN NULL ELSE preferred_sender END
+   WHERE mailbox=box AND (alias_address=ANY(send_as) OR preferred_sender=alias_address);
+  PERFORM public.webmail_fence_revoked_senders_internal(org,box,NULL);
  ELSIF p_action='member' THEN
   IF NOT EXISTS(SELECT 1 FROM mail.webmail_boxes WHERE id=box AND organization=org) THEN RAISE EXCEPTION 'webmail_admin_denied'; END IF;
   -- Resolve only the tenant's exact sign-in identity. Delivery aliases and

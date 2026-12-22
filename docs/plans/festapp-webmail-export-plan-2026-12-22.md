@@ -48,4 +48,6 @@
 
 ## Zachované cesty a nasazení
 
+Migrace role správce schránky `20261222144500` následuje po migraci správy aliasů `20261222143000`, protože obě upravují správu schránek.
+
 Stažení jednotlivého originálu, import a současné odesílání zůstávají dostupné. Všechny rozsahy hromadného exportu používají jednu společnou implementaci výběru, archivu a autorizace. Při budoucím rollout nejprve aditivní databázová podpora, potom kompatibilní Worker, naposledy UI. Návrat klienta na předchozí verzi musí ponechat ochranu a úklid už připravených souborů.

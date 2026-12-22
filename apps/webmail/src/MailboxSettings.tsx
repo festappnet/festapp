@@ -4,6 +4,7 @@ import { useEffect, useId, useState, type FormEvent } from 'react';
 import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { defaultSender, type Connection, type MailApi, type Mailbox, type ReplySenderMode, type Rule } from './api';
+import { MailboxAliases } from './MailboxAliases';
 import { MailboxExport } from './MailboxExport';
 import { exportRpc } from './exportApi';
 import type { MailboxSettingsSection } from './mailRoute';
@@ -41,7 +42,10 @@ export function MailboxSettings({ conversations, changeReadingMode, api, connect
   const [rules, setRules] = useState<Rule[]>(mailbox.rules ?? []);
   const [status, setStatus, reportStatus] = useNotice();
   const [busy, setBusy] = useState(false);
-  const scope = section === 'export' || mailbox.manage ? section : 'personal';
+  const aliasesAvailable = mailbox.manage && mailbox.aliasLimit !== undefined && Array.isArray(mailbox.aliasDomains);
+  const scope = section === 'aliases'
+    ? (aliasesAvailable ? 'aliases' : 'personal')
+    : (section === 'export' || mailbox.manage ? section : 'personal');
   const [exportAllowed, setExportAllowed] = useState<boolean>();
   useEffect(() => {
     if (scope !== 'export') return;
@@ -55,11 +59,11 @@ export function MailboxSettings({ conversations, changeReadingMode, api, connect
   const [dirty, setDirty] = useState({ personal: false, shared: false, absence: false });
   function markDirty() {
     setStatus();
-    if (scope !== 'export') setDirty((previous) => ({ ...previous, [scope]: true }));
+    if (scope !== 'export' && scope !== 'aliases') setDirty((previous) => ({ ...previous, [scope]: true }));
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (scope === 'export') return;
+    if (scope === 'export' || scope === 'aliases') return;
     setBusy(true);
     setStatus();
     try {
@@ -98,10 +102,14 @@ export function MailboxSettings({ conversations, changeReadingMode, api, connect
     finally { setBusy(false); }
   }
   const sections: [MailboxSettingsSection, string][] = [['personal', m.personalMailboxSettings()]];
+  if (aliasesAvailable) sections.push(['aliases', m.aliases()]);
   if (mailbox.manage) sections.push(['shared', m.sharedMailboxSettings()], ['absence', m.absenceTitle()]);
   sections.push(['export', m.mailExportTitle()]);
   const navigation = <SettingsNav title={m.mailboxSettings()} context={mailbox.address}
     sections={sections} value={scope} disabled={busy} select={(next) => { selectSection(next); setStatus(); }} />;
+  if (scope === 'aliases') return <div className="panel settings mailbox-settings">
+    {navigation}<MailboxAliases api={api} mailbox={mailbox} change={change} />
+  </div>;
   if (scope === 'export') return <div className="panel settings mailbox-settings">
     {navigation}
     {exportAllowed ? <MailboxExport api={api} connection={connection} mailbox={mailbox} />

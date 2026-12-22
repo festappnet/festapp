@@ -4432,7 +4432,8 @@
     },
     {
       "migration": "20261222133000_webmail_threading.sql",
-      "active": true,
+      "sha256": "f3a559aa8a457e868c3686dbc9f0e60d23c67d152b32260a4f4cd58936f1d759",
+      "active": false,
       "checkSources": true,
       "header": "-- Resolve mailbox threads consistently and expose paged reader summaries.",
       "sources": [
@@ -4467,7 +4468,32 @@
       }
     },
     {
-      "migration": "20261222143000_webmail_export_managers.sql",
+      "migration": "20261222143000_webmail_member_aliases.sql",
+      "sha256": "f7c79bd065900f70f97ed191d04101ec72bd14387ad6b79b84f48f7a02671f9b",
+      "active": false,
+      "checkSources": true,
+      "header": "-- Allow mailbox managers to add aliases within a shared per-mailbox limit.",
+      "sources": [
+        "webmail/manage.sql",
+        "webmail/projections.sql",
+        "webmail/rpc.sql"
+      ],
+      "selectors": {
+        "webmail/projections.sql": [
+          "webmail_box_internal"
+        ],
+        "webmail/rpc.sql": [
+          "webmail"
+        ]
+      },
+      "privilegeSelectors": {
+        "webmail/rpc.sql": [
+          "public.webmail(text,jsonb)"
+        ]
+      }
+    },
+    {
+      "migration": "20261222144500_webmail_export_managers.sql",
       "active": true,
       "checkSources": true,
       "header": "-- Assign mailbox export generations to mailbox managers.\nLOCK TABLE mail.webmail_members IN SHARE ROW EXCLUSIVE MODE;\nUPDATE mail.webmail_members\n SET export_grant=CASE WHEN manage THEN coalesce(export_grant,gen_random_uuid()) END\n WHERE (manage AND export_grant IS NULL) OR (NOT manage AND export_grant IS NOT NULL);\nDROP FUNCTION public.can_manage_webmail_export_access(bigint,uuid);",

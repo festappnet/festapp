@@ -85,6 +85,10 @@ async function sameSecret(left: string, right: string) {
   return different === 0;
 }
 
+function resolveRecipient(env: Env, recipient: string) {
+  return serviceRpc<{ mailboxId: string } | null>(env, 'webmail_resolve_recipient', { p_recipient: recipient });
+}
+
 async function receive(message: ForwardableEmailMessage, env: Env) {
   if (message.rawSize > MAX_MAIL_BYTES) {
     message.setReject('Message size exceeds the mailbox limit');
@@ -100,7 +104,7 @@ async function receive(message: ForwardableEmailMessage, env: Env) {
     }
     return;
   }
-  const mailbox = await serviceRpc<{ mailboxId: string } | null>(env, 'webmail_resolve_recipient', { p_recipient: recipient });
+  const mailbox = await resolveRecipient(env, recipient);
   if (!mailbox) {
     message.setReject('Unknown or unavailable mailbox');
     return;
@@ -213,6 +217,7 @@ async function materialize(env: Env, mailboxId: string, raw: ArrayBuffer, sender
 
 function durable(env: Env) {
   return inbound(env, {
+    resolveRecipient: (recipient) => resolveRecipient(env, recipient),
     receipts: (ids) => serviceRpc<Receipt[]>(env, 'webmail_inbound_receipts', { p_ids: ids }),
     deliver: (envelope, raw, silent) =>
       materialize(env, envelope.mailboxId, raw, envelope.sender, envelope.recipient, envelope, silent),
