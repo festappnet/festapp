@@ -2078,6 +2078,20 @@ async function assertAliases(page, desktop) {
   await settings.getByText('Výchozí adresa odesílatele', { exact: true }).waitFor();
   assert.equal(await settings.getByRole('combobox', { name: 'Výchozí adresa odesílatele' }).count(), 0);
 
+  const layout = await settings.locator('.mailbox-settings-scroll').evaluate((area) => {
+    const footer = area.nextElementSibling;
+    const before = footer.getBoundingClientRect().top;
+    area.scrollTop = area.scrollHeight;
+    const after = footer.getBoundingClientRect().top;
+    const bottom = area.getBoundingClientRect().bottom;
+    const scrollTop = area.scrollTop;
+    area.scrollTop = 0;
+    return { before, after, bottom, scrollTop };
+  });
+  assert.ok(layout.scrollTop > 0, 'long mailbox settings must scroll');
+  assert.ok(Math.abs(layout.before - layout.after) <= 1, 'saving controls move when settings scroll');
+  assert.ok(layout.bottom <= layout.after + 1, 'saving controls overlap the scroll area');
+
   // The SQL suite exercises granting rights via the real Access RPC.
   organizationAdmin = false;
   replace({ sendAs: [], manage: false, aliasLimit: 5, aliasDomains: null });
@@ -2086,11 +2100,18 @@ async function assertAliases(page, desktop) {
   await navigate('Nastavení schránky');
   await settings.getByRole('heading', { name: 'Nastavení schránky' }).waitFor();
   assert.equal(await settings.getByRole('button', { name: 'Aliasy', exact: true }).count(), 0);
+  const mailboxUrl = `${loopback(server)}/#mail/8/${second.id}/inbox`;
+  await page.goto('about:blank');
+  await page.goto(mailboxUrl + '?view=settings&section=aliases');
+  await settings.getByText('Aliasy může přidávat správce schránky', { exact: false }).waitFor();
+  assert.equal(await settings.getByRole('button', { name: 'Přidat alias', exact: true }).count(), 0);
 
   replace({ manage: true, aliasDomains: ['example.org'] });
   await page.reload();
-  await navigate('Nastavení schránky');
-  await settings.getByRole('button', { name: 'Aliasy', exact: true }).click();
+  await settings.getByRole('button', { name: 'Přidat alias', exact: true }).waitFor();
+  await settings.getByRole('button', { name: 'Moje nastavení', exact: true }).click();
+  await settings.getByRole('button', { name: 'Spravovat aliasy', exact: true }).click();
+  await page.waitForURL((url) => url.hash.endsWith('?view=settings&section=aliases'));
   await settings.getByText('Počet aliasů 1 z 5', { exact: true }).waitFor();
   await settings.getByLabel('Část před @', { exact: true }).fill('harmonogram');
   await settings.getByRole('button', { name: 'Přidat alias', exact: true }).click();
