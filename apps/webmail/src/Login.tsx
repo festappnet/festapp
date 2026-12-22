@@ -8,21 +8,24 @@ import { namespacedEmail, type Connection } from './api';
 import { offersPasskey, passkeyAssertion, signInWithPasskey } from './passkey';
 import { GoogleSignIn, clearGoogleCallback, offersGoogle, startGoogle, type GoogleCallback, type GoogleStep } from './googleSignIn';
 import { MailBrandLabel } from './brand';
-import { exactAppOrigin } from './festappSession';
+import { exactAppOrigin, recoveryUrl } from './festappSession';
 
-function RecoverAccess({ connection, organization }: { connection: Connection; organization: number }) {
-  const [available, setAvailable] = useState<number>();
+function RecoverPasskey({ connection, organization }: { connection: Connection; organization: number }) {
+  const [available, setAvailable] = useState<number | null>();
   const tenant = connection.organizations.find(({ id }) => id === organization);
   const origin = tenant?.appOrigin && exactAppOrigin(tenant.appOrigin);
   useEffect(() => {
     let live = true;
     setAvailable(undefined);
-    if (origin) void connection.client.rpc('passkey_recovery_origin_v1', { p_organization: organization })
-      .then(({ data, error }) => { if (live && !error && data === origin) setAvailable(organization); });
+    if (!origin) return;
+    void connection.client.rpc('passkey_recovery_origin_v1', { p_organization: organization })
+      .then(({ data, error }) => { if (live) setAvailable(!error && data === origin ? organization : null); },
+        () => { if (live) setAvailable(null); });
     return () => { live = false; };
   }, [connection, organization, origin]);
-  return origin && available === organization
-    ? <a href={new URL('/login#recover-key', origin).href} target="_blank" rel="noopener noreferrer">{m.recoverKey()}</a>
+  if (!origin || available === null) return <p>{m.passkeyRecoverySupport()}</p>;
+  return available === organization
+    ? <a href={new URL('/login#recover-key', origin).href} target="_blank" rel="noopener noreferrer">{m.recoverLostPasskey()}</a>
     : null;
 }
 
@@ -33,6 +36,7 @@ export function Login({ connection, callback }: { connection: Connection; callba
       callback?.organization ?? (new URLSearchParams(location.search).get('view') === 'newsletters'
         ? positiveId(new URLSearchParams(location.search).get('organization')) : undefined)
     ))?.id ?? connection.organizations[0]?.id ?? 0);
+  const recover = recoveryUrl(connection.organizations, organizationId);
   const dialog = useRef<HTMLDialogElement>(null);
   const emailField = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState('');
@@ -172,7 +176,7 @@ export function Login({ connection, callback }: { connection: Connection; callba
             </>}
           {error && <p className="error" role="alert">{error}</p>}
           <button className="primary" disabled={busy}>{googleStep ? m.verify() : m.signIn()}</button>
-          {!googleStep && <RecoverAccess connection={connection} organization={organizationId} />}
+          {!googleStep && recover && <a href={recover} target="_blank" rel="noopener noreferrer">{m.recoverKey()}</a>}
           {googleStep && <button className="quiet" type="button" onClick={stopGoogle}>{m.backToSignIn()}</button>}
         </> : <p>{m.setupRequired()}</p>}
         <div className="login-language"><LanguagePicker /></div>
@@ -222,7 +226,7 @@ export function PasskeyVerification({ connection, userId, email, signOut }: { co
     finally { setBusy(false); }
   }
   return <main className="login-wrap"><div className="panel login"><LanguagePicker /><MailBrandLabel /><h1>{m.verifyPasskey()}</h1><p>{m.passkeyAccountRequired()}</p>
-    {defaultOrganization && <RecoverAccess connection={connection} organization={defaultOrganization} />}
+    {defaultOrganization && <RecoverPasskey connection={connection} organization={defaultOrganization} />}
     <div className="actions"><button className="primary" disabled={busy || !defaultOrganization} onClick={() => void approve()}>{m.passkey()}</button><button onClick={signOut}>{m.signOut()}</button></div>
     {error && <p className="error" role="alert">{error}</p>}
   </div></main>;
