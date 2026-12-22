@@ -48,17 +48,18 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.email_admission_class_v1(public.email_messages) FROM PUBLIC,anon,authenticated,service_role;
 
--- Only verified automatic reminders use this path. Queue-size and producer
--- limits are charged at enqueue; this stage charges the transactional rate.
-CREATE OR REPLACE FUNCTION public.admit_payment_reminder_rate_internal(
+-- Queue-size and producer limits are charged at enqueue. Only verified
+-- automatic reminders may defer the transactional rate charge.
+CREATE OR REPLACE FUNCTION public.admit_transactional_email_rate_internal(
   p_message public.email_messages, p_nonblocking boolean
 )
 RETURNS timestamptz LANGUAGE plpgsql SET search_path=public,extensions AS $$
-DECLARE policy jsonb; scopes jsonb; growth bigint; rule jsonb; detail text; retry_seconds integer;
+DECLARE policy jsonb; scopes jsonb; growth bigint; detail text; retry_seconds integer;
 BEGIN
  policy:=public.abuse_effective_rules_v1('email.transactional',p_message.unit,p_message.organization);
  scopes:=jsonb_build_object('unit',p_message.unit,'organization',p_message.organization,'global','all',
-  'recipient',public.abuse_recipient_key_v1(p_message.recipient));
+  'actor',p_message.producer_actor,'recipient',public.abuse_recipient_key_v1(coalesce(p_message.recipient,
+    (SELECT email_readonly FROM public.user_info WHERE id=p_message.recipient_user))));
  IF p_message.unit IS NULL THEN
   policy:=jsonb_set(policy,'{rules}',(SELECT jsonb_agg(value)
     FROM jsonb_array_elements(policy->'rules') WHERE value->>'scope_kind'<>'unit'));
@@ -66,27 +67,23 @@ BEGIN
   SELECT verified_orders INTO growth FROM public.abuse_unit_evidence
   WHERE unit=p_message.unit AND measured_at>statement_timestamp()-interval '15 minutes';
  END IF;
- IF p_nonblocking THEN
-  -- The worker already holds the message and capacity locks. Never wait here
-  -- for a producer that may still need a different message row in this batch.
-  FOR rule IN SELECT value FROM jsonb_array_elements(policy->'rules') ORDER BY value->>'rule_key' LOOP
-   IF rule->>'kind' NOT IN ('bytes','duration','items') AND NOT pg_try_advisory_xact_lock(
-      hashtextextended('abuse:'||(rule->>'rule_key')||':'||(scopes->>(rule->>'scope_kind')),0)) THEN
-    RETURN statement_timestamp()+interval '5 seconds';
-   END IF;
-  END LOOP;
+ -- The worker holds message and capacity locks, so it must never wait for
+ -- a producer that may need a different message row in the same batch.
+ IF p_nonblocking AND NOT public.lock_abuse_budget_v1(policy,scopes,false) THEN
+  RETURN statement_timestamp()+interval '5 seconds';
  END IF;
  BEGIN
   PERFORM public.abuse_charge_v1(policy,scopes,jsonb_build_object('growth',coalesce(growth,0)));
  EXCEPTION WHEN SQLSTATE 'PT429' THEN
   GET STACKED DIAGNOSTICS detail=PG_EXCEPTION_DETAIL;
   retry_seconds:=(detail::jsonb->>'retryAfterSeconds')::integer;
-  IF retry_seconds IS NULL OR (detail::jsonb->>'needsPolicyChange')::boolean IS NOT FALSE THEN RAISE; END IF;
+  IF p_message.message_kind<>'order_reminder' OR p_message.data->'deferReminderAdmission' IS DISTINCT FROM 'true'::jsonb
+    OR retry_seconds IS NULL OR (detail::jsonb->>'needsPolicyChange')::boolean IS NOT FALSE THEN RAISE; END IF;
   RETURN statement_timestamp()+make_interval(secs=>retry_seconds);
  END;
  RETURN NULL;
 END $$;
-REVOKE ALL ON FUNCTION public.admit_payment_reminder_rate_internal(public.email_messages,boolean)
+REVOKE ALL ON FUNCTION public.admit_transactional_email_rate_internal(public.email_messages,boolean)
  FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION public.admit_email_intent_v1(p_message bigint,p_recheck boolean DEFAULT false) RETURNS void
@@ -120,7 +117,7 @@ BEGIN
   UPDATE public.email_messages SET admission_class='notification',priority=80 WHERE id=m.id;
   RETURN;
  END IF;
- policies:=public.abuse_policy_bundle_v1(ARRAY['email.payload','email.actor','email.backlog','email.auth.backlog','email.auth','email.ordinary','email.transactional'],m.unit,m.organization);
+ policies:=public.abuse_policy_bundle_v1(ARRAY['email.payload','email.actor','email.backlog','email.auth.backlog','email.auth','email.ordinary'],m.unit,m.organization);
  IF m.unit IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.units WHERE id=m.unit AND organization=m.organization) THEN
   RAISE invalid_parameter_value USING MESSAGE='email_scope_mismatch'; END IF;
  scopes:=jsonb_build_object('unit',m.unit,'organization',m.organization,'global','all',
@@ -157,8 +154,8 @@ BEGIN
   'email.backlog.unit.bytes',unit_bytes,'email.backlog.organization.bytes',org_bytes);
  PERFORM public.abuse_charge_v1(policy,scopes,costs);
  IF p_recheck THEN RETURN; END IF;
- IF admission_group='transactional' AND m.message_kind='order_reminder' THEN
-  retry_at:=public.admit_payment_reminder_rate_internal(m,false);
+ IF admission_group='transactional' THEN
+  retry_at:=public.admit_transactional_email_rate_internal(m,false);
   IF retry_at IS NOT NULL THEN
    UPDATE public.email_messages SET admission_pending=true,target_time=greatest(target_time,retry_at)
    WHERE id=m.id;

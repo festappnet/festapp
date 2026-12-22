@@ -28,6 +28,7 @@ DECLARE
     v_burst_limit numeric;
     v_reminder_version bigint;
     v_deferred_message uuid;
+    v_superseded_message uuid;
     v_recipient_scope text;
     v_burst_usage numeric;
     v_claim jsonb;
@@ -194,6 +195,21 @@ BEGIN
     WHERE m.order_id=v_order_id AND m.message_kind='order_reminder' AND m.source_version=pi.email_reminder_version
       AND m.admission_pending AND m.workflow_state='pending' AND m.target_time=pi.deadline-interval '36 hours';
     PERFORM assert_true(v_deferred_message IS NOT NULL,'The replacement waits in the original queue with the new schedule');
+
+    v_superseded_message:=v_deferred_message;
+    PERFORM set_config('request.jwt.claim.role','authenticated',true);
+    SET LOCAL ROLE authenticated;
+    v_result:=public.update_form_client_sync_v1(jsonb_build_object('id',v_form_id,'occasion',v_occasion_id,
+        'settings',jsonb_build_object('reminder_interval_seconds',108000)),gen_random_uuid());
+    PERFORM assert_eq(v_result->>'status','applied','A second reminder change saves at the recipient limit');
+    RESET ROLE;
+    PERFORM set_config('request.jwt.claim.role','service_role',true);
+    PERFORM assert_true((SELECT workflow_state='cancelled' AND NOT public.email_intent_valid(m)
+      FROM public.email_messages m WHERE message_id=v_superseded_message),'The earlier deferred generation is superseded');
+    SELECT m.message_id INTO STRICT v_deferred_message
+    FROM public.email_messages m JOIN eshop.payment_info pi ON pi.id=v_payment_info_id
+    WHERE m.order_id=v_order_id AND m.message_kind='order_reminder' AND m.source_version=pi.email_reminder_version
+      AND m.admission_pending AND m.workflow_state='pending' AND m.target_time=pi.deadline-interval '30 hours';
     PERFORM assert_eq((SELECT sum(amount) FROM public.abuse_budget_usage
       WHERE rule_key='email.transactional.recipient.burst' AND scope_id=v_recipient_scope),v_burst_usage,'Deferral consumes no recipient budget');
 
@@ -218,6 +234,25 @@ BEGIN
     PERFORM assert_eq(v_claim->>'admission_pending','false','Admission completes before preparing the reminder');
     PERFORM assert_eq((SELECT sum(amount) FROM public.abuse_budget_usage WHERE rule_key='email.transactional.recipient.burst'
       AND scope_id=v_recipient_scope AND bucket_at>=now()-interval '1 minute'),1::numeric,'The worker charges the recipient exactly once');
+
+    PERFORM set_config('request.jwt.claim.role','authenticated',true);
+    SET LOCAL ROLE authenticated;
+    v_result:=public.update_form_client_sync_v1(jsonb_build_object('id',v_form_id,'occasion',v_occasion_id,
+        'settings',jsonb_build_object('reminder_interval_seconds',86400)),gen_random_uuid());
+    PERFORM assert_eq(v_result->>'status','applied','A further change keeps the replacement waiting');
+    RESET ROLE;
+    PERFORM set_config('request.jwt.claim.role','service_role',true);
+    UPDATE public.email_messages m SET target_time=now(),expires_at=now()-interval '1 second'
+    WHERE m.order_id=v_order_id AND m.message_kind='order_reminder' AND m.admission_pending AND m.workflow_state='pending'
+    RETURNING m.message_id INTO STRICT v_deferred_message;
+    v_claim:=public.claim_email();
+    PERFORM assert_eq(v_claim->>'skipped','true','The worker skips an expired deferred reminder');
+    PERFORM assert_true((SELECT workflow_state='expired' FROM public.email_messages WHERE message_id=v_deferred_message),
+      'An expired deferred reminder is terminal');
+    PERFORM assert_true(NOT EXISTS(SELECT 1 FROM public.email_attempts WHERE message_id=v_deferred_message),
+      'An expired deferred reminder never starts a delivery attempt');
+    PERFORM assert_eq((SELECT sum(amount) FROM public.abuse_budget_usage WHERE rule_key='email.transactional.recipient.burst'
+      AND scope_id=v_recipient_scope AND bucket_at>=now()-interval '1 minute'),1::numeric,'Expiry does not consume any budget');
     UPDATE public.abuse_policy_rules SET base_limit=v_burst_limit WHERE rule_key='email.transactional.recipient.burst';
 
     PERFORM set_config('request.jwt.claim.sub','',true);

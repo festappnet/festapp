@@ -1,6 +1,26 @@
 -- Conservative rolling buckets include the whole leading bucket: no boundary overshoot.
 -- At most window/bucket+1 indexed buckets are read for one rule/scope.
 -- Locks always follow rule_key,scope_id, independent of route or policy revision.
+CREATE OR REPLACE FUNCTION public.lock_abuse_budget_v1(p_policy jsonb,p_scopes jsonb,p_wait boolean)
+RETURNS boolean LANGUAGE plpgsql SET search_path=public,extensions AS $$
+DECLARE rule jsonb; scope_id text; lock_key bigint;
+BEGIN
+ FOR rule IN SELECT value FROM jsonb_array_elements(p_policy->'rules') ORDER BY value->>'rule_key' LOOP
+  scope_id:=p_scopes->>(rule->>'scope_kind');
+  IF scope_id IS NULL THEN RAISE invalid_parameter_value USING MESSAGE='abuse_scope_missing'; END IF;
+  IF rule->>'kind' IN ('bytes','duration','items') THEN CONTINUE; END IF;
+  lock_key:=hashtextextended('abuse:'||(rule->>'rule_key')||':'||scope_id,0);
+  IF p_wait THEN
+   PERFORM pg_advisory_xact_lock(lock_key);
+  ELSIF NOT pg_try_advisory_xact_lock(lock_key) THEN
+   RETURN false;
+  END IF;
+ END LOOP;
+ RETURN true;
+END $$;
+REVOKE ALL ON FUNCTION public.lock_abuse_budget_v1(jsonb,jsonb,boolean)
+ FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.abuse_charge_v1(p_policy jsonb,p_scopes jsonb,p_costs jsonb DEFAULT '{}',p_attempt boolean DEFAULT false)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE r jsonb; s text; n bigint; used bigint; lim bigint; bucket timestamptz;
@@ -9,12 +29,7 @@ DECLARE r jsonb; s text; n bigint; used bigint; lim bigint; bucket timestamptz;
 BEGIN
  IF p_policy IS NULL OR jsonb_array_length(p_policy->'rules')=0 THEN
   RAISE configuration_limit_exceeded USING MESSAGE='abuse_policy_missing'; END IF;
- FOR r IN SELECT value FROM jsonb_array_elements(p_policy->'rules') ORDER BY value->>'rule_key' LOOP
-  s:=p_scopes->>(r->>'scope_kind');
-  IF s IS NULL THEN RAISE invalid_parameter_value USING MESSAGE='abuse_scope_missing'; END IF;
-  IF r->>'kind' IN ('bytes','duration','items') THEN CONTINUE; END IF;
-  PERFORM pg_advisory_xact_lock(hashtextextended('abuse:'||(r->>'rule_key')||':'||s,0));
- END LOOP;
+ PERFORM public.lock_abuse_budget_v1(p_policy,p_scopes,true);
  -- Check every rule before changing any accepted-operation counter.
  FOR r IN SELECT value FROM jsonb_array_elements(p_policy->'rules') ORDER BY value->>'rule_key' LOOP
   s:=p_scopes->>(r->>'scope_kind');

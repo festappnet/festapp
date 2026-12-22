@@ -46,7 +46,7 @@ REVOKE ALL ON FUNCTION public.form_payment_reminder_lead_internal(bigint)
 -- NULL means an explicit occasion-wide refresh. An empty array changes
 -- nothing. The version and any shared orders belong to the payment.
 CREATE OR REPLACE FUNCTION public.queue_payment_reminders_for_payments_internal(
-  p_occasion_id bigint, p_payment_ids bigint[]
+  p_occasion_id bigint, p_payment_ids bigint[], p_defer_admission boolean
 )
 RETURNS void LANGUAGE plpgsql SET search_path=public,extensions AS $$
 DECLARE
@@ -69,6 +69,7 @@ BEGIN
 
   PERFORM public.enqueue_order_email('TICKET_ORDER_REMINDER',
     jsonb_build_object('systemOrderDelivery','payment_reminder','order_id',o.id)
+      || CASE WHEN p_defer_admission THEN '{"deferReminderAdmission":true}'::jsonb ELSE '{}'::jsonb END
       || CASE WHEN reminder.is_deposit THEN '{"is_deposit_reminder":true}'::jsonb ELSE '{}'::jsonb END,
     occ.organization,o.occasion,occ.unit,
     reminder.deadline - make_interval(secs=>schedule.lead_seconds))
@@ -91,6 +92,17 @@ BEGIN
     AND pi.data#>>'{payment_policy,mode}' IS DISTINCT FROM 'none'
   ORDER BY reminder.is_deposit,o.id;
 END;
+$$;
+
+REVOKE ALL ON FUNCTION public.queue_payment_reminders_for_payments_internal(bigint,bigint[],boolean)
+  FROM PUBLIC,anon,authenticated,service_role;
+
+-- Order and configuration edits can commit while transactional admission waits.
+CREATE OR REPLACE FUNCTION public.queue_payment_reminders_for_payments_internal(
+  p_occasion_id bigint, p_payment_ids bigint[]
+)
+RETURNS void LANGUAGE sql SET search_path=public,extensions AS $$
+ SELECT public.queue_payment_reminders_for_payments_internal(p_occasion_id,p_payment_ids,true);
 $$;
 
 REVOKE ALL ON FUNCTION public.queue_payment_reminders_for_payments_internal(bigint,bigint[])

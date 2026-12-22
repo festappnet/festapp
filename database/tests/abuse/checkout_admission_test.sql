@@ -132,7 +132,7 @@ BEGIN
     SET LOCAL ROLE service_role;
     BEGIN
       PERFORM public.enqueue_order_email('TICKET_ORDER_REMINDER',jsonb_build_object(
-        'order_id',v_order_id,'systemOrderDelivery','payment_reminder','is_deposit_reminder',true),
+        'order_id',v_order_id,'systemOrderDelivery','payment_reminder','is_deposit_reminder',true,'deferReminderAdmission',true),
         (SELECT organization FROM public.occasions WHERE id=v_occasion_id),v_occasion_id,v_unit_id);
       RAISE EXCEPTION 'A direct enqueue cannot assign system origin';
     EXCEPTION WHEN SQLSTATE 'PT429' THEN

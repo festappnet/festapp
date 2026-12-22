@@ -359,7 +359,7 @@ BEGIN
    RETURN jsonb_build_object('skipped',true);
   END IF;
   BEGIN
-   v_retry_at:=public.admit_payment_reminder_rate_internal(v_row,true);
+   v_retry_at:=public.admit_transactional_email_rate_internal(v_row,true);
   EXCEPTION WHEN SQLSTATE 'PT429' THEN
    UPDATE public.email_messages SET workflow_state='blocked',last_error='admission_policy_change_required' WHERE id=v_row.id;
    RETURN jsonb_build_object('skipped',true);
