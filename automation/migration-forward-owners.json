@@ -4804,6 +4804,33 @@
           "manage_passkey_role_policy_v2"
         ]
       }
+    },
+    {
+      "migration": "20261222190000_webmail_send_limits.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Expand authorized webmail correspondence and return retry timing for the mailbox limit.",
+      "sources": [
+        "abuse/webmail_rules.sql",
+        "abuse/policy.sql",
+        "abuse/email.sql",
+        "abuse/ticket_resend.sql",
+        "webmail/delivery.sql"
+      ],
+      "selectors": {
+        "abuse/policy.sql": [
+          "abuse_effective_rules_v1"
+        ],
+        "abuse/email.sql": [
+          "admit_email_intent_v1"
+        ],
+        "abuse/ticket_resend.sql": [
+          "charge_email_send_recipient_internal_v1"
+        ],
+        "webmail/delivery.sql": [
+          "webmail_submit_internal"
+        ]
+      }
     }
   ]
 }

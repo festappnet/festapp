@@ -167,8 +167,13 @@ BEGIN
   policy:=public.customer_change_email_rules_internal(m,policy,'email.customer_change');
  END IF;
  IF NOT is_auth AND m.unit IS NULL THEN
-  -- System producers without a Unit retain tenant and recipient bounds.
+  -- System producers without a Unit retain the organization budget.
   policy:=jsonb_set(policy,'{rules}',(SELECT jsonb_agg(value) FROM jsonb_array_elements(policy->'rules') WHERE value->>'scope_kind'<>'unit'));
+ END IF;
+ IF m.message_kind='webmail' THEN
+  -- Keep the shared organization budget and meter correspondence separately
+  -- from automated and bulk email to the same recipient.
+  policy:=jsonb_set(policy,'{rules}',(SELECT jsonb_agg(value) FROM jsonb_array_elements(policy->'rules') WHERE value->>'scope_kind'<>'recipient'));
  END IF;
  IF NOT is_auth AND m.unit IS NOT NULL THEN
   SELECT coalesce(verified_orders,0) INTO growth FROM public.abuse_unit_evidence
@@ -186,6 +191,9 @@ BEGIN
   PERFORM public.abuse_charge_v1(policy,scopes,jsonb_build_object('growth',growth));
   PERFORM public.abuse_charge_v1(public.abuse_effective_rules_v1('email.ticket_resend',m.unit,m.organization),resend_scopes);
  END;
+ IF m.message_kind='webmail' THEN
+  PERFORM public.abuse_charge_v1(public.abuse_effective_rules_v1('email.webmail',m.unit,m.organization),scopes);
+ END IF;
 END $$;
 REVOKE ALL ON FUNCTION public.admit_email_intent_v1(bigint,boolean) FROM PUBLIC,anon,authenticated,service_role;
 

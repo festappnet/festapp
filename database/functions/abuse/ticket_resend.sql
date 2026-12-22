@@ -34,8 +34,10 @@ CREATE OR REPLACE FUNCTION public.charge_email_send_recipient_internal_v1(m publ
 RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE resend_scopes jsonb; limit_detail text; policy jsonb;
 BEGIN
- policy:=public.abuse_effective_rules_v1('email.send.'||m.admission_class,m.unit,m.organization);
- IF m.admission_class='ordinary' THEN
+ policy:=public.abuse_effective_rules_v1(
+  CASE WHEN m.message_kind='webmail' THEN 'email.send.webmail' ELSE 'email.send.'||m.admission_class END,
+  m.unit,m.organization);
+ IF m.admission_class='ordinary' AND m.message_kind<>'webmail' THEN
   policy:=public.customer_change_email_rules_internal(m,policy,'email.send.customer_change');
  END IF;
  PERFORM public.abuse_charge_v1(policy,
