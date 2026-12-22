@@ -6,3 +6,6 @@ allowBuilds:
 
 minimumReleaseAgeExclude:
   - '@redocly/cli@2.78.0'
+
+overrides:
+  'oidc-provider>koa': 3.3.1
