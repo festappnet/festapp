@@ -34,7 +34,7 @@ export type Receipt = { id: string; mailboxId: string; deliveryId: string; rawHa
 export type ReceiveResult = { id?: string | null; mailboxId?: string; quotaExceeded?: boolean; blocked?: string };
 
 type Dependencies = {
-  resolveRecipient(recipient: string): Promise<{ mailboxId: string } | null>;
+  resolveRecipient(recipient: string): Promise<{ mailboxId: string } | null | undefined>;
   receipts(ids: string[]): Promise<Receipt[]>;
   deliver(envelope: Envelope, raw: ArrayBuffer, silent: boolean): Promise<ReceiveResult>;
   now?: () => number;
@@ -161,10 +161,12 @@ export function inbound(bindings: InboundBindings, deps: Dependencies) {
       if (!route?.complete || !Number.isSafeInteger(route.version) || route.version <= 0) {
         throw new Error('inbound_routes_unavailable');
       }
-      // A member's new alias can receive mail before the next snapshot is published.
-      // During an outage, a miss is retryable so an unverified address is not accepted.
-      const current = !route.paused && !route.mailbox_id ? await deps.resolveRecipient(recipient) : null;
-      const mailboxId = route.paused ? null : route.mailbox_id ?? current?.mailboxId;
+      // A reachable registry is authoritative, including when a snapshot route was removed.
+      // Undefined means the registry is unavailable. An outage can use a pinned snapshot
+      // route, while a miss is retryable so an unverified address is not accepted.
+      const current = route.paused ? null : await deps.resolveRecipient(recipient);
+      if (current === undefined && !route.mailbox_id) throw new Error('inbound_routes_unavailable');
+      const mailboxId = current === undefined ? route.mailbox_id : current?.mailboxId;
       if (!mailboxId) {
         // Check for a concurrent first acceptance under the previous version.
         object = await bucket!.head(objectKey);
@@ -175,7 +177,7 @@ export function inbound(bindings: InboundBindings, deps: Dependencies) {
       } else {
         if (!UUID.test(mailboxId)) throw new Error('inbound_routes_unavailable');
         const envelope: Envelope = { id, sender, recipient, mailboxId,
-          routeVersion: route.version, ...(current ? { routeSource: 'canonical' } : {}),
+          routeVersion: route.version, ...(current && current.mailboxId !== route.mailbox_id ? { routeSource: 'canonical' } : {}),
           acceptedAt: now(), rawHash, rawSize: raw.byteLength };
         object = await bucket!.put(objectKey, raw, {
           onlyIf: { etagDoesNotMatch: '*' }, sha256: rawHash,

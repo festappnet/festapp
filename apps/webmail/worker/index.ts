@@ -85,8 +85,8 @@ async function sameSecret(left: string, right: string) {
   return different === 0;
 }
 
-function resolveRecipient(env: Env, recipient: string) {
-  return serviceRpc<{ mailboxId: string } | null>(env, 'webmail_resolve_recipient', { p_recipient: recipient });
+function resolveRecipient(env: Env, recipient: string, timeout?: number) {
+  return serviceRpc<{ mailboxId: string } | null>(env, 'webmail_resolve_recipient', { p_recipient: recipient }, timeout);
 }
 
 async function receive(message: ForwardableEmailMessage, env: Env) {
@@ -217,7 +217,13 @@ async function materialize(env: Env, mailboxId: string, raw: ArrayBuffer, sender
 
 function durable(env: Env) {
   return inbound(env, {
-    resolveRecipient: (recipient) => resolveRecipient(env, recipient),
+    resolveRecipient: async (recipient) => {
+      try { return await resolveRecipient(env, recipient, 2500); }
+      catch (error) {
+        if (error instanceof BackendError && (error.status >= 500 || error.status === 429)) return undefined;
+        throw error;
+      }
+    },
     receipts: (ids) => serviceRpc<Receipt[]>(env, 'webmail_inbound_receipts', { p_ids: ids }),
     deliver: (envelope, raw, silent) =>
       materialize(env, envelope.mailboxId, raw, envelope.sender, envelope.recipient, envelope, silent),

@@ -137,18 +137,21 @@ function harness(t: TestContext) {
 
 test('receipt of mail waits for verified R2 and D1, while route publishing fails closed', async t => {
   const h = harness(t);
-  const fetch = t.mock.method(globalThis, 'fetch', (url: URL) => {
+  const fetch = t.mock.method(globalThis, 'fetch', (url: URL, init: RequestInit) => {
     assert.ok(url.pathname.endsWith('/webmail_resolve_recipient'));
-    return Response.json(null);
+    const { p_recipient } = JSON.parse(String(init.body));
+    return Response.json(p_recipient === addressA ? { mailboxId: boxA } : null);
   });
   assert.equal(await h.receive(source('unknown'), 'unknown@absolventskyvelehrad.cz'), 'Unknown or unavailable mailbox');
   assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(await h.receive(source('removed snapshot alias'), alias), 'Unknown or unavailable mailbox');
+  assert.equal(h.raw.objects.size, 0);
   fetch.mock.mockImplementationOnce(async () => new Response(null, { status: 503 }));
   await assert.rejects(h.receive(source('unknown during outage'), 'unknown@absolventskyvelehrad.cz'), /temporarily_unavailable/);
   assert.equal(h.raw.objects.size, 0);
   h.db.exec(`INSERT INTO inbound_paused_addresses VALUES('${alias}');`);
   assert.equal(await h.receive(source('paused'), alias), 'Unknown or unavailable mailbox');
-  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(fetch.mock.callCount(), 3);
   h.db.exec('UPDATE inbound_route_versions SET route_count=4;');
   await assert.rejects(h.receive(source('incomplete'), addressA), /temporarily_unavailable/);
   h.db.exec('UPDATE inbound_route_versions SET route_count=3;');
@@ -178,9 +181,11 @@ test('receipt of mail waits for verified R2 and D1, while route publishing fails
 
 test('configured domains require their own complete route snapshot and preserve unconfigured ingress', async t => {
   const h = harness(t);
-  const backend = t.mock.method(globalThis, 'fetch', async (url: URL) => {
+  const backend = t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
     assert.ok(url.pathname.endsWith('/webmail_resolve_recipient'));
-    return Response.json(null);
+    const { p_recipient } = JSON.parse(String(init.body));
+    const mailboxId = p_recipient === otherAddress ? boxB : p_recipient === addressA ? boxA : undefined;
+    return Response.json(mailboxId ? { mailboxId } : null);
   });
   const email = source('separate route version');
   await assert.rejects(h.receive(email, otherAddress), /temporarily_unavailable/);
@@ -419,6 +424,11 @@ test('SMTP to real PostgreSQL survives outage, lost commit response, and paralle
   assert.equal(next.parent, reply.id);
   assert.equal(changed.thread, changed.id);
   assert.equal(changed.parent, null);
+
+  await psql("DELETE FROM mail.webmail_addresses WHERE address=:'input';", replyAlias);
+  assert.equal(await h.receive(source('new mail to the removed alias'), replyAlias), 'Unknown or unavailable mailbox');
+  assert.equal(await h.receive(blindReply, replyAlias), undefined);
+  assert.equal(h.signals.at(-1), replyDeliveryId);
 });
 
 test('parallel spam checks cannot overspend or charge a retry twice', { skip: !dbUrl }, async () => {

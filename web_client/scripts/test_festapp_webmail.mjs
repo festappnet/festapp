@@ -312,11 +312,16 @@ const server = createServer(async (request, response) => {
       }
       return json(response, { error: 'account_proof_failed' }, 400);
     }
-    if (dedicatedOrigin && pathname === '/auth/v1/festapp/mfa/channel') {
+    if ((dedicatedOrigin || exportFixture) && pathname === '/auth/v1/festapp/mfa/channel') {
       if (url.searchParams.get('client_id') !== `8:web:${loopback(server)}` ||
           url.searchParams.get('organization') !== '8' ||
           url.searchParams.get('redirect_uri') !== `${loopback(server)}/google-auth`) return json(response, {}, 403);
       return json(response, { methods: { passkey: { offer: true, signIn: true } } });
+    }
+    if (exportFixture && pathname === '/auth/v1/festapp/passkey/manage/list') {
+      assert.ok([token, verifiedToken].includes(request.headers.authorization?.replace('Bearer ', '')));
+      exportFixture.listedPasskeys = true;
+      return json(response, []);
     }
     if (dedicatedOrigin && pathname === '/auth/v1/festapp/passkey/sign-in/options') {
       const data = JSON.parse(await body(request));
@@ -349,7 +354,7 @@ const server = createServer(async (request, response) => {
       if (![token, verifiedToken].some((value) => request.headers.authorization === `Bearer ${value}`)) {
         return json(response, { error: 'invalid' }, 401);
       }
-      return json(response, requiresMfa || exportFixture ? { ...user, factors: [factor] } : user);
+      return json(response, requiresMfa || (exportFixture && !exportFixture.noTotp) ? { ...user, factors: [factor] } : user);
     }
     if ((requiresMfa || exportFixture) && pathname === `/auth/v1/factors/${factor.id}/challenge`) {
       return json(response, { id: challengeId, type: 'totp', expires_at: Math.floor(Date.now() / 1000) + 60 });
@@ -762,8 +767,23 @@ try {
         const allDates = section.getByRole('radio', { name: 'Celé období' });
         await allDates.press('ArrowRight');
         assert.equal(await section.getByRole('radio', { name: 'Posledních 7 dní' }).isChecked(), true);
+        exportFixture.noTotp = true;
         await review.press('Enter');
         await title.waitFor();
+        await section.getByText('Před exportem si v nastavení zabezpečení účtu Festapp', { exact: false }).waitFor();
+        assert.equal(await section.getByRole('button', { name: /^Ověřit přístupovým/ }).count(), 0);
+        assert.equal(await section.getByLabel('Kód z ověřovací aplikace').count(), 0);
+        const accountLink = section.getByRole('link', { name: 'Otevřít zabezpečení účtu v nové kartě' });
+        assert.equal(await accountLink.getAttribute('href'), loopback(festappSource) + '/settings/connections');
+        assert.equal(await accountLink.getAttribute('target'), '_blank');
+        const originalChallenge = exportFixture.pending.challenge;
+        exportFixture.noTotp = false;
+        await section.getByRole('button', { name: 'Znovu zkontrolovat metody ověření' }).press('Enter');
+        assert.equal(exportFixture.pending.challenge, originalChallenge);
+        await title.waitFor();
+        await section.getByLabel('Kód z ověřovací aplikace', { exact: true }).waitFor();
+        assert.equal(exportFixture.listedPasskeys, true);
+        assert.equal(await section.getByRole('button', { name: /^Ověřit přístupovým/ }).count(), 0);
         const { from, to } = exportFixture.pending.scope;
         assert.equal(Date.parse(to) - Date.parse(from), 6 * 86400_000);
         assert.equal(await title.evaluate(node => node === document.activeElement), true);
@@ -2103,7 +2123,7 @@ async function assertAliases(page, desktop) {
   const mailboxUrl = `${loopback(server)}/#mail/8/${second.id}/inbox`;
   await page.goto('about:blank');
   await page.goto(mailboxUrl + '?view=settings&section=aliases');
-  await settings.getByText('Aliasy může přidávat správce schránky', { exact: false }).waitFor();
+  await settings.getByText('Aliasy může spravovat správce schránky', { exact: false }).waitFor();
   assert.equal(await settings.getByRole('button', { name: 'Přidat alias', exact: true }).count(), 0);
 
   replace({ manage: true, aliasDomains: ['example.org'] });
@@ -2118,6 +2138,16 @@ async function assertAliases(page, desktop) {
   await settings.getByText('harmonogram@example.org', { exact: true }).waitFor();
   assert.deepEqual(writes.at(-1), { action: 'alias_add', data: { mailboxId: second.id, address: 'harmonogram@example.org' } });
   assert.deepEqual(projected().sendAs, []);
+  assert.equal(await settings.getByRole('button', { name: 'Odebrat alias ' + second.address, exact: true }).count(), 0);
+  const removeManaged = settings.getByRole('button', { name: 'Odebrat alias harmonogram@example.org', exact: true });
+  await removeManaged.click();
+  const confirmRemoval = settings.getByRole('dialog');
+  await confirmRemoval.getByRole('button', { name: 'Zrušit', exact: true }).click();
+  assert.equal(await removeManaged.count(), 1);
+  await removeManaged.click();
+  await confirmRemoval.getByRole('button', { name: 'Odebrat alias', exact: true }).click();
+  await removeManaged.waitFor({ state: 'detached' });
+  assert.deepEqual(writes.at(-1), { action: 'alias_remove', data: { mailboxId: second.id, address: 'harmonogram@example.org' } });
 
   organizationAdmin = true;
   replace({ sendAs: [second.address, fixtureAlias] });
@@ -2255,6 +2285,8 @@ async function assertThreadReading(page, desktop) {
   });
   assert.equal(chromeFits, true, 'the conversation subject must remain visible when opening a long thread');
   assert.equal(await target.locator('.thread-summary').getAttribute('aria-current'), 'true');
+  assert.match(await target.locator('.thread-summary').getAttribute('aria-label'), /^Sbalit zprávu/);
+  assert.equal(await target.locator('.thread-summary').innerText(), '');
   await captureReading('conversation');
   assert.equal(await page.locator('iframe.mail-body').count(), 1);
   assert.equal(await article(secondMessage.id).getByText('Nepřečteno', { exact: true }).count(), 1);

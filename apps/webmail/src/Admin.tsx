@@ -6,8 +6,7 @@ import { UserMailboxes } from './UserMailboxes';
 import { MailboxTransportInfo } from './MailboxTransportInfo';
 import { SettingsNav } from './SettingsNav';
 import { AppVersion } from './AppVersion';
-import { dialogBackdrop } from './dialogBackdrop';
-import { AddMailboxAlias } from './MailboxAliases';
+import { AddMailboxAlias, RemoveMailboxAlias } from './MailboxAliases';
 
 export function Admin({ api, organization, userId, change, noticeTenant, noticeSender }: {
   api: MailApi; organization: Organization; userId: string; change: () => Promise<void>;
@@ -199,9 +198,6 @@ function MailboxAddresses({ mailbox, domains, aliasLimit, busy, apply, refresh }
   apply: (action: string, values: object) => Promise<boolean>; refresh: () => void;
 }) {
   const title = useId();
-  const confirmTitle = useId();
-  const confirmDetails = useId();
-  const [removing, setRemoving] = useState<string>();
   const sectionHeading = useRef<HTMLHeadingElement>(null);
   const rows = mailbox.addresses ?? [mailbox.address, ...mailbox.aliases].map((address, index) => {
     const settings = domains.find((row) => row.domain === address.split('@')[1]);
@@ -216,30 +212,14 @@ function MailboxAddresses({ mailbox, domains, aliasLimit, busy, apply, refresh }
         <span>{row.primary ? m.primaryMailboxAddress() : m.mailboxAlias()}</span>
         <span>{row.receive ? m.addressReceiveOn() : m.addressReceiveOff()} · {row.send ? m.addressSendOn() : m.addressSendOff()}</span>
       </div>
-      {!row.primary && <button type="button" disabled={busy} aria-label={m.removeAliasNamed({ address: row.address })}
-        onClick={() => setRemoving(row.address)}>{m.removeAlias()}</button>}
+      {!row.primary && <RemoveMailboxAlias address={row.address} busy={busy} remove={async (address) => {
+        const removed = await apply('alias_remove', { mailboxId: mailbox.id, address });
+        if (!removed) refresh();
+        return removed;
+      }} onRemoved={() => sectionHeading.current?.focus()} />}
     </li>)}</ul>
     <AddMailboxAlias domains={domains.filter((row) => row.receive).map((row) => row.domain)}
       count={mailbox.aliases.length} limit={aliasLimit} busy={busy}
       add={(address) => apply('alias_add', { mailboxId: mailbox.id, address })} />
-    {removing && <dialog {...dialogBackdrop} className="panel mail-confirmation"
-      aria-labelledby={confirmTitle} aria-describedby={confirmDetails}
-      ref={(dialog) => { if (dialog && !dialog.open) dialog.showModal(); }}
-      onClose={async (event) => {
-        setRemoving(undefined);
-        if (event.currentTarget.returnValue === 'remove') {
-          if (!await apply('alias_remove', { mailboxId: mailbox.id, address: removing })) refresh();
-          requestAnimationFrame(() => sectionHeading.current?.focus());
-        }
-      }}>
-      <form method="dialog">
-        <h3 id={confirmTitle}>{m.removeAliasNamed({ address: removing })}</h3>
-        <p id={confirmDetails}>{m.removeAliasHelp()}</p>
-        <div className="actions">
-          <button autoFocus type="submit">{m.cancel()}</button>
-          <button type="submit" value="remove">{m.removeAlias()}</button>
-        </div>
-      </form>
-    </dialog>}
   </section>;
 }
