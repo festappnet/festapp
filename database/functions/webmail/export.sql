@@ -37,17 +37,10 @@ EXCEPTION WHEN unique_violation THEN RETURN false;
 END $$;
 REVOKE ALL ON FUNCTION public.webmail_export_proof_internal(mail.webmail_export_proofs) FROM PUBLIC,anon,authenticated,service_role;
 
-CREATE OR REPLACE FUNCTION public.can_manage_webmail_export_access(p_org bigint,p_box uuid)
-RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$
- SELECT public.can_manage_organization_settings(p_org) AND EXISTS(
-  SELECT FROM mail.webmail_boxes WHERE id=p_box AND organization=p_org);
-$$;
-REVOKE ALL ON FUNCTION public.can_manage_webmail_export_access(bigint,uuid) FROM PUBLIC,anon,authenticated,service_role;
-
 CREATE OR REPLACE FUNCTION public.webmail_export(p_action text,p_data jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE
- who uuid:=auth.uid(); sid uuid; org bigint; box uuid; v_grant uuid; candidate uuid;
+ who uuid:=auth.uid(); sid uuid; org bigint; box uuid; v_grant uuid;
  b mail.webmail_boxes; p mail.webmail_export_proofs; j mail.webmail_exports;
  scope jsonb; v_total int; size_bytes bigint; metadata_bytes bigint; result jsonb;
 BEGIN
@@ -88,26 +81,6 @@ BEGIN
 
  org:=(p_data->>'organization')::bigint;
  box:=(p_data->>'mailboxId')::uuid;
- IF p_action IN ('access_list','access_set') THEN
-  IF public.can_manage_webmail_export_access(org,box) IS DISTINCT FROM true THEN
-   RAISE insufficient_privilege USING MESSAGE='webmail_export_denied';
-  END IF;
-  IF p_action='access_list' THEN
-   RETURN coalesce((SELECT jsonb_agg(actor) FROM mail.webmail_members m WHERE m.mailbox=box AND m.export_grant IS NOT NULL),'[]');
-  END IF;
-  candidate:=(p_data->>'userId')::uuid;
-  IF candidate IS NULL OR candidate=who OR jsonb_typeof(p_data->'allowed') IS DISTINCT FROM 'boolean' THEN
-   RAISE insufficient_privilege USING MESSAGE='webmail_export_denied';
-  END IF;
-  UPDATE mail.webmail_members m SET export_grant=CASE WHEN (p_data->>'allowed')::boolean
-    THEN coalesce(m.export_grant,gen_random_uuid()) END
-   WHERE m.mailbox=box AND m.actor=candidate;
-  IF NOT FOUND THEN RAISE insufficient_privilege USING MESSAGE='webmail_export_denied'; END IF;
-  INSERT INTO mail.webmail_audit(organization,actor,action,mailbox,target)
-   VALUES(org,who,'export_access',box,jsonb_build_object('member',candidate,'allowed',p_data->'allowed')::text);
-  RETURN '{"ok":true}';
- END IF;
-
  v_grant:=public.webmail_export_grant_internal(org,box,who);
  IF p_action='available' THEN RETURN to_jsonb(v_grant IS NOT NULL); END IF;
  IF v_grant IS NULL THEN RAISE insufficient_privilege USING MESSAGE='webmail_export_denied'; END IF;

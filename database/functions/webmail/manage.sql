@@ -164,9 +164,12 @@ BEGIN
    IF NOT public.webmail_organization_member_internal(org,actor_id)
     OR EXISTS(SELECT unnest(address_list) EXCEPT SELECT address FROM mail.webmail_addresses WHERE mailbox=box)
    THEN RAISE EXCEPTION 'webmail_invalid_member'; END IF;
-   INSERT INTO mail.webmail_members(mailbox,actor,manage,send_as)
-    VALUES(box,actor_id,coalesce((p_data->>'manage')::boolean,false),address_list)
+   INSERT INTO mail.webmail_members(mailbox,actor,manage,send_as,export_grant)
+    VALUES(box,actor_id,coalesce((p_data->>'manage')::boolean,false),address_list,
+     CASE WHEN (p_data->>'manage')::boolean THEN gen_random_uuid() END)
     ON CONFLICT(mailbox,actor) DO UPDATE SET manage=excluded.manage,send_as=excluded.send_as,
+     export_grant=CASE WHEN excluded.manage AND webmail_members.manage
+      THEN coalesce(webmail_members.export_grant,excluded.export_grant) ELSE excluded.export_grant END,
      preferred_sender=CASE WHEN webmail_members.preferred_sender=ANY(excluded.send_as)
       THEN webmail_members.preferred_sender END;
   END IF;
