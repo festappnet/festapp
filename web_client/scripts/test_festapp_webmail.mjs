@@ -1484,13 +1484,15 @@ try {
       await reply.getByRole('button', { name: 'Odeslat', exact: true }).click();
       await reply.waitFor({ state: 'hidden' });
       const submitted = page.locator('.thread-mail').last();
-      await submitted.getByText('Čeká na odeslání', { exact: true }).waitFor({ timeout: 3000 });
+      await submitted.getByText('Odesílá se', { exact: true }).waitFor({ timeout: 3000 });
+      assert.equal(await submitted.getByRole('button', { name: 'Vrátit do konceptů' }).count(), 0);
       assert.equal(await submitted.locator('.reader-sender strong').textContent(), 'Já');
       assert.equal(await submitted.locator('.message-author').count(), 0);
       assert.equal(await page.getByText('Odpovězeno', { exact: true }).count(), 0);
       await submitted.locator('iframe').contentFrame().getByText('V sobotu se uvidíme.', { exact: true }).waitFor();
       assert.equal(await page.locator('.thread-mail').count(), 2);
       submittedReplies = [{ ...sends.at(-1), author: ownUser.name, folder: 'sent', status: 'sent', read: true }];
+      drafts.set(submittedReplies[0].id, submittedReplies[0]);
     } finally {
       threadBarrier = undefined;
       releaseThread.resolve();
@@ -1937,11 +1939,24 @@ try {
     rejectNextSend = true;
     await activeEditor.getByRole('button', { name: 'Odeslat', exact: true }).click();
     await activeEditor.getByRole('alert').filter({ hasText: 'Operaci se nepodařilo dokončit.' }).waitFor();
-    assert.equal(await sendConfirmation.getByText('Zpráva byla zařazena k odeslání.').count(), 0);
+    const sentToast = sendConfirmation.getByText('Zpráva byla odeslána.', { exact: true });
+    assert.equal(await sentToast.count(), 0);
+    const queuedRead = page.waitForResponse(response => {
+      if (!response.url().endsWith('/rpc/webmail') || response.request().method() !== 'POST') return false;
+      const body = response.request().postDataJSON();
+      return body.p_action === 'get' && body.p_data.id === sends.at(-1)?.id && sends.at(-1)?.subject === 'Potvrzení programu';
+    });
     await activeEditor.getByRole('button', { name: 'Odeslat', exact: true }).click();
     await activeEditor.waitFor({ state: 'hidden' });
-    await sendConfirmation.getByText('Zpráva byla zařazena k odeslání.').waitFor();
     const signed = sends.at(-1);
+    const pendingToast = sendConfirmation.getByText('Odesílá se…', { exact: true });
+    await pendingToast.waitFor();
+    const toastNode = await pendingToast.elementHandle();
+    assert.equal((await (await queuedRead).json()).status, 'queued');
+    assert.equal(await sentToast.count(), 0);
+    drafts.set(signed.id, { ...drafts.get(signed.id), folder: 'sent', status: 'sent' });
+    await sentToast.waitFor();
+    assert.ok(await sentToast.evaluate((node, before) => node === before, toastNode));
     assert.match(signed.html, /Dobrý den,[\s\S]*<strong>Jana<\/strong>[\s\S]*src="cid:/);
     assert.doesNotMatch(signed.html, /data:image/);
     assert.equal(signed.attachments.length, 1);
