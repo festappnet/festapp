@@ -368,6 +368,41 @@ test('SMTP to real PostgreSQL survives outage, lost commit response, and paralle
   assert.equal(await psql(`SELECT count(*) FROM mail.webmail_items WHERE mailbox='${boxA}'
     AND content->>'subject'='Reply to the finance alias' AND NOT (content->'to' ? :'input');`, replyAlias), 1);
   assert.equal(sent.at(-1)?.recipient, replyAlias);
+
+  const subject = 'Příjezd v pátek';
+  const conversation = [
+    { id: 'root', author: 'anna', subject, to: addressA },
+    { id: 'parallel', author: 'pavel', subject, to: addressA },
+    { id: 'reply', author: 'tomas', subject: `Re: ${subject}`, parent: 'root', references: ['parallel'], to: replyAlias },
+    { id: 'next', author: 'klara', subject: `Re: ${subject}`, parent: 'missing', references: ['root', 'reply'], to: addressA },
+    { id: 'changed', author: 'klara', subject: 'Jiný termín příjezdu', parent: 'reply', to: addressA },
+  ];
+  const internetId = (id: string) => `<threading-${id}@example.invalid>`;
+  for (const mail of conversation) {
+    const headers = [`From: ${mail.author}@example.invalid`, `To: ${mail.to}`, `Subject: ${mail.subject}`,
+      `Message-ID: ${internetId(mail.id)}`];
+    if (mail.parent) headers.push(`In-Reply-To: ${internetId(mail.parent)}`);
+    if (mail.references) headers.push(`References: ${mail.references.map(internetId).join(' ')}`);
+    assert.equal(await h.receive([...headers, '', 'Přijedeme včas.'].join('\r\n'), mail.to), undefined);
+    await h.queue(h.signals.at(-1)!);
+  }
+  const stored = await psql(`SELECT jsonb_object_agg(split_part(internet_id,'@',1),
+    jsonb_build_object('id',id,'thread',thread_id,'parent',reply_to_id)) FROM mail.webmail_items
+    WHERE mailbox='${boxA}' AND internet_id LIKE 'threading-%@example.invalid';`) as
+    Record<string, { id: string; thread: string; parent: string | null }>;
+  const root = stored['threading-root'];
+  const parallel = stored['threading-parallel'];
+  const reply = stored['threading-reply'];
+  const next = stored['threading-next'];
+  const changed = stored['threading-changed'];
+  assert.equal(root.thread, root.id);
+  assert.equal(parallel.thread, parallel.id);
+  assert.equal(reply.thread, root.id);
+  assert.equal(reply.parent, root.id);
+  assert.equal(next.thread, root.id);
+  assert.equal(next.parent, reply.id);
+  assert.equal(changed.thread, changed.id);
+  assert.equal(changed.parent, null);
 });
 
 test('parallel spam checks cannot overspend or charge a retry twice', { skip: !dbUrl }, async () => {

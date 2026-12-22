@@ -2,6 +2,24 @@
 
 Festapp Mail consists of a static Expo web app and a Cloudflare Worker that receives mail and serves private files. For incoming mail, the Worker uses the narrowly scoped Edge endpoint `webmail-transport`. Festapp's canonical queue and its sole SES worker, `process-email-queue`, handle outgoing mail. The private `mail` schema stores mailboxes and their settings, including the feature toggle and budget. A separate `billing` schema stores reservations, attempts, and monthly usage and has no direct PostgREST access. Client-facing RPCs remain in the `public` schema and check the caller's actual access scope.
 
+## Reading mail
+
+[Česká nápověda](reading-mail.cs.md)
+
+Use **Conversations** in the Inbox to see related messages on one row.
+The count includes other messages available in the conversation, such as
+sent replies. Open the row to read the latest unread message, or the latest
+message if everything has been read. The other messages show the sender,
+date, and a short preview. Select a summary to read the message and select it
+again to collapse it. Use **Load older messages** for earlier messages and
+**Jump to new message** when another reply arrives while you are reading.
+
+Choose **Individual messages** in the Inbox or **Inbox view** under your
+personal mailbox settings to open one message at a time. Search results and
+direct message links also open the exact message. Choose **Show conversation**
+to read its context and **Back to message** to return to the message you
+opened. Your Inbox view is saved for your account in this browser.
+
 ## Newsletters
 
 Open **Newsletters** in Festapp Mail, or follow the newsletter shortcut in the

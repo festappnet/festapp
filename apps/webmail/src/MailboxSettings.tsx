@@ -13,7 +13,8 @@ import { signatureMarkup } from './markup';
 import { SIGNATURE_HTML_BYTES } from './signature';
 import type { MailImageSettings, RemoteImagePreference } from './mailImagePreferences';
 
-export function MailboxSettings({ api, connection, mailbox, change, imageSettings, openAbsence }: {
+export function MailboxSettings({ conversations, changeReadingMode, api, connection, mailbox, change, imageSettings, openAbsence }: {
+  conversations: boolean; changeReadingMode: (next: boolean) => void;
   openAbsence?: boolean; connection: Connection; api: MailApi; mailbox: Mailbox; change: () => Promise<void>; imageSettings: MailImageSettings;
 }) {
   const imagePreferenceLabel = useId();
@@ -128,6 +129,17 @@ export function MailboxSettings({ api, connection, mailbox, change, imageSetting
           <p className="help">{m.sendingSettingsHelp()}</p>
         </>}
       </fieldset>
+      <label>{m.readingMode()}
+        <select value={conversations ? 'conversations' : 'messages'} onChange={(event) => {
+          event.stopPropagation();
+          changeReadingMode(event.currentTarget.value === 'conversations');
+        }}>
+          <option value="conversations">{m.conversationMode()}</option>
+          <option value="messages">{m.singleMessageMode()}</option>
+        </select>
+      </label>
+      <p className="help">{m.readingModeScope()}</p>
+
       <fieldset><legend>{m.remoteImages()}</legend>
         <label><span id={imagePreferenceLabel}>{m.remoteImageLoading()}</span>
           <select aria-labelledby={imagePreferenceLabel} value={imageSettings.preference} onChange={(event) => {

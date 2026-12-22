@@ -56,9 +56,10 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extension
 DECLARE
  org bigint:=(p_data->>'organization')::bigint; box uuid:=(p_data->>'mailboxId')::uuid;
  source_id text:=p_data->>'sourceKey'; source_conversation text:=nullif(p_data->>'sourceThread','');
+ source_account_key text:=nullif(p_data->>'sourceAccount','');
  fingerprint text:=p_data->>'digest'; raw text:=p_data->>'rawKey'; raw_size_bytes bigint:=(p_data->>'rawSize')::bigint;
  archived_at timestamptz:=(p_data->>'date')::timestamptz; destination text:=p_data->>'folder';
- entry uuid:=gen_random_uuid(); parent uuid; existing mail.webmail_workspace_imports;
+ entry uuid:=gen_random_uuid(); parent uuid; parent_item uuid; header_thread uuid; existing mail.webmail_workspace_imports;
  files jsonb:=coalesce(p_data->'attachments','[]'); labels_in text[]; body jsonb; storage_bytes bigint;
 BEGIN
  PERFORM public.require_service_role();
@@ -68,6 +69,7 @@ BEGIN
  IF NOT FOUND OR box IS DISTINCT FROM (public.webmail_workspace_target(org,p_data->>'recipient')->>'mailboxId')::uuid
  THEN RAISE EXCEPTION 'webmail_invalid_target'; END IF;
  IF coalesce(length(source_id),0) NOT BETWEEN 1 AND 512 OR length(source_conversation)>512
+  OR (source_account_key IS NOT NULL AND source_account_key !~ '^[0-9a-f]{64}$')
   OR coalesce(fingerprint,'') !~ '^[0-9a-f]{64}$' OR p_data->>'rawSha256' !~ '^[0-9a-f]{64}$'
   OR coalesce(raw_size_bytes,-1) NOT BETWEEN 0 AND 268435456
   OR coalesce(raw,'') !~ ('^mail/'||box||'/incoming/'||fingerprint||'/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/original[.]eml$')
@@ -100,23 +102,26 @@ BEGIN
   PERFORM public.webmail_detach_incoming_internal(raw,files);
   RETURN jsonb_build_object('mailboxId',box,'id',NULL,'quotaExceeded',true);
  END IF;
- SELECT i.thread_id INTO parent FROM mail.webmail_workspace_imports r JOIN mail.webmail_items i
-  ON (i.mailbox,i.id)=(r.mailbox,r.item) WHERE r.mailbox=box AND r.source_thread=source_conversation LIMIT 1;
- IF parent IS NULL AND source_conversation IS NULL THEN
-  SELECT thread_id INTO parent FROM mail.webmail_items WHERE mailbox=box AND internet_id=ANY(
-    ARRAY[trim(both '<>' FROM p_data->>'inReplyTo')]||ARRAY(SELECT trim(both '<>' FROM value) FROM jsonb_array_elements_text(p_data->'references')))
-   ORDER BY changed_at DESC LIMIT 1;
+ SELECT item,thread INTO parent_item,header_thread FROM public.webmail_header_parent_internal(box,p_data);
+ IF source_conversation IS NOT NULL AND source_account_key IS NOT NULL THEN
+  SELECT (array_agg(DISTINCT i.thread_id))[1] INTO parent
+  FROM mail.webmail_workspace_imports r JOIN mail.webmail_items i ON (i.mailbox,i.id)=(r.mailbox,r.item)
+  WHERE r.mailbox=box AND r.source_thread=source_conversation AND r.source_account=source_account_key
+  HAVING count(DISTINCT i.thread_id)=1;
+  IF parent IS DISTINCT FROM header_thread THEN parent_item:=NULL; END IF;
+ ELSE
+  parent:=header_thread;
  END IF;
  -- Use received storage semantics even for historical Sent/Drafts. An archive
  -- item can never satisfy webmail_submit_internal's live draft condition.
  -- Gmail Trash is historical placement. Only a later local move starts
  -- retention; explicitly emptying Trash still sets deleted_at.
- INSERT INTO mail.webmail_items(mailbox,id,thread_id,kind,changed_at,folder,labels,raw_key,internet_id,from_name,content,incoming_bytes,spammed_at)
- VALUES(box,entry,coalesce(parent,entry),'received',archived_at,destination,labels_in,raw,
+ INSERT INTO mail.webmail_items(mailbox,id,thread_id,reply_to_id,kind,changed_at,folder,labels,raw_key,internet_id,from_name,content,incoming_bytes,spammed_at)
+ VALUES(box,entry,coalesce(parent,entry),parent_item,'received',archived_at,destination,labels_in,raw,
   nullif(trim(both '<>' FROM p_data->>'messageId'),''),
   nullif(btrim(left(p_data->>'fromName',160)),''),body,storage_bytes,CASE WHEN destination='spam' THEN now() END);
- INSERT INTO mail.webmail_workspace_imports(mailbox,source_key,source_thread,item,source_digest,raw_sha256,raw_size)
- VALUES(box,source_id,source_conversation,entry,fingerprint,p_data->>'rawSha256',raw_size_bytes);
+ INSERT INTO mail.webmail_workspace_imports(mailbox,source_key,source_thread,source_account,item,source_digest,raw_sha256,raw_size)
+ VALUES(box,source_id,source_conversation,source_account_key,entry,fingerprint,p_data->>'rawSha256',raw_size_bytes);
  UPDATE mail.webmail_boxes SET used_bytes=used_bytes+storage_bytes+octet_length(body::text) WHERE id=box;
  RETURN jsonb_build_object('id',entry,'mailboxId',box,'duplicate',false);
 END $$;

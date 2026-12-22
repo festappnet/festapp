@@ -101,7 +101,9 @@ test('Workspace apply checks all archive counts and destinations before writing'
     }), [[1, 1], [1, 1]]);
     assert.deepEqual((await readFile(calls, 'utf8')).trim().split('\n'),
       ['target', 'receipts', 'target', 'receipts', 'file', 'record', 'receipts', 'file', 'record', 'receipts']);
-    assert.deepEqual(JSON.parse(await readFile(recorded, 'utf8')).gmailLabels, []);
+    const lastRecord = JSON.parse(await readFile(recorded, 'utf8'));
+    assert.deepEqual(lastRecord.gmailLabels, []);
+    assert.equal(lastRecord.sourceAccount, createHash('sha256').update('second@example.org').digest('hex'));
 
     const writeEmlDelta = (sha256: string) => writeFile(manifest, JSON.stringify({
       workspaceDomain: 'example.org',
@@ -148,6 +150,7 @@ test('Workspace apply checks all archive counts and destinations before writing'
     assert.equal(record.rawSha256, hash);
     assert.equal(record.sourceKey, createHash('sha256').update('first@example.org\n' + hash).digest('hex'));
     assert.equal(record.sourceThread, '81234567890');
+    assert.equal(record.sourceAccount, createHash('sha256').update('first@example.org').digest('hex'));
     assert.deepEqual(record.gmailLabels, [label]);
     assert.deepEqual([record.folder, record.read, record.starred], ['archive', true, false]);
     await writeFile(join(tmp, 'pending.mbox'), 'From archive@example.org Sun Dec 13 10:00:00 +0000 2026\n'
