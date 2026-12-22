@@ -720,6 +720,7 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
       'eshop_gopay/schema.sql':['gopay_connections','gopay_attempts','gopay_movements','gopay_capabilities','gopay_sources','gopay_observations'].map(n=>'eshop.'+n),
       'eshop_discounts/schema.sql':['eshop.discount_codes','eshop.order_discounts','eshop.discount_code_audit'],
       'customer_order_changes/policy_schema.sql':['eshop.customer_order_change_policies'],
+      'customer_order_changes/delivery_schema.sql':['eshop.customer_order_change_delivery_results'],
       'presale_content/archive.sql':['public.form_presale_content_archive'],
       'eshop_forms/form_pages.sql':['public.form_pages'],
       'eshop_forms/newsletter_consent.sql':['public.form_newsletter_consents','public.newsletter_optouts'],
@@ -785,7 +786,7 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
     const emailColumnTemplate=before.columnGrants.filter(g=>g.table_schema==='public'&&g.table_name==='email_messages'&&g.column_name==='message_id');
     assert.equal(emailColumnTemplate.length,8);
     assert.deepEqual([...new Set(emailColumnTemplate.map(g=>g.grantee))].sort(),['postgres','service_role']);
-    for(const column_name of ['notification_dispatch_id','buyer_email_batch_id','admission_pending']) {
+    for(const column_name of ['notification_dispatch_id','buyer_email_batch_id','admission_pending','delivery_state_at']) {
       expectedColumns.push(...emailColumnTemplate.map(g=>({...g,column_name})));
     }
     const attemptColumnTemplate=before.columnGrants.filter(g=>g.table_schema==='public'&&g.table_name==='email_attempts'&&g.column_name==='attempt_id');
