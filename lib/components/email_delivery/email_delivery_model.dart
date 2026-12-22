@@ -29,6 +29,7 @@ class EmailDeliveryModel implements ITrinaRowModel {
   final String kind;
   final String state;
   final String? lastError;
+  final Map<String, dynamic>? delivery;
   final bool hasDeliveryEvidence;
   final bool opened;
   final bool clicked;
@@ -42,7 +43,8 @@ class EmailDeliveryModel implements ITrinaRowModel {
       !hasDeliveryEvidence;
 
   EmailDeliveryModel.fromJson(Map<String, dynamic> json)
-    : lastError = json['last_error'] as String?,
+    : delivery = (json['delivery'] as Map?)?.cast<String, dynamic>(),
+      lastError = json['last_error'] as String?,
       hasDeliveryEvidence = const [
         'accepted_at',
         'delivered_at',
@@ -67,12 +69,15 @@ class EmailDeliveryModel implements ITrinaRowModel {
         final String timestamp => DateTime.tryParse(timestamp),
         _ => null,
       },
-      stateAt = switch (json['state_at'] ??
+      stateAt = switch (json['delivery']?['state_at'] ??
+          json['state_at'] ??
           json[_stateTimestampFields[json['state']]]) {
         final String timestamp => DateTime.tryParse(timestamp),
         _ => null,
       },
-      kind = json['message_kind'] as String,
+      kind = json['customer_change'] == true
+          ? 'customer_order_change'
+          : json['message_kind'] as String,
       state = json['state'] as String;
 
   static EmailDeliveryModel fromPlutoJson(Map<String, dynamic> json) =>

@@ -23,6 +23,7 @@ RETURNS timestamptz LANGUAGE sql IMMUTABLE SET search_path=public,extensions AS 
   WHEN 'bounce' THEN m.bounced_at WHEN 'complaint' THEN m.complained_at END;
 $$;
 REVOKE ALL ON FUNCTION public.email_reporting_state_at_internal(public.email_messages,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.email_reporting_state_at_internal(public.email_messages,text) TO service_role;
 
 -- Current issues are explicit provenance chains, independent of historical counts.
 -- This invoker helper is only reachable through authorized reporting functions.
@@ -45,7 +46,10 @@ BEGIN
    max(e.provider_time) FILTER(WHERE e.event_type IN ('bounce','complaint','reject','rendering_failure')) failure
   FROM public.email_delivery_events e JOIN scoped_messages m ON m.message_id=e.message_id GROUP BY e.message_id
  ), messages AS MATERIALIZED (
-  SELECT m.*,CASE WHEN m.complained_at IS NULL AND m.last_error IS DISTINCT FROM 'post_action_failed'
+  SELECT m.*,public.is_customer_change_email_internal(m::public.email_messages) customer_change,
+  CASE WHEN public.is_customer_change_email_internal(m::public.email_messages)
+   THEN public.email_delivery_projection_internal(m::public.email_messages) END projection,
+  CASE WHEN m.complained_at IS NULL AND m.last_error IS DISTINCT FROM 'post_action_failed'
    AND coalesce(m.provider_failure,'') NOT IN ('reject','rendering_failure')
    AND greatest(m.bounced_at,events.bounce) IS NOT NULL
    AND greatest(m.delivered_at,events.delivery)>greatest(m.bounced_at,events.bounce)
@@ -55,9 +59,14 @@ BEGIN
  -- only, carrying the root identity and the current leaf's reporting fields.
  -- Choose the deepest branch before filtering by its accumulated issue flag.
  nodes AS MATERIALIZED (
-  SELECT m.order_id,m.message_id,m.message_kind,m.data->>'repair_source_message_id' parent_id,
+  SELECT m.order_id,m.message_id,CASE WHEN m.customer_change
+    THEN 'customer_order_change' ELSE m.message_kind END message_kind,
+   m.projection,
+   m.data->>'repair_source_message_id' parent_id,
    m.recipient,m.rs,m.last_error,m.workflow_state,m.delivered_at,m.source_version,m.data->>'repair_payment_fingerprint' fingerprint,m.created_at,m.bounced_at,m.complained_at,m.failure,
-   m.rs IN ('bounce','complaint','reject','rendering_failure','dead','suppressed','unknown','retry_wait','delay','blocked','sending','post_action_failed')
+   (m.customer_change AND
+    (m.rs='expired' OR m.last_error IN ('recipient_deferred','capacity_deferred')))
+    OR m.rs IN ('bounce','complaint','reject','rendering_failure','dead','suppressed','unknown','retry_wait','delay','blocked','sending','post_action_failed')
     OR (m.message_kind IN ('order_confirmation','order_tickets') AND m.workflow_state IN ('pending','preparing') AND m.target_time<=now()) problem,
    bool_or(m.data->>'repair_source_message_id' IS NOT NULL) OVER (PARTITION BY m.order_id,m.message_kind) has_repairs
   FROM messages m
@@ -65,12 +74,12 @@ BEGIN
   SELECT n.* FROM nodes n WHERE n.parent_id IS NOT NULL
  ), chain AS (
   SELECT n.order_id,n.message_id root,n.message_id leaf,ARRAY[n.message_id] path,n.message_kind,n.recipient original_recipient,n.problem,
-   n.recipient,n.rs,n.last_error,n.workflow_state,n.delivered_at,n.source_version,n.fingerprint,n.created_at,n.bounced_at,n.complained_at,n.failure
+   n.recipient,n.rs,n.last_error,n.workflow_state,n.delivered_at,n.source_version,n.fingerprint,n.created_at,n.bounced_at,n.complained_at,n.failure,n.projection
   FROM nodes n WHERE (n.problem OR n.has_repairs) AND (n.parent_id IS NULL OR NOT EXISTS(
    SELECT 1 FROM nodes parent WHERE parent.message_id::text=n.parent_id AND parent.message_kind=n.message_kind AND parent.order_id=n.order_id))
   UNION ALL
   SELECT c.order_id,c.root,m.message_id,c.path||m.message_id,c.message_kind,c.original_recipient,c.problem OR m.problem,
-   m.recipient,m.rs,m.last_error,m.workflow_state,m.delivered_at,m.source_version,m.fingerprint,m.created_at,m.bounced_at,m.complained_at,m.failure
+   m.recipient,m.rs,m.last_error,m.workflow_state,m.delivered_at,m.source_version,m.fingerprint,m.created_at,m.bounced_at,m.complained_at,m.failure,m.projection
   FROM chain c JOIN repairs m ON m.parent_id=c.leaf::text AND m.message_kind=c.message_kind AND m.order_id=c.order_id
   WHERE NOT m.message_id=ANY(c.path)),
  delivered_tickets AS MATERIALIZED (
@@ -80,7 +89,7 @@ BEGIN
  leaves AS (SELECT DISTINCT ON (c.order_id,c.root) * FROM chain c ORDER BY c.order_id,c.root,cardinality(c.path) DESC,c.leaf),
  issues AS (
   SELECT c.order_id,c.root source_message_id,c.leaf message_id,c.message_kind kind,c.original_recipient,
-   c.recipient,c.rs state,
+   c.recipient,c.rs state,c.projection delivery,
    coalesce(c.last_error,CASE WHEN c.workflow_state IN ('pending','preparing','blocked') THEN
     (SELECT CASE WHEN paused THEN 'queue_paused' WHEN daily_quota<=provider_sent_24h THEN 'queue_limit' END FROM public.email_capacity) END) reason,
    (SELECT reason FROM public.email_suppressions WHERE recipient=lower(c.recipient)) suppression_reason,
@@ -111,7 +120,9 @@ BEGIN
    AND NOT (c.delivered_at IS NOT NULL AND c.rs IN ('delivery','open','click')
     AND c.recipient=o.data->>'email' AND c.source_version=o.email_payment_version
     AND (c.fingerprint IS NULL OR c.fingerprint=public.order_email_payment_fingerprint(o.id))))
- SELECT o.id::bigint,coalesce(jsonb_agg(to_jsonb(i)-'order_id' ORDER BY i.source_message_id)
+ SELECT o.id::bigint,coalesce(jsonb_agg((to_jsonb(i)-'order_id'-'delivery')||
+  CASE WHEN i.delivery IS NOT NULL THEN jsonb_build_object('delivery',i.delivery) ELSE '{}'::jsonb END
+  ORDER BY i.source_message_id)
   FILTER(WHERE i.source_message_id IS NOT NULL),'[]'::jsonb)
  FROM eshop.orders o LEFT JOIN issues i ON i.order_id=o.id WHERE o.id=ANY(p_orders) GROUP BY o.id;
 
@@ -139,11 +150,12 @@ BEGIN
  ), messages AS MATERIALIZED (
   SELECT m.*,s.reporting_state,public.email_reporting_state_at_internal(m,s.reporting_state) state_at
   FROM public.email_messages m CROSS JOIN LATERAL (SELECT public.email_reporting_state(m) reporting_state) s
-  WHERE m.order_id=ANY(p_orders) AND m.occasion=p_occasion AND m.workflow_state NOT IN ('cancelled','expired')
+  WHERE m.order_id=ANY(p_orders) AND m.occasion=p_occasion AND (m.workflow_state NOT IN ('cancelled','expired') OR
+   (m.workflow_state='expired' AND public.is_customer_change_email_internal(m)))
  ), current_issues AS MATERIALIZED (
   SELECT b.order_id,b.issues FROM public.order_email_current_issues_bulk(p_orders) b
  ), ranked AS MATERIALIZED (
-  SELECT m.*,i.issues,CASE WHEN m.reporting_state IN ('complaint','bounce','reject','rendering_failure','unknown','dead','suppressed','retry_wait','post_action_failed')
+  SELECT m.*,i.issues,CASE WHEN m.reporting_state IN ('complaint','bounce','reject','rendering_failure','unknown','dead','suppressed','retry_wait','post_action_failed','expired')
    AND EXISTS(SELECT 1 FROM jsonb_array_elements(i.issues) issue WHERE issue->>'message_id'=m.message_id::text) THEN 0
    WHEN m.workflow_state IN ('pending','preparing','sending','blocked') AND m.target_time<=now() THEN 1
    WHEN m.workflow_state='accepted' AND m.reporting_state NOT IN ('complaint','bounce','reject','rendering_failure') THEN 2 ELSE 3 END rank
@@ -167,11 +179,20 @@ END $$;
 REVOKE ALL ON FUNCTION public.get_order_email_summaries(bigint,bigint[]) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.get_order_email_summaries(bigint,bigint[]) TO authenticated,service_role;
 CREATE OR REPLACE FUNCTION public.get_order_email_summary(p_order bigint) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE v_occ bigint;
+DECLARE v_occ bigint; v_org bigint; result jsonb;
 BEGIN
- SELECT occasion INTO v_occ FROM eshop.orders WHERE id=p_order;
+ SELECT o.occasion,oc.organization INTO v_occ,v_org FROM eshop.orders o
+ JOIN public.occasions oc ON oc.id=o.occasion WHERE o.id=p_order;
  IF v_occ IS NULL THEN RAISE EXCEPTION 'order_not_found'; END IF;
- RETURN coalesce(public.get_order_email_summaries(v_occ,ARRAY[p_order])->p_order::text,jsonb_build_object('state','unavailable','messages','[]'::jsonb,'loaded_at',now()));
+ result:=public.get_order_email_summaries(v_occ,ARRAY[p_order])->p_order::text;
+ IF public.email_report_allowed(v_org,v_occ) IS DISTINCT FROM true THEN RAISE EXCEPTION 'email_read_denied'; END IF;
+ RETURN result||jsonb_build_object('unenqueued_changes',(
+  SELECT coalesce(jsonb_agg(to_jsonb(d) ORDER BY created_at DESC),'[]') FROM (
+   SELECT operation,created_at,reason,retry_at FROM eshop.customer_order_change_delivery_results
+   WHERE order_id=p_order AND occasion=v_occ AND organization=v_org AND message_id IS NULL
+    AND created_at>statement_timestamp()-interval '30 days' AND reason NOT IN ('processing','queued')
+   ORDER BY created_at DESC,command_id LIMIT 10
+  ) d));
 END $$;
 REVOKE ALL ON FUNCTION public.get_order_email_summary(bigint) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.get_order_email_summary(bigint) TO authenticated,service_role;
@@ -195,9 +216,13 @@ BEGIN
  IF p_limit NOT BETWEEN 1 AND 100 THEN RAISE EXCEPTION 'invalid_page_limit'; END IF;
  IF p_order IS NOT NULL AND NOT EXISTS(SELECT 1 FROM eshop.orders WHERE id=p_order AND occasion=p_occasion) THEN RAISE EXCEPTION 'email_scope_mismatch'; END IF;
  SELECT coalesce(jsonb_agg(x ORDER BY id DESC),'[]') INTO v_result FROM (
- SELECT id,message_id,message_kind,recipient,order_id,(SELECT o.order_symbol FROM eshop.orders o JOIN public.occasions oc ON oc.id=o.occasion WHERE o.id=m.order_id AND oc.organization=m.organization AND o.occasion=m.occasion) order_symbol,created_at,accepted_at,delivered_at,bounced_at,complained_at,opened_at,clicked_at,
+ SELECT id,message_id,message_kind,public.email_delivery_projection_internal(m) delivery,
+ public.is_customer_change_email_internal(m) customer_change,recipient,order_id,(SELECT o.order_symbol FROM eshop.orders o JOIN public.occasions oc ON oc.id=o.occasion WHERE o.id=m.order_id AND oc.organization=m.organization AND o.occasion=m.occasion) order_symbol,created_at,accepted_at,delivered_at,bounced_at,complained_at,opened_at,clicked_at,
  public.email_reporting_state(m) state,tracking_policy,post_action_state,last_error FROM public.email_messages m
  WHERE organization=v_org AND message_kind NOT IN ('admin_notification_digest','webmail_unread_digest','buyer_notice','newsletter') AND (p_occasion IS NULL OR occasion=p_occasion OR (p_user IS NOT NULL AND occasion IS NULL))
+ AND (NOT public.is_customer_change_email_internal(m) OR EXISTS (
+  SELECT 1 FROM eshop.orders o WHERE o.id=m.order_id AND o.occasion=m.occasion AND public.can_read_orders(o.occasion)
+ ) OR (m.order_id IS NULL AND public.can_read_orders(m.occasion)))
  AND (p_user IS NULL OR recipient_user=p_user) AND (p_since IS NULL OR created_at>=p_since) AND (p_before IS NULL OR id<p_before) AND (p_order IS NULL OR order_id=p_order)
  AND (m.message_kind NOT IN ('sale_opening_confirmation','sale_opening_opened') OR public.can_read_sale_opening_subscribers(m.occasion))
  AND (NOT coalesce(p_orders_only,false) OR order_id IS NOT NULL)
@@ -210,7 +235,7 @@ GRANT EXECUTE ON FUNCTION public.get_email_delivery_page(bigint,bigint,integer,b
 
 CREATE OR REPLACE FUNCTION public.email_delivery_detail_internal(m public.email_messages) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path=public,extensions AS $$
- SELECT jsonb_build_object('message',jsonb_build_object('id',m.message_id,'kind',m.message_kind,'recipient',m.recipient,'created_at',m.created_at,'state',public.email_reporting_state(m),'tracking_policy',m.tracking_policy,'opened_at',m.opened_at,'clicked_at',m.clicked_at,'post_action',m.post_action_state,'last_error',m.last_error,'provider_id',m.provider_message_id,'requested_by',m.data->>'requested_by'),
+ SELECT jsonb_build_object('message',jsonb_build_object('id',m.message_id,'kind',m.message_kind,'recipient',m.recipient,'created_at',m.created_at,'state',public.email_reporting_state(m),'tracking_policy',m.tracking_policy,'opened_at',m.opened_at,'clicked_at',m.clicked_at,'post_action',m.post_action_state,'last_error',m.last_error,'delivery',public.email_delivery_projection_internal(m),'provider_id',m.provider_message_id,'requested_by',m.data->>'requested_by'),
  'attempts',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',attempt_id,'state',state,'at',
   CASE state WHEN 'preparing' THEN created_at WHEN 'sending' THEN began_at ELSE finished_at END,
   'error',error_code,'provider_id',provider_message_id) ORDER BY created_at),'[]') FROM public.email_attempts WHERE message_id=m.message_id),
@@ -225,6 +250,11 @@ BEGIN
  IF m.message_kind IN ('admin_notification_digest','webmail_unread_digest','buyer_notice','newsletter') THEN RAISE EXCEPTION 'email_read_denied'; END IF;
  IF m.message_id IS NULL THEN RAISE EXCEPTION 'email_detail_not_available'; END IF;
  IF NOT (CASE WHEN m.message_kind IN ('sale_opening_confirmation','sale_opening_opened') THEN public.can_read_sale_opening_subscribers(m.occasion) ELSE coalesce(public.email_report_allowed(m.organization,m.occasion),false) END) THEN RAISE EXCEPTION 'email_read_denied'; END IF;
+ IF public.is_customer_change_email_internal(m) AND (
+  public.can_read_orders(m.occasion) IS DISTINCT FROM true OR (m.order_id IS NOT NULL AND NOT EXISTS (
+   SELECT 1 FROM eshop.orders o JOIN public.occasions oc ON oc.id=o.occasion
+   WHERE o.id=m.order_id AND o.occasion=m.occasion AND oc.organization=m.organization
+  ))) THEN RAISE EXCEPTION 'email_read_denied'; END IF;
  RETURN public.email_delivery_detail_internal(m);
 END $$;
 REVOKE ALL ON FUNCTION public.get_email_delivery_detail(uuid) FROM PUBLIC,anon;

@@ -51,43 +51,56 @@ export async function executeWaitlistOperation(args: {
       p_actor: actor,
     });
   }
+  const execute = (deliveries: unknown[] | null) =>
+    args.serviceRpc(
+      a == null
+        ? "execute_waitlist_command_client_sync_v1"
+        : "execute_admin_waitlist_command_client_sync_v1",
+      {
+        ...(a == null ? {} : { p_administration: a }),
+        p_operation: operation,
+        p_payload: payload,
+        p_command_id: commandId,
+        p_client_id: clientId,
+        p_actor: actor,
+        p_deliveries: deliveries,
+      },
+    );
   const deliveries = [];
   if (operation === "register" || operation === "send") {
-    const context = await args.serviceRpc("get_waitlist_email_context_v1", {
-      p_operation: operation,
-      p_payload: payload,
-      p_actor: actor,
-    });
-    if (context.error) {
-      return {
-        data: null,
-        error: { message: "waitlist_email_context_invalid" },
-      };
-    }
-    const contexts: WaitlistEmailContext[] = Array.isArray(context.data)
-      ? context.data
-      : [context.data];
-    for (const c of contexts) {
-      deliveries.push(
-        await args.prepareDelivery(
-          c,
-          operation === "register" ? "waitlist_confirmation" : "waitlist_offer",
-        ),
-      );
+    try {
+      const context = await args.serviceRpc("get_waitlist_email_context_v1", {
+        p_operation: operation,
+        p_payload: payload,
+        p_actor: actor,
+      });
+      if (context.error) throw new Error("waitlist_email_context_invalid");
+      const contexts: WaitlistEmailContext[] = Array.isArray(context.data)
+        ? context.data
+        : [context.data];
+      for (const c of contexts) {
+        deliveries.push(
+          await args.prepareDelivery(
+            c,
+            operation === "register"
+              ? "waitlist_confirmation"
+              : "waitlist_offer",
+          ),
+        );
+      }
+    } catch (error) {
+      if (operation === "send") {
+        const recovered = await execute(null);
+        if (!recovered.error && recovered.data) return recovered;
+      }
+      if (
+        error instanceof Error &&
+        error.message === "waitlist_email_context_invalid"
+      ) {
+        return { data: null, error: { message: error.message } };
+      }
+      throw error;
     }
   }
-  return args.serviceRpc(
-    a == null
-      ? "execute_waitlist_command_client_sync_v1"
-      : "execute_admin_waitlist_command_client_sync_v1",
-    {
-      ...(a == null ? {} : { p_administration: a }),
-      p_operation: operation,
-      p_payload: payload,
-      p_command_id: commandId,
-      p_client_id: clientId,
-      p_actor: actor,
-      p_deliveries: deliveries,
-    },
-  );
+  return execute(deliveries);
 }

@@ -59,12 +59,17 @@ test('seller offer selects exactly one ticket and collects payout details only f
     price.dispatchEvent(new window.Event('input', {bubbles: true}));
     form.requestSubmit();
     await pause();
-    assert.deepEqual(calls, [{name: 'customer-order-changes', body: {
+    assert.equal(calls.length, 2);
+    const {commandId, ...challenge} = calls[0].body;
+    assert.equal(calls[0].name, 'customer-order-changes');
+    assert.match(commandId, /^[0-9a-f-]{36}$/);
+    assert.deepEqual(calls[1].body, {action: 'challenge_status', token: scope.token, orderId: 10, commandId});
+    assert.deepEqual(challenge, {
         action: 'challenge', token: scope.token, orderId: 10, operation: 'transfer',
         payload: {ticketId: 42, buyerEmail: 'jan@example.net', method: 'stripe', amount: '1000.50',
             sellerIban: 'CZ6508000000192000145399', sellerName: 'Eva Nováková'},
-    }}]);
-    assert.match(host.textContent, /potvrzovací odkaz/);
+    });
+    assert.match(host.textContent, /Doručení se nepodařilo potvrdit/);
 });
 
 test('verified seller reviews the server amounts and explicitly creates the offer', async t => {
@@ -164,8 +169,11 @@ test('seller can request a verification email for a withdrawable offer only', as
     assert.equal(controls.length, 1);
     controls[0].click();
     await pause();
-    assert.deepEqual(calls, [{action: 'challenge', token: scope.token, orderId: 10, operation: 'transfer',
-        payload: {withdrawTransferId: id}}]);
+    assert.equal(calls.length, 2);
+    const {commandId, ...challenge} = calls[0];
+    assert.deepEqual(challenge, {action: 'challenge', token: scope.token, orderId: 10, operation: 'transfer',
+        payload: {withdrawTransferId: id}});
+    assert.deepEqual(calls[1], {action: 'challenge_status', token: scope.token, orderId: 10, commandId});
 });
 
 test('completed recipient can open the same-origin Wallet with a fragment-only credential', async t => {

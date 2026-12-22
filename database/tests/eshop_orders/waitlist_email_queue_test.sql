@@ -28,15 +28,15 @@ CREATE FUNCTION pg_temp.checkout(x jsonb,tickets bigint[] DEFAULT NULL) RETURNS 
  CASE WHEN tickets IS NULL THEN jsonb_build_array(jsonb_build_object('fields',jsonb_build_array(jsonb_build_object('product_type',x->'product'))))
  ELSE (SELECT jsonb_agg(jsonb_build_object('ticketId',id,'fields',jsonb_build_array(jsonb_build_object('product_type',x->'product')))) FROM unnest(tickets) id) END);
 $$;
-CREATE FUNCTION pg_temp.delivery(code text,token text,oid bigint DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS $$
- SELECT jsonb_build_object('orderId',oid,'recipient','regression@example.invalid','templateCode',code,
+CREATE FUNCTION pg_temp.delivery(code text,token text,oid bigint DEFAULT NULL,address text DEFAULT 'regression@example.invalid') RETURNS jsonb LANGUAGE sql AS $$
+ SELECT jsonb_build_object('orderId',oid,'recipient',address,'templateCode',code,
  'tokenHash',encode(extensions.digest(token,'sha256'),'hex'),'contentHash',repeat('f',64),'sealed',jsonb_build_object('ciphertext','sealed-test-double'));
 $$;
-CREATE FUNCTION pg_temp.register(x jsonb,n integer,token text DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.register(x jsonb,n integer,token text DEFAULT NULL,address text DEFAULT 'regression@example.invalid') RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE r jsonb; payload jsonb;
 BEGIN
- payload:=jsonb_build_object('form',x->'key','email','regression@example.invalid','tickets',(SELECT jsonb_agg(jsonb_build_object('fields','[]'::jsonb)) FROM generate_series(1,n)));
- r:=public.execute_waitlist_command_client_sync_v1('register',payload,gen_random_uuid(),gen_random_uuid(),NULL,jsonb_build_array(pg_temp.delivery('waitlist_confirmation',coalesce(token,encode(extensions.gen_random_bytes(32),'hex')))));
+ payload:=jsonb_build_object('form',x->'key','email',address,'tickets',(SELECT jsonb_agg(jsonb_build_object('fields','[]'::jsonb)) FROM generate_series(1,n)));
+ r:=public.execute_waitlist_command_client_sync_v1('register',payload,gen_random_uuid(),gen_random_uuid(),NULL,jsonb_build_array(pg_temp.delivery('waitlist_confirmation',coalesce(token,encode(extensions.gen_random_bytes(32),'hex')),NULL,address)));
  IF r#>>'{data,code}' IS DISTINCT FROM '200' THEN RAISE EXCEPTION 'Register failed %',r; END IF;
  RETURN jsonb_build_object('order',(r#>>'{data,order,id}')::bigint,'response',r,'payload',payload);
 END $$;
@@ -190,5 +190,78 @@ BEGIN
  PERFORM assert_true((SELECT began_at IS NULL FROM email_attempts WHERE attempt_id=attempt),'expired no provider permit');
  BEGIN PERFORM public.get_waitlist_email_render_context_v1(source,(w->>'id')::uuid,'regression@example.invalid'); RAISE EXCEPTION 'expired source render accepted'; EXCEPTION WHEN OTHERS THEN IF SQLERRM NOT LIKE '%waitlist_email_source_invalid%' THEN RAISE; END IF; END;
  RAISE NOTICE 'PASS canonical queue snapshot refresh/expiry fence/service context hashes/ACL/template hierarchy';
+END $$;
+DO $$
+DECLARE x jsonb:=pg_temp.fixture(2); fid bigint:=(x->>'form')::bigint; first_order bigint; second_order bigint;
+ actor uuid:=(x->>'actor')::uuid; cmd uuid:=gen_random_uuid(); client uuid:=gen_random_uuid();
+ payload jsonb; envelopes jsonb; result jsonb; prior jsonb; scope jsonb; first_closed bigint;
+BEGIN
+ UPDATE public.user_info SET organization=(x->>'organization')::bigint WHERE id=actor;
+ DELETE FROM public.abuse_budget_usage WHERE scope_id=public.abuse_recipient_key_v1('regression@example.invalid');
+ FOR i IN 1..2 LOOP
+  PERFORM public.create_ticket_order_internal_v1(pg_temp.checkout(x));
+ END LOOP;
+ first_order:=(pg_temp.register(x,1)->>'order')::bigint;
+ second_order:=(pg_temp.register(x,1)->>'order')::bigint;
+ FOR first_closed IN SELECT id FROM eshop.orders WHERE form=fid AND state<>'waitlisted' LOOP
+  PERFORM public.update_order_and_tickets_to_storno_221(first_closed);
+ END LOOP;
+ UPDATE public.abuse_policy_rules SET base_limit=1 WHERE rule_key='email.ordinary.recipient.burst';
+ DELETE FROM public.abuse_budget_usage WHERE rule_key='email.ordinary.recipient.burst'
+  AND scope_id=public.abuse_recipient_key_v1('regression@example.invalid');
+ payload:=jsonb_build_object('formId',fid,'revision',public.get_waitlist_offer_proposal(fid)->'revision',
+  'expiresAt',clock_timestamp()+interval '1 hour','recipients',jsonb_build_array(
+   jsonb_build_object('orderId',first_order,'count',1),jsonb_build_object('orderId',second_order,'count',1)));
+ scope:=jsonb_build_object('formId',fid,'occasionId',x->'occasion','organizationId',x->'organization','unitId',x->'unit');
+ envelopes:=jsonb_build_array(pg_temp.delivery('waitlist_offer',repeat('3',64),first_order),
+  pg_temp.delivery('waitlist_offer',repeat('4',64),second_order));
+ result:=public.execute_admin_waitlist_command_client_sync_v1(scope,'send',payload,cmd,client,actor,envelopes);
+ PERFORM assert_eq(result->>'code','429','admin receives a committed limit result');
+ PERFORM assert_eq(result#>>'{data,limitReason}','email_recipient','safe reason');
+ PERFORM assert_eq((result#>>'{data,orderId}')::bigint,second_order,'only the authorized failing selection is identified');
+ PERFORM assert_true((result#>>'{data,retryAt}')::timestamptz>statement_timestamp(),'receipt has an absolute retry instant');
+ PERFORM assert_eq((SELECT count(*) FROM eshop.waitlist_offers WHERE form_id=fid),0::bigint,'both offers rolled back');
+ PERFORM assert_eq((SELECT count(*) FROM public.email_messages WHERE order_id IN (first_order,second_order) AND message_kind='waitlist_offer'),0::bigint,'no fake queued rows');
+ PERFORM assert_false(EXISTS(SELECT 1 FROM public.abuse_budget_usage WHERE rule_key='email.ordinary.recipient.burst'
+  AND scope_id=public.abuse_recipient_key_v1('regression@example.invalid')),'first reservation rolled back');
+ UPDATE eshop.orders SET data=data||'{"email":"distinct@example.invalid"}' WHERE id=second_order;
+ envelopes:=jsonb_set(envelopes,'{1,recipient}','"distinct@example.invalid"');
+ prior:=public.execute_admin_waitlist_command_client_sync_v1(scope,'send',payload,cmd,client,actor,NULL);
+ PERFORM assert_true(public.execute_admin_waitlist_command_client_sync_v1(scope,'send',payload,gen_random_uuid(),client,actor,NULL) IS NULL,
+  'read-only recovery without a receipt cannot create a command');
+ PERFORM assert_eq(prior->'data',(result->'data')-'retryAfterSeconds','recovery preserves the original receipt and absolute retry time');
+ PERFORM assert_eq(prior#>>'{mutation,replayed}','true','original command recovered');
+ result:=public.execute_admin_waitlist_command_client_sync_v1(scope,'send',payload,gen_random_uuid(),client,actor,envelopes);
+ PERFORM assert_eq(result->>'code','200','new command with distinct recipients succeeds');
+ PERFORM assert_eq((SELECT count(*) FROM public.email_messages WHERE order_id IN (first_order,second_order) AND message_kind='waitlist_offer'),2::bigint,'exactly two messages after confirmed retry');
+END $$;
+DO $$
+DECLARE x jsonb; fid bigint; closed_order bigint; actor uuid; oid bigint; address text; recipients jsonb;
+ envelopes jsonb; payload jsonb; scope jsonb; r jsonb; batch_size integer;
+BEGIN
+ UPDATE public.abuse_policy_rules SET base_limit=6 WHERE rule_key='email.ordinary.recipient.burst';
+ DELETE FROM public.abuse_budget_usage WHERE scope_id=public.abuse_recipient_key_v1('regression@example.invalid');
+ FOREACH batch_size IN ARRAY ARRAY[25,50,100] LOOP
+  x:=pg_temp.fixture(1); fid:=(x->>'form')::bigint; actor:=(x->>'actor')::uuid;
+  UPDATE public.user_info SET organization=(x->>'organization')::bigint WHERE id=actor;
+  PERFORM public.create_ticket_order_internal_v1(pg_temp.checkout(x));
+  SELECT id INTO STRICT closed_order FROM eshop.orders WHERE form=fid;
+  recipients:='[]'; envelopes:='[]';
+  FOR i IN 1..batch_size LOOP
+   address:='batch-'||batch_size||'-'||i||'@example.invalid';
+   oid:=(pg_temp.register(x,1,NULL,address)->>'order')::bigint;
+   recipients:=recipients||jsonb_build_array(jsonb_build_object('orderId',oid,'count',1));
+   envelopes:=envelopes||jsonb_build_array(pg_temp.delivery('waitlist_offer',encode(extensions.gen_random_bytes(32),'hex'),oid,address));
+  END LOOP;
+  PERFORM public.update_order_and_tickets_to_storno_221(closed_order);
+  UPDATE public.forms SET participant_capacity=batch_size WHERE id=fid;
+  payload:=jsonb_build_object('formId',fid,'revision',public.get_waitlist_offer_proposal(fid)->'revision',
+   'expiresAt',clock_timestamp()+interval '1 hour','recipients',recipients);
+  scope:=jsonb_build_object('formId',fid,'occasionId',x->'occasion','organizationId',x->'organization','unitId',x->'unit');
+  r:=public.execute_admin_waitlist_command_client_sync_v1(scope,'send',payload,gen_random_uuid(),gen_random_uuid(),actor,envelopes);
+  PERFORM assert_eq(r->>'code','200','distinct addresses with existing confirmations can receive a full batch of '||batch_size);
+  PERFORM assert_eq((SELECT count(*) FROM public.email_messages WHERE occasion=(x->>'occasion')::bigint
+   AND message_kind='waitlist_offer'),batch_size::bigint,'one queued offer per recipient order');
+ END LOOP;
 END $$;
 ROLLBACK;

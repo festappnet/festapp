@@ -151,9 +151,34 @@ Deno.test("HTTP conflicts preserve explicit recovery and never claim success fro
 
 Deno.test("retired term-moving requests are rejected at the public transport boundary", async () => {
   for (const action of ["challenge", "preview", "command"]) {
-    await assert.rejects(() => readCustomerChangeInput(request({
-      action, token: readToken, orderId: 42, operation: "move", payload: { targetFormId: 2 },
-      commandId: "12345678-1234-4234-8234-123456789012",
-    })));
+    await assert.rejects(() =>
+      readCustomerChangeInput(request({
+        action,
+        token: readToken,
+        orderId: 42,
+        operation: "move",
+        payload: { targetFormId: 2 },
+        commandId: "12345678-1234-4234-8234-123456789012",
+      }))
+    );
   }
+});
+
+Deno.test("challenge status uses the scoped SQL gateway and a neutral response on denial", async () => {
+  const calls: Record<string, unknown>[] = [];
+  const handler = createCustomerOrderChangesHandler((input) => {
+    calls.push(input);
+    return Promise.reject({ code: "42501" });
+  });
+  const result = await handler(request({
+    action: "challenge_status",
+    orderId: 42,
+    token: readToken,
+    commandId: "791953e6-28f8-41cd-a336-5d1b869064ce",
+  }));
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), { code: 200, state: "unavailable" });
+  assert.equal(calls[0].p_action, "challenge_status");
+  assert.equal(calls[0].p_order, 42);
+  assert.equal(calls[0].p_token, readToken);
 });

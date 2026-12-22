@@ -82,36 +82,129 @@ CREATE OR REPLACE FUNCTION public.customer_order_change_gateway(p_action text,p_
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE parent eshop.waitlist_capabilities; cap eshop.customer_order_change_capabilities;
  o eshop.orders; oc public.occasions; preview jsonb; limits eshop.customer_order_change_limits; receipt jsonb; result jsonb; users uuid[];
+ delivery_result eshop.customer_order_change_delivery_results; message public.email_messages;
+ order_retry_at timestamptz; network_limited boolean; limit_detail text; delivery_reason text;
 BEGIN
  PERFORM public.require_client_sync_service_role_v1();
- IF p_action IS NULL OR p_action NOT IN ('challenge_context','challenge','resolve','preview','command') THEN RAISE invalid_parameter_value; END IF;
- IF p_action IN ('challenge_context','challenge') THEN
-  parent:=public.customer_change_read_scope_internal(p_token,p_order);
-  PERFORM public.lock_customer_order_change_internal(parent.order_id);
-  parent:=public.customer_change_read_scope_internal(p_token,p_order);
+ IF p_action IS NULL OR p_action NOT IN ('challenge_context','challenge','challenge_failed','challenge_status','resolve','preview','command') THEN RAISE invalid_parameter_value; END IF;
+ IF p_action IN ('challenge_context','challenge','challenge_failed','challenge_status') THEN
+  BEGIN
+   parent:=public.customer_change_read_scope_internal(p_token,p_order);
+  EXCEPTION WHEN insufficient_privilege THEN
+   IF p_action='challenge_status' THEN RETURN jsonb_build_object('code',200,'state','unavailable'); END IF;
+   RAISE;
+  END;
+  IF p_action<>'challenge_status' THEN
+   PERFORM public.lock_customer_order_change_internal(parent.order_id);
+   parent:=public.customer_change_read_scope_internal(p_token,p_order);
+  END IF;
   SELECT * INTO STRICT o FROM eshop.orders WHERE id=parent.order_id;
   SELECT * INTO STRICT oc FROM public.occasions WHERE id=o.occasion;
-  preview:=public.preview_customer_order_change_internal(o.id,p_operation,p_payload);
+  IF p_action='challenge_status' THEN
+   BEGIN
+    PERFORM public.abuse_charge_v1(public.abuse_effective_rules_v1('customer_change.status',oc.unit,oc.organization),
+     jsonb_build_object('recipient',o.id::text));
+   EXCEPTION WHEN SQLSTATE 'PT429' THEN
+    RETURN jsonb_build_object('code',200,'state','unavailable');
+   END;
+  END IF;
+  IF p_command IS NOT NULL THEN
+   SELECT * INTO delivery_result FROM eshop.customer_order_change_delivery_results d
+   WHERE d.order_id=o.id AND d.parent_hash=parent.token_hash AND d.command_id=p_command
+    AND d.organization=oc.organization AND d.occasion=oc.id AND d.unit IS NOT DISTINCT FROM oc.unit
+    AND d.created_at>statement_timestamp()-interval '30 days';
+  END IF;
+  IF p_action='challenge_status' THEN
+   IF delivery_result.command_id IS NULL THEN RETURN jsonb_build_object('code',200,'state','unavailable'); END IF;
+   IF delivery_result.message_id IS NOT NULL THEN
+    SELECT * INTO message FROM public.email_messages m WHERE m.message_id=delivery_result.message_id
+     AND m.organization=oc.organization AND m.occasion=oc.id AND m.order_id=o.id;
+    IF FOUND THEN RETURN public.customer_change_delivery_state_internal(message); END IF;
+   END IF;
+   RETURN jsonb_strip_nulls(jsonb_build_object('code',200,
+    'state',CASE delivery_result.reason WHEN 'processing' THEN CASE
+     WHEN delivery_result.created_at>statement_timestamp()-interval '1 minute' THEN 'processing' ELSE 'unavailable' END
+     WHEN 'queued' THEN 'unavailable' ELSE 'not_queued' END,
+    'retryAt',CASE WHEN delivery_result.reason='order_limit' THEN delivery_result.retry_at END));
+  END IF;
+  IF delivery_result.command_id IS NOT NULL AND
+    (delivery_result.reason<>'processing' OR delivery_result.operation IS DISTINCT FROM p_operation
+     OR delivery_result.proposal_hash IS DISTINCT FROM encode(extensions.digest(p_payload::text,'sha256'),'hex')) THEN
+   RETURN jsonb_build_object('code',202);
+  END IF;
+  IF p_action='challenge_failed' THEN
+   UPDATE eshop.customer_order_change_delivery_results SET reason='preparation_failed'
+   WHERE order_id=o.id AND parent_hash=parent.token_hash AND command_id=delivery_result.command_id;
+   RETURN jsonb_build_object('code',202);
+  END IF;
+  IF p_command IS NOT NULL AND delivery_result.command_id IS NULL THEN
+   IF p_operation IS NULL OR p_operation NOT IN ('edit','cancel','withdraw','transfer')
+    OR (SELECT count(*) FROM (SELECT 1 FROM eshop.customer_order_change_delivery_results
+     WHERE order_id=o.id LIMIT 40) d)>=40
+    OR (SELECT count(*) FROM (SELECT 1 FROM eshop.customer_order_change_delivery_results
+     WHERE order_id=o.id AND created_at>statement_timestamp()-interval '1 minute' LIMIT 4) d)>=4
+   THEN RETURN jsonb_build_object('code',202); END IF;
+   INSERT INTO eshop.customer_order_change_delivery_results
+    (order_id,parent_hash,command_id,proposal_hash,organization,occasion,unit,operation,reason)
+   VALUES(o.id,parent.token_hash,p_command,encode(extensions.digest(p_payload::text,'sha256'),'hex'),
+    oc.organization,oc.id,oc.unit,p_operation,'processing')
+   ON CONFLICT DO NOTHING RETURNING * INTO delivery_result;
+   IF NOT FOUND THEN RETURN jsonb_build_object('code',202); END IF;
+  END IF;
+  BEGIN
+   preview:=public.preview_customer_order_change_internal(o.id,p_operation,p_payload);
+  EXCEPTION WHEN insufficient_privilege OR invalid_parameter_value THEN
+   IF p_command IS NULL THEN RAISE; END IF;
+   UPDATE eshop.customer_order_change_delivery_results SET reason='context'
+   WHERE order_id=o.id AND parent_hash=parent.token_hash AND command_id=delivery_result.command_id;
+   RETURN jsonb_build_object('code',202);
+  END;
   IF p_action='challenge' THEN
    IF p_ip_hash IS NULL OR p_ip_hash!~'^[a-f0-9]{64}$' OR p_delivery->>'tokenHash' IS NULL OR p_delivery->>'tokenHash'!~'^[a-f0-9]{64}$'
     OR jsonb_typeof(p_delivery->'source') IS DISTINCT FROM 'object' OR jsonb_typeof(p_delivery->'email') IS DISTINCT FROM 'object'
     OR p_delivery->>'contentHash' IS NULL OR p_delivery->>'contentHash'!~'^[a-f0-9]{64}$' THEN RAISE invalid_parameter_value; END IF;
+   IF p_delivery ? 'recipient' AND public.normalize_order_email_contact(p_delivery->>'recipient')
+    IS DISTINCT FROM public.normalize_order_email_contact(o.data->>'email') THEN
+    UPDATE eshop.customer_order_change_delivery_results SET reason='context'
+    WHERE order_id=o.id AND parent_hash=parent.token_hash AND command_id=delivery_result.command_id;
+    RETURN jsonb_build_object('code',202);
+   END IF;
    PERFORM pg_advisory_xact_lock(hashtextextended('customer-change-order:'||o.id,0));
    PERFORM pg_advisory_xact_lock(hashtextextended('customer-change-ip:'||p_ip_hash,0));
    SELECT * INTO STRICT limits FROM eshop.customer_order_change_limits WHERE singleton;
-   IF EXISTS(SELECT 1 FROM eshop.customer_order_change_attempts WHERE (order_id=o.id OR ip_hash=p_ip_hash)
-     AND created_at>clock_timestamp()-make_interval(secs=>limits.minimum_seconds))
-    OR (SELECT count(*) FROM eshop.customer_order_change_attempts WHERE order_id=o.id AND created_at>clock_timestamp()-interval '1 hour')>=limits.hourly_limit
-    OR (SELECT count(*) FROM eshop.customer_order_change_attempts WHERE ip_hash=p_ip_hash AND created_at>clock_timestamp()-interval '1 hour')>=limits.hourly_limit THEN
-     RETURN jsonb_build_object('code',202); END IF;
+   SELECT greatest(max(created_at)+make_interval(secs=>limits.minimum_seconds),
+     CASE WHEN count(*)>=limits.hourly_limit THEN min(created_at)+interval '1 hour' END)
+    INTO order_retry_at FROM eshop.customer_order_change_attempts
+    WHERE order_id=o.id AND created_at>clock_timestamp()-interval '1 hour';
+   SELECT coalesce(max(created_at)>clock_timestamp()-make_interval(secs=>limits.minimum_seconds),false)
+     OR count(*)>=limits.hourly_limit INTO network_limited FROM eshop.customer_order_change_attempts
+    WHERE ip_hash=p_ip_hash AND created_at>clock_timestamp()-interval '1 hour';
+   IF network_limited OR order_retry_at>clock_timestamp() THEN
+    UPDATE eshop.customer_order_change_delivery_results SET
+     reason=CASE WHEN network_limited THEN 'shared_limit' ELSE 'order_limit' END,
+     retry_at=CASE WHEN NOT network_limited THEN order_retry_at END
+    WHERE order_id=o.id AND parent_hash=parent.token_hash AND command_id=delivery_result.command_id;
+    RETURN jsonb_build_object('code',202);
+   END IF;
+   BEGIN
    INSERT INTO eshop.customer_order_change_attempts(order_id,ip_hash) VALUES(o.id,p_ip_hash);
    INSERT INTO eshop.customer_order_change_capabilities(token_hash,parent_hash,organization_id,form_id,order_id,operation,proposal_hash,
     policy_revision,feature_epoch,expires_at)
    VALUES(p_delivery->>'tokenHash',parent.token_hash,oc.organization,o.form,o.id,p_operation,
     encode(extensions.digest(p_payload::text,'sha256'),'hex'),(preview->>'policyRevision')::bigint,oc.customer_self_service_epoch,clock_timestamp()+interval '10 minutes') RETURNING * INTO cap;
    INSERT INTO eshop.customer_order_change_sources VALUES(cap.id,p_delivery->'source',p_delivery->>'contentHash');
-   PERFORM public.enqueue_prepared_email('custom',jsonb_build_object('organization',oc.organization,'occasion',oc.id,'unit',oc.unit,'tracking_policy','none'),
+   result:=public.enqueue_prepared_email('custom',jsonb_build_object('organization',oc.organization,'occasion',oc.id,'unit',oc.unit,
+    'order_id',o.id,'tracking_policy','none'),
     o.data->>'email',p_delivery->'email','customer-change:'||cap.id,p_delivery->>'contentHash','CUSTOMER_ORDER_CHANGE',cap.expires_at);
+   delivery_reason:='queued';
+   EXCEPTION WHEN SQLSTATE 'PT429' THEN
+    GET STACKED DIAGNOSTICS limit_detail=PG_EXCEPTION_DETAIL;
+    delivery_reason:=CASE WHEN nullif(limit_detail,'')::jsonb->>'ruleKey' LIKE 'email.%.recipient.%'
+      THEN 'email_recipient' ELSE 'email_service' END;
+   END;
+   UPDATE eshop.customer_order_change_delivery_results SET reason=delivery_reason,
+    message_id=CASE WHEN delivery_reason='queued' THEN (result->>'message_id')::uuid END
+   WHERE order_id=o.id AND parent_hash=parent.token_hash AND command_id=delivery_result.command_id;
    RETURN jsonb_build_object('code',202);
   END IF;
   RETURN jsonb_build_object('code',200,'orderId',o.id,'recipient',o.data->>'email','organization',oc.organization,'occasion',oc.id,'unit',oc.unit,
