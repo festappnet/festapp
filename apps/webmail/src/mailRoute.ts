@@ -1,7 +1,7 @@
 import type { MailLocation } from './mailLocation';
 import type { MessageFilterState } from './MessageFilters';
 
-export type MailboxSettingsSection = 'personal' | 'shared' | 'absence' | 'export';
+export type MailboxSettingsSection = 'personal' | 'shared' | 'absence' | 'aliases' | 'export';
 
 export type MailRoute = MailLocation & {
   organization: number;
@@ -62,7 +62,7 @@ export function parseMailHash(hash: string, tenant?: number): MailRoute | null {
   return {
     organization, mailboxId: match[2], folder,
     view: view === 'admin' || view === 'settings' ? view : 'mail',
-    ...(view === 'settings' && (section === 'shared' || section === 'absence' || section === 'export') ? { settingsSection: section } : {}),
+    ...(view === 'settings' && (section === 'shared' || section === 'absence' || section === 'aliases' || section === 'export') ? { settingsSection: section } : {}),
     message: !view && message && uuid.test(message) ? message : undefined,
     edition: edition === 'current' || edition === 'previous' ? edition : undefined,
     page: Number.isInteger(page) && page > 0 && page <= 1_000_000 ? page - 1 : 0,

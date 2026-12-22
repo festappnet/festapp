@@ -18,6 +18,9 @@ test('mail links preserve folders, filters, selected message and settings withou
   const exportLink = mailHash({ ...inbox, view: 'settings', settingsSection: 'export' });
   assert.equal(exportLink, `#mail/8/${mailboxId}/inbox?view=settings&section=export`);
   assert.equal(parseMailHash(exportLink, 8)?.settingsSection, 'export');
+  const aliasesLink = mailHash({ ...inbox, view: 'settings', settingsSection: 'aliases' });
+  assert.equal(aliasesLink, `#mail/8/${mailboxId}/inbox?view=settings&section=aliases`);
+  assert.equal(parseMailHash(aliasesLink, 8)?.settingsSection, 'aliases');
   assert.equal(parseMailHash(mailHash(inbox) + '?section=export')?.settingsSection, undefined);
 });
 

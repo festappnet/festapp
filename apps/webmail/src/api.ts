@@ -10,6 +10,7 @@ export type Organization = { id: number; name: string; enabled: boolean; receive
 export type ReplySenderMode = 'default' | 'delivered';
 export type Mailbox = {
   id: string; organization: number; name: string; address: string; aliases: string[]; sendAs: string[];
+  aliasLimit?: number; aliasDomains?: string[] | null;
   preferredSender?: string | null; effectiveSender?: string | null; replySenderMode?: ReplySenderMode;
   folders: string[]; labels: string[]; signature: string; notify: boolean; unreadDigest?: boolean | null; extendedPreview?: boolean; manage: boolean;
   absence?: Absence | null; absenceReplyAvailable?: boolean;
@@ -35,6 +36,7 @@ export type Message = MessageSender & {
 };
 export type MailboxAddress = { address: string; primary: boolean; receive: boolean; send: boolean };
 export type AdminData = {
+  aliasLimit?: number;
   domains: { domain: string; receive: boolean; send: boolean }[];
   mailboxes: { id: string; name: string; address: string; aliases: string[];
     addresses?: MailboxAddress[];
@@ -90,6 +92,7 @@ export class MailApi {
       if (result.error.message === 'webmail_invalid_address') throw new MailError(m.invalidMailboxAddress);
       if (result.error.message === 'webmail_address_taken') throw new MailError(m.mailboxAddressTaken);
       if (result.error.message === 'webmail_address_domain_unavailable') throw new MailError(m.aliasDomainUnavailable);
+      if (result.error.message === 'webmail_alias_limit') throw new MailError(m.mailboxAliasLimitReached);
       if (result.error.message === 'webmail_alias_missing') throw new MailError(m.aliasMissing);
       if (result.error.message === 'webmail_invalid_sender_settings') throw new MailError(m.senderUnavailable);
       if (result.error.message === 'webmail_send_denied') throw new MailError(m.senderUnavailable);

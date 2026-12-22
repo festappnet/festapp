@@ -55,7 +55,10 @@ BEGIN
  IF p_action='search_mailboxes' THEN
   RETURN public.webmail_search_mailboxes_internal((p_data->>'organization')::bigint,who,p_data);
  END IF;
- IF p_action IN ('admin','configure','domain','mailbox','alias_add','alias_remove','member','organization_users','mail_admin_directory','user_mailboxes') THEN
+ IF p_action='alias_add' THEN
+  RETURN public.webmail_add_alias_internal(box,who,p_data->>'address',(p_data->>'organization')::bigint);
+ END IF;
+ IF p_action IN ('admin','configure','domain','mailbox','alias_remove','member','organization_users','mail_admin_directory','user_mailboxes') THEN
   RETURN public.webmail_admin_internal(p_action,p_data);
  END IF;
  IF NOT public.can_read_webmail(box,who) THEN RAISE EXCEPTION 'webmail_access_denied'; END IF;
