@@ -19,6 +19,7 @@ export function MailboxSettings({ conversations, changeReadingMode, api, connect
   conversations: boolean; changeReadingMode: (next: boolean) => void;
   section: MailboxSettingsSection; selectSection: (section: MailboxSettingsSection) => void; connection: Connection; api: MailApi; mailbox: Mailbox; change: () => Promise<void>; imageSettings: MailImageSettings;
 }) {
+  const readingModeLabel = useId();
   const imagePreferenceLabel = useId();
   const [signature, setSignature] = useState<SignatureDraft>(() => ({
     text: mailbox.signature ?? '', html: mailbox.signatureHtml ?? null, photo: mailbox.signaturePhoto ?? null,
@@ -144,8 +145,8 @@ export function MailboxSettings({ conversations, changeReadingMode, api, connect
           <p className="help">{m.sendingSettingsHelp()}</p>
         </>}
       </fieldset>
-      <label>{m.readingMode()}
-        <select value={conversations ? 'conversations' : 'messages'} onChange={(event) => {
+      <label><span id={readingModeLabel}>{m.readingMode()}</span>
+        <select aria-labelledby={readingModeLabel} value={conversations ? 'conversations' : 'messages'} onChange={(event) => {
           event.stopPropagation();
           changeReadingMode(event.currentTarget.value === 'conversations');
         }}>
