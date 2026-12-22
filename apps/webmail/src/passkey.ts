@@ -13,10 +13,15 @@ export function authChannel(organization: number) {
   return { organization, clientId: `${organization}:web:${location.origin}`, redirectUri: new URL('/google-auth', location.origin).href };
 }
 
-async function request<T>(connection: Connection, operation: string, value?: object): Promise<T> {
+async function request<T>(connection: Connection, operation: string, value?: object,
+  auth?: { token: string; signal: AbortSignal }): Promise<T> {
   const result = await fetch(new URL(PATH + operation, connection.origin), {
-    method: value ? 'POST' : 'GET', cache: 'no-store', credentials: 'omit', redirect: 'error',
-    ...(value ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) } : {}),
+    method: value ? 'POST' : 'GET', cache: 'no-store', credentials: 'omit', redirect: 'error', signal: auth?.signal,
+    headers: {
+      ...(value ? { 'content-type': 'application/json' } : {}),
+      ...(auth ? { apikey: connection.publicKey, authorization: `Bearer ${auth.token}` } : {}),
+    },
+    body: value ? JSON.stringify(value) : undefined,
   });
   if (!result.ok) throw new MailError(m.passkeyFailed);
   return result.json() as Promise<T>;
@@ -30,6 +35,18 @@ export async function offersPasskey(connection: Connection, organization: number
     const result = await request<{ methods?: { passkey?: { offer?: boolean; signIn?: boolean } } }>(connection, 'mfa/channel?' + query);
     return result.methods?.passkey?.offer === true && result.methods.passkey.signIn === true;
   } catch { return false; }
+}
+
+export async function offersAccountPasskey(connection: Connection, organization: number,
+  accessToken: () => Promise<string>, signal: AbortSignal) {
+  if (!await offersPasskey(connection, organization) || signal.aborted) return false;
+  try {
+    const keys = await request<unknown>(connection, 'passkey/manage/list', {}, { token: await accessToken(), signal });
+    return !Array.isArray(keys) || keys.length > 0;
+  } catch {
+    // A management-list outage does not revoke a supported method of verification.
+    return !signal.aborted;
+  }
 }
 
 export type JsonOptions = { challenge: string; rpId?: string; timeout?: number; allowCredentials?: { type: 'public-key'; id: string; transports?: AuthenticatorTransport[] }[] };

@@ -4,7 +4,8 @@ import { confirmExportPasskey, confirmExportTotp, downloadMailExport, exportRpc,
 import { MailError, useNotice } from './notice';
 import { getLocale } from './paraglide/runtime.js';
 import { m } from './paraglide/messages.js';
-import { offersPasskey } from './passkey';
+import { offersAccountPasskey } from './passkey';
+import { exactAppOrigin } from './festappSession';
 
 type Confirmation = { purpose: 'create' | 'download'; info: ExportChallenge; job?: ExportJob };
 type Period = 'all' | 7 | 30 | 90 | 'custom';
@@ -131,14 +132,30 @@ export function MailboxExport({ api, connection, mailbox }: { api: MailApi; conn
       purpose === 'create' ? 'begin_create' : 'begin_download', { ...parameters,
         ...(job ? { exportId: job.id } : { scope: { folders, ...dates } }) }, signal);
     if (info.verified && job) { setReady(job.id); return; }
+    await refreshMethods(info, signal);
+    if (signal.aborted) return;
+    setCode('');
+    setConfirmation({ purpose, info, job });
+  }
+
+  async function refreshMethods(info: ExportChallenge, signal: AbortSignal) {
     const [available, factors] = await Promise.all([
-      offersPasskey(connection, info.accountOrganization), api.client === connection.client ? api.client.auth.mfa.listFactors() : null,
+      offersAccountPasskey(connection, info.accountOrganization, () => api.accessToken(), signal),
+      api.client === connection.client ? api.client.auth.mfa.listFactors() : null,
     ]);
     if (signal.aborted) return;
     setPasskey(available);
     setTotp(Boolean(factors?.data?.totp.some(factor => factor.status === 'verified')));
-    setCode('');
-    setConfirmation({ purpose, info, job });
+  }
+
+  async function recheckMethods(signal: AbortSignal) {
+    if (!confirmation) return;
+    if (Date.parse(confirmation.info.expiresAt) <= Date.now()) {
+      await prompt(confirmation.purpose, signal, confirmation.job);
+    } else {
+      await refreshMethods(confirmation.info, signal);
+    }
+    if (!signal.aborted) title.current?.focus();
   }
 
   async function confirm(method: 'passkey' | 'totp', signal: AbortSignal) {
@@ -164,6 +181,9 @@ export function MailboxExport({ api, connection, mailbox }: { api: MailApi; conn
     queued: m.mailExportPreparing, running: m.mailExportPreparing, ready: m.mailExportReady,
     partial: m.mailExportPartial, failed: m.mailExportFailed, expired: m.mailExportExpired,
   };
+  const accountApp = connection.organizations.find(({ id }) => id === confirmation?.info.accountOrganization)?.appOrigin;
+  const accountOrigin = accountApp && exactAppOrigin(accountApp);
+  const securityUrl = accountOrigin ? new URL('/settings/connections', accountOrigin).href : null;
   const canCreate = folders.length > 0 && (period !== 'custom' || !!(from || to)) && !jobs.some(job => ['queued', 'running'].includes(job.state));
 
   return <section className="settings-content mail-export" aria-labelledby={heading}>
@@ -189,7 +209,11 @@ export function MailboxExport({ api, connection, mailbox }: { api: MailApi; conn
           <label>{m.verificationCode()}<input disabled={busy} value={code} onChange={(event) => setCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required /></label>
           <button type="submit" className={passkey ? undefined : 'primary'} disabled={busy}>{m.verify()}</button>
         </form>}
-        {!passkey && !totp && <p className="help">{m.mailExportNoMethod()}</p>}
+        {!passkey && !totp && <>
+          <p className="help">{m.mailExportNoMethod()}</p>
+          {securityUrl && <a href={securityUrl} target="_blank" rel="noopener noreferrer">{m.mailExportOpenSecurity()}</a>}
+          <button type="button" disabled={busy} onClick={() => void run(recheckMethods)}>{m.mailExportRecheckMethods()}</button>
+        </>}
       </div>
       <div className="mail-export-actions"><button type="button" onClick={cancelConfirmation}>{m.cancel()}</button></div>
     </div> : <form className="mail-export-form" onSubmit={event => {

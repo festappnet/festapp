@@ -1339,7 +1339,7 @@ BEGIN
  BEGIN
   PERFORM public.webmail('alias_remove',params||jsonb_build_object('organization',foreign_org,'address',alias_address));
   RAISE EXCEPTION 'cross-tenant admin accepted';
- EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'webmail_admin_denied' THEN RAISE; END IF; END;
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'webmail_access_denied' THEN RAISE; END IF; END;
  IF (public.webmail_resolve_recipient(alias_address)->>'mailboxId')::uuid IS DISTINCT FROM box
   OR (public.webmail_resolve_recipient(primary_address)->>'mailboxId')::uuid IS DISTINCT FROM box
   THEN RAISE EXCEPTION 'alias routing or primary address lost'; END IF;
@@ -1406,12 +1406,18 @@ BEGIN
   WHERE d.mailbox=box AND d.item=draft_id;
  IF NOT public.webmail_intent_valid_internal(queue_row) THEN RAISE EXCEPTION 'explicitly rescheduled draft incorrectly inherited a revocation'; END IF;
  PERFORM public.webmail('settings',params||jsonb_build_object('preferredSender',alias_address));
- PERFORM public.webmail('alias_remove',params||jsonb_build_object('address',alias_address));
+ PERFORM public.webmail('member',params||jsonb_build_object('userId',member_id,'manage',true,'sendAs','[]'::jsonb));
+ PERFORM set_config('request.jwt.claim.sub',member_id::text,true);
+ PERFORM set_config('request.jwt.claims',claims::text,true);
+ PERFORM public.webmail('alias_remove',jsonb_build_object('mailboxId',box,'address',upper(alias_address)));
  IF public.webmail_resolve_recipient(alias_address) IS NOT NULL
   OR EXISTS(SELECT 1 FROM mail.webmail_members WHERE mailbox=box AND (alias_address=ANY(send_as) OR preferred_sender=alias_address))
   OR public.webmail_intent_valid_internal(queue_row)
   OR NOT EXISTS(SELECT 1 FROM mail.webmail_deliveries WHERE queue_id=queue_row.message_id AND sender_revoked)
-  THEN RAISE EXCEPTION 'alias removal left a route, preference, or send intent'; END IF;
+  OR NOT EXISTS(SELECT 1 FROM mail.webmail_audit WHERE mailbox=box AND actor=member_id AND action='alias_remove' AND target=alias_address)
+  THEN RAISE EXCEPTION 'manager alias removal left a route, preference or send intent, or was not audited'; END IF;
+ PERFORM set_config('request.jwt.claim.sub',admin_id::text,true);
+ PERFORM set_config('request.jwt.claims',admin_claims::text,true);
 
  limit_count:=public.webmail_alias_limit_internal();
  managed_alias:='support-it@'||domain_name;
@@ -1425,6 +1431,10 @@ BEGIN
  BEGIN
   PERFORM public.webmail('alias_add',managed_params||jsonb_build_object('address',managed_alias));
   RAISE EXCEPTION 'reader could create an alias';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'webmail_access_denied' THEN RAISE; END IF; END;
+ BEGIN
+  PERFORM public.webmail('alias_remove',managed_params||jsonb_build_object('address','existing-1@'||domain_name));
+  RAISE EXCEPTION 'reader could remove an alias';
  EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'webmail_access_denied' THEN RAISE; END IF; END;
  PERFORM set_config('request.jwt.claim.sub',admin_id::text,true);
  PERFORM set_config('request.jwt.claims',admin_claims::text,true);
@@ -1452,9 +1462,13 @@ BEGIN
   RAISE EXCEPTION 'manager exceeded the mailbox alias limit';
  EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'webmail_alias_limit' THEN RAISE; END IF; END;
  BEGIN
-  PERFORM public.webmail('alias_remove',managed_params||jsonb_build_object('address',managed_alias));
-  RAISE EXCEPTION 'manager unexpectedly obtained organization alias removal access';
- EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'webmail_admin_denied' THEN RAISE; END IF; END;
+  PERFORM public.webmail('alias_remove',managed_params||jsonb_build_object('organization',foreign_org,'address',managed_alias));
+  RAISE EXCEPTION 'manager could remove an alias outside its organization';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'webmail_access_denied' THEN RAISE; END IF; END;
+ BEGIN
+  PERFORM public.webmail('alias_remove',managed_params||jsonb_build_object('address','team-it@'||domain_name));
+  RAISE EXCEPTION 'manager could remove a primary address';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'webmail_alias_missing' THEN RAISE; END IF; END;
  PERFORM set_config('request.jwt.claim.sub',admin_id::text,true);
  PERFORM set_config('request.jwt.claims',admin_claims::text,true);
  BEGIN

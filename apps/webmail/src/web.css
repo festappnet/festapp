@@ -1204,7 +1204,7 @@ select.language-picker { width: auto; justify-self: end; font-size: 13px; }
 .thread-summary time { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .thread-summary-preview { flex: 1 1 0; }
 .thread-summary-state { flex: none; max-inline-size: min(16ch, 50%); white-space: normal; overflow-wrap: anywhere; }
-.thread-summary :is(time, .thread-summary-state, .thread-summary-preview, .thread-collapse) { color: var(--muted); font-size: .8125rem; }
+.thread-summary :is(time, .thread-summary-state, .thread-summary-preview) { color: var(--muted); font-size: .8125rem; }
 .thread-summary[data-unread] .thread-summary-state { color: var(--ink); font-weight: 650; }
 .thread-page-control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 16px; }
 .thread-page-control button[aria-disabled="true"] { opacity: .7; }

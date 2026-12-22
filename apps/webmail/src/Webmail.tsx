@@ -1147,23 +1147,19 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
                 <button type="button" className="thread-summary" data-unread={unread ? '' : undefined}
                   aria-expanded={open} aria-controls={`mail-body-${mail.id}`} aria-current={current || undefined}
                   aria-label={open ? m.collapseSenderMessage({ sender: senderLabel(mail) }) : undefined}
+                  title={open ? m.collapseMessage() : undefined}
                   onClick={() => void expandMessage(mail)}>
                   <MailIcon name="chevron" />
-                  <span className="thread-summary-copy">
+                  {!open && <span className="thread-summary-copy">
                     <span className="thread-summary-line">
-                      {open ? <>
-                        <span className="thread-collapse">{m.collapseMessage()}</span>
-                        {current && <span className="thread-summary-state">{m.selectedMessage()}</span>}
-                      </> : <>
-                        <strong title={senderDetails(mail)}>{senderLabel(mail)}</strong>
-                        <time dateTime={mail.date} aria-label={date(mail.date)} title={date(mail.date)}>{date(mail.date, true)}</time>
-                      </>}
+                      <strong title={senderDetails(mail)}>{senderLabel(mail)}</strong>
+                      <time dateTime={mail.date} aria-label={date(mail.date)} title={date(mail.date)}>{date(mail.date, true)}</time>
                     </span>
-                    {!open && <span className="thread-summary-line">
+                    <span className="thread-summary-line">
                       <span className="thread-summary-preview">{messagePreview(mail.preview || mail.text, mail.html)}</span>
                       {(current || status) && <span className="thread-summary-state">{current ? m.selectedMessage() : status}</span>}
-                    </span>}
-                  </span>
+                    </span>
+                  </span>}
                 </button>
                 <button type="button" className="star" aria-pressed={mail.starred} aria-label={
                   m.threadStar({ action: mail.starred ? m.unstar() : m.star(), sender: senderLabel(mail), date: date(mail.date) })}

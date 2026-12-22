@@ -4494,7 +4494,8 @@
     },
     {
       "migration": "20261222144500_webmail_export_managers.sql",
-      "active": true,
+      "active": false,
+      "sha256": "ebeeb30ee7c3dcd506e836bc5a0875700d6e2559cea037c5605c8eac42c42f7d",
       "checkSources": true,
       "header": "-- Assign mailbox export generations to mailbox managers.\nLOCK TABLE mail.webmail_members IN SHARE ROW EXCLUSIVE MODE;\nUPDATE mail.webmail_members\n SET export_grant=CASE WHEN manage THEN coalesce(export_grant,gen_random_uuid()) END\n WHERE (manage AND export_grant IS NULL) OR (NOT manage AND export_grant IS NOT NULL);\nDROP FUNCTION public.can_manage_webmail_export_access(bigint,uuid);",
       "sources": [
@@ -4602,6 +4603,34 @@
       "selectors": {
         "emails/delivery_projection.sql": [
           "expire_waiting_email_batch_internal"
+        ]
+      }
+    },
+    {
+      "migration": "20261222153000_webmail_manage_aliases.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Share authorized alias additions and removals between mailbox settings and administration.\nDROP FUNCTION public.webmail_add_alias_internal(uuid,uuid,text,bigint);",
+      "sources": [
+        "webmail/manage.sql",
+        "webmail/rpc.sql"
+      ],
+      "selectors": {
+        "webmail/manage.sql": [
+          "webmail_mutate_alias_internal",
+          "webmail_admin_internal"
+        ],
+        "webmail/rpc.sql": [
+          "webmail"
+        ]
+      },
+      "privilegeSelectors": {
+        "webmail/manage.sql": [
+          "public.webmail_mutate_alias_internal(text,uuid,uuid,text,bigint)",
+          "public.webmail_admin_internal(text,jsonb)"
+        ],
+        "webmail/rpc.sql": [
+          "public.webmail(text,jsonb)"
         ]
       }
     }

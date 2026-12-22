@@ -78,3 +78,9 @@ U domény s trvalým příjmem Worker ověří příjemce chybějícího v úpln
 Na podkladu `d730dde13` používají aliasy nové směrování jednotlivých částí nastavení, které mezitím přidal export schránky. SQL ověření pokrylo přístup správce schránky bez práva odesílat, zamítnutí běžného člena a cizí organizace, kolizi s hlavní adresou a shodný limit pro správce schránky i organizace. Příjmový a doručovací Worker prošly sedmi testy se skutečným lokálním PostgreSQL. Nový alias přijal zprávu před publikací snímku a po publikaci se opakovaná zpráva neduplikovala. Ověření použilo izolované prostředí bez změn produkčních práv a tras.
 
 Scénáře `aliases`, `desktop-and-origins` a `mobile` prošly v izolovaném Chromium. Ve scénáři aliasů běžný člen nemá část Aliasy a správce bez oprávnění odesílat přidá alias přes nastavení na desktopu i mobilu. Zkouška ověřila také osobní nastavení a obnovení konceptu po odebrání práva.
+
+## Odebrání aliasu správcem schránky
+
+Dosavadní `alias_remove` procházel administrací organizace, zatímco `alias_add` kontroloval i správce konkrétní schránky. Obě akce teď používají společné oprávnění a zámek schránkové organizace. Odebrání pozastaví čekající zprávy z odebrané adresy, odebere odesílací oprávnění, vyčistí osobní výchozí volby a zapíše audit. Stávající doručená pošta a obsah konceptů zůstávají dostupné. K potvrzení slouží stejný dialog v nastavení schránky i v administraci.
+
+Úplný provozní snímek D1 mohl dosud obsahovat i odebraný alias, který Worker přijal a následně zadržel kvůli změně trasy v databázi. Při dostupném registru Worker nyní ověřuje každou novou příjmovou obálku v PostgreSQL a odebranou adresu odmítne ještě před příjmovým zápisem. Při výpadku využije známé trasy z úplného snímku. V obálce již přijaté zprávy ponechá původní schránku. Pokud trasa mezitím zanikla nebo se změnila, zadrží zprávu pro kontrolu.
