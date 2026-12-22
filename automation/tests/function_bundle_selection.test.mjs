@@ -207,7 +207,11 @@ test('exact Meta Purchase sender replacement preserves the installed lock and re
  assert.notEqual(plan().status,0);
 });
 
-for (const [label, directory] of [['newsletter', 'newsletter'], ['password recovery', 'send-reset-password-link']]) {
+for (const [label, directory] of [
+    ['newsletter', 'newsletter'],
+    ['password recovery', 'send-reset-password-link'],
+    ['account deletion', 'request-account-deletion'],
+]) {
     test(`exact ${label} replacement requires unchanged imports and preserves all other installed bytes`, t => {
         const f = fixture(t), entry = directory + '/index.ts';
         for (const root of [f.base, f.source]) mkdirSync(join(root, directory));
@@ -227,7 +231,7 @@ for (const [label, directory] of [['newsletter', 'newsletter'], ['password recov
             mkdirSync(join(target, directory), { recursive: true });
             cpSync(join(f.source, entry), join(target, entry));
             const replacement = JSON.parse(selected.stdout);
-            if (directory === 'send-reset-password-link') {
+            if (directory !== 'newsletter') {
                 assert.equal(replacement.base_entrypoint_sha256, original.files[entry]);
             }
             writeFileSync(f.manifest, JSON.stringify({ exact_shared_replacement: replacement }));

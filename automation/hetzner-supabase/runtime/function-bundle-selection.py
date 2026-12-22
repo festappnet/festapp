@@ -13,7 +13,10 @@ import shutil
 
 
 NEWSLETTER_ENTRYPOINT = 'newsletter/index.ts'
-PASSWORD_RECOVERY_ENTRYPOINT = 'send-reset-password-link/index.ts'
+EXACT_AUTH_ENTRYPOINTS = {
+    'send-reset-password-link/index.ts': 'password recovery',
+    'request-account-deletion/index.ts': 'account deletion',
+}
 AUTHORING_CONTEXT = 'send-custom-email/authoringContext.ts'
 META_PURCHASE_SENDER = 'process-meta-purchases/metaPurchase.ts'
 ORGANIZER_CONTACT_INTENT = 'organizer-contact/contact_intent.ts'
@@ -189,14 +192,14 @@ def exact_shared_plan(source, base, modules):
     require(modules and len(set(modules)) == len(modules), 'Invalid exact shared selection')
     if NEWSLETTER_ENTRYPOINT in modules:
         require(len(modules) == 1, 'Exact newsletter replacement must be staged alone')
-    if PASSWORD_RECOVERY_ENTRYPOINT in modules:
-        require(len(modules) == 1, 'Exact password recovery replacement must be staged alone')
+    for name in EXACT_AUTH_ENTRYPOINTS.keys() & set(modules):
+        require(len(modules) == 1, f'Exact {EXACT_AUTH_ENTRYPOINTS[name]} replacement must be staged alone')
     planned = {}
     for name in sorted(modules):
         path = source / name
         require((name in {AUTHORING_CONTEXT, EMAIL_PREVIEW_FIXTURE, META_PURCHASE_SENDER,
                           ORGANIZER_CONTACT_INTENT, FAKTUROID_PAYLOAD, NEWSLETTER_ENTRYPOINT,
-                          PASSWORD_RECOVERY_ENTRYPOINT, ORDER_CONFIRMATION} or re.fullmatch(
+                          ORDER_CONFIRMATION} or name in EXACT_AUTH_ENTRYPOINTS or re.fullmatch(
                     r'_shared/(?:[A-Za-z][A-Za-z0-9_.-]*\.(?:ts|js|mjs)|translations/translations\.[a-z]{2}\.ts)', name))
                 and name in base['files'] and path.is_file()
                 and path.resolve() == source.resolve() / name,
@@ -210,8 +213,8 @@ def exact_shared_plan(source, base, modules):
         require(value != base['files'][name], 'Exact shared replacement must change each selected module')
         planned[name] = value
     result = {'base_runtime_sha256': base['tree_sha256'], 'shared_modules': planned}
-    if PASSWORD_RECOVERY_ENTRYPOINT in planned:
-        result['base_entrypoint_sha256'] = base['files'][PASSWORD_RECOVERY_ENTRYPOINT]
+    for name in EXACT_AUTH_ENTRYPOINTS.keys() & planned.keys():
+        result['base_entrypoint_sha256'] = base['files'][name]
     return result
 
 
@@ -244,8 +247,8 @@ def stage_exact_shared(current, stage, manifest):
             require(not before and not after, 'Exact Meta Purchase replacement changes dependencies')
         elif name == NEWSLETTER_ENTRYPOINT:
             require(after == before, 'Exact newsletter replacement changes dependencies')
-        elif name == PASSWORD_RECOVERY_ENTRYPOINT:
-            require(after == before, 'Exact password recovery replacement changes dependencies')
+        elif name in EXACT_AUTH_ENTRYPOINTS:
+            require(after == before, f'Exact {EXACT_AUTH_ENTRYPOINTS[name]} replacement changes dependencies')
         elif name == ORGANIZER_CONTACT_INTENT:
             require(after == before, 'Exact organizer contact replacement changes dependencies')
         elif name == FAKTUROID_PAYLOAD:
