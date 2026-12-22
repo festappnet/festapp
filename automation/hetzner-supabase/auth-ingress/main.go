@@ -201,13 +201,6 @@ func main() {
 			channel.passkeyBrokerToken = brokerToken
 		}
 
-		if avUpstream := os.Getenv("FESTAPP_AV_PASSKEY_AUTH_UPSTREAM"); avUpstream != "" {
-			avTarget, err := loopbackOrigin(avUpstream)
-			if err != nil || avTarget.String() == target.String() || channel.passkeyBrokerToken != "" {
-				log.Fatal("a separate loopback AV passkey Auth upstream is required")
-			}
-			channel.avPasskeyAuth = avTarget.String()
-		}
 	}
 	host, _, err := net.SplitHostPort(*listen)
 	if err != nil || host != "127.0.0.1" {

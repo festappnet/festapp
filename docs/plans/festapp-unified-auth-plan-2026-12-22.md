@@ -1,6 +1,6 @@
 # Jeden Auth proces Festapp se zachováním doménových passkeys
 
-Stav k 22. 12. 2026. Tento plán nahrazuje předchozí návrh společné přihlašovací domény. Ověření v režimu standard. Produkční Auth zůstává v dosavadní konfiguraci.
+Stav k 22. 12. 2026. Tento plán nahrazuje předchozí návrh společné přihlašovací domény. Ověření v režimu standard. Produkce používá jeden interní GoTrue pro obě původní RP ID.
 
 ## Požadovaný výsledek
 
@@ -51,10 +51,21 @@ Samostatné pověření je potřeba pro publikaci zdrojů, vlastní produkční 
 
 Sestavení používá Dockerfile v `automation/hetzner-supabase/auth-provider`. Správci sdíleného backendu udržují patch v repozitáři Festapp a při každém bezpečnostním vydání GoTrue aktualizují přesný upstream commit, runtime a kompilátor. Přenesený patch ověří proti upstream testům WebAuthn, MFA a relací. Před nasazením opakují test přechodu a návratu s oběma RP a zaznamenají CI i digest výsledného obrazu.
 
-Připravený overlay `automation/hetzner-supabase/runtime/docker-compose.auth-unified.yml` se připojí jako poslední položka úplného instalovaného `COMPOSE_FILE`. Při porovnání rozbalených konfigurací se smí změnit pouze obraz služby `auth` a čtyři nastavení brokera a AV RP. Použije se ověřený digest obrazu, seznam AV originů z běžícího vedlejšího procesu a samostatný chráněný token sdílený s brokerem. Broker přejde z `FESTAPP_AV_PASSKEY_AUTH_UPSTREAM` na `FESTAPP_PASSKEY_BROKER_TOKEN` ve stejném okně jako Auth. Původní overlaye, přihlašovací materiál a směrování se uschovají pro nacvičený návrat.
+Obraz služby Auth a čtyři nastavení brokera a AV RP ze souboru `automation/hetzner-supabase/runtime/docker-compose.auth-unified.yml` se promítnou do bloku Auth v instalovaném `docker-compose.festapp.yml`. Seznam všech šesti instalovaných Compose souborů zůstává stejný, aby pokračovaly provozní kontroly a zálohování. Použije se ověřený obraz, dříve provozovaný seznam AV originů a samostatný chráněný token sdílený s brokerem. Původní konfigurace, obrazy a podklady pro návrat se uschovávají v chráněném provozním úložišti.
 
 ## Výsledek izolované kvalifikace
 
 Kanonický vstup `seat-mcp-contracts-2` prošel 142 případy. Kvalifikace zaregistrovala klíč pro každé RP na původní dvojici GoTrue 2.197.0. Potom zastavila původní procesy, spustila jediný GoTrue 2.200.0 s patchem a přihlásila stejné autentizátory. Po registraci dalších izolovaných klíčů kandidáta obnovila dvojici GoTrue 2.197.0 nad stejnou databází. Doložila funkčnost původních i nových klíčů po návratu, dokončení čtyř rozpracovaných výzev oběma směry a čtyři obnovené relace se stejnou identitou a ID relace. Přímý vstup kandidáta bez interního kontextu brokeru passkeys odmítl.
 
 Prošly také upstream testy GoTrue pro Passkey, WebAuthn, MFA, ověření a tokeny, kontrakty `mcp-auth-contract`, `webmail-contract` a klientský krok `client-authentication`. Hash ověřeného Play APK, evidovaný podpis, veřejná asociace a živý Android origin souhlasí. Čtecí porovnání všech šesti instalovaných Compose vstupů potvrdilo rozdíl pouze v obrazu Auth a čtyřech očekávaných proměnných. Izolovaná kvalifikace používá virtuální autentizátory a oddělené procesy s čistou testovací databází. Živý podpis dříve registrovanými klíči na obou RP, klientské ověření podepsané nativní instalace a provozní nácvik nad úplným instalovaným stackem zůstávají podmínkami pro přepnutí.
+
+
+## Výsledek produkčního přepnutí
+
+Revize `b06e8e7493c23760dac6f4f5699bd7811cffce89` splnila všech 13 kanonických kontrol CI. Nácvik s Compose obnovil výhradně Auth při přepnutí i návratu se zachováním databáze. Prošel přes produkční verzi Envoy a ověřil oba RP. Kontrola produkční konfigurace ponechala všech šest souborů Compose ve stejném pořadí.
+
+Přepnutí 22. 12. 2026 trvalo na úrovni služby 2,398 s. Veřejná sonda s intervalem jedné sekundy zachytila jedinou odpověď 502 mezi posledním úspěchem staré verze a prvním úspěchem nové verze v 11:07:38 UTC. Host se nerestartoval.
+
+Na původní i nové verzi proběhlo živé přihlášení ověřovacích účtů dříve registrovanými klíči pro obě RP ID. Po přepnutí databáze potvrdila obnovení již existujících relací. Všech devět produkčních kanálů nabídlo očekávané RP ID. Webmail a MCP OAuth metadata odpověděly HTTP 200 a autorizované volání MCP použilo kanonický backend. Fronta e-mailu se vrátila do původního provozního stavu.
+
+Po ověření nulového provozu na staré passkey trase byl zastaven a odstraněn vedlejší kontejner a vyřazena smyčková trasa na portu 9998. Zůstal jeden zdravý GoTrue 2.200.0 s Festapp patchem. Odebrání vedlejšího procesu nevyžadovalo další restart hlavního Auth ani brokera.
