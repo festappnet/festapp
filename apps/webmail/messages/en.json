@@ -721,6 +721,8 @@
   "showConversation": "Show conversation",
   "backToMessage": "Back to message",
   "threadMessageCount": "Messages: {count}",
+  "collapseMessage": "Collapse message",
+  "collapseSenderMessage": "Collapse message from {sender}",
   "selectedMessage": "Selected message",
   "loadOlderMessages": "Load older messages",
   "loadNewerMessages": "Load newer messages",

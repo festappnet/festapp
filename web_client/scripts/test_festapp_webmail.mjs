@@ -912,7 +912,7 @@ try {
     await crossResult.click();
     assert.equal((await openedOther).postDataJSON().p_data.id, otherSearchResult.id);
     await page.getByRole('heading', { name: 'Program registrací', exact: true }).waitFor();
-    assert.equal(await page.locator('.thread > .result-mailbox').textContent(), first.address);
+    assert.equal(await page.locator('.thread .reader-chrome > .result-mailbox').textContent(), first.address);
     if (viewport.width > 700) await selectedMailbox.getByText(second.address, { exact: true }).waitFor();
     await page.waitForURL((url) => url.hash === `#mail/8/${first.id}/inbox?message=${otherSearchResult.id}`);
     if (viewport.width > 700) {
@@ -921,7 +921,7 @@ try {
       assert.equal(await searchForm.getByRole('searchbox').inputValue(), 'program');
       await page.goForward();
       await page.getByRole('heading', { name: 'Program registrací', exact: true }).waitFor();
-      assert.equal(await page.locator('.thread > .result-mailbox').textContent(), first.address);
+      assert.equal(await page.locator('.thread .reader-chrome > .result-mailbox').textContent(), first.address);
     }
     await page.getByRole('button', { name: 'Zpět na zprávy', exact: true }).click();
     await selectedMailbox.getByText(second.address, { exact: true }).waitFor();
@@ -2193,15 +2193,30 @@ async function assertThreadReading(page, desktop) {
   const article = (id) => page.locator(`article.thread-mail[data-message-id="${id}"]`);
   const mode = (name) => page.getByRole('button', { name, exact: true });
   const back = mode('Zpět na zprávy');
-  await mode('Konverzace').waitFor();
   await row(thirdMessage.id).waitFor();
+  assert.equal(await mode('Konverzace').count(), 0);
   await row(unrelated.id).waitFor();
   assert.equal(await row(thirdMessage.id).getByLabel('Počet zpráv: 208').count(), 1);
   assert.equal(await row(firstMessage.id).count(), 0);
   await row(changed.id).waitFor();
+  const threadReviewDir = process.env.WEBMAIL_THREAD_REVIEW_DIR;
+  const captureReading = async (moment) => {
+    if (!threadReviewDir) return;
+    await mkdir(threadReviewDir, { recursive: true });
+    await page.screenshot({ path: join(threadReviewDir, `${desktop ? 'desktop' : 'mobile'}-${moment}.png`) });
+  };
+  await captureReading('inbox');
   await row(thirdMessage.id).press('Enter');
   const target = article(thirdMessage.id);
   await target.locator('.mail-body').waitFor();
+  const chromeFits = await page.locator('.reader-chrome[data-grouped]').evaluate((chrome) => {
+    const pane = chrome.closest('.workspace').getBoundingClientRect();
+    const heading = chrome.querySelector('h1').getBoundingClientRect();
+    return heading.height > 0 && heading.top >= pane.top && heading.bottom < pane.bottom;
+  });
+  assert.equal(chromeFits, true, 'the conversation subject must remain visible when opening a long thread');
+  assert.equal(await target.locator('.thread-summary').getAttribute('aria-current'), 'true');
+  await captureReading('conversation');
   assert.equal(await page.locator('iframe.mail-body').count(), 1);
   assert.equal(await article(secondMessage.id).getByText('Nepřečteno', { exact: true }).count(), 1);
 
@@ -2233,10 +2248,18 @@ async function assertThreadReading(page, desktop) {
   await jump.press('Enter');
   await article(newReply.id).locator('.mail-body').waitFor();
 
-  await mode('Jednotlivé zprávy').click();
+  await mode('Zpět na zprávu').click();
   assert.equal(await page.locator('article.thread-mail').count(), 1);
   await article(newReply.id).locator('.mail-body').waitFor();
   await back.click();
+  await row(newReply.id).waitFor();
+  if (!desktop) await mode('Složky').click();
+  await mode('Nastavení schránky').click();
+  const readingMode = page.getByLabel('Zobrazení doručené pošty', { exact: true });
+  assert.equal(await readingMode.inputValue(), 'conversations');
+  await readingMode.selectOption('messages');
+  if (!desktop) await mode('Složky').click();
+  await page.locator('.rail').getByRole('button', { name: /^Doručené/ }).click();
   await row(newReply.id).waitFor();
   await row(firstMessage.id).waitFor();
   await row(firstMessage.id).press('Enter');
@@ -2253,7 +2276,7 @@ async function assertThreadReading(page, desktop) {
   await row(firstMessage.id).waitFor();
   assert.ok(await row(firstMessage.id).evaluate((button) => button === document.activeElement));
   await page.reload();
-  await page.getByRole('button', { name: 'Jednotlivé zprávy', pressed: true }).waitFor();
+  await row(firstMessage.id).waitFor();
   const deepLink = new URL(page.url());
   deepLink.hash = `mail/8/${second.id}/inbox?message=${firstMessage.id}`;
   await page.goto(deepLink.href);

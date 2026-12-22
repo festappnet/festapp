@@ -721,6 +721,8 @@
   "showConversation": "Zobrazit konverzaci",
   "backToMessage": "Zpět na zprávu",
   "threadMessageCount": "Počet zpráv: {count}",
+  "collapseMessage": "Sbalit zprávu",
+  "collapseSenderMessage": "Sbalit zprávu od {sender}",
   "selectedMessage": "Vybraná zpráva",
   "loadOlderMessages": "Načíst starší zprávy",
   "loadNewerMessages": "Načíst novější zprávy",

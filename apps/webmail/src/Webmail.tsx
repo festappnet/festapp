@@ -44,12 +44,6 @@ const folders = (): [string, string][] => [
 ];
 const PAGE_SIZE = 50;
 
-function ReadingMode({ conversations, change }: { conversations: boolean; change: (next: boolean) => void }) {
-  return <div className="reading-mode" role="group" aria-label={m.readingMode()}>
-    <button type="button" className="quiet" aria-pressed={conversations} onClick={() => change(true)}>{m.conversationMode()}</button>
-    <button type="button" className="quiet" aria-pressed={!conversations} onClick={() => change(false)}>{m.singleMessageMode()}</button>
-  </div>;
-}
 const MESSAGE_REFRESH_MS = 15_000;
 const SENT_STATUSES = new Set(['sent', 'delivered', 'partial']);
 const DELIVERY = new Map(Object.entries({
@@ -200,6 +194,7 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
   const listHeading = useRef<HTMLHeadingElement>(null);
   const readerLoadingBack = useRef<HTMLButtonElement>(null);
   const readerHeading = useRef<HTMLHeadingElement>(null);
+  const readerChrome = useRef<HTMLDivElement>(null);
   const linkedArticle = useRef<HTMLElement>(null);
   const composeButton = useRef<HTMLButtonElement>(null);
   const inlineSlot = useRef<HTMLDivElement>(null);
@@ -416,9 +411,16 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
     if (readerOpen) {
       const article = linkedArticle.current;
       if (article) {
-        const padding = Number.parseFloat(getComputedStyle(pane).scrollPaddingBlockStart) || 0;
-        pane.scrollTop += article.getBoundingClientRect().top - pane.getBoundingClientRect().top - padding;
-        article.focus({ preventScroll: true });
+        const viewport = pane.getBoundingClientRect();
+        const header = readerChrome.current;
+        const top = header?.hasAttribute('data-grouped')
+          ? viewport.top + header.getBoundingClientRect().height + 4
+          : viewport.top + (Number.parseFloat(getComputedStyle(pane).scrollPaddingBlockStart) || 0);
+        const bounds = article.getBoundingClientRect();
+        if (bounds.top < top || bounds.top + Math.min(bounds.height, 96) > viewport.bottom) {
+          pane.scrollTop += bounds.top - top;
+        }
+        (article.querySelector<HTMLButtonElement>('.thread-summary') ?? article).focus({ preventScroll: true });
       } else {
         pane.scrollTop = 0;
         readerHeading.current?.focus({ preventScroll: true });
@@ -440,7 +442,8 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
   function preserveReaderPosition() {
     const pane = workspace.current;
     if (!pane) return;
-    const top = pane.getBoundingClientRect().top;
+    const header = readerChrome.current;
+    const top = header?.hasAttribute('data-grouped') ? header.getBoundingClientRect().bottom : pane.getBoundingClientRect().top;
     const node = Array.from(pane.querySelectorAll<HTMLElement>('.thread-mail'))
       .find((item) => item.getBoundingClientRect().bottom > top);
     if (node) pendingScroll.current = { node, top: node.getBoundingClientRect().top };
@@ -752,8 +755,7 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
   function changeReadingMode(next: boolean) {
     if (next === conversations) return;
     setConversations(conversationPreference(userId, next));
-    if (readerOpen) void setReadingContext(next);
-    else setPage(0);
+    setPage(0);
   }
 
   async function expandMessage(mail: Message, select = false) {
@@ -959,7 +961,7 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
       </div>}
       <form role="search" className="search" onSubmit={searchMail}>
         <button type="submit" disabled={!mailbox} aria-label={m.search()} title={m.search()}><MailIcon name="search" /></button>
-        <input type="search" maxLength={160} placeholder={m.searchMailbox()} aria-label={m.searchMailbox()} value={search} onChange={(event) => setSearch(event.target.value)} disabled={!mailbox} />
+        <input type="search" maxLength={160} placeholder={mobile ? m.search() : m.searchMailbox()} aria-label={m.searchMailbox()} value={search} onChange={(event) => setSearch(event.target.value)} disabled={!mailbox} />
         {query && <button type="button" aria-label={m.clearSearch()} title={m.clearSearch()} onClick={() => { setSearch(''); setQuery(''); changePage(0); }}>
           <MailIcon name="close" />
         </button>}
@@ -1013,9 +1015,8 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
           <button ref={readerLoadingBack} type="button" className="quiet" onClick={closeReader}><MailIcon name="back" />{m.backToMail()}</button>
         </header>
         <MailSkeleton message={m.loadingMessage()} kind="reader" />
-      </section> : !readerMessage || !readerMailbox ? <section className="panel messages" aria-label={m.messagesList()}>
+      </section> : !readerMessage || !readerMailbox ? <section className={`panel messages${inboxReadingMode ? ' messages-inbox' : ''}`} aria-label={m.messagesList()}>
           <header className="panel-heading list-heading"><div><h1 ref={listHeading} tabIndex={-1}>{query ? m.searchResults() : folderLabels.get(folder) ?? folder}</h1><p>{globalSearch ? m.allMailboxes() : query ? m.wholeMailbox() : mailbox.address}</p></div>
-            {inboxReadingMode && <ReadingMode conversations={conversations} change={changeReadingMode} />}
           </header>
           {!globalSearch && <AbsenceBanner mailbox={mailbox} edit={() => {
             setSettingsSection('absence'); setView('settings'); setShowFolders(false);
@@ -1051,8 +1052,13 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
           {!loading && !listUnavailable && mailboxRows.length === 0 && !recovered?.length && <p className="empty" role="status">
             {filtered ? m.noMatchingMessages() : folder === 'sent' ? m.emptySent() : m.emptyList()}
           </p>}
-          {(mailboxRows.length > 0 || recovered.length > 0) && <table className="message-list" aria-label={m.messagesList()}>
-            <thead><tr><th className="message-control" scope="col" colSpan={globalSearch ? 1 : 2}>{globalSearch ? <span className="mail-sr-only">{m.searchStarColumn()}</span> : m.select()}</th><th className="message-sender" scope="col">{m.from()}</th><th scope="col">{m.subject()}</th><th className="message-date" scope="col">{m.messageDate()}</th></tr></thead>
+          {(mailboxRows.length > 0 || recovered.length > 0) && <table className={`message-list${inboxReadingMode ? ' message-list-inbox' : ''}`} aria-label={m.messagesList()}>
+            <thead><tr>
+              <th className="message-control" scope="col" colSpan={globalSearch ? 1 : 2}><span className={globalSearch || inboxReadingMode ? 'mail-sr-only' : undefined}>{globalSearch ? m.searchStarColumn() : m.select()}</span></th>
+              <th className="message-sender" scope="col"><span className={inboxReadingMode ? 'mail-sr-only' : undefined}>{m.from()}</span></th>
+              <th scope="col"><span className={inboxReadingMode ? 'mail-sr-only' : undefined}>{m.subject()}</span></th>
+              <th className="message-date" scope="col"><span className={inboxReadingMode ? 'mail-sr-only' : undefined}>{m.messageDate()}</span></th>
+            </tr></thead>
             <tbody>{recovered.map((row) => <tr key={row.id}><td colSpan={5}><button className="message-open" onClick={() => compose(row)}><strong>{row.subject || m.noSubject()}</strong><span>{m.recoveredDraft()}</span></button></td></tr>)}
             {mailboxRows.map((row) => {
               const senders = [row, ...(row.threadParticipants ?? []).filter((sender) =>
@@ -1107,56 +1113,65 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
           onKeyDown={(event) => {
             if (event.key === 'Escape' && !event.defaultPrevented && !(event.target instanceof Element && event.target.closest('dialog'))) readerBack();
           }}>
-          <ReaderToolbar key={readerMessage.id} mail={readerMessage} mailbox={readerMailbox} folders={moveFolders}
-            close={readerBack} update={(ids, fields, close) => update(ids, fields, close, readerMailbox.id)} multiple={mailboxThread.length > 1}>
-            {inboxReadingMode && threadSize > 1 && <ReadingMode conversations={conversations} change={changeReadingMode} />}
-          </ReaderToolbar>
-          {globalSearch && <p className="result-mailbox">{readerMailbox.address}</p>}
-          <h1 id="thread-heading" ref={readerHeading} tabIndex={-1}>{readerMessage.subject || mailboxThread[0].subject || m.noSubject()}</h1>
-          {readerMessage.labels.length > 0 && <div className="chips reader-labels">
-            {readerMessage.labels.map((label) => <small className="chip" key={label}>{label}</small>)}
-          </div>}
-          <div className="thread-reading-controls">
-            {threadSize > 1 && <>
-              {threadView && <small>{m.threadMessageCount({ count: threadSize })}</small>}
-              <button type="button" className="quiet" onClick={() => void setReadingContext(!threadView)}>
-                {threadView ? m.backToMessage() : m.showConversation()}
-              </button>
-            </>}
-          </div>
-          {threadView && threadPage && <>
-            <div className="thread-new-message" role="status">
-              {newMessage && historyControl('latest', m.jumpToNewMessage() + ' · ' + m.messageUnread(), true)}
-            </div>
-            {hadOlderPage &&
-              historyControl('older', m.loadOlderMessages(), Boolean(threadPage.older))}
-          </>}
-          {mailboxThread.map((mail) => {
-            const open = !threadView || threadSize === 1 || expanded.has(mail.id);
-            return <article key={`${mail.mailboxId}:${mail.id}`} className={`thread-mail${mail.id === selected ? ' thread-target' : ''}`}
-              data-message-id={mail.id} tabIndex={-1} ref={mail.id === selected ? linkedArticle : undefined}>
-              {threadView && threadSize > 1 && <div className="thread-summary-row">
-                <button type="button" className="thread-summary quiet"
-                aria-expanded={open} aria-controls={`mail-body-${mail.id}`} onClick={() => void expandMessage(mail)}>
-                <MailIcon name="chevron" />
-                <span className="thread-summary-copy">
-                  <strong title={senderDetails(mail)}>{senderLabel(mail)}</strong>
-                  {!open && <span className="thread-summary-preview">{messagePreview(mail.preview || mail.text, mail.html)}</span>}
-                </span>
-                <span className="thread-summary-meta">
-                  <time dateTime={mail.date} aria-label={date(mail.date)} title={date(mail.date)}>{date(mail.date, true)}</time>
-                  {!mail.read && <span>{m.messageUnread()}</span>}
-                  {mail.id === selected && <span>{m.selectedMessage()}</span>}
-                  {!open && mail.status && DELIVERY.has(mail.status) && <span>{DELIVERY.get(mail.status)?.()}</span>}
-                </span>
-              </button>
-              <button type="button" className="star" aria-pressed={mail.starred} aria-label={
-                m.threadStar({ action: mail.starred ? m.unstar() : m.star(), sender: senderLabel(mail), date: date(mail.date) })}
-                onClick={() => void update([mail.id], { starred: !mail.starred }, false, mail.mailboxId)}>
-                <MailIcon name="star" filled={mail.starred} />
-              </button>
+          <div className="reader-chrome" ref={readerChrome} data-grouped={threadSize > 1 ? '' : undefined}>
+            <ReaderToolbar key={readerMessage.id} mail={readerMessage} mailbox={readerMailbox} folders={moveFolders}
+              close={readerBack} update={(ids, fields, close) => update(ids, fields, close, readerMailbox.id)} multiple={mailboxThread.length > 1} />
+            {globalSearch && <p className="result-mailbox">{readerMailbox.address}</p>}
+            <div className="reader-subject">
+              <h1 id="thread-heading" ref={readerHeading} tabIndex={-1}>{readerMessage.subject || mailboxThread[0].subject || m.noSubject()}</h1>
+              {threadSize > 1 && <div className="thread-reading-controls">
+                {threadView && <small>{m.threadMessageCount({ count: threadSize })}</small>}
+                <button type="button" className="quiet" onClick={() => void setReadingContext(!threadView)}>
+                  {threadView ? m.backToMessage() : m.showConversation()}
+                </button>
               </div>}
-              <div id={`mail-body-${mail.id}`} hidden={!open}>
+            </div>
+            {readerMessage.labels.length > 0 && <div className="chips reader-labels">
+              {readerMessage.labels.map((label) => <small className="chip" key={label}>{label}</small>)}
+            </div>}
+            {threadView && threadPage && <div className="thread-new-message" role="status">
+              {newMessage && historyControl('latest', m.jumpToNewMessage() + ' · ' + m.messageUnread(), true)}
+            </div>}
+          </div>
+          {threadView && threadPage && hadOlderPage &&
+            historyControl('older', m.loadOlderMessages(), Boolean(threadPage.older))}
+          {mailboxThread.map((mail) => {
+            const summarized = threadView && threadSize > 1;
+            const open = !summarized || expanded.has(mail.id);
+            const current = mail.id === selected;
+            const unread = !mail.read;
+            const status = unread ? m.messageUnread() : mail.status ? DELIVERY.get(mail.status)?.() : undefined;
+            return <article key={`${mail.mailboxId}:${mail.id}`} className={`thread-mail${summarized ? ' thread-entry' : ''}${current ? ' thread-target' : ''}`}
+              data-message-id={mail.id} tabIndex={-1} ref={current ? linkedArticle : undefined}>
+              {summarized && <div className="thread-summary-row">
+                <button type="button" className="thread-summary" data-unread={unread ? '' : undefined}
+                  aria-expanded={open} aria-controls={`mail-body-${mail.id}`} aria-current={current || undefined}
+                  aria-label={open ? m.collapseSenderMessage({ sender: senderLabel(mail) }) : undefined}
+                  onClick={() => void expandMessage(mail)}>
+                  <MailIcon name="chevron" />
+                  <span className="thread-summary-copy">
+                    <span className="thread-summary-line">
+                      {open ? <>
+                        <span className="thread-collapse">{m.collapseMessage()}</span>
+                        {current && <span className="thread-summary-state">{m.selectedMessage()}</span>}
+                      </> : <>
+                        <strong title={senderDetails(mail)}>{senderLabel(mail)}</strong>
+                        <time dateTime={mail.date} aria-label={date(mail.date)} title={date(mail.date)}>{date(mail.date, true)}</time>
+                      </>}
+                    </span>
+                    {!open && <span className="thread-summary-line">
+                      <span className="thread-summary-preview">{messagePreview(mail.preview || mail.text, mail.html)}</span>
+                      {(current || status) && <span className="thread-summary-state">{current ? m.selectedMessage() : status}</span>}
+                    </span>}
+                  </span>
+                </button>
+                <button type="button" className="star" aria-pressed={mail.starred} aria-label={
+                  m.threadStar({ action: mail.starred ? m.unstar() : m.star(), sender: senderLabel(mail), date: date(mail.date) })}
+                  onClick={() => void update([mail.id], { starred: !mail.starred }, false, mail.mailboxId)}>
+                  <MailIcon name="star" filled={mail.starred} />
+                </button>
+              </div>}
+              <div id={`mail-body-${mail.id}`} className="thread-content" hidden={!open}>
                 {open && (mail.summaryOnly ? bodyErrors.has(mail.id)
                   ? <div role="alert" className="thread-page-control">{m.threadPageFailed()}
                       <button type="button" className="quiet" onClick={() => void expandMessage(mail, true)}>{m.threadRetry()}</button></div>
