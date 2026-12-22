@@ -2306,6 +2306,8 @@
     "outcomeUnknownHint": "Nepodařilo se ověřit, zda objednávka vznikla. Před vytvořením nové objednávky zkontrolujte e-mail. Stejný pokus můžete zopakovat návratem do formuláře bez obnovení stránky.",
     "capacityOrderTitle": "Objednávka nevznikla",
     "capacityRegistrationTitle": "Přihláška nevznikla",
+    "confirmationDeferred": "Pro tuto adresu byl vyčerpán limit e-mailů. Potvrzení zkusíme odeslat později automaticky. Formulář není třeba vyplňovat znovu.",
+    "confirmationUnverified": "Doručení potvrzení se nepodařilo ověřit. Formulář není třeba vyplňovat znovu.",
     "emailRecipientLimit": "Pro tuto e-mailovou adresu je dočasně vyčerpaný limit automatických zpráv.",
     "emailServiceLimit": "Dočasně jsme dosáhli limitu pro odesílání e-mailů.",
     "serviceLimit": "Služba je dočasně vytížená a nemohla přijmout další požadavek.",

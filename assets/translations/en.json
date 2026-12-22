@@ -2304,6 +2304,8 @@
     "outcomeUnknownHint": "We could not confirm whether your order was created. Check your email before placing a new order. To retry the same attempt, return to the form without reloading the page.",
     "capacityOrderTitle": "Order was not created",
     "capacityRegistrationTitle": "Registration was not created",
+    "confirmationDeferred": "The email limit for this address has been reached. We’ll retry sending the confirmation automatically. There’s no need to submit the form again.",
+    "confirmationUnverified": "We can’t confirm email delivery. There’s no need to submit the form again.",
     "emailRecipientLimit": "The automatic message limit for this email address has temporarily been reached.",
     "emailServiceLimit": "The email sending limit has temporarily been reached.",
     "serviceLimit": "The service is temporarily at capacity and could not accept another request.",

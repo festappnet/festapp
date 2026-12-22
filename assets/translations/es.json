@@ -2224,6 +2224,8 @@
     "outcomeUnknownHint": "No hemos podido confirmar si tu pedido se ha creado. Revisa tu correo antes de hacer un pedido nuevo. Para repetir el mismo intento, vuelve al formulario sin recargar la página.",
     "capacityOrderTitle": "El pedido no se ha creado",
     "capacityRegistrationTitle": "La inscripción no se ha creado",
+    "confirmationDeferred": "Se ha alcanzado el límite de correos para esta dirección. Volveremos a intentar enviar la confirmación automáticamente. No hace falta enviar el formulario de nuevo.",
+    "confirmationUnverified": "No se ha podido verificar la entrega de la confirmación. No hace falta enviar el formulario de nuevo.",
     "emailRecipientLimit": "Se ha alcanzado temporalmente el límite de mensajes automáticos para esta dirección de correo.",
     "emailServiceLimit": "Se ha alcanzado temporalmente el límite de envío de correos.",
     "serviceLimit": "El servicio está temporalmente al máximo de su capacidad y no ha podido aceptar otra solicitud.",

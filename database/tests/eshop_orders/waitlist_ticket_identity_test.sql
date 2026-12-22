@@ -64,6 +64,41 @@ CREATE FUNCTION pg_temp.ticket_ids(p_order bigint) RETURNS bigint[] LANGUAGE sql
  SELECT coalesce(array_agg(DISTINCT ticket ORDER BY ticket),'{}'::bigint[]) FROM eshop.order_product_ticket WHERE "order"=p_order;
 $$;
 DO $$
+DECLARE x jsonb:=pg_temp.fixture(); payload jsonb; deliveries jsonb; r jsonb; cmd uuid:=gen_random_uuid(); client uuid:=gen_random_uuid();
+ oid bigint; receipt text:=repeat('d',64); recipient_key text:=public.abuse_recipient_key_v1('regression@example.invalid');
+BEGIN
+ PERFORM assert_eq(public.create_ticket_order_internal_v1(pg_temp.checkout(x))->>'code','200','Fill capacity');
+ payload:=jsonb_build_object('form',x->'key','email','regression@example.invalid','tickets','[{"fields":[]}]'::jsonb);
+ deliveries:=jsonb_build_array(pg_temp.delivery('waitlist_confirmation',repeat('c',64)));
+ INSERT INTO public.abuse_budget_usage(rule_key,scope_id,bucket_at,amount,expires_at)
+ SELECT rule_key,recipient_key,date_trunc('hour',clock_timestamp()),base_limit,clock_timestamp()+interval '25 hours'
+ FROM public.abuse_policy_rules WHERE rule_key='email.ordinary.recipient.day';
+ r:=public.execute_waitlist_command_client_sync_v1('register',payload,cmd,client,NULL,deliveries);
+ PERFORM assert_eq(r->>'status','rejected','Limit rejects registration');
+ PERFORM assert_eq(r#>>'{data,code}','429','Same code as checkout');
+ PERFORM assert_eq(r#>>'{data,errorCode}','ABUSE_LIMIT_EXCEEDED','Terminal admission rejection');
+ PERFORM assert_eq(r#>>'{data,limitReason}','email_recipient','Safe reason');
+ PERFORM assert_true((r#>>'{data,retryAfterSeconds}')::int BETWEEN 1 AND 604800,'Bounded retry');
+ PERFORM assert_true(NOT (r->'data') ?| ARRAY['ruleKey','policyRevision'],'No private rule metadata');
+ PERFORM assert_eq((SELECT count(*) FROM eshop.orders WHERE form=(x->>'form')::bigint),1::bigint,'No waitlist order');
+ PERFORM assert_eq((SELECT count(*) FROM eshop.tickets WHERE occasion=(x->>'occasion')::bigint),1::bigint,'No waitlist ticket');
+ PERFORM assert_true(NOT EXISTS(SELECT FROM public.email_messages WHERE data->>'command_id'=cmd::text),'No email');
+ PERFORM assert_true(NOT EXISTS(SELECT FROM eshop.waitlist_capabilities WHERE form_id=(x->>'form')::bigint),'No access grant');
+ DELETE FROM public.abuse_budget_usage WHERE rule_key='email.ordinary.recipient.day' AND scope_id=recipient_key;
+ PERFORM assert_eq(public.execute_waitlist_command_client_sync_v1('register',payload,cmd,client,NULL,deliveries)->'data',r->'data','Replay stays rejected after limit clears');
+ cmd:=gen_random_uuid();
+ r:=public.execute_waitlist_command_client_sync_v1('register',payload,cmd,client,NULL,deliveries);
+ PERFORM assert_eq(r#>>'{data,code}','200','Fresh command succeeds');
+ oid:=(r#>>'{data,order,id}')::bigint;
+ PERFORM assert_true(NOT public.create_email_confirmation_receipt(gen_random_uuid(),oid,receipt),'Reject unrelated command');
+ PERFORM assert_true(NOT public.create_email_confirmation_receipt(cmd,oid+1,receipt),'Reject unrelated order');
+ PERFORM assert_true(public.create_email_confirmation_receipt(cmd,oid,receipt),'Observe exact confirmation');
+ UPDATE public.email_messages SET last_error='recipient_deferred' WHERE order_id=oid AND message_kind='waitlist_confirmation';
+ PERFORM assert_eq(public.get_email_confirmation_status(receipt),'deferred','Saved with delayed email');
+ UPDATE public.email_messages SET delivered_at=now() WHERE order_id=oid AND message_kind='waitlist_confirmation';
+ PERFORM assert_eq(public.get_email_confirmation_status(receipt),'delivered','Delivery supersedes deferral');
+END $$;
+DO $$
 DECLARE x jsonb:=pg_temp.fixture(2); f bigint:=(x->>'form')::bigint; r jsonb; source bigint; regular bigint; field_id bigint; ids bigint[]; ticket_a bigint; ticket_b bigint; p2 bigint; w jsonb; details jsonb; before_count bigint;
 BEGIN
  FOR i IN 1..2 LOOP r:=public.create_ticket_order_internal_v1(pg_temp.checkout(x)); PERFORM assert_eq(r->>'code','200'::text,'fill regular capacity'); END LOOP;

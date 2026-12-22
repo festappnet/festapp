@@ -92,7 +92,7 @@ extension _PolicyContext on CancellationPolicyEditorState {
 
   List<Widget> _contextStatus() {
     final current = _data!['current'] as Map?;
-    final organizerRulesMissing =
+    final organizationRulesMissing =
         current == null && _contextMode(_effective!) == 'inheritOrganizer';
     final since = DateTime.tryParse('${current?['effectiveAt']}');
     final zone = _effective!.zone;
@@ -102,8 +102,8 @@ extension _PolicyContext on CancellationPolicyEditorState {
         child: _row(
           t('nowUsing'),
           [
-            if (organizerRulesMissing)
-              t('organizerRulesMissing')
+            if (organizationRulesMissing)
+              t('organizationRulesMissing')
             else
               _resolved(current),
             if (since != null) '${t('since')} ${_dateLabel(since, zone)}',
@@ -136,7 +136,7 @@ extension _PolicyContext on CancellationPolicyEditorState {
   List<Widget> _contextChoices(PolicyDraft rules) {
     final mode = _contextMode(rules);
     final readOnly = !_showDraft && _hasDraft;
-    final organizerRulesMissing = widget.form == null
+    final organizationRulesMissing = widget.form == null
         ? _data!['inherited'] == null
         : _data!.containsKey('organizer') && _data!['organizer'] == null;
     final inherited =
@@ -165,12 +165,15 @@ extension _PolicyContext on CancellationPolicyEditorState {
                   title: Text(t(_contextChoiceKey(option))),
                   subtitle: Text(switch (option) {
                     'inherit' =>
-                      widget.form == null && organizerRulesMissing
-                          ? t('organizerRulesMissing')
-                          : _resolved(_data!['inherited']),
+                      widget.form == null && organizationRulesMissing
+                          ? t('organizationRulesMissing')
+                          : [
+                              _resolved(_data!['inherited']),
+                              if (widget.form != null) t('eventPolicyLocation'),
+                            ].join('\n'),
                     'inheritOrganizer' =>
                       _data!['organizer'] == null
-                          ? t('organizerRulesMissing')
+                          ? t('organizationRulesMissing')
                           : _resolved(_data!['organizer']),
                     'own' => t(
                       widget.form == null ? 'ownEventHelp' : 'ownFormHelp',
@@ -181,7 +184,7 @@ extension _PolicyContext on CancellationPolicyEditorState {
             ],
           ),
         ),
-      if (organizerRulesMissing && widget.onOpenOrganizer != null)
+      if (organizationRulesMissing && widget.onOpenOrganizer != null)
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: _button('openOrganizerSettings', _openOrganizerSettings),

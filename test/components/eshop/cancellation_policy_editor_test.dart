@@ -1156,8 +1156,14 @@ void main() {
       await _tap(tester, find.text('Open order'));
       expect(review, findsOneWidget);
       expect(find.textContaining('policy'), findsNothing);
-      expect(find.text('You can handle any refund in Payments.'), findsOneWidget);
-      expect(find.textContaining('A cancellation notice is sent'), findsOneWidget);
+      expect(
+        find.text('You can handle any refund in Payments.'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('A cancellation notice is sent'),
+        findsOneWidget,
+      );
       expect(find.text('Cancel the entire order'), findsOneWidget);
       expect(find.text('8P9H6V2R5P'), findsOneWidget);
       expect(_settlement('breakdown'), findsNothing);
@@ -1168,8 +1174,14 @@ void main() {
       expect(review, findsOneWidget);
       expect(find.text('Partial cancellation'), findsOneWidget);
       expect(find.textContaining('policy'), findsNothing);
-      expect(find.text('You can handle any refund in Payments.'), findsOneWidget);
-      expect(find.textContaining('A cancellation notice is sent'), findsNothing);
+      expect(
+        find.text('You can handle any refund in Payments.'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('A cancellation notice is sent'),
+        findsNothing,
+      );
       await _tap(
         tester,
         find.widgetWithText(FilledButton, 'Cancel selected places'),
@@ -1523,6 +1535,10 @@ void main() {
     await _load(tester, api, occasion: 12, form: 521, width: 360);
     expect(_action('context-current'), findsOneWidget);
     expect(find.textContaining('Silvestrovská pouť'), findsWidgets);
+    expect(
+      find.textContaining('Settings → Advanced Settings → Cancellation policy'),
+      findsOneWidget,
+    );
     expect(_action('mode-inherit'), findsOneWidget);
     expect(_action('mode-own'), findsOneWidget);
     await _tap(tester, _action('mode-disabled'));
@@ -1545,7 +1561,7 @@ void main() {
     await _load(tester, api, occasion: 12, form: 521, width: 360);
     expect(_action('mode-inherit'), findsOneWidget);
     final missingDefault = find.text(
-      'The organizer has not set a default cancellation policy.',
+      'The organization has not set a default cancellation policy.',
     );
     expect(missingDefault, findsOneWidget);
     await _tap(tester, _action('mode-inheritOrganizer'));

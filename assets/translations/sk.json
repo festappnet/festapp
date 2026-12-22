@@ -1063,6 +1063,8 @@
     "outcomeUnknownHint": "Nepodarilo sa overiť, či objednávka vznikla. Pred vytvorením novej objednávky skontrolujte e-mail. Rovnaký pokus môžete zopakovať návratom do formulára bez obnovenia stránky.",
     "capacityOrderTitle": "Objednávka nevznikla",
     "capacityRegistrationTitle": "Prihláška nevznikla",
+    "confirmationDeferred": "Pre túto adresu sa vyčerpal limit e-mailov. Potvrdenie skúsime odoslať neskôr automaticky. Formulár netreba vypĺňať znova.",
+    "confirmationUnverified": "Doručenie potvrdenia sa nepodarilo overiť. Formulár netreba vypĺňať znova.",
     "emailRecipientLimit": "Pre túto e-mailovú adresu je dočasne vyčerpaný limit automatických správ.",
     "emailServiceLimit": "Dočasne sme dosiahli limit na odosielanie e-mailov.",
     "serviceLimit": "Služba je dočasne vyťažená a nemohla prijať ďalšiu požiadavku.",

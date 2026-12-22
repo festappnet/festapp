@@ -1,3 +1,4 @@
+import { WaitlistCommands } from '../../src/components/forms/waitlist_commands.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -92,4 +93,46 @@ test('RPC capacity errors expose only bounded public reasons and preserve other 
     }
     const result=await executeTicketOrderRpc({rpc:async()=>({data:null,error:{code:'XX000',message:'failure'}})},'create_ticket_order_client_sync_v1',{});
     assert.equal(result.order.code,500,'unproven server failures must still preserve the pending order identity');
+});
+
+test('waitlist limits end the command and saved registrations never offer resubmission for a deferred email', async t => {
+    const dom = new JSDOM('<main></main>', {pretendToBeVisual:true});
+    const host = dom.window.document.querySelector('main');
+    const before = {document:globalThis.document, locale:LocalizationService.currentLocale, strings:LocalizationService.translations};
+    globalThis.document = dom.window.document;
+    t.after(() => {
+        globalThis.document = before.document;
+        LocalizationService.currentLocale = before.locale;
+        LocalizationService.translations = before.strings;
+        dom.window.close();
+    });
+    const commands = [];
+    const rejection = {code:429, errorCode:'ABUSE_LIMIT_EXCEEDED', limitReason:'email_service', retryAfterSeconds:90};
+    const waitlist = new WaitlistCommands({functions:{invoke:async (name,{body}) => {
+        assert.equal(name, 'waitlist-commands');
+        commands.push(body.commandId);
+        return {data:{status:'rejected',data:rejection}};
+    }}});
+    for (let i=0; i<2; i++) await assert.rejects(waitlist.command('register',{}), e => e.data === rejection);
+    assert.notEqual(commands[0],commands[1]);
+    t.mock.method(SupabaseService,'getEmailConfirmationStatus',async () => ({state:'deferred'}));
+    t.mock.method(globalThis,'setTimeout',callback => queueMicrotask(callback));
+    for (const locale of ['cs','en','de','es','pl','sk','uk']) {
+        const strings = JSON.parse(readFileSync(new URL(`../../../assets/translations/${locale}.json`,import.meta.url)));
+        LocalizationService.currentLocale=locale;
+        LocalizationService.translations=strings;
+        const form = {registrationMode:'waitlist', visibleFields:[], occasionFeatures:[]};
+        OrderResult.render(host,false,rejection,form);
+        assert.equal(host.querySelector('.result-title').textContent,strings.PublicOrder.capacityRegistrationTitle);
+        assert.ok(host.querySelector('.result-subtitle').textContent.includes(strings.PublicOrder.emailServiceLimit));
+        for (const registrationMode of ['waitlist','regular']) {
+            OrderResult.render(host,true,{delivery_receipt:'test'}, {...form,registrationMode});
+            const title = host.querySelector('.result-title').textContent;
+            await host._orderDeliveryObserver.done;
+            assert.equal(host.querySelector('.result-title').textContent,title);
+            assert.equal(host.querySelector('.result-subtitle').textContent,strings.PublicOrder.confirmationDeferred);
+            assert.equal(host.querySelectorAll('.success-color, .result-actions .btn-primary').length,0);
+        }
+    }
+    assert.equal(commands.length,2);
 });

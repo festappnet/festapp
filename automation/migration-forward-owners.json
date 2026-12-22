@@ -4831,6 +4831,34 @@
           "webmail_submit_internal"
         ]
       }
+    },
+    {
+      "migration": "20261223001000_checkout_limit_and_waitlist_receipts.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Preserve stable checkout admission errors and observe waitlist registration email delivery.",
+      "sources": [
+        "abuse/checkout_limit.sql",
+        "eshop/finalize_ticket_order.sql",
+        "eshop/create_ticket_order.sql",
+        "eshop_waitlist/commands.sql",
+        "emails/email_reporting.sql"
+      ],
+      "selectors": {
+        "eshop/finalize_ticket_order.sql": [
+          "finalize_ticket_order_internal_v1"
+        ],
+        "eshop/create_ticket_order.sql": [
+          "create_ticket_order_internal_v1"
+        ],
+        "eshop_waitlist/commands.sql": [
+          "execute_waitlist_command_client_sync_v1"
+        ],
+        "emails/email_reporting.sql": [
+          "create_email_confirmation_receipt",
+          "get_email_confirmation_status"
+        ]
+      }
     }
   ]
 }

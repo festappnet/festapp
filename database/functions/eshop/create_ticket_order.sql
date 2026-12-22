@@ -1,6 +1,6 @@
 CREATE OR REPLACE FUNCTION public.create_ticket_order_internal_v1(input_data jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE f bigint; target bigint; result jsonb;
+DECLARE f bigint; target bigint; result jsonb; admission_detail text;
 BEGIN
  PERFORM public.lock_blueprint_scope_internal(ARRAY[(SELECT occasion FROM public.forms WHERE key=(input_data->>'form')::uuid)]);
  PERFORM public.check_occasion_writable((SELECT occasion FROM public.forms WHERE key=(input_data->>'form')::uuid));
@@ -14,7 +14,8 @@ BEGIN
   PERFORM public.emit_order_webhook_internal(target);
   RETURN result;
  EXCEPTION WHEN SQLSTATE 'PT429' THEN
-  RETURN jsonb_build_object('code',429,'errorCode','ABUSE_LIMIT_EXCEEDED','message','Capacity is temporarily limited. Try again later.');
+  GET STACKED DIAGNOSTICS admission_detail = PG_EXCEPTION_DETAIL;
+  RETURN public.checkout_limit_internal(admission_detail);
  WHEN OTHERS THEN
   RETURN CASE WHEN left(SQLERRM,1)='{' THEN SQLERRM::jsonb ELSE jsonb_build_object('code',1013,'message',SQLERRM) END;
  END;
