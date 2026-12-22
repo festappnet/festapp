@@ -2832,7 +2832,12 @@ async function assertWebmailOrigins(browser) {
   await direct.goto(loopback(server));
   const login = direct.getByRole('dialog', { name: 'Přihlášení' });
   await login.waitFor();
-  assert.equal(await login.getByRole('link').count(), 0);
+  const recoveryLink = login.getByRole('link', { name: 'Obnovit přístup', exact: true });
+  await recoveryLink.waitFor({ state: 'visible' });
+  assert.equal(await login.getByRole('link').count(), 1);
+  assert.equal(await recoveryLink.getAttribute('href'), loopback(festappSource) + '/login#recover-access');
+  assert.equal(await recoveryLink.getAttribute('target'), '_blank');
+  assert.deepEqual((await recoveryLink.getAttribute('rel')).split(/\s+/).sort(), ['noopener', 'noreferrer']);
   assert.equal(await direct.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mail-primary').trim()), tenantPalette.primary);
   if (screenshotDir) await direct.screenshot({ path: join(screenshotDir, 'webmail-velehrad-prihlaseni.png'), fullPage: true });
   assert.equal(await login.getByRole('combobox', { name: 'Organizace' }).count(), 0);
@@ -2885,6 +2890,36 @@ async function assertWebmailOrigins(browser) {
   await enrollment.getByRole('button', { name: 'Odhlásit se', exact: true }).click();
   await enrollment.getByRole('dialog', { name: 'Přihlášení' }).waitFor();
   await enrollment.close();
+
+  // Password authentication must not open the mailbox when an existing key is required.
+  for (const managed of [true, false]) {
+    const required = await browser.newPage({ colorScheme: 'light' });
+    await required.route('**/rest/v1/rpc/get_account_assurance_v1', route =>
+      route.fulfill({ json: 'passkey_required' }));
+    await required.route('**/rest/v1/rpc/passkey_recovery_origin_v1', route => {
+      assert.equal(route.request().postDataJSON().p_organization, 8);
+      return route.fulfill({ json: managed ? loopback(festappSource) : 'https://other.example.test' });
+    });
+    required.on('request', request => {
+      if (new URL(request.url()).pathname === '/rest/v1/rpc/webmail') protectedRequests++;
+    });
+    await required.goto(loopback(server));
+    await required.getByLabel('E-mail').fill('tester@example.org');
+    await required.getByLabel('Heslo').fill('example-password');
+    await required.getByRole('button', { name: 'Přihlásit se', exact: true }).click();
+    await required.getByRole('heading', { name: 'Ověřte přihlášení přístupovým klíčem' }).waitFor();
+    await required.getByRole('button', { name: 'Použít přístupový klíč' }).waitFor();
+    if (managed) {
+      const lostKey = required.getByRole('link', { name: 'Obnovit ztracený přístupový klíč' });
+      assert.equal(await lostKey.getAttribute('href'), loopback(festappSource) + '/login#recover-key');
+      assert.equal(await lostKey.getAttribute('rel'), 'noopener noreferrer');
+    } else {
+      await required.getByText('Pokud jste přístupový klíč ztratili, obraťte se na správce organizace.').waitFor();
+    }
+    assert.equal(await required.getByRole('link').count(), managed ? 1 : 0);
+    assert.equal(protectedRequests, 0);
+    await required.close();
+  }
 
   const google = await browser.newPage({ colorScheme: 'light' });
   await google.goto(loopback(server));
