@@ -1,12 +1,14 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { Connection, MailApi, Mailbox } from './api';
-import { confirmExportPasskey, confirmExportTotp, downloadMailExport, exportRpc, type ExportChallenge, type ExportJob } from './exportApi';
+import { confirmExportPasskey, confirmExportTotp, downloadMailExport, exportRpc, type ExportChallenge, type ExportJob, type ExportScope } from './exportApi';
 import { MailError, useNotice } from './notice';
 import { getLocale } from './paraglide/runtime.js';
 import { m } from './paraglide/messages.js';
 import { offersPasskey } from './passkey';
 
 type Confirmation = { purpose: 'create' | 'download'; info: ExportChallenge; job?: ExportJob };
+type Period = 'all' | 7 | 30 | 90 | 'custom';
+
 const storageFolders = () => new Map([
   ['inbox', m.folderInbox()], ['sent', m.folderSent()], ['archive', m.folderArchive()], ['spam', m.folderSpam()], ['trash', m.folderTrash()],
 ]);
@@ -26,6 +28,7 @@ export function MailboxExport({ api, connection, mailbox }: { api: MailApi; conn
   const [totp, setTotp] = useState(false);
   const [code, setCode] = useState('');
   const [ready, setReady] = useState<string>();
+  const [period, setPeriod] = useState<Period>('all');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [customFolders, setCustomFolders] = useState<string[]>();
@@ -36,6 +39,29 @@ export function MailboxExport({ api, connection, mailbox }: { api: MailApi; conn
   const labels = (selection: string[]) => selection.map(folder => folderLabels.get(folder) ?? folder).join(', ');
   const age = (value: string) => new Date(value).toLocaleString(getLocale());
   const day = (value: string) => new Date(value + 'T00:00:00Z').toLocaleDateString(getLocale(), { timeZone: 'UTC' });
+
+  const periodOptions = [
+    { value: 'all', label: m.mailExportAllDates() },
+    ...([7, 30, 90] as const).map(days => ({ value: days, label: m.mailExportLastDays({ days }) })),
+    { value: 'custom', label: m.mailExportCustomDates() },
+  ] satisfies { value: Period; label: string }[];
+
+  let dates: Pick<ExportScope, 'from' | 'to'> = { from: null, to: null };
+  if (typeof period === 'number') {
+    const today = new Date();
+    const start = new Date(today);
+    start.setUTCDate(start.getUTCDate() - (period - 1));
+    dates = { from: start.toISOString().slice(0, 10), to: today.toISOString().slice(0, 10) };
+  } else if (period === 'custom') {
+    dates = { from: from || null, to: to || null };
+  }
+
+  function dateSummary({ from, to }: Pick<ExportScope, 'from' | 'to'>) {
+    if (from && to) return m.mailExportDateRange({ from: day(from), to: day(to) });
+    if (from) return m.mailExportFrom() + ' ' + day(from);
+    if (to) return m.mailExportTo() + ' ' + day(to);
+    return m.mailExportAllDates();
+  }
 
   useEffect(() => {
     const poll = new AbortController();
@@ -103,7 +129,7 @@ export function MailboxExport({ api, connection, mailbox }: { api: MailApi; conn
     setReady(undefined);
     const info = await exportRpc<ExportChallenge & { verified?: boolean }>(api,
       purpose === 'create' ? 'begin_create' : 'begin_download', { ...parameters,
-        ...(job ? { exportId: job.id } : { scope: { folders, from: from || null, to: to || null } }) }, signal);
+        ...(job ? { exportId: job.id } : { scope: { folders, ...dates } }) }, signal);
     if (info.verified && job) { setReady(job.id); return; }
     const [available, factors] = await Promise.all([
       offersPasskey(connection, info.accountOrganization), api.client === connection.client ? api.client.auth.mfa.listFactors() : null,
@@ -138,34 +164,65 @@ export function MailboxExport({ api, connection, mailbox }: { api: MailApi; conn
     queued: m.mailExportPreparing, running: m.mailExportPreparing, ready: m.mailExportReady,
     partial: m.mailExportPartial, failed: m.mailExportFailed, expired: m.mailExportExpired,
   };
-  const canCreate = folders.length > 0 && !jobs.some(job => ['queued', 'running'].includes(job.state));
+  const canCreate = folders.length > 0 && (period !== 'custom' || !!(from || to)) && !jobs.some(job => ['queued', 'running'].includes(job.state));
 
   return <section className="settings-content mail-export" aria-labelledby={heading}>
-    <h2 id={heading}>{m.mailExportTitle()}</h2>
-    <p>{mailbox.address || mailbox.name}</p>
-    <p className="help">{m.mailExportIntro()} <a href={getLocale() === 'cs' ? '/mail-export-cs.html' : '/mail-export-en.html'} target="_blank" rel="noreferrer">{m.mailExportHelp()}</a></p>
-    {confirmation ? <div>
+    <header className="mail-export-header">
+      <h2 id={heading}>{m.mailExportTitle()}</h2>
+      {!confirmation && <>
+        <p className="mail-export-address">{mailbox.address || mailbox.name}</p>
+        <p className="help">{m.mailExportIntro()} <a href={getLocale() === 'cs' ? '/mail-export-cs.html' : '/mail-export-en.html'} target="_blank" rel="noreferrer">{m.mailExportHelp()}</a></p>
+      </>}
+    </header>
+    {confirmation ? <div className="mail-export-confirmation">
       <h3 ref={title} tabIndex={-1}>{m.mailExportConfirm()}</h3>
-      <p>{mailbox.address || mailbox.name} · {m.mailExportCount({ count: confirmation.info.total })}</p>
-      <p>{labels(confirmation.info.scope.folders)}</p>
-      <p>{confirmation.info.scope.from && m.mailExportFrom() + ' ' + day(confirmation.info.scope.from)} {confirmation.info.scope.to && m.mailExportTo() + ' ' + day(confirmation.info.scope.to)}</p>
-      {passkey && <button className="primary" type="button" disabled={busy} onClick={() => void run(signal => confirm('passkey', signal))}>{m.mailExportPasskey()}</button>}
-      {totp && <form className="actions" onSubmit={(event: FormEvent) => { event.preventDefault(); void run(signal => confirm('totp', signal)); }}>
-        <label>{m.verificationCode()}<input disabled={busy} value={code} onChange={(event) => setCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required /></label>
-        <button type="submit" disabled={busy}>{m.verify()}</button>
-      </form>}
-      {!passkey && !totp && <p>{m.mailExportNoMethod()}</p>}
-      <button type="button" onClick={cancelConfirmation}>{m.cancel()}</button>
-    </div> : <form onSubmit={event => { event.preventDefault(); void run(signal => prompt('create', signal)); }}>
-      <fieldset disabled={busy || !customFolders}><legend>{m.mailExportFolders()}</legend>
-        {[...folderLabels].map(([folder, label]) => <label key={folder} className="check"><input type="checkbox" checked={folders.includes(folder)}
-          onChange={event => setFolders(event.target.checked ? [...folders, folder] : folders.filter(item => item !== folder))} />{label}</label>)}
-      </fieldset>
-      <div className="actions">
-        <label>{m.mailExportFrom()}<input disabled={busy} type="date" value={from} max={to || undefined} onChange={event => setFrom(event.target.value)} /></label>
-        <label>{m.mailExportTo()}<input disabled={busy} type="date" value={to} min={from || undefined} onChange={event => setTo(event.target.value)} /></label>
+      <p className="help">{confirmation.purpose === 'create' ? m.mailExportConfirmCreateHelp() : m.mailExportConfirmDownloadHelp()}</p>
+      <dl className="mail-export-summary">
+        <div><dt>{m.mailbox()}</dt><dd>{mailbox.address || mailbox.name}</dd></div>
+        <div><dt>{m.mailExportPeriod()}</dt><dd>{dateSummary(confirmation.info.scope)}</dd></div>
+        <div><dt>{m.mailExportFolders()}</dt><dd>{labels(confirmation.info.scope.folders)}</dd></div>
+      </dl>
+      <p className="mail-export-message-count">{m.mailExportCount({ count: confirmation.info.total })}</p>
+      <div className="mail-export-auth">
+        {passkey && <button className="primary" type="button" disabled={busy} onClick={() => void run(signal => confirm('passkey', signal))}>{m.mailExportPasskey()}</button>}
+        {totp && <form className="actions mail-export-code" onSubmit={(event: FormEvent) => { event.preventDefault(); void run(signal => confirm('totp', signal)); }}>
+          <label>{m.verificationCode()}<input disabled={busy} value={code} onChange={(event) => setCode(event.target.value)} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required /></label>
+          <button type="submit" className={passkey ? undefined : 'primary'} disabled={busy}>{m.verify()}</button>
+        </form>}
+        {!passkey && !totp && <p className="help">{m.mailExportNoMethod()}</p>}
       </div>
-      <button ref={review} type="submit" disabled={busy || !canCreate}>{m.mailExportReview()}</button>
+      <div className="mail-export-actions"><button type="button" onClick={cancelConfirmation}>{m.cancel()}</button></div>
+    </div> : <form className="mail-export-form" onSubmit={event => {
+      event.preventDefault();
+      if (canCreate) void run(signal => prompt('create', signal));
+    }}>
+      <fieldset disabled={busy}>
+        <legend>{m.mailExportPeriod()}</legend>
+        <div className="mail-export-periods">
+          {periodOptions.map(option => <label key={option.value} className="check">
+            <input type="radio" name={heading + '-period'} checked={period === option.value} onChange={() => setPeriod(option.value)} />
+            <span>{option.label}</span>
+          </label>)}
+        </div>
+        {period === 'custom' && <div className="mail-export-dates">
+          <label>{m.mailExportFrom()}<input type="date" value={from} max={to || undefined} onChange={event => setFrom(event.target.value)} /></label>
+          <label>{m.mailExportTo()}<input type="date" value={to} min={from || undefined} onChange={event => setTo(event.target.value)} /></label>
+        </div>}
+        {period !== 'all' && <p className="help">{period === 'custom' ? m.mailExportCustomDatesHelp() : m.mailExportPresetDatesHelp({ range: dateSummary(dates) })}</p>}
+      </fieldset>
+      <fieldset disabled={busy || !customFolders}>
+        <legend>{m.mailExportFolders()}</legend>
+        <div className="mail-export-folders">
+          {[...folderLabels].map(([folder, label]) => <label key={folder} className="check">
+            <input type="checkbox" checked={folders.includes(folder)}
+              onChange={event => setFolders(event.target.checked ? [...folders, folder] : folders.filter(item => item !== folder))} />
+            <span>{label}</span>
+          </label>)}
+        </div>
+      </fieldset>
+      <div className="mail-export-actions">
+        <button ref={review} className="primary" type="submit" disabled={busy || !canCreate}>{m.mailExportReview()}</button>
+      </div>
     </form>}
     <output role="status">{notice}</output>
     {!!jobs.length && <section aria-label={m.mailExportHistory()}>
@@ -174,7 +231,7 @@ export function MailboxExport({ api, connection, mailbox }: { api: MailApi; conn
         const downloadable = job.state === 'ready' || job.state === 'partial';
         return <li key={job.id}><div>
           <strong>{stateLabel[job.state]()}</strong> · <time dateTime={job.createdAt}>{age(job.createdAt)}</time>
-          <p>{labels(job.scope.folders)}</p>
+          <p>{labels(job.scope.folders)} · {dateSummary(job.scope)}</p>
           {job.counts && <p>{m.mailExportSummary(job.counts)} {m.mailExportExceptions({ skipped: job.counts.skipped, missingAttachments: job.counts.missingAttachments })}</p>}
           {downloadable && <p>{m.mailExportAvailable({ time: age(job.expiresAt) })}</p>}
           {job.failure === 'too_large' && <p>{m.mailExportTooLarge()}</p>}
