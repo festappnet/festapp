@@ -688,6 +688,7 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
       "user_permissions/account_passkey_replacement.sql":["public.account_passkey_replacement_fences"],
       "user_permissions/account_passkey_recovery.sql":["public.passkey_recovery_grants","public.passkey_recovery_operators","public.passkey_recovery_audit","public.passkey_recovery_requests","public.passkey_recovery_challenges","public.account_passkey_recovery_pending_login"],
       "user_permissions/organization_passkeys.sql":["public.organization_passkey_recovery_reviewers"],
+      "user_permissions/manager_passkey_policies.sql":["public.manager_passkey_policies","public.manager_passkey_policy_audit"],
       "user_permissions/account_mfa_recovery.sql":["public.account_mfa_recovery_approvals","public.account_mfa_recovery_completions"],
       "user_permissions/account_private_image_grants.sql":["public.account_private_image_grants"],
       "units/unit_picker_favorites.sql":["public.unit_picker_favorites"],
@@ -754,12 +755,13 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
     expectedTables.push(...notificationTables.flatMap(table_name=>ownerTables.map(g=>({...g,table_schema:'public',table_name}))));
 
     expectedTables.push(...forwardPrivateTables.flatMap(([table_schema,table_name])=>ownerTables.map(g=>({...g,table_schema,table_name}))));
-    // The security-invoker assignment view is owned by the migration role.
+    // Both security-invoker assignment views are owned by the migration role.
     // Only that role and postgres retain grants after the API-role revokes.
-    const passkeyViewGrants=(grants)=>['supabase_admin','postgres'].flatMap(grantee=>grants.map(g=>({
-      ...g,table_schema:'public',table_name:'effective_passkey_assignments',
-      grantor:'supabase_admin',grantee,is_grantable:grantee==='supabase_admin'?'YES':'NO',
-    })));
+    const passkeyViewGrants=(grants)=>['effective_passkey_assignments','manager_passkey_assignments']
+      .flatMap(table_name=>['supabase_admin','postgres'].flatMap(grantee=>grants.map(g=>({
+        ...g,table_schema:'public',table_name,
+        grantor:'supabase_admin',grantee,is_grantable:grantee==='supabase_admin'?'YES':'NO',
+      }))));
     expectedTables.push(...passkeyViewGrants(ownerTables));
     const expectedTableGrants=sorted([...before.tableGrants.filter(g=>!removedDirectDelete(g)),...expectedTables]);
     const actualTableGrants=sorted(after.tableGrants);
