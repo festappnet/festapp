@@ -63,7 +63,9 @@ loading adapters. These product assets do not replace the Festapp signature.
 Absolventský Velehrad uses its own logo and browser icons from its production
 overlay. The generator requires `assets/icons/absolventsky-velehrad.png` and an
 icon export under `assets/brand/absolventsky-velehrad/web-icons` for the
-activated AV profile.
+activated AV profile. For Android package `fstapp.AV25`, the configuration
+generator selects the main-owned `ic_launcher_absolventskyvelehrad` mipmaps in
+the manifest. Android uses this application icon in system notifications.
 
 Translations under `assets/translations/` are shared application content owned
 by `main`. Tenant overlays must not replace whole translation catalogs.
