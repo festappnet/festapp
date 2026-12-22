@@ -6061,6 +6061,15 @@
     "ledgerIncomplete": "Payment history is incomplete. The financial state needs verification.",
     "dispute": "Payment dispute"
   },
+  "ManagerPasskeyPolicy": {
+    "title": "Passkeys for administrators",
+    "enabled": "Admin passkeys: required",
+    "disabled": "Admin passkeys: optional",
+    "impactUnit": "This applies to current and future managers of this organization when they sign in anywhere in the app. Current managers: {count}.",
+    "impactOrganization": "This applies to current and future managers of every organization and application administrators. Current accounts affected: {count}.",
+    "impactRemove": "This removes the requirement from this policy. Existing keys and other requirements remain in effect.",
+    "unavailable": "To enable this policy, passkey setup must be available to all current and future administrators."
+  },
   "OrganizationPasskeys": {
     "title": "Required passkeys",
     "description": "Find an account by name or email and open its settings.",
@@ -6088,7 +6097,7 @@
     "remove": "Stop requiring a passkey",
     "impactAdd": "The next sign-in to this organization will require a passkey across all units. Anyone without a passkey will need to create one. Existing sessions stay active.",
     "impactRemove": "Only this unit’s requirement will be removed. Existing passkeys and other requirements remain in place.",
-    "reason": "Reason for change",
+    "reason": "Note (optional)",
     "proof": "Verify your identity again first.",
     "unavailable": "Passkey registration is unavailable for this account.",
     "failed": "Could not confirm the change. Refresh the table and try again."

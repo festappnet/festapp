@@ -4024,6 +4024,10 @@
     "b94fb4a85be989298aea8bb66970fc9d0dae33b76b26991a10948a2efb1bf647": {
       "signature": "public.set_organization_passkey_reviewer_v1(bigint,uuid,boolean)",
       "source": "database/functions/user_permissions/organization_passkeys.sql"
+    },
+    "c42d655c7d06209adc99c5606b264814700eac10dff73473e1ef895c61429b1f": {
+      "signature": "public.manage_manager_passkey_policy_v1(bigint,bigint,boolean,boolean)",
+      "source": "database/functions/user_permissions/manager_passkey_policies.sql"
     }
   }
 }

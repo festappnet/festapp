@@ -31,7 +31,7 @@ void main() {
   group('unit_commands', suite2.main);
 
   testWidgets(
-    'organization passkey change previews an audit reason before saving',
+    'organization passkey change can be confirmed without an audit note',
     (tester) async {
       final logs = LocalizationLogFixture.install(expectedMissingCatalog: true);
       addTearDown(logs.dispose);
@@ -66,22 +66,17 @@ void main() {
       await tester.tap(find.text('Open settings'));
       await tester.pumpAndSettle();
       final action = find.byType(FilledButton);
-      expect(tester.widget<FilledButton>(action).onPressed, isNull);
-      await tester.enterText(
-        find.byType(TextField),
-        'Ochrana organizačního účtu',
-      );
-      await tester.pump();
+      expect(tester.widget<FilledButton>(action).onPressed, isNotNull);
+      expect(find.byType(TextField), findsNothing);
       await tester.tap(action);
       await tester.pumpAndSettle();
-      expect(calls, [(true, 'Ochrana organizačního účtu')]);
+      expect(calls, [(true, '')]);
       expect(find.text('Jana Nováková'), findsOneWidget);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(tester.widget<FilledButton>(action).onPressed, isNotNull);
       await tester.tap(action);
       await tester.pumpAndSettle();
-      expect(calls, [
-        (true, 'Ochrana organizačního účtu'),
-        (false, 'Ochrana organizačního účtu'),
-      ]);
+      expect(calls, [(true, ''), (false, '')]);
       expect(find.byType(AccountPasskeyPanel), findsNothing);
     },
   );

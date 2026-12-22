@@ -3950,7 +3950,8 @@
     },
     {
       "migration": "20261219233000_unit_passkey_effective_status.sql",
-      "active": true,
+      "active": false,
+      "sha256": "9d88457a19553f46d18a09ca812f3c0c9c71d87328ed7d2725526c0dda151293",
       "header": "-- Project account passkey requirements outside the current unit onto the unit users grid.",
       "sources": [
         "user_permissions/unit_passkeys.sql"
@@ -4695,6 +4696,30 @@
         "user_permissions/account_passkey_recovery.sql": [
           "public.request_passkey_recovery_internal(bigint,text)",
           "public.request_access_passkey_recovery_v1(bigint,text)"
+        ]
+      }
+    },
+    {
+      "migration": "20261222161500_manager_passkey_policies.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Add dynamic administrator passkey policies at organization and unit scope.",
+      "sources": [
+        "user_permissions/manager_passkey_policies.sql",
+        "user_permissions/unit_passkeys.sql",
+        "user_permissions/organization_passkeys.sql",
+        "user_permissions/account_passkey_assignments.sql"
+      ],
+      "selectors": {
+        "user_permissions/unit_passkeys.sql": [
+          "get_unit_passkeys_v1",
+          "manage_unit_passkey_assignment_v1"
+        ],
+        "user_permissions/organization_passkeys.sql": [
+          "get_organization_passkeys_v1"
+        ],
+        "user_permissions/account_passkey_assignments.sql": [
+          "manage_account_passkey_assignment_v1"
         ]
       }
     }

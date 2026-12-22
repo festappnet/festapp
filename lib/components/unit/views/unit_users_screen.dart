@@ -1,5 +1,6 @@
 import 'package:fstapp/components/unit/views/unit_passkey_cell.dart';
 import 'package:fstapp/components/users/views/member_access_dialog.dart';
+import 'package:fstapp/components/users/widgets/manager_passkey_policy.dart';
 import 'package:fstapp/components/users/member_access_strings.dart';
 import 'package:fstapp/data_services/authorization_capabilities.dart';
 import 'package:material_ui/material_ui.dart';
@@ -44,9 +45,11 @@ class _UnitUsersScreenState extends State<UnitUsersScreen> {
   late Future<void> _loading;
   bool _initialRows = true;
   bool _showPasskeys = false;
+  bool? _managerPasskeyPolicy;
 
   void _initialize() {
     _showPasskeys = false;
+    _managerPasskeyPolicy = null;
     _passkeys = UnitPasskeys(widget.unit.id!, widget.unit.title ?? '');
     _passkeys.addListener(_passkeyVisibilityChanged);
     _loading = _passkeys.refresh();
@@ -54,9 +57,31 @@ class _UnitUsersScreenState extends State<UnitUsersScreen> {
   }
 
   void _passkeyVisibilityChanged() {
-    if (mounted && _showPasskeys != _passkeys.enabled) {
-      setState(() => _showPasskeys = _passkeys.enabled);
+    if (mounted &&
+        (_showPasskeys != _passkeys.enabled ||
+            _managerPasskeyPolicy != _passkeys.managerPolicy)) {
+      setState(() {
+        _showPasskeys = _passkeys.enabled;
+        _managerPasskeyPolicy = _passkeys.managerPolicy;
+      });
     }
+  }
+
+  Future<void> _openManagerPasskeyPolicy() async {
+    final unit = widget.unit;
+    final passkeys = _passkeys;
+    if (!await passkeys.refresh() || !mounted || passkeys != _passkeys) return;
+    final enabled = passkeys.managerPolicy;
+    final organization = unit.organization;
+    if (enabled == null || organization == null) return;
+    await showManagerPasskeyPolicy(
+      context,
+      organization: organization,
+      unit: unit.id!,
+      scopeLabel: unit.title ?? '',
+      enabled: enabled,
+    );
+    if (mounted && passkeys == _passkeys) await passkeys.refresh();
   }
 
   @override
@@ -105,6 +130,12 @@ class _UnitUsersScreenState extends State<UnitUsersScreen> {
       ),
       getNewObject: () => UnitUserModel.newRow(widget.unit.id!),
       headerChildren: [
+        if (_managerPasskeyPolicy case final enabled?)
+          DataGridAction(
+            name: managerPasskeyPolicyLabel(enabled),
+            action: (SingleDataGridController _, [_]) =>
+                _openManagerPasskeyPolicy(),
+          ),
         if (RightsService.canUpdateUnitUsers())
           DataGridAction(
             name: MemberAccessStrings.text('title'),

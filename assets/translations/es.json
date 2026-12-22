@@ -5943,6 +5943,15 @@
     "ledgerIncomplete": "El historial de pagos está incompleto. Hay que verificar la situación financiera.",
     "dispute": "Disputa de pago"
   },
+  "ManagerPasskeyPolicy": {
+    "title": "Claves de acceso para administradores",
+    "enabled": "Claves de administradores: obligatorias",
+    "disabled": "Claves de administradores: opcionales",
+    "impactUnit": "Se aplica a los responsables actuales y futuros de esta organización al iniciar sesión en toda la aplicación. Responsables actuales: {count}.",
+    "impactOrganization": "Se aplica a los responsables actuales y futuros de todas las organizaciones y a los administradores de la aplicación. Cuentas afectadas actualmente: {count}.",
+    "impactRemove": "Se retira el requisito de este ajuste. Se mantienen las claves existentes y los demás requisitos.",
+    "unavailable": "Para activar esta política, todos los administradores actuales y futuros deben poder configurar una clave de acceso."
+  },
   "OrganizationPasskeys": {
     "title": "Llaves de acceso obligatorias",
     "description": "Busca una cuenta por nombre o correo electrónico y abre su configuración.",
@@ -5970,7 +5979,7 @@
     "remove": "Dejar de exigir clave de acceso",
     "impactAdd": "El próximo inicio de sesión en esta organización exigirá una clave de acceso para todas las unidades. Quien no tenga una deberá crearla. Las sesiones actuales seguirán activas.",
     "impactRemove": "Solo se eliminará el requisito de esta unidad. Se conservarán las claves y los demás requisitos.",
-    "reason": "Motivo del cambio",
+    "reason": "Nota (opcional)",
     "proof": "Primero verifica de nuevo tu identidad.",
     "unavailable": "El registro de claves no está disponible para esta cuenta.",
     "failed": "No se pudo confirmar el cambio. Actualiza la tabla y vuelve a intentarlo."

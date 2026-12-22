@@ -14,6 +14,9 @@ class AccountPasskeyPanel extends StatefulWidget {
     required this.recovery,
     this.organizationScope = false,
     this.requiredElsewhere = false,
+    this.previewImpact,
+    this.unavailableMessage,
+    this.showReason = true,
     required this.assign,
     required this.change,
     super.key,
@@ -25,6 +28,9 @@ class AccountPasskeyPanel extends StatefulWidget {
   final bool organizationScope;
   final bool requiredElsewhere;
   final bool assign;
+  final String Function()? previewImpact;
+  final String? unavailableMessage;
+  final bool showReason;
   final Future<String> Function(bool preview, String reason)? change;
 
   @override
@@ -99,11 +105,14 @@ class _PasskeyPanelState extends State<AccountPasskeyPanel> {
                 ),
               if (confirming)
                 Text(
-                  widget.organizationScope && !widget.assign
-                      ? 'OrganizationPasskeys.impactRemove'.tr()
-                      : _text(widget.assign ? 'impactAdd' : 'impactRemove'),
+                  widget.previewImpact?.call() ??
+                      (widget.organizationScope && !widget.assign
+                          ? 'OrganizationPasskeys.impactRemove'.tr()
+                          : _text(
+                              widget.assign ? 'impactAdd' : 'impactRemove',
+                            )),
                 ),
-              if (confirming || widget.organizationScope)
+              if (confirming && widget.showReason)
                 TextField(
                   autofocus: true,
                   enabled: !busy,
@@ -113,17 +122,14 @@ class _PasskeyPanelState extends State<AccountPasskeyPanel> {
                 ),
               if (error != null)
                 Text(
-                  _text(error!),
+                  error == 'unavailable'
+                      ? widget.unavailableMessage ?? _text('unavailable')
+                      : _text(error!),
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               if (widget.change != null)
                 FilledButton(
-                  onPressed:
-                      busy ||
-                          ((confirming || widget.organizationScope) &&
-                              reason.isEmpty)
-                      ? null
-                      : _submit,
+                  onPressed: busy ? null : _submit,
                   child: Text(
                     confirming
                         ? CommonStrings.confirm

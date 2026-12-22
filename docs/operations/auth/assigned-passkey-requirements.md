@@ -2,7 +2,7 @@
 
 Use the application's canonical Auth identity and profile UUID. For each organization, verify the live app origin, passkey provider and RP configuration independently before selecting any accounts. On enrollment-capable web clients, verify browser registration and a subsequent sign-in. On sign-in-only clients, verify sign-in with a key enrolled on the organization's main web origin. Include any existing credentials in that check before assigning the requirement. The assignment operation checks the channel registry and pilot membership. Provider routing and an existing authenticator's compatibility require a ceremony.
 
-Call the operation with the authenticated organization administrator's fresh account-security proof. Use a bound UUID array, a ticket or other concrete reason and the target organization's ID. The same operation provides preview, assignment and removal.
+Call the operation with the authenticated organization administrator's fresh account-security proof. Use a bound UUID array and the target organization's ID. Pass a ticket or other note when relevant. The same operation provides preview, assignment and removal.
 
 ```sql
 SELECT * FROM public.manage_account_passkey_assignment_v1(
@@ -39,3 +39,9 @@ Apply the database migration and update the Auth ingress together before promoti
 Set `ORGANIZATION_PASSKEYS_ENABLED` to JSON boolean `true` for the selected organization after verifying its canonical enrollment and recovery channels and designated fallback recovery operator. This setting enables **Organization settings → Required passkeys** for organization administrators who also manage a non-demo unit in that organization. These administrators also see the unit passkey column in the non-demo units they manage. They can set a unit requirement there; opening the column does not assign a passkey. Unit recovery permissions still require the separate unit setting.
 
 Organization-wide recovery grants are separate from unit reviewer grants. Grant them explicitly to eligible organization administrators who also manage a unit. The designated Festapp operator remains available only when no eligible local reviewer can act. Before activating the setting, check that the canonical public ingress recognizes the recovery registration route and validate the last-administrator scenario in an isolated tenant.
+
+## Administrator policies
+
+In **Unit → Users**, an eligible organization administrator can require passkeys for all current and future managers of the unit they manage. In **Organization settings → Required passkeys**, they can require passkeys for managers across the organization and organization administrators. The canonical account assurance check applies both settings across the tenant, even when signing in through another unit. The controls start off. Removing a manager role or turning off a policy removes its inherited requirement. Personal requirements and other policies continue to apply.
+
+Activation requires a canonical browser enrollment channel available beyond a pilot. The preview checks the current administrators’ ability to enroll. Saving repeats those checks and records the actor, scope, decision and time. Sessions already open when a policy is enabled retain their existing assurance.

@@ -4352,6 +4352,15 @@
     "ledgerIncomplete": "História platieb nie je úplná. Finančný stav treba overiť.",
     "dispute": "Platobný spor"
   },
+  "ManagerPasskeyPolicy": {
+    "title": "Prístupový kľúč pre správcov",
+    "enabled": "Kľúče správcov: povinné",
+    "disabled": "Kľúče správcov: voliteľné",
+    "impactUnit": "Požiadavka platí pre súčasných aj budúcich správcov tejto organizácie pri prihlásení do celej aplikácie. Aktuálny počet správcov: {count}.",
+    "impactOrganization": "Požiadavka platí pre súčasných aj budúcich správcov všetkých organizácií a administrátorov aplikácie. Aktuálny počet dotknutých účtov: {count}.",
+    "impactRemove": "Odstráni sa požiadavka z tejto voľby. Kľúče a ostatné požiadavky zostanú v platnosti.",
+    "unavailable": "Zapnutie vyžaduje, aby si prístupový kľúč mohli nastaviť všetci súčasní aj budúci správcovia."
+  },
   "OrganizationPasskeys": {
     "title": "Povinné prístupové kľúče",
     "description": "Vyhľadajte účet podľa mena alebo e-mailu a otvorte jeho nastavenia.",
@@ -4379,7 +4388,7 @@
     "remove": "Prestať vyžadovať kľúč",
     "impactAdd": "Pri ďalšom prihlásení do aplikácie bude používateľ potrebovať prístupový kľúč. Ak ho nemá, bude si ho musieť vytvoriť. Aktívne relácie zostanú zachované.",
     "impactRemove": "Odstráni sa požiadavka v tomto nastavení. Kľúče a ostatné požiadavky zostanú v platnosti.",
-    "reason": "Dôvod zmeny",
+    "reason": "Poznámka (nepovinná)",
     "proof": "Najprv znova overte svoju totožnosť.",
     "unavailable": "Registrácia kľúča pre tento účet nie je dostupná.",
     "failed": "Zmenu sa nepodarilo potvrdiť. Obnovte tabuľku a skúste to znova."
