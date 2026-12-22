@@ -2,6 +2,7 @@ CREATE OR REPLACE FUNCTION public.webmail_verify_domain(p_organization bigint,p_
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 BEGIN
  PERFORM public.require_service_role();
+ PERFORM 1 FROM mail.webmail_settings WHERE organization=p_organization FOR UPDATE;
  UPDATE mail.webmail_domains SET receive=p_receive,send=p_send WHERE organization=p_organization AND domain=p_domain;
  IF NOT FOUND THEN RAISE EXCEPTION 'webmail_domain_missing'; END IF;
  INSERT INTO mail.webmail_audit(organization,action,target) VALUES(p_organization,'verify_domain',concat_ws(':',p_domain,p_receive,p_send));

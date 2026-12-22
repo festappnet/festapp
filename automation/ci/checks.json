@@ -825,7 +825,7 @@
       }
     },
     "webmail-browser-desktop": {
-      "script": "node web_client/scripts/test_festapp_webmail.mjs desktop-and-origins\n",
+      "script": "node web_client/scripts/test_festapp_webmail.mjs desktop-and-origins\nnode web_client/scripts/test_festapp_webmail.mjs aliases\n",
       "after": [
         "webmail-build",
         "web-install"

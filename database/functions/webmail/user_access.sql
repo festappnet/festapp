@@ -77,11 +77,13 @@ BEGIN
    THEN RAISE EXCEPTION 'webmail_invalid_grants'; END IF;
   INSERT INTO mail.webmail_members AS m(mailbox,actor,manage,send_as)
    VALUES(box,p_actor,(entry->>'manage')::boolean,addresses)
-   ON CONFLICT(mailbox,actor) DO UPDATE SET manage=excluded.manage,send_as=excluded.send_as
+   ON CONFLICT(mailbox,actor) DO UPDATE SET manage=excluded.manage,send_as=excluded.send_as,
+    preferred_sender=CASE WHEN m.preferred_sender=ANY(excluded.send_as) THEN m.preferred_sender END
     WHERE (m.manage,m.send_as) IS DISTINCT FROM (excluded.manage,excluded.send_as);
  END LOOP;
  DELETE FROM mail.webmail_members m USING mail.webmail_boxes b
   WHERE m.actor=p_actor AND b.id=m.mailbox AND b.organization=p_organization AND NOT m.mailbox=ANY(requested);
+ PERFORM public.webmail_fence_revoked_senders_internal(p_organization,NULL,p_actor);
  current_row:=public.webmail_organization_users_internal(p_organization,NULL,1,0,p_actor)->0;
  IF current_row IS NULL THEN RAISE EXCEPTION 'webmail_invalid_member'; END IF;
  INSERT INTO mail.webmail_audit(organization,actor,action,target)

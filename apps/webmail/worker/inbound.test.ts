@@ -345,6 +345,29 @@ test('SMTP to real PostgreSQL survives outage, lost commit response, and paralle
   new Uint8Array(object.bytes)[0] ^= 1;
   await h.queue(corrupted);
   assert.equal(h.db.prepare('SELECT last_error FROM inbound_deliveries WHERE id=?').get(corrupted)?.last_error, 'invalid_original');
+
+  const replyAlias = 'finance-fixture@' + firstDomain;
+  await psql(`SELECT to_jsonb(public.webmail_add_address_internal(organization,id,:'input',false,true))
+    FROM mail.webmail_boxes WHERE id='${boxA}';`, replyAlias);
+  const blindReply = source('Reply to the finance alias', false);
+  assert.equal(await h.receive(blindReply, replyAlias), 'Unknown or unavailable mailbox');
+  const snapshot = await psql(`SELECT jsonb_agg(jsonb_build_object('address',a.address,'mailbox',a.mailbox))
+    FROM mail.webmail_addresses a JOIN mail.webmail_domains d USING(organization,domain)
+    JOIN mail.webmail_settings s USING(organization) WHERE a.domain=:'input' AND d.receive AND s.receive;`,
+  firstDomain) as { address: string; mailbox: string }[];
+  h.db.exec('BEGIN');
+  h.db.prepare('INSERT INTO inbound_route_versions VALUES(2,?,?)').run(firstDomain, snapshot.length);
+  const addRoute = h.db.prepare('INSERT INTO inbound_routes VALUES(2,?,?,?)');
+  for (const route of snapshot) addRoute.run(firstDomain, route.address, route.mailbox);
+  h.db.prepare('UPDATE inbound_route_domains SET active_version=2 WHERE domain=?').run(firstDomain);
+  h.db.exec('COMMIT');
+  assert.equal(await h.receive(blindReply, replyAlias), undefined);
+  const replyDeliveryId = h.signals.at(-1)!;
+  await h.queue(replyDeliveryId);
+  assert.equal(h.db.prepare('SELECT state FROM inbound_deliveries WHERE id=?').get(replyDeliveryId)?.state, 'delivered');
+  assert.equal(await psql(`SELECT count(*) FROM mail.webmail_items WHERE mailbox='${boxA}'
+    AND content->>'subject'='Reply to the finance alias' AND NOT (content->'to' ? :'input');`, replyAlias), 1);
+  assert.equal(sent.at(-1)?.recipient, replyAlias);
 });
 
 test('parallel spam checks cannot overspend or charge a retry twice', { skip: !dbUrl }, async () => {

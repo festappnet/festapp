@@ -3,7 +3,7 @@ import { AbsenceSettings } from './AbsencePanel';
 import { useId, useState, type FormEvent } from 'react';
 import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
-import type { MailApi, Mailbox, Rule } from './api';
+import { defaultSender, type MailApi, type Mailbox, type ReplySenderMode, type Rule } from './api';
 import { SettingsNav } from './SettingsNav';
 import { AppVersion } from './AppVersion';
 import { SignatureSettings, type SignatureDraft } from './SignatureSettings';
@@ -19,12 +19,19 @@ export function MailboxSettings({ api, mailbox, change, imageSettings, openAbsen
     text: mailbox.signature ?? '', html: mailbox.signatureHtml ?? null, photo: mailbox.signaturePhoto ?? null,
     custom: mailbox.signatureUseTemplate == null ? !!mailbox.signature || mailbox.signatureHtml != null : !mailbox.signatureUseTemplate,
   }));
+  const [senderChoice, setSenderChoice] = useState<string>();
+  const [replyChoice, setReplyChoice] = useState<ReplySenderMode>();
+  const sender = senderChoice ?? defaultSender(mailbox);
+  const replyMode = replyChoice ?? mailbox.replySenderMode ?? 'default';
   const [signatureChanged, setSignatureChanged] = useState(false);
   const [absence, setAbsence] = useState(() => absenceDraft(mailbox));
-  const [notify, setNotify] = useState(mailbox.notify);
-  const [unreadDigest, setUnreadDigest] = useState(mailbox.unreadDigest);
+  const [notifyChoice, setNotify] = useState<boolean>();
+  const [digestChoice, setUnreadDigest] = useState<boolean>();
+  const [previewChoice, setExtendedPreview] = useState<boolean>();
+  const notify = notifyChoice ?? mailbox.notify;
+  const unreadDigest = digestChoice ?? mailbox.unreadDigest;
   const supportsExtendedPreview = typeof mailbox.extendedPreview === 'boolean';
-  const [extendedPreview, setExtendedPreview] = useState(mailbox.extendedPreview ?? false);
+  const extendedPreview = previewChoice ?? mailbox.extendedPreview ?? false;
   const [folders, setFolders] = useState((mailbox.folders ?? []).join(', '));
   const [labels, setLabels] = useState((mailbox.labels ?? []).join(', '));
   const [rules, setRules] = useState<Rule[]>(mailbox.rules ?? []);
@@ -54,14 +61,24 @@ export function MailboxSettings({ api, mailbox, change, imageSettings, openAbsen
         folders: names(folders), labels: names(labels),
         rules: rules.filter((rule) => rule.contains.trim() && (rule.folder || rule.label)),
       } : {
-        ...signatureFields(), notify,
+        ...signatureFields(),
+        ...(notify !== mailbox.notify ? { notify } : {}),
+        ...(senderChoice !== undefined && senderChoice !== mailbox.preferredSender ? { preferredSender: senderChoice } : {}),
+        ...(replyChoice !== undefined && replyChoice !== (mailbox.replySenderMode ?? 'default') ? { replySenderMode: replyChoice } : {}),
         ...(typeof unreadDigest === 'boolean' && unreadDigest !== mailbox.unreadDigest ? { unreadDigest } : {}),
-        ...(supportsExtendedPreview ? { extendedPreview } : {}),
+        ...(supportsExtendedPreview && extendedPreview !== mailbox.extendedPreview ? { extendedPreview } : {}),
       };
       await api.call('settings', { mailboxId: mailbox.id, ...fields });
       setDirty((previous) => ({ ...previous, [scope]: false }));
-      if (scope === 'personal') setSignatureChanged(false);
       await change();
+      if (scope === 'personal') {
+        setSignatureChanged(false);
+        setSenderChoice(undefined);
+        setReplyChoice(undefined);
+        setNotify(undefined);
+        setUnreadDigest(undefined);
+        setExtendedPreview(undefined);
+      }
       setStatus(m.settingsSaved);
     } catch (reason) { reportStatus(reason); }
     finally { setBusy(false); }
@@ -73,6 +90,25 @@ export function MailboxSettings({ api, mailbox, change, imageSettings, openAbsen
     {scope === 'absence' ? <AbsenceSettings mailbox={mailbox} draft={absence} change={setAbsence} />
       : scope === 'personal' ? <section className="settings-content" aria-label={m.personalMailboxSettings()}>
       <p className="help">{m.myMailboxHelp()}</p>
+      <fieldset disabled={busy}><legend>{m.sendingSettings()}</legend>
+        {mailbox.sendAs.length === 0 ? <p>{m.noSendingAddresses()}</p> : <>
+          {mailbox.sendAs.length === 1 && mailbox.sendAs.includes(sender)
+            ? <p className="mail-address"><strong>{m.defaultSenderAddress()}</strong> {sender}</p>
+            : <label>{m.defaultSenderAddress()}
+              <select value={sender} onChange={(event) => setSenderChoice(event.currentTarget.value)}>
+                {!mailbox.sendAs.includes(sender) && <option value={sender} disabled>{m.senderUnavailable()}</option>}
+                {mailbox.sendAs.map((email) => <option key={email}>{email}</option>)}
+              </select>
+            </label>}
+          <fieldset><legend>{m.replySenderLabel()}</legend>
+            <label className="check"><input type="radio" name="reply-sender" value="default"
+              checked={replyMode === 'default'} onChange={() => setReplyChoice('default')} />{m.replyUseDefault()}</label>
+            <label className="check"><input type="radio" name="reply-sender" value="delivered"
+              checked={replyMode === 'delivered'} onChange={() => setReplyChoice('delivered')} />{m.replyUseDelivered()}</label>
+          </fieldset>
+          <p className="help">{m.sendingSettingsHelp()}</p>
+        </>}
+      </fieldset>
       <fieldset><legend>{m.remoteImages()}</legend>
         <label><span id={imagePreferenceLabel}>{m.remoteImageLoading()}</span>
           <select aria-labelledby={imagePreferenceLabel} value={imageSettings.preference} onChange={(event) => {

@@ -195,9 +195,13 @@ Rozložení patří do sdíleného webmailu. Adresu webmailu, značku a případ
 
 Nastavení schránky ukáže její adresu. Osobní volby a společné nastavení správců mají oddělené formuláře s vlastním uložením. Přepnutí zachová rozepsané hodnoty. Uložení podpisu neodešle pravidla ani automatickou odpověď. Souhrn nepřečtených zpráv je osobní volba pro celou organizaci.
 
+V **Nastavení schránky > Moje nastavení > Odesílání** vyberte vlastní **Výchozí adresu odesílatele**. Pro odpovědi můžete použít ověřenou adresu doručení, a to i u skryté kopie nebo přesměrované zprávy. Pokud Pošta adresu neověří nebo z ní nemůžete odesílat, použije výchozí adresu. Pro jednorázovou změnu vyberte adresu v poli **Od**. Pokud adresa konceptu přestane být dostupná, Pošta zachová obsah a před odesláním vyžádá dostupnou adresu. V prohlížeči můžete editor zavřít a místní úpravy znovu otevřít v Konceptech na stejném zařízení. V mobilní aplikaci Festapp jsou tyto úpravy dostupné, dokud je Pošta otevřená. Čekající zprávu pozastavenou po odebrání oprávnění vraťte do konceptů a potvrďte odeslání znovu.
+
 V **Nastavení schránky > Nepřítomnost** může správce zapnout nepřítomnost pro celou schránku. Pokud začátek nevyplníte, začne ihned. Bez vyplněného konce trvá do vypnutí. Termín se zadává v časovém pásmu zařízení. Pokud chcete během nepřítomnosti odpovídat na příchozí zprávy, zapněte automatickou odpověď a zadejte její text. Pruh nad zprávami ukazuje aktivní nebo plánovanou nepřítomnost a stav odpovědí. Správce z něj může přejít přímo k úpravě. Po vypnutí nepřítomnosti zůstane text odpovědi uložený pro příště.
 
 Správa pošty uvede název organizace a nabídne Schránky, Přístupy a Provoz pošty. Úprava schránky, změna oprávnění a náhled oznámení vždy nahradí seznam. Výchozí přehled přístupů zobrazuje účty s přidělenou schránkou. Využívá řazení podle přístupu před stránkováním v databázi. Adresář organizace zahrnuje i další účty a sám o sobě nedokládá účast v konkrétním ročníku. Správce před uložením ověří správný účet a rozsah oprávnění.
+
+V **Správa pošty > Schránky** otevřete existující schránku. Uvidíte hlavní adresu, aliasy a stav příjmu a odesílání. Pod volbou **Přidat alias** vyplňte část před zavináčem, vyberte doménu s ověřeným příjmem a zkontrolujte celou adresu. Pošta na obě adresy chodí do stejné schránky. V **Přístupech** vyberte členy, kteří mohou z aliasu odesílat. Odebráním aliasu zaniknou oprávnění z něj odesílat. U domén s trvalým příjmem pošty správce poštovního provozu při přidání nebo odebrání aliasu zveřejní aktuální snímek příjmových tras. [Postup aktualizace příjmových tras](festapp-webmail-outage-recovery-RUNBOOK.md).
 
 ## Zpřístupnění schránek
 

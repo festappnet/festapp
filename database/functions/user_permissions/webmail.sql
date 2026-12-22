@@ -15,13 +15,22 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$
   JOIN mail.webmail_settings s ON s.organization=b.organization
   WHERE public.webmail_organization_member_internal(b.organization,m.actor) AND m.mailbox=p_mailbox AND m.actor=p_actor AND s.enabled);
 $$;
+-- The durable revocation check uses the stored grant without temporary transport state.
+CREATE OR REPLACE FUNCTION public.webmail_send_addresses_internal(
+ p_mailbox uuid,p_actor uuid,p_only_available boolean DEFAULT true)
+RETURNS TABLE(address text,is_primary boolean) LANGUAGE sql STABLE SET search_path=public,extensions AS $$
+ SELECT a.address,a.is_primary FROM mail.webmail_members m
+ JOIN mail.webmail_addresses a ON a.mailbox=m.mailbox
+ JOIN mail.webmail_domains d ON (d.organization,d.domain)=(a.organization,a.domain)
+ WHERE m.mailbox=p_mailbox AND m.actor=p_actor AND a.address=ANY(m.send_as)
+  AND (NOT p_only_available OR (d.send AND public.can_read_webmail(p_mailbox,p_actor)));
+$$;
+REVOKE ALL ON FUNCTION public.webmail_send_addresses_internal(uuid,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.can_send_webmail(p_mailbox uuid,p_actor uuid,p_address text)
 RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$
- SELECT public.can_read_webmail(p_mailbox,p_actor) AND EXISTS (
-  SELECT 1 FROM mail.webmail_members m JOIN mail.webmail_addresses a ON a.mailbox=m.mailbox
-  JOIN mail.webmail_domains d ON d.domain=a.domain
-  WHERE m.mailbox=p_mailbox AND m.actor=p_actor AND d.send AND a.address=ANY(m.send_as)
-   AND (p_address IS NULL OR a.address=p_address));
+ SELECT EXISTS (SELECT 1 FROM public.webmail_send_addresses_internal(p_mailbox,p_actor) a
+  WHERE p_address IS NULL OR a.address=p_address);
 $$;
 CREATE OR REPLACE FUNCTION public.can_manage_webmail(p_mailbox uuid,p_actor uuid)
 RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$

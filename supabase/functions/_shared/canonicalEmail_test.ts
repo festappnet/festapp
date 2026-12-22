@@ -943,9 +943,10 @@ Deno.test("verified order senders share the queue, with audited fallback only be
   assertEquals((await scenario({ kind: "reset_password" })).submissions, []);
 });
 
-Deno.test("webmail separates the SES envelope from visible To/Cc, preserves CID and rejects header injection", async () => {
+Deno.test("webmail keeps the alias From and separates the SES envelope from visible To/Cc", async () => {
+  const alias = "finance@example.invalid";
   const mail = await renderWebmail({
-    mailboxId: crypto.randomUUID(), from: "team@example.invalid",
+    mailboxId: crypto.randomUUID(), from: alias,
     to: ["visible@example.invalid"], cc: ["copy@example.invalid"],
     subject: "Příloha", text: "Hello", html: '<img src="cid:test@inline">',
     attachments: [], inReplyTo: "incoming@example.invalid", automatic: true,
@@ -958,7 +959,11 @@ Deno.test("webmail separates the SES envelope from visible To/Cc, preserves CID 
   const payload = sesTransportBody(mail, config, tags, true);
   assert("Raw" in payload.Content);
   assertEquals(payload.Destination.ToAddresses, ["private@example.invalid"]);
+  assertEquals(payload.FromEmailAddress, alias);
   const mime = atob(payload.Content.Raw.Data);
+  assert(mime.includes("From: " + alias + "\r\n"));
+  assertEquals(mail.replyTo, alias);
+  assert(!/^Reply-To:/m.test(mime));
   assert(!mime.includes("private@example.invalid") && !mime.includes("Bcc:"));
   assert(mime.includes("To: visible@example.invalid\r\nCc: copy@example.invalid"));
   assert(mime.includes("Content-ID: <test@inline>"));

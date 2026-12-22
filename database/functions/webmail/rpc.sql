@@ -55,7 +55,7 @@ BEGIN
  IF p_action='search_mailboxes' THEN
   RETURN public.webmail_search_mailboxes_internal((p_data->>'organization')::bigint,who,p_data);
  END IF;
- IF p_action IN ('admin','configure','domain','mailbox','member','organization_users','mail_admin_directory','user_mailboxes') THEN
+ IF p_action IN ('admin','configure','domain','mailbox','alias_add','alias_remove','member','organization_users','mail_admin_directory','user_mailboxes') THEN
   RETURN public.webmail_admin_internal(p_action,p_data);
  END IF;
  IF NOT public.can_read_webmail(box,who) THEN RAISE EXCEPTION 'webmail_access_denied'; END IF;
@@ -98,7 +98,11 @@ BEGIN
  IF p_action NOT IN ('list','list_snapshot','unread_counts','get','thread','attachment_scope') THEN
   PERFORM 1 FROM mail.webmail_settings s JOIN mail.webmail_boxes x ON x.organization=s.organization
    WHERE x.id=box FOR SHARE OF s;
-  PERFORM 1 FROM mail.webmail_members WHERE mailbox=box AND actor=who FOR SHARE;
+  IF p_action='settings' THEN
+   PERFORM 1 FROM mail.webmail_members WHERE mailbox=box AND actor=who FOR UPDATE;
+  ELSE
+   PERFORM 1 FROM mail.webmail_members WHERE mailbox=box AND actor=who FOR SHARE;
+  END IF;
   IF NOT public.can_read_webmail(box,who) THEN RAISE EXCEPTION 'webmail_access_denied'; END IF;
  END IF;
  SELECT * INTO STRICT b FROM mail.webmail_boxes WHERE id=box;
@@ -193,6 +197,11 @@ BEGIN
   END IF;
   RETURN jsonb_build_object('ok',true,'count',expected);
  ELSIF p_action='settings' THEN
+  IF (p_data ? 'preferredSender' AND (
+    jsonb_typeof(p_data->'preferredSender') NOT IN ('string','null')
+    OR (p_data->>'preferredSender' IS NOT NULL AND NOT public.can_send_webmail(box,who,p_data->>'preferredSender'))))
+   OR (p_data ? 'replySenderMode' AND coalesce(p_data->>'replySenderMode','') NOT IN ('default','delivered'))
+  THEN RAISE invalid_parameter_value USING MESSAGE='webmail_invalid_sender_settings'; END IF;
   IF p_data ?| ARRAY['folders','labels','vacation','rules','absence'] THEN
    IF NOT public.can_manage_webmail(box,who) THEN RAISE EXCEPTION 'webmail_manage_denied'; END IF;
    IF EXISTS(SELECT 1 FROM jsonb_array_elements_text(p_data->'folders') WHERE value IN
@@ -249,7 +258,10 @@ BEGIN
       (jsonb_typeof(p_data->'signaturePhoto') NOT IN ('string','null') OR octet_length(p_data->>'signaturePhoto')>262180
         OR p_data->>'signaturePhoto' !~ '^data:image/(png|jpeg|gif);base64,[A-Za-z0-9+/]+={0,2}$'))
   THEN RAISE invalid_parameter_value USING MESSAGE='webmail_invalid_settings'; END IF;
-  UPDATE mail.webmail_members SET notify=coalesce((p_data->>'notify')::boolean,notify),
+  UPDATE mail.webmail_members SET
+   preferred_sender=CASE WHEN p_data ? 'preferredSender' THEN p_data->>'preferredSender' ELSE preferred_sender END,
+   reply_sender_mode=coalesce(p_data->>'replySenderMode',reply_sender_mode),
+   notify=coalesce((p_data->>'notify')::boolean,notify),
    extended_preview=coalesce((p_data->>'extendedPreview')::boolean,extended_preview),
    signature=coalesce(p_data->>'signature',signature),
    signature_html=CASE WHEN p_data ? 'signatureHtml' THEN p_data->>'signatureHtml'
@@ -396,7 +408,8 @@ BEGIN
   SELECT count(*) INTO expected FROM mail.webmail_deliveries WHERE mailbox=box AND item=item_id AND revision=i.revision;
   UPDATE public.email_messages q SET workflow_state='cancelled',last_error='webmail_cancelled'
    FROM mail.webmail_deliveries d WHERE d.mailbox=box AND d.item=item_id AND d.revision=i.revision
-   AND q.message_id=d.queue_id AND q.workflow_state IN ('pending','blocked','retry_wait');
+   AND q.message_id=d.queue_id AND (q.workflow_state IN ('pending','blocked','retry_wait')
+    OR (d.sender_revoked AND q.workflow_state='cancelled' AND q.last_error='intent_invalid' AND q.attempt_count=0));
   IF NOT FOUND OR expected<>(SELECT count(*) FROM mail.webmail_deliveries d JOIN public.email_messages q ON q.message_id=d.queue_id
    WHERE d.mailbox=box AND d.item=item_id AND d.revision=i.revision AND q.last_error='webmail_cancelled')
   THEN RAISE EXCEPTION 'webmail_already_claimed'; END IF;

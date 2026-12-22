@@ -1,10 +1,30 @@
+-- Called under the same organization lock as the grant edit and send permit.
+-- Persist revocation for the affected queued revision even if the grant is restored.
+CREATE OR REPLACE FUNCTION public.webmail_fence_revoked_senders_internal(
+ p_organization bigint,p_mailbox uuid,p_actor uuid)
+RETURNS void LANGUAGE sql SET search_path=public,extensions AS $$
+ UPDATE mail.webmail_deliveries d SET sender_revoked=true
+ FROM mail.webmail_items i JOIN mail.webmail_boxes b ON b.id=i.mailbox, public.email_messages q
+ WHERE (d.mailbox,d.item,d.revision)=(i.mailbox,i.id,i.revision)
+  AND q.message_id=d.queue_id AND q.organization=b.organization AND q.message_kind='webmail'
+  AND b.organization=p_organization AND (p_mailbox IS NULL OR b.id=p_mailbox)
+  AND (p_actor IS NULL OR i.author=p_actor)
+  AND i.kind='outgoing' AND NOT d.sender_revoked
+  AND q.workflow_state IN ('pending','retry_wait','preparing','blocked')
+  AND NOT EXISTS (
+   SELECT 1 FROM public.webmail_send_addresses_internal(b.id,i.author,false) a
+   WHERE a.address=i.content->>'from');
+$$;
+REVOKE ALL ON FUNCTION public.webmail_fence_revoked_senders_internal(bigint,uuid,uuid)
+ FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.webmail_intent_valid_internal(p_message public.email_messages)
 RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  SELECT EXISTS (
   SELECT 1 FROM mail.webmail_deliveries d
   JOIN mail.webmail_items i ON (i.mailbox,i.id,i.revision)=(d.mailbox,d.item,d.revision)
   JOIN mail.webmail_boxes b ON b.id=i.mailbox
-  WHERE d.queue_id=p_message.message_id AND p_message.message_kind='webmail' AND i.deleted_at IS NULL
+  WHERE d.queue_id=p_message.message_id AND NOT d.sender_revoked AND p_message.message_kind='webmail' AND i.deleted_at IS NULL
     AND i.kind='outgoing' AND p_message.producer_actor=i.author AND b.organization=p_message.organization
     AND d.recipient=p_message.recipient AND i.content->>'from' IS NOT NULL
     AND public.can_send_webmail(i.mailbox,i.author,i.content->>'from'));

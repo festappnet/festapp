@@ -7,8 +7,10 @@ import { m } from './paraglide/messages.js';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 export type Organization = { id: number; name: string; enabled: boolean; receive: boolean; admin: boolean; digestAgeHours?: number | null; digestIntervalHours?: number | null; mobileIos?: boolean; mobileAndroid?: boolean; mailboxQuotaBytes?: number; trashRetentionDays?: number; historyCutoff?: string | null; signatureTemplate?: SignatureTemplate };
+export type ReplySenderMode = 'default' | 'delivered';
 export type Mailbox = {
   id: string; organization: number; name: string; address: string; aliases: string[]; sendAs: string[];
+  preferredSender?: string | null; effectiveSender?: string | null; replySenderMode?: ReplySenderMode;
   folders: string[]; labels: string[]; signature: string; notify: boolean; unreadDigest?: boolean | null; extendedPreview?: boolean; manage: boolean;
   absence?: Absence | null; absenceReplyAvailable?: boolean;
   vacation: string; rules: Rule[]; usedBytes?: number; hasImportedHistory?: boolean; transportDisabled?: boolean;
@@ -30,9 +32,11 @@ export type Message = MessageSender & {
   spamVerdict?: 'suspicious' | 'spam';
   threadParticipants?: MessageSender[];
 };
+export type MailboxAddress = { address: string; primary: boolean; receive: boolean; send: boolean };
 export type AdminData = {
   domains: { domain: string; receive: boolean; send: boolean }[];
   mailboxes: { id: string; name: string; address: string; aliases: string[];
+    addresses?: MailboxAddress[];
     members: { userId: string; email?: string; manage: boolean; sendAs: string[] }[] }[];
 };
 export type AccountProfile = { name?: string | null; email?: string | null };
@@ -82,6 +86,12 @@ export class MailApi {
       if (result.error.message === 'webmail_trash_changed') throw new MailError(m.trashSelectionChanged);
       if (action === 'get' && result.error.code === 'P0002') throw new MissingMailMessage();
       if (result.error.message === 'webmail_revision_conflict') throw new MailError(action === 'send' ? m.draftChanged : m.permissionsChanged);
+      if (result.error.message === 'webmail_invalid_address') throw new MailError(m.invalidMailboxAddress);
+      if (result.error.message === 'webmail_address_taken') throw new MailError(m.mailboxAddressTaken);
+      if (result.error.message === 'webmail_address_domain_unavailable') throw new MailError(m.aliasDomainUnavailable);
+      if (result.error.message === 'webmail_alias_missing') throw new MailError(m.aliasMissing);
+      if (result.error.message === 'webmail_invalid_sender_settings') throw new MailError(m.senderUnavailable);
+      if (result.error.message === 'webmail_send_denied') throw new MailError(m.senderUnavailable);
       if (result.error.code === '42501' || result.error.message === 'webmail_access_denied') throw new MailError(m.permissionDenied);
       if (result.error.code === '23505') throw new MailError(m.alreadyExists);
       if (result.error.code === '22023') throw new MailError(m.invalidInput);
@@ -175,9 +185,43 @@ export function mailboxSignature(mailbox: Mailbox) {
   return { text, html: mailbox.signatureHtml ? signatureMarkup(mailbox.signatureHtml) : text ? textMarkup(text) : '' };
 }
 
+export function defaultSender(mailbox: Mailbox): string {
+  if (mailbox.effectiveSender && mailbox.sendAs.includes(mailbox.effectiveSender)) return mailbox.effectiveSender;
+  // Older backends supply only the ordered sendAs list.
+  return mailbox.sendAs.includes(mailbox.address) ? mailbox.address : mailbox.sendAs[0] ?? '';
+}
+
+export function usesDeliverySender(mailbox: Mailbox, message: Message): boolean {
+  return mailbox.replySenderMode === 'delivered' && mailbox.id === message.mailboxId
+    && (message.status === 'received' || message.status === 'imported');
+}
+
+export function replySender(mailbox: Mailbox, message: Message, delivery?: Delivery): string {
+  const recipient = delivery?.recipient?.trim().toLowerCase();
+  if (usesDeliverySender(mailbox, message) && recipient && mailbox.sendAs.includes(recipient)) return recipient;
+  return defaultSender(mailbox);
+}
+
+export async function replyDelivery(api: Pick<MailApi, 'delivery'>, mailboxId: string, messageId: string, waitMs = 300) {
+  const controller = new AbortController();
+  let cancelTimeout = () => {};
+  try {
+    return await Promise.race([
+      api.delivery(mailboxId, messageId, controller.signal).catch(() => undefined),
+      new Promise<undefined>((resolve) => {
+        const timer = setTimeout(resolve, waitMs);
+        cancelTimeout = () => clearTimeout(timer);
+      }),
+    ]);
+  } finally {
+    cancelTimeout();
+    controller.abort();
+  }
+}
+
 export function blankDraft(mailbox: Mailbox, signature = mailboxSignature(mailbox)): Message {
   return { id: crypto.randomUUID(), mailboxId: mailbox.id, revision: 0, folder: 'drafts',
-    from: mailbox.sendAs[0] ?? '', to: [], cc: [], bcc: [], subject: '', text: signature.text,
+    from: defaultSender(mailbox), to: [], cc: [], bcc: [], subject: '', text: signature.text,
     html: signature.html ? '<p></p>' + signature.html : '', attachments: [], labels: [], read: true, starred: false };
 }
 
@@ -207,7 +251,7 @@ export function replyRecipients(mailbox: Mailbox, message: Message) {
   return { to, cc };
 }
 
-export function replyDraft(mailbox: Mailbox, message: Message, mode: 'reply' | 'all' | 'forward'): Message {
+export function replyDraft(mailbox: Mailbox, message: Message, mode: 'reply' | 'all' | 'forward', delivery?: Delivery): Message {
   const signature = mailboxSignature(mailbox);
   const draft = blankDraft(mailbox, signature);
   const targets = replyRecipients(mailbox, message);
@@ -215,7 +259,7 @@ export function replyDraft(mailbox: Mailbox, message: Message, mode: 'reply' | '
   const cc = mode === 'all' ? targets.cc : [];
   const prefix = mode === 'forward' ? 'Fwd' : 'Re';
   const attribution = mode === 'forward' ? m.forwardAttribution({ sender: message.from }) : m.replyAttribution({ sender: message.from });
-  return { ...draft, to, cc, subject: new RegExp(`^${prefix}:`, 'i').test(message.subject) ? message.subject : `${prefix}: ${message.subject}`,
+  return { ...draft, from: mode === 'forward' ? draft.from : replySender(mailbox, message, delivery), to, cc, subject: new RegExp(`^${prefix}:`, 'i').test(message.subject) ? message.subject : `${prefix}: ${message.subject}`,
     replyToId: mode === 'forward' ? undefined : message.id, threadId: mode === 'forward' ? undefined : message.threadId,
     ...(mode === 'forward'
       ? { text: `${signature.text}\n\n${attribution}\n${message.text || ''}` }
