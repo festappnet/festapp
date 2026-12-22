@@ -187,9 +187,17 @@ export async function uploadNewsletterPhoto(api: MailApi, unit: number, file: Fi
   if (!file.size || file.size > 20_000_000) throw new NewsletterError('newsletter_invalid_image');
   const mime = imageContentType(new Uint8Array(await file.slice(0, 12).arrayBuffer()));
   if (!mime) throw new NewsletterError('newsletter_invalid_image');
+  // The image service binds each organizer to exactly one storage project.
+  // Resolve its authorized project before uploading, including imported organizers.
+  const projects = ['default', 'a', 'slunovrat'] as const;
+  const access = await Promise.all(projects.map((project) => api.client.rpc('get_image_project_access_v1', {
+    p_project: project, p_occasion: null, p_unit: unit,
+  }).abortSignal(AbortSignal.timeout(8_000))));
+  const permitted = projects.filter((_, index) => !access[index].error && access[index].data === true);
+  if (permitted.length !== 1) throw new NewsletterError('newsletter_invalid_image');
   const body = new FormData();
   body.set('file', new Blob([file], { type: mime }), 'banner.' + mime.slice(6).replace('jpeg', 'jpg'));
-  body.set('projectId', 'default');
+  body.set('projectId', permitted[0]);
   body.set('unitId', String(unit));
   body.set('profile', 'banner');
   const result = await fetch('https://image-api.festapp.net/upload', {

@@ -1882,8 +1882,13 @@ async function assertNewsletters(browser, signedIn) {
   } }));
   await page.route('**/rest/v1/rpc/can_open_unit_newsletters', route =>
     route.fulfill({ json: allowed && route.request().postDataJSON().p_unit === 21 }));
-  const imageUrl = 'https://img.festapp.net/images/newsletter-browser-fixture.jpg';
-  const templates = await Promise.all(['lecture', 'events-digest'].map(async name => ({
+  // An imported organizer can upload to its own project, not the default one.
+  await page.route('**/rest/v1/rpc/get_image_project_access_v1', (route) => {
+    const { p_project, p_occasion, p_unit } = route.request().postDataJSON();
+    return route.fulfill({ json: p_project === 'a' && p_occasion === null && p_unit === 21 });
+  });
+  const imageUrl = 'https://a.img.festapp.net/images/newsletter-browser-fixture.jpg';
+  const templates = await Promise.all(['invitation-abstract', 'events-abstract'].map(async name => ({
     url: imageUrl.replace('fixture', name),
     bytes: await readFile(join(dist, 'newsletter', name + '.jpg')),
   })));
@@ -1893,7 +1898,10 @@ async function assertNewsletters(browser, signedIn) {
   await page.route('https://image-api.festapp.net/upload', route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     const upload = route.request().postDataBuffer();
-    const asset = upload?.includes(image) ? undefined : templates.find(({ bytes }) => upload?.includes(bytes));
+    if (!upload?.includes(Buffer.from('name="projectId"\r\n\r\na\r\n'))) {
+      return route.fulfill({ status: 403, json: { error: { code: 'FORBIDDEN' } }, headers: cors });
+    }
+    const asset = upload.includes(image) ? undefined : templates.find(({ bytes }) => upload?.includes(bytes));
     return route.fulfill({ json: { url: asset?.url ?? imageUrl }, headers: cors });
   });
   for (const { url, bytes } of [...templates, { url: imageUrl, bytes: image }]) {
@@ -2023,7 +2031,7 @@ async function assertNewsletters(browser, signedIn) {
   const emailPreview = page.locator('.newsletter-preview iframe').contentFrame();
   const invitationTitle = editor.getByRole('heading', { name: 'Jak vzniká město' });
   await invitationTitle.waitFor();
-  const invitationPhoto = emailPreview.getByRole('img', { name: 'Pult s knihou o architektuře a mikrofonem v prázdném sále' });
+  const invitationPhoto = emailPreview.getByRole('img', { name: 'Abstraktní kompozice v terakotové a krémové' });
   await invitationPhoto.waitFor();
   await invitationPhoto.evaluate(image => image.decode());
   if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-pozvanka.png') });
@@ -2043,7 +2051,7 @@ async function assertNewsletters(browser, signedIn) {
   await digest.click();
   await replaceTemplate.getByRole('button', { name: 'Použít šablonu' }).click();
   await editor.getByRole('heading', { name: 'Co nás čeká' }).waitFor();
-  const digestPhoto = emailPreview.getByRole('img', { name: 'Otevřený plánovač a pero na dřevěném stole' });
+  const digestPhoto = emailPreview.getByRole('img', { name: 'Abstraktní kompozice v olivové a krémové' });
   await digestPhoto.waitFor();
   await digestPhoto.evaluate(image => image.decode());
   if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-prehled-akci.png') });
