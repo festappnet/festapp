@@ -9,7 +9,7 @@ const paths = {
   apps: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
   newsletter: 'M4 4h13v13a3 3 0 0 0 3 3H7a3 3 0 0 1-3-3zm13 4h4v11a1 1 0 0 1-1 1M7 8h7m-7 4h7m-7 4h4',
   people: 'M15 20H3v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4zm-2-12a4 4 0 1 1-8 0 4 4 0 0 1 8 0zm5 6a4 4 0 0 1 3 4v2h-3M17 4a4 4 0 0 1 0 8',
-  history: 'M4 10a8 8 0 1 1 1 8m-2-8h5m-5 0V5m9 2v5l3 2',
+  sendingHistory: 'M3 5h16M3 10h8M3 15h5M3 20h5M21 16a5 5 0 1 1-10 0 5 5 0 0 1 10 0Zm-5-3v3l2 1',
   archive: 'M3 4h18v5H3zM5 9v11h14V9m-9 4h4',
   inbox: 'M3 13 6 5h12l3 8v6H3zm0 0h5l2 3h4l2-3h5',
   trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15m-9 4v7m4-7v7',

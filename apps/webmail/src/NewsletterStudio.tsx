@@ -1,9 +1,9 @@
 import type { JSONContent } from '@tiptap/react';
-import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { LanguagePicker } from './LanguagePicker';
 import { MailBrand } from './brand';
 import { MailIcon } from './MailIcon';
-import { dialogBackdrop } from './dialogBackdrop';
+import { NewsletterConfirmation } from './NewsletterConfirmation';
 import { MessageFrame } from './MessageFrame';
 import type { MailApi } from './api';
 import { m } from './paraglide/messages.js';
@@ -27,7 +27,11 @@ export function NewsletterStudio({ api, userId, organization, signOut, mailAvail
   const [route, setRoute] = useState<NewsletterRoute>();
   const [failed, setFailed] = useState(false);
   const [locked, setLocked] = useState(false);
-  const guard = useRef<() => boolean>(undefined);
+  const guard = useRef<() => 'busy' | 'dirty' | 'clean'>(undefined);
+  const leavingDocument = useRef(false);
+  const [discard, setDiscard] = useState<{ proceed: () => void }>();
+  const onRestored = useRef<() => void>(undefined);
+  const allowedEntry = useRef<NewsletterEntry>(undefined);
   const position = useRef<NewsletterEntry>(undefined);
   const afterTraversal = useRef<{ route: NewsletterRoute; replace: boolean }>(undefined);
   const mailQuery = new URLSearchParams({ organization: String(organization) });
@@ -48,9 +52,28 @@ export function NewsletterStudio({ api, userId, organization, signOut, mailAvail
     setRoute(next);
   }
 
+  function requestLeave(proceed: () => void) {
+    const status = guard.current?.();
+    if (status === 'busy') return;
+    if (status === 'dirty') setDiscard({ proceed });
+    else proceed();
+  }
+
+  useEffect(() => {
+    if (!locked) return;
+    // The browser owns confirmation when a tab closes or reloads.
+    function warn(event: BeforeUnloadEvent) {
+      if (leavingDocument.current) return;
+      event.preventDefault();
+      event.returnValue = '';
+    }
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [locked]);
+
   function back(fallback: NewsletterRoute) {
     if (position.current?.parent === newsletterHash(fallback)) history.back();
-    else navigate(fallback, true);
+    else requestLeave(() => navigate(fallback, true));
   }
 
   function completed(next: NewsletterRoute) {
@@ -79,10 +102,28 @@ export function NewsletterStudio({ api, userId, organization, signOut, mailAvail
       return;
     }
     const current = position.current;
-    if (entry?.hash === current?.hash && entry?.position === current?.position) return;
-    if (guard.current && !guard.current()) {
-      if (current && entry && current.position !== entry.position) history.go(current.position - entry.position);
-      else if (current && route) position.current = writeNewsletterEntry(route, current, true);
+    if (entry?.hash === current?.hash && entry?.position === current?.position) {
+      const restored = onRestored.current;
+      onRestored.current = undefined;
+      restored?.();
+      return;
+    }
+    const allowed = allowedEntry.current;
+    allowedEntry.current = undefined;
+    const approved = allowed && entry?.hash === allowed.hash && entry.position === allowed.position;
+    const status = guard.current?.();
+    if (!approved && current && route && (status === 'busy' || status === 'dirty')) {
+      if (entry && current.position !== entry.position) {
+        const steps = entry.position - current.position;
+        onRestored.current = status === 'dirty' ? () => setDiscard({ proceed: () => {
+          allowedEntry.current = entry;
+          history.go(steps);
+        } }) : undefined;
+        history.go(-steps);
+      } else {
+        position.current = writeNewsletterEntry(route, current, true);
+        if (status === 'dirty') setDiscard({ proceed: () => navigate(next, true) });
+      }
       return;
     }
     position.current = entry ?? writeNewsletterEntry(next, {
@@ -120,24 +161,34 @@ export function NewsletterStudio({ api, userId, organization, signOut, mailAvail
       <h1><span className="newsletter-app-mark"><MailIcon name="newsletter" /></span>{m.newsletters()}</h1>
       <LanguagePicker />
       <button className="quiet" onClick={signOut} disabled={locked}>{m.signOut()}</button>
-      {mailAvailable && <NewsletterAppSwitcher mailHref={'/?' + mailQuery} />}
+      {mailAvailable && <NewsletterAppSwitcher mailHref={'/?' + mailQuery} onMail={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !guard.current || guard.current() === 'clean') return;
+        event.preventDefault();
+        const href = event.currentTarget.href;
+        requestLeave(() => {
+          leavingDocument.current = true;
+          location.assign(href);
+        });
+      }} />}
     </header>
     <main>
       {failed ? <p role="alert">{m.operationFailed()} <button onClick={() => location.reload()}>{m.reload()}</button></p>
         : !units ? <p role="status">{m.loading()}</p>
         : !route ? <p>{m.newsletterUnavailable()}</p>
         : <UnitCampaigns key={route.unit} api={api} route={route} navigate={navigate} back={back} completed={completed}
-          guard={guard} lock={setLocked}
+          guard={guard} lock={setLocked} requestLeave={requestLeave}
           organizerPicker={<label className="newsletter-unit">{m.newsletterOrganizer()}
             <select value={route.unit} disabled={locked} onChange={(event) => navigate({ unit: Number(event.target.value), view: 'history' })}>
               {units.map((row) => <option value={row.id} key={row.id}>{row.title}</option>)}
             </select>
           </label>} />}
     </main>
+    {discard && <NewsletterConfirmation title={m.newsletterDiscard()} description={m.newsletterDiscardDescription()}
+      action={m.newsletterDiscardAction()} onDismiss={() => setDiscard(undefined)} onConfirm={discard.proceed} />}
   </div>;
 }
 
-function NewsletterAppSwitcher({ mailHref }: { mailHref: string }) {
+function NewsletterAppSwitcher({ mailHref, onMail }: { mailHref: string; onMail: (event: MouseEvent<HTMLAnchorElement>) => void }) {
   const menu = useRef<HTMLDetailsElement>(null);
   const trigger = useRef<HTMLElement>(null);
   const brand = useContext(MailBrand);
@@ -162,7 +213,7 @@ function NewsletterAppSwitcher({ mailHref }: { mailHref: string }) {
     </summary>
     <nav aria-label={m.newsletterApps()}>
       <span className="newsletter-app-option" aria-current="page"><MailIcon name="newsletter" />{m.newsletters()}</span>
-      <a className="newsletter-app-option" href={mailHref}><MailIcon name="inbox" />{brand?.name || m.brand()}</a>
+      <a className="newsletter-app-option" href={mailHref} onClick={onMail}><MailIcon name="inbox" />{brand?.name || m.brand()}</a>
     </nav>
   </details>;
 }
@@ -175,10 +226,11 @@ function emptyCampaign(catalog: Catalog, id: string, form?: number): Campaign {
   };
 }
 
-function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, organizerPicker }: {
+function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, requestLeave, organizerPicker }: {
   api: MailApi; route: NewsletterRoute; navigate: (next: NewsletterRoute, replace?: boolean) => void;
   back: (fallback: NewsletterRoute) => void; completed: (next: NewsletterRoute) => void;
-  guard: { current: (() => boolean) | undefined }; lock: (value: boolean) => void; organizerPicker: ReactNode;
+  guard: { current: (() => 'busy' | 'dirty' | 'clean') | undefined };
+  lock: (value: boolean) => void; requestLeave: (proceed: () => void) => void; organizerPicker: ReactNode;
 }) {
   const { unit } = route;
   const historyView: NewsletterRoute = { unit, view: 'history' };
@@ -229,13 +281,6 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
     return () => controller.abort();
   }, [api, unit]);
   useEffect(() => { lock(dirty || busy || editorPending); return () => lock(false); }, [dirty, busy, editorPending, lock]);
-  useEffect(() => {
-    if (!dirty && !busy && !editorPending) return;
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty, busy, editorPending]);
-
   const campaignId = campaign?.id;
   const senderId = campaign?.senderId;
   const formIds = campaign?.formIds;
@@ -270,6 +315,7 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
   }
 
   function reset(next?: Campaign, content?: Draft) {
+    setPendingConfirmation(undefined);
     setCampaign(next);
     if (content && next?.state === 'draft' && !content.document) {
       setDraft({
@@ -325,13 +371,10 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
     setRecipientLimit(50);
     confirmation.current = undefined;
   }
-  function canLeave() {
-    return !inFlight.current && ((!dirty && !editorPending) || window.confirm(m.newsletterDiscard()));
-  }
   useLayoutEffect(() => {
-    const allow = () => canLeave();
-    guard.current = allow;
-    return () => { if (guard.current === allow) guard.current = undefined; };
+    const status = () => inFlight.current ? 'busy' : dirty || editorPending ? 'dirty' : 'clean';
+    guard.current = status;
+    return () => { if (guard.current === status) guard.current = undefined; };
   }, [guard, dirty, editorPending]);
   function changeDraft(delta: Partial<Draft>) {
     setDraft((previous) => ({ ...previous, ...delta }));
@@ -369,7 +412,7 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
     setDirty(true);
   }
   function open(id: string) {
-    if (canLeave()) navigate({ unit, view: 'campaign', campaignId: id });
+    requestLeave(() => navigate({ unit, view: 'campaign', campaignId: id }));
   }
   function save(event: FormEvent) {
     event.preventDefault();
@@ -505,16 +548,16 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
         <aside className="newsletter-sidebar">
           {organizerPicker}
           <button type="button" className="primary newsletter-new" disabled={busy} onClick={() => {
-            if (canLeave()) navigate({ unit, view: 'campaign', campaignId: crypto.randomUUID(), newDraft: true });
+            requestLeave(() => navigate({ unit, view: 'campaign', campaignId: crypto.randomUUID(), newDraft: true }));
           }}><MailIcon name="compose" />{m.newsletterNew()}</button>
           <nav aria-label={m.newsletters()}>
             <button type="button" className="newsletter-folder" disabled={busy} aria-current={contacts ? 'page' : undefined} onClick={() => {
-              if (canLeave()) navigate({ unit, view: 'contacts' });
+              requestLeave(() => navigate({ unit, view: 'contacts' }));
             }}><MailIcon name="people" />{m.newsletterContacts()}</button>
             <button type="button" className="newsletter-folder" disabled={busy}
               aria-current={route.view === 'history' || (route.view === 'campaign' && campaign && !draftOpen) ? 'page' : undefined} onClick={() => {
-                if (canLeave()) navigate(historyView);
-              }}><MailIcon name="history" />{m.newsletterHistory()}</button>
+                requestLeave(() => navigate(historyView));
+              }}><MailIcon name="sendingHistory" />{m.newsletterHistory()}</button>
           </nav>
           {catalog.campaigns.some((row) => row.state === 'draft') && <h2>{m.folderDrafts()}</h2>}
           {catalog.campaigns.filter((row) => row.state === 'draft').map((row) => <button type="button" className="newsletter-campaign" key={row.id} disabled={busy}
@@ -602,7 +645,7 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
                   upload={(file) => uploadNewsletterPhoto(api, unit, file)} onPendingChange={setEditorPending}
                   onChange={(document, body) => changeDraft({ document, body })} />}
                 <div className="newsletter-actions newsletter-editor-actions">
-                  <button className="quiet" type="button" onClick={() => { if (canLeave()) back(historyView); }}>{m.close()}</button>
+                  <button className="quiet" type="button" onClick={() => back(historyView)}>{m.close()}</button>
                   {campaign.revision > 0 && <button className="quiet" type="button" disabled={editorPending}
                     onClick={() => setPendingConfirmation({ type: 'deleteDraft' })}>{m.newsletterDeleteDraft()}</button>}
                   <button type="submit" disabled={!canSave}>{m.newsletterSave()}</button>
@@ -619,24 +662,11 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, org
             </section>
           </div>}
       </div>}
-    {pendingConfirmation && <dialog {...dialogBackdrop} className="panel mail-confirmation"
-      aria-labelledby="newsletter-confirm-title" aria-describedby="newsletter-confirm-description"
-      ref={(dialog) => { if (dialog && !dialog.open) dialog.showModal(); }}
-      onClose={(event) => {
-        setPendingConfirmation(undefined);
-        if (event.currentTarget.returnValue !== 'confirm') return;
+    {pendingConfirmation && <NewsletterConfirmation {...confirmationLabels}
+      onDismiss={() => setPendingConfirmation(undefined)} onConfirm={() => {
         if (pendingConfirmation.type === 'template') applyTemplate(pendingConfirmation.template);
         else confirmCampaignAction(pendingConfirmation.type);
-      }}>
-      <form method="dialog">
-        <h2 id="newsletter-confirm-title">{confirmationLabels.title}</h2>
-        <p id="newsletter-confirm-description">{confirmationLabels.description}</p>
-        <div className="actions">
-          <button type="submit" value="cancel" autoFocus>{m.cancel()}</button>
-          <button className="primary" type="submit" value="confirm">{confirmationLabels.action}</button>
-        </div>
-      </form>
-    </dialog>}
+      }} />}
   </>;
 }
 

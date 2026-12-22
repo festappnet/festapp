@@ -1858,6 +1858,9 @@ async function assertNewsletters(browser, signedIn) {
   let allowed = false;
   let campaign;
   let preview;
+  let organizerRevision = 1;
+  let testAvailability = { status: 'ready', limit: 3, remaining: 1, retryAt: null };
+  let acceptedRequest;
   const queuedAt = '2026-06-02T08:30:00Z';
   const subscribers = [
     ['Alena', 'Dvořáková', 'alena.dvorakova'], ['Barbora', 'Jelínková', 'barbora.jelinkova'],
@@ -1918,7 +1921,31 @@ async function assertNewsletters(browser, signedIn) {
       case 'contacts': {
         const source = data.formId ? subscribers.slice(0, 3).map(({ id, email, consentedAt }) => ({ id, email, consentedAt })) : subscribers;
         const matching = source.filter(row => [row.email, row.firstName, row.lastName].join(' ').toLowerCase().includes(data.search.toLowerCase()));
-        return reply({ contacts: matching, total: matching.length, organizerRevision: data.formId ? undefined : 1 });
+        return reply({ contacts: matching, total: matching.length, organizerRevision: data.formId ? undefined : organizerRevision });
+      }
+      case 'exportContacts':
+        assert.equal(data.organizerRevision, organizerRevision);
+        return reply({ contacts: subscribers, asOf: queuedAt });
+      case 'saveContacts': {
+        assert.equal(data.organizerRevision, organizerRevision);
+        for (const contact of data.contacts) {
+          assert.equal(data.consentConfirmed, true);
+          subscribers.push({ ...contact, id: 'import-' + contact.email });
+        }
+        for (const update of data.updates) {
+          const contact = subscribers.find(({ id }) => id === update.contactId);
+          assert.equal(contact.firstName, update.previousFirstName);
+          assert.equal(contact.lastName, update.previousLastName);
+          contact.firstName = update.firstName;
+          contact.lastName = update.lastName;
+        }
+        for (const contactId of data.removals) {
+          const index = subscribers.findIndex(({ id }) => id === contactId);
+          assert.notEqual(index, -1);
+          subscribers.splice(index, 1);
+        }
+        organizerRevision++;
+        return reply({ saved: true });
       }
       case 'history': {
         const rows = [...(campaign?.queuedAt ? [campaign] : []), ...archive];
@@ -1938,21 +1965,37 @@ async function assertNewsletters(browser, signedIn) {
           from: first.address, replyTo: first.address, imageSources: nodes.filter(row => row.type === 'image').map(row => row.attrs.src) };
         return reply({ preview });
       }
-      case 'save':
-        campaign = { ...data, id: data.campaignId, revision: 1, state: 'draft', counts: {}, canStop: false };
+      case 'save': {
+        const revision = campaign?.id === data.campaignId ? campaign.revision : 0;
+        assert.equal(data.revision, revision);
+        campaign = { ...data, id: data.campaignId, revision: revision + 1, state: 'draft', counts: {}, canStop: false };
         return reply(campaign);
+      }
       case 'deleteDraft':
         assert.equal(data.campaignId, campaign?.id);
         assert.equal(data.revision, campaign?.revision);
         assert.equal(campaign?.state, 'draft');
         campaign = undefined;
         return reply({ deleted: true });
-      case 'preview': return reply({ preview, count: 2, maxRecipients: 0, testAvailable: false,
-        recipientList: ['ada@example.org', 'petr@example.org'], recipientNames: ['Ada', 'Petr'], previewKey: 'fixture-preview' });
+      case 'preview':
+        assert.equal(data.revision, campaign.revision);
+        return reply({ preview, count: 2, maxRecipients: 0, testAvailable: testAvailability.status === 'ready', testAvailability,
+          recipientList: ['ada@example.org', 'petr@example.org'], recipientNames: ['Ada', 'Petr'], previewKey: 'fixture-preview' });
+      case 'test':
+        assert.equal(testAvailability.status, 'ready');
+        assert.equal(data.campaignId, campaign.id);
+        assert.equal(data.revision, campaign.revision);
+        testAvailability = { status: 'daily_limit', limit: 3, remaining: 0, retryAt: null };
+        return reply({ testAvailability });
       case 'confirm':
+        if (acceptedRequest) {
+          assert.deepEqual(data, acceptedRequest);
+          return reply(campaign);
+        }
+        acceptedRequest = data;
         campaign = { ...campaign, queuedAt, state: 'queued', canStop: true, deliveredCount: 6, counts: { delivery: 5, bounce: 1, accepted: 1, open: 1, waiting: 1 } };
-        return reply(campaign);
-      case 'status': return reply(campaign);
+        return route.abort('failed');
+      case 'status': return reply({ ...campaign, testAvailability });
       case 'stop':
         assert.equal(data.campaignId, campaign?.id);
         campaign = { ...campaign, state: 'stopped', canStop: false };
@@ -2021,6 +2064,30 @@ async function assertNewsletters(browser, signedIn) {
   await historyTitle.waitFor();
   await button('Nový newsletter').click();
   assert.deepEqual(await page.locator('.newsletter-unit option').allTextContents(), ['Velehrad']);
+  const subject = page.getByLabel('Předmět', { exact: true });
+  const discard = page.getByRole('dialog', { name: 'Zahodit neuložené změny newsletteru?' });
+  const editorUrl = page.url();
+  await subject.fill('Rozpracovaná pozvánka');
+  await button('Historie rozesílek').click();
+  if (screenshotDir) {
+    await discard.waitFor();
+    await discard.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.screenshot({ path: join(screenshotDir, 'newsletter-zahodit-zmeny.png') });
+  }
+  await discard.getByRole('button', { name: 'Zrušit' }).click();
+  assert.equal(await subject.inputValue(), 'Rozpracovaná pozvánka');
+  await page.goBack();
+  await discard.waitFor();
+  assert.equal(page.url(), editorUrl);
+  await page.keyboard.press('Escape');
+  await discard.waitFor({ state: 'detached' });
+  assert.equal(await subject.inputValue(), 'Rozpracovaná pozvánka');
+  await page.evaluate(() => history.back());
+  await discard.getByRole('button', { name: 'Zahodit změny' }).click();
+  await historyTitle.waitFor();
+  await page.goForward();
+  await subject.waitFor();
+  assert.equal(await subject.inputValue(), '');
   const invitation = button('Pozvánka na přednášku');
   const digest = button('Přehled akcí');
   const templatesToggle = page.locator('.newsletter-template-choice:has(.newsletter-picker) > summary');
@@ -2063,11 +2130,9 @@ async function assertNewsletters(browser, signedIn) {
   await page.getByRole('checkbox', { name: /Registrace/ }).check();
   await page.locator('.newsletter-delivery-settings summary').click();
   await page.getByLabel('Předmět', { exact: true }).fill('Letní program');
-  const draftHash = new URL(page.url()).hash;
-  page.once('dialog', dialog => dialog.dismiss());
-  await page.goBack();
-  await page.waitForURL(url => url.hash === draftHash);
-  assert.equal(await page.getByLabel('Předmět', { exact: true }).inputValue(), 'Letní program');
+  await page.locator('.newsletter-editor-actions').getByRole('button', { name: 'Zavřít' }).click();
+  await discard.getByRole('button', { name: 'Zrušit' }).click();
+  assert.equal(await subject.inputValue(), 'Letní program');
 
   await page.getByRole('button', { name: /HTML/ }).click();
   const source = page.getByRole('textbox', { name: 'Upravit HTML zprávy' });
@@ -2099,10 +2164,36 @@ async function assertNewsletters(browser, signedIn) {
   await editor.getByRole('heading', { name: 'Letní program' }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.setViewportSize(desktopViewport);
+  await button('Uložit koncept').click();
+  await page.waitForURL(url => !url.hash.includes('new=1'));
+  const savedDraftUrl = page.url();
+  await page.reload();
+  await subject.waitFor();
+  assert.equal(page.url(), savedDraftUrl);
+  assert.equal(await subject.inputValue(), 'Letní program');
+  await editor.getByRole('img', { name: 'Klavír na pódiu' }).waitFor();
+  await emailPreview.getByRole('img', { name: 'Klavír na pódiu' }).evaluate(image => image.decode());
+
   await button('Zkontrolovat příjemce').click();
   await page.getByText('Příjemci nad okamžitou kapacitu zůstanou ve frontě.', { exact: false }).waitFor();
+  await button('Poslat si test').click();
+  await page.getByRole('status').filter({ hasText: 'Testovací e-mail pro vaši ověřenou adresu byl zařazen do fronty.' }).waitFor();
+  assert.equal(await button('Poslat si test').isDisabled(), true);
+  await page.getByText('Vyčerpali jste limit testovacích e-mailů za 24 hodin.').waitFor();
+  assert.equal(calls.filter(row => row.action === 'test').length, 1);
+  assert.equal(calls.some(row => row.action === 'confirm'), false);
+  assert.equal(campaign.state, 'draft');
+  testAvailability = { status: 'ready', limit: 3, remaining: 1, retryAt: null };
+  await button('Aktualizovat dostupnost testu').click();
+  await page.getByText('Zbývá 1 z 3 testů', { exact: false }).waitFor();
+  assert.equal(await button('Poslat si test').isEnabled(), true);
+
   const omittedRecipient = page.getByRole('checkbox', { name: /petr@example.org/ });
+  const retainedRecipient = page.getByRole('checkbox', { name: /ada@example.org/ });
   await omittedRecipient.uncheck();
+  await retainedRecipient.uncheck();
+  assert.equal(await button('Odeslat').isDisabled(), true);
+  await retainedRecipient.check();
   await page.goBack();
   await editor.getByRole('heading', { name: 'Letní program' }).waitFor();
   await page.goForward();
@@ -2119,10 +2210,13 @@ async function assertNewsletters(browser, signedIn) {
   await page.goForward();
   assert.equal(calls.some(row => row.action === 'confirm'), false);
   await button('Potvrdit odeslání').click();
+  await page.getByRole('alert').waitFor();
+  await button('Potvrdit odeslání').click();
   await page.getByText('Newsletter byl zařazen do fronty.').waitFor();
   assert.ok(calls.every(row => row.unitId === 21 && row.workspace === 'mail'));
   const confirmations = calls.filter(row => row.action === 'confirm');
-  assert.equal(confirmations.length, 1);
+  assert.equal(confirmations.length, 2);
+  assert.deepEqual(confirmations[0], confirmations[1]);
   assert.equal(confirmations[0].previewKey, 'fixture-preview');
   assert.equal(confirmations[0].confirmedCount, 1);
   assert.equal(confirmations[0].excludedRecipientMask, '02');
@@ -2159,12 +2253,51 @@ async function assertNewsletters(browser, signedIn) {
   const audience = page.getByRole('table', { name: 'Odběratelé' });
   await audience.getByText('Alena Dvořáková').waitFor();
   if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-odberatele.png') });
+  await button('Přidat odběratele').click();
+  const importForm = page.locator('form').filter({ has: page.getByLabel('Načíst CSV nebo TSV') });
+  await importForm.getByLabel('Načíst CSV nebo TSV').setInputFiles({
+    name: 'odberatele.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('email,first_name,last_name,consented_at,consent_source\ntereza@example.org,Tereza,Nová,2026-05-01,Setkání absolventů'),
+  });
+  const importButton = importForm.getByRole('button', { name: 'Přidat odběratele' });
+  await importButton.click();
+  assert.equal(calls.some(row => row.action === 'saveContacts'), false);
+  await importForm.getByRole('checkbox').check();
+  await importButton.click();
+  await audience.getByText('Tereza Nová').waitFor();
+  await audience.getByRole('button', { name: 'tereza@example.org' }).click();
+  const imported = page.getByRole('dialog', { name: 'tereza@example.org' });
+  await imported.getByText('Setkání absolventů').waitFor();
+  await imported.getByRole('button', { name: 'Upravit jméno' }).click();
+  await imported.getByLabel('Příjmení', { exact: true }).fill('Procházková');
+  await imported.getByRole('button', { name: 'Uložit změny' }).click();
+  await imported.getByText('Tereza Procházková').waitFor();
+  await page.keyboard.press('Escape');
+  await imported.waitFor({ state: 'detached' });
+  const csvDownload = page.waitForEvent('download');
+  await button('Exportovat CSV').click();
+  const csv = await csvDownload;
+  assert.equal(csv.suggestedFilename(), 'newsletter-contacts.csv');
+  const csvContents = await readFile(await csv.path(), 'utf8');
+  assert.match(csvContents, /"tereza@example\.org","Tereza","Procházková","2026-05-01T00:00:00\.000Z","Setkání absolventů"/);
   await page.getByLabel('Vyhledat odběratele').fill('barbora');
   await audience.getByText('Alena Dvořáková').waitFor({ state: 'detached' });
   await audience.getByRole('button', { name: 'barbora.jelinkova@example.org' }).click();
   const subscriber = page.getByRole('dialog', { name: 'barbora.jelinkova@example.org' });
   await subscriber.getByText('Přihláška na Velehradě').waitFor();
+  await subscriber.getByRole('button', { name: 'Odhlásit odběratele' }).click();
+  const unsubscribe = page.getByRole('dialog', { name: 'Odhlásit odběratele?' });
+  await unsubscribe.getByText('Odhlásit adresu barbora.jelinkova@example.org z odběru newsletterů tohoto pořadatele?').waitFor();
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-odhlasit-odberatele.png') });
   await page.keyboard.press('Escape');
+  await unsubscribe.waitFor({ state: 'detached' });
+  await subscriber.waitFor();
+  assert.equal(calls.some(row => row.action === 'saveContacts' && row.removals.length > 0), false);
+  await subscriber.getByRole('button', { name: 'Odhlásit odběratele' }).click();
+  await unsubscribe.getByRole('button', { name: 'Odhlásit odběratele' }).click();
+  await subscriber.waitFor({ state: 'detached' });
+  await audience.getByRole('button', { name: 'barbora.jelinkova@example.org' }).waitFor({ state: 'detached' });
+  assert.equal(calls.filter(row => row.action === 'saveContacts' && row.removals.length > 0).length, 1);
   await page.getByRole('combobox', { name: 'Zdroj odběru' }).selectOption('45');
   await audience.getByRole('button', { name: 'alena.dvorakova@example.org' }).click();
   const formSubscriber = page.getByRole('dialog', { name: 'alena.dvorakova@example.org' });

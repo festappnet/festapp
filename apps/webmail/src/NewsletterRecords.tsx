@@ -4,6 +4,7 @@ import { newsletterCampaignDisplayState, newsletterCommand, newsletterError, typ
 import type { MailApi } from './api';
 import { m } from './paraglide/messages.js';
 import { getLocale } from './paraglide/runtime.js';
+import { NewsletterConfirmation } from './NewsletterConfirmation';
 import { MailIcon } from './MailIcon';
 
 const states: Record<string, () => string> = {
@@ -290,6 +291,7 @@ export function NewsletterContacts({ api, unit, forms, changed }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const [selected, setSelected] = useState<Contact>();
+  const [confirmRemoval, setConfirmRemoval] = useState(false);
   const [editing, setEditing] = useState<Contact>();
   const [importing, setImporting] = useState(false);
   const [addresses, setAddresses] = useState('');
@@ -354,7 +356,7 @@ export function NewsletterContacts({ api, unit, forms, changed }: {
 
   const form = forms.find((row) => row.id === formId);
   const sourceName = form ? [form.occasionTitle, form.title].join(' · ') : m.newsletterExternalSource();
-  const closeContact = () => { setSelected(undefined); setEditing(undefined); };
+  const closeContact = () => { setSelected(undefined); setEditing(undefined); setConfirmRemoval(false); };
 
   return <section className="panel newsletter-card newsletter-records">
     <header className="newsletter-record-header">
@@ -427,13 +429,15 @@ export function NewsletterContacts({ api, unit, forms, changed }: {
       </dl>
       {!formId && !editing && <div className="newsletter-actions">
         <button disabled={busy} onClick={() => setEditing(selected)}>{m.newsletterEditContact()}</button>
-        <button disabled={busy} onClick={() => {
-          if (window.confirm(m.newsletterRemoveContactConfirm({ address: selected.email }))) void run(async () => {
+        <button disabled={busy} onClick={() => setConfirmRemoval(true)}>{m.newsletterRemoveContact()}</button>
+        {confirmRemoval && <NewsletterConfirmation title={m.newsletterRemoveContactQuestion()}
+          description={m.newsletterRemoveContactConfirm({ address: selected.email })}
+          action={m.newsletterRemoveContact()} onDismiss={() => setConfirmRemoval(false)}
+          onConfirm={() => void run(async () => {
             await save({ removals: [selected.id] });
             if (result?.contacts.length === 1 && offset) setOffset(Math.max(0, offset - 100));
             closeContact();
-          });
-        }}>{m.newsletterRemoveContact()}</button>
+          })} />}
       </div>}
       {editing && <form className="newsletter-section" onSubmit={(event) => {
         event.preventDefault();
