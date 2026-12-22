@@ -24,7 +24,9 @@ The preflight permits only a small number of diagnostic read transactions.
 Foreign server/table definitions in `postgres` and the runtime remain historical
 migration metadata; there are no active consumers. They are not removed by this
 operation, and would need an archived database restored before historical replay.
-Do not delete the still-used local `festapp_merge.id_mappings` table.
+The September import mapping table, `festapp_merge.id_mappings`, was removed
+from production on 2026-12-22. Image project provenance is stored independently
+in `public.image_project_imports`.
 
 The operation first validates current pgBackRest health and backup age (<26h).
 It captures a fresh custom-format dump of the live runtime and every selected
