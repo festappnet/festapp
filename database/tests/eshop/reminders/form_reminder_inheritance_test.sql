@@ -27,6 +27,10 @@ DECLARE
     v_form_save jsonb;
     v_burst_limit numeric;
     v_reminder_version bigint;
+    v_deferred_message uuid;
+    v_recipient_scope text;
+    v_burst_usage numeric;
+    v_claim jsonb;
 BEGIN
     -- ==================================================================
     -- Setup: minimal org/occasion/form/order with deadline + reminder enabled
@@ -171,6 +175,50 @@ BEGIN
         'features','[{"code":"form","is_enabled":true,"reminder_interval_seconds":259200}]'::jsonb));
     PERFORM assert_eq((SELECT email_reminder_version FROM eshop.payment_info WHERE id=v_payment_info_id),
         v_reminder_version+1,'Changing the event default preserves the form override');
+
+    -- The real reminder change commits even if this buyer's rolling budget
+    -- is full. The worker must still charge the budget before preparing it.
+    v_recipient_scope:=public.abuse_recipient_key_v1('grace@example.com');
+    SELECT sum(amount) INTO v_burst_usage FROM public.abuse_budget_usage
+      WHERE rule_key='email.transactional.recipient.burst' AND scope_id=v_recipient_scope;
+    UPDATE public.abuse_policy_rules SET base_limit=1 WHERE rule_key='email.transactional.recipient.burst';
+    PERFORM set_config('request.jwt.claim.role','authenticated',true);
+    SET LOCAL ROLE authenticated;
+    v_result:=public.update_form_client_sync_v1(jsonb_build_object('id',v_form_id,'occasion',v_occasion_id,
+        'settings',jsonb_build_object('reminder_interval_seconds',129600)),gen_random_uuid());
+    PERFORM assert_eq(v_result->>'status','applied','A real reminder change saves at the recipient limit');
+    RESET ROLE;
+    PERFORM set_config('request.jwt.claim.role','service_role',true);
+    SELECT m.message_id INTO v_deferred_message
+    FROM public.email_messages m JOIN eshop.payment_info pi ON pi.id=v_payment_info_id
+    WHERE m.order_id=v_order_id AND m.message_kind='order_reminder' AND m.source_version=pi.email_reminder_version
+      AND m.admission_pending AND m.workflow_state='pending' AND m.target_time=pi.deadline-interval '36 hours';
+    PERFORM assert_true(v_deferred_message IS NOT NULL,'The replacement waits in the original queue with the new schedule');
+    PERFORM assert_eq((SELECT sum(amount) FROM public.abuse_budget_usage
+      WHERE rule_key='email.transactional.recipient.burst' AND scope_id=v_recipient_scope),v_burst_usage,'Deferral consumes no recipient budget');
+
+    -- Move just this synthetic message to its due time and finish the
+    -- confirmation prerequisite. No provider request is made by this fixture.
+    UPDATE public.email_messages SET target_time='infinity'
+      WHERE message_id<>v_deferred_message AND workflow_state IN ('pending','retry_wait');
+    UPDATE public.email_messages SET workflow_state='accepted' WHERE order_id=v_order_id AND message_kind='order_confirmation';
+    UPDATE public.email_messages SET target_time=now() WHERE message_id=v_deferred_message;
+    UPDATE public.email_capacity SET paused=false,quota_at=now(),circuit_until=NULL;
+    v_claim:=public.claim_email();
+    PERFORM assert_eq(v_claim->>'skipped','true','A due reminder still waits while its recipient is limited');
+    PERFORM assert_true((SELECT admission_pending AND target_time>now() FROM public.email_messages
+      WHERE message_id=v_deferred_message),'The worker backs off instead of preparing the deferred intent');
+
+    -- Age out the recipient's charge while leaving the test limit active.
+    UPDATE public.abuse_budget_usage SET bucket_at=bucket_at-interval '2 hours'
+      WHERE rule_key='email.transactional.recipient.burst' AND scope_id=v_recipient_scope;
+    UPDATE public.email_messages SET target_time=now() WHERE message_id=v_deferred_message;
+    v_claim:=public.claim_email();
+    PERFORM assert_eq(v_claim->>'message_id',v_deferred_message::text,'The same reminder is claimed when admission is available');
+    PERFORM assert_eq(v_claim->>'admission_pending','false','Admission completes before preparing the reminder');
+    PERFORM assert_eq((SELECT sum(amount) FROM public.abuse_budget_usage WHERE rule_key='email.transactional.recipient.burst'
+      AND scope_id=v_recipient_scope AND bucket_at>=now()-interval '1 minute'),1::numeric,'The worker charges the recipient exactly once');
+    UPDATE public.abuse_policy_rules SET base_limit=v_burst_limit WHERE rule_key='email.transactional.recipient.burst';
 
     PERFORM set_config('request.jwt.claim.sub','',true);
     PERFORM set_config('request.jwt.claim.role','',true);

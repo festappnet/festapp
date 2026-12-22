@@ -4324,6 +4324,29 @@
           "public.ticket_admission_integrity_internal(bigint,bigint)"
         ]
       }
+    },
+    {
+      "migration": "20261222093000_defer_payment_reminder_admission.sql",
+      "active": true,
+      "header": "-- Defer automatically scheduled reminders when their transactional rate is temporarily exhausted.\nALTER TABLE public.email_messages ADD COLUMN admission_pending boolean NOT NULL DEFAULT false;",
+      "sources": [
+        "abuse/email.sql",
+        "emails/email_queue.sql"
+      ],
+      "selectors": {
+        "abuse/email.sql": [
+          "admit_payment_reminder_rate_internal",
+          "admit_email_intent_v1"
+        ],
+        "emails/email_queue.sql": [
+          "claim_email"
+        ]
+      },
+      "privilegeSelectors": {
+        "abuse/email.sql": [
+          "public.admit_payment_reminder_rate_internal(public.email_messages,boolean)"
+        ]
+      }
     }
   ]
 }

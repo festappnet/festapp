@@ -48,10 +48,51 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.email_admission_class_v1(public.email_messages) FROM PUBLIC,anon,authenticated,service_role;
 
+-- Only verified automatic reminders use this path. Queue-size and producer
+-- limits are charged at enqueue; this stage charges the transactional rate.
+CREATE OR REPLACE FUNCTION public.admit_payment_reminder_rate_internal(
+  p_message public.email_messages, p_nonblocking boolean
+)
+RETURNS timestamptz LANGUAGE plpgsql SET search_path=public,extensions AS $$
+DECLARE policy jsonb; scopes jsonb; growth bigint; rule jsonb; detail text; retry_seconds integer;
+BEGIN
+ policy:=public.abuse_effective_rules_v1('email.transactional',p_message.unit,p_message.organization);
+ scopes:=jsonb_build_object('unit',p_message.unit,'organization',p_message.organization,'global','all',
+  'recipient',public.abuse_recipient_key_v1(p_message.recipient));
+ IF p_message.unit IS NULL THEN
+  policy:=jsonb_set(policy,'{rules}',(SELECT jsonb_agg(value)
+    FROM jsonb_array_elements(policy->'rules') WHERE value->>'scope_kind'<>'unit'));
+ ELSE
+  SELECT verified_orders INTO growth FROM public.abuse_unit_evidence
+  WHERE unit=p_message.unit AND measured_at>statement_timestamp()-interval '15 minutes';
+ END IF;
+ IF p_nonblocking THEN
+  -- The worker already holds the message and capacity locks. Never wait here
+  -- for a producer that may still need a different message row in this batch.
+  FOR rule IN SELECT value FROM jsonb_array_elements(policy->'rules') ORDER BY value->>'rule_key' LOOP
+   IF rule->>'kind' NOT IN ('bytes','duration','items') AND NOT pg_try_advisory_xact_lock(
+      hashtextextended('abuse:'||(rule->>'rule_key')||':'||(scopes->>(rule->>'scope_kind')),0)) THEN
+    RETURN statement_timestamp()+interval '5 seconds';
+   END IF;
+  END LOOP;
+ END IF;
+ BEGIN
+  PERFORM public.abuse_charge_v1(policy,scopes,jsonb_build_object('growth',coalesce(growth,0)));
+ EXCEPTION WHEN SQLSTATE 'PT429' THEN
+  GET STACKED DIAGNOSTICS detail=PG_EXCEPTION_DETAIL;
+  retry_seconds:=(detail::jsonb->>'retryAfterSeconds')::integer;
+  IF retry_seconds IS NULL OR (detail::jsonb->>'needsPolicyChange')::boolean IS NOT FALSE THEN RAISE; END IF;
+  RETURN statement_timestamp()+make_interval(secs=>retry_seconds);
+ END;
+ RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION public.admit_payment_reminder_rate_internal(public.email_messages,boolean)
+ FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.admit_email_intent_v1(p_message bigint,p_recheck boolean DEFAULT false) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE m public.email_messages; policy jsonb; scopes jsonb; costs jsonb; r jsonb;
- admission_group text; is_auth boolean; unit_count bigint; org_count bigint; unit_bytes bigint; org_bytes bigint; growth bigint:=0; policies jsonb; resend_scopes jsonb; limit_detail text;
+ admission_group text; is_auth boolean; unit_count bigint; org_count bigint; unit_bytes bigint; org_bytes bigint; growth bigint:=0; policies jsonb; resend_scopes jsonb; limit_detail text; retry_at timestamptz;
 BEGIN
  SELECT * INTO STRICT m FROM public.email_messages WHERE id=p_message;
  admission_group:=public.email_admission_class_v1(m);
@@ -116,6 +157,14 @@ BEGIN
   'email.backlog.unit.bytes',unit_bytes,'email.backlog.organization.bytes',org_bytes);
  PERFORM public.abuse_charge_v1(policy,scopes,costs);
  IF p_recheck THEN RETURN; END IF;
+ IF admission_group='transactional' AND m.message_kind='order_reminder' THEN
+  retry_at:=public.admit_payment_reminder_rate_internal(m,false);
+  IF retry_at IS NOT NULL THEN
+   UPDATE public.email_messages SET admission_pending=true,target_time=greatest(target_time,retry_at)
+   WHERE id=m.id;
+  END IF;
+  RETURN;
+ END IF;
  policy:=policies->('email.'||admission_group);
  IF NOT is_auth AND m.unit IS NULL THEN
   -- System producers without a Unit retain tenant and recipient bounds.
