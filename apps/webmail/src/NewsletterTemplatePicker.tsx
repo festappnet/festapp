@@ -28,7 +28,7 @@ const examples: Record<'cs' | 'en', Record<'feature' | 'digest', Example>> = {
       subject: 'Jak vzniká město: přednáška a debata',
       title: 'Jak vzniká město',
       intro: 'Co rozhoduje o tom, jestli se na náměstí zastavíme, nebo jím jen projdeme? Na příkladech z Brna si ukážeme, jak veřejný prostor ovlivňuje každodenní život.',
-      photoAlt: 'Pult s knihou o architektuře a mikrofonem v prázdném sále',
+      photoAlt: 'Abstraktní kompozice v terakotové a krémové',
       blocks: [{
         title: 'Kdy a kde',
         details: '15. října · 18.00 · přednáškový sál v Brně',
@@ -45,7 +45,7 @@ const examples: Record<'cs' | 'en', Record<'feature' | 'digest', Example>> = {
       subject: 'Pozvánky na nadcházející akce',
       title: 'Co nás čeká',
       intro: 'Vybrali jsme tři akce na příští týdny. Podívejte se na termíny a vyberte si, co vás zajímá.',
-      photoAlt: 'Otevřený plánovač a pero na dřevěném stole',
+      photoAlt: 'Abstraktní kompozice v olivové a krémové',
       blocks: [{
         title: 'Dílna knižní vazby',
         details: '12. září · 15.00 · komunitní centrum',
@@ -68,7 +68,7 @@ const examples: Record<'cs' | 'en', Record<'feature' | 'digest', Example>> = {
       subject: 'How cities take shape: a talk and discussion',
       title: 'How cities take shape',
       intro: 'What makes us stop in a town square instead of walking straight through? Explore how public spaces shape daily life through examples from Brno.',
-      photoAlt: 'A lectern with an architecture book and microphone in an empty hall',
+      photoAlt: 'Abstract composition in terracotta and cream',
       blocks: [{
         title: 'When and where',
         details: '15 October · 6 pm · Lecture hall in Brno',
@@ -85,7 +85,7 @@ const examples: Record<'cs' | 'en', Record<'feature' | 'digest', Example>> = {
       subject: 'Invitations to upcoming events',
       title: 'What’s coming up',
       intro: 'We’ve picked three events for the next few weeks. Check the dates and choose what interests you.',
-      photoAlt: 'An open planner and pen on a wooden desk',
+      photoAlt: 'Abstract composition in olive and cream',
       blocks: [{
         title: 'Bookbinding workshop',
         details: '12 September · 3 pm · Community centre',
@@ -104,7 +104,7 @@ const examples: Record<'cs' | 'en', Record<'feature' | 'digest', Example>> = {
   },
 };
 
-const photoPaths = { feature: '/newsletter/lecture.jpg', digest: '/newsletter/events-digest.jpg' };
+const photoPaths = { feature: '/newsletter/invitation-abstract.jpg', digest: '/newsletter/events-abstract.jpg' };
 
 function seed(id: 'feature' | 'digest', example: Example): NewsletterTemplate {
   function block(text: string, level?: number, bold = false): JSONContent {
