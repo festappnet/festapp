@@ -502,11 +502,13 @@ test('production-pinned GoTrue qualifies MFA, independent delegation and live se
     if(result.code!==0)await writeFile('/tmp/'+name+'-flow.log',result.stderr,{mode:0o600});
     assert.equal(result.code,0,'Isolated MFA flow failed; private diagnostic: /tmp/'+name+'-flow.log');
     const report=JSON.parse(result.stdout);
+    assert.equal(report.webmailExportTotp,true);
     if(aliasProof)assert.equal(report.googleAliasPasswordAndTotp,true);
     if(browserProof){
         assert.deepEqual(report.passkeyCutover, {historicalRPs:2, rollbackRPs:2, relayedChallenges:4, renewedSessions:4});
         assert.equal(report.brokeredWebAuthnRecoveryReplacement,true);
         assert.equal(report.brokeredPasskeyPrimaryProof,true);
+        assert.equal(report.webmailExportPasskey,true);
         assert.equal(report.webClientAgainstPinnedAuth,true);
         assert.equal(report.guestCheckoutWithHeldSession,true);
         assert.equal(report.paidCustomerLinkWithHeldSession,true);

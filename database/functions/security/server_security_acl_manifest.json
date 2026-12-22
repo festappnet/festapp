@@ -4225,6 +4225,16 @@
       "authenticated": false,
       "service_role": true
     },
+    "public.webmail_export(text,jsonb)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.webmail_export_worker(text,jsonb)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
     "public.webmail(text,jsonb)": {
       "anon": false,
       "authenticated": true,
@@ -4604,6 +4614,8 @@
     "database/functions/webmail/classification.sql",
     "database/functions/webmail/paid_participant_allowlist.sql",
     "database/functions/webmail/delivery.sql",
+    "database/functions/webmail/export.sql",
+    "database/functions/webmail/export_worker.sql",
     "database/functions/webmail/rpc.sql",
     "database/functions/webmail/storage.sql",
     "database/functions/webmail/inbound_receipts.sql",

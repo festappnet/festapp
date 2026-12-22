@@ -21,7 +21,7 @@ import { initials, MessageHeader, ReaderToolbar, ReplyActions, senderDetails, se
 import { contentId } from './readerImages';
 import { useMailImagePreferences, type MailImageSettings } from './mailImagePreferences';
 import { MessageFrame } from './MessageFrame';
-import { festappSession, FestappSessionDenied } from './festappSession';
+import { festappSession, FestappSessionDenied, tokenIdentity } from './festappSession';
 import { mailTheme, type MailColorMode } from './theme';
 import { ChangeMailAppearance, mailAppearanceKey, MailAppearance, readMailAppearance, writeMailAppearance } from './mailAppearance';
 import { clearMessageFilters, MessageFilters, type MessageFilterState } from './MessageFilters';
@@ -121,7 +121,8 @@ async function download(api: MailApi, mail: Message, attachment: Attachment) {
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineImages }: {
+function Desk({ api, connection, userId, signOut, tenant, configuredOrganizations, offlineImages }: {
+  connection: Connection;
   api: MailApi; userId: string; signOut: () => void; tenant?: number; configuredOrganizations: LoginOrganization[];
   offlineImages?: boolean;
 }) {
@@ -811,7 +812,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
       {error && <div className="error notice" role="alert">{error}<button className="quiet" onClick={() => setError()}>{m.close()}</button></div>}
       {view === 'admin' && organization?.admin ? <Admin key={organization.id} api={api} organization={organization} userId={userId} change={refreshContext}
         noticeTenant={noticeTenant} noticeSender={noticeSender} /> :
-      view === 'settings' && mailbox ? <MailboxSettings openAbsence={openAbsence} key={mailbox.id} api={api} mailbox={mailbox} change={refreshContext} imageSettings={imageSettings} /> :
+      view === 'settings' && mailbox ? <MailboxSettings connection={connection} openAbsence={openAbsence} key={mailbox.id} api={api} mailbox={mailbox} change={refreshContext} imageSettings={imageSettings} /> :
       !mailbox || !organization?.enabled ? <section className="panel empty"><h1>{m.mail()}</h1>{!context && !error ? <MailSkeleton message={m.loadingMail()} /> : context && <p>{!organization?.enabled ? m.mailDisabled() : m.noMailboxAccess()}</p>}
         {context && organization?.enabled && !mailbox && (organization.admin
           ? <button type="button" className="primary" onClick={() => setView('admin')}>{m.mailAdmin()}</button>
@@ -1200,7 +1201,7 @@ function FestappMailSession({ connection, organization }: {
   return <>
     {reconnecting && <SessionStatus message={m.mobileSessionReconnecting()} action={m.reload()} activate={verify} />}
     {!user && !reconnecting && <SessionStatus message={m.verifying()} />}
-    {user && <div hidden={reconnecting}><Desk key={user.id} api={api} userId={user.id} tenant={connection.tenant?.id}
+    {user && <div hidden={reconnecting}><Desk key={user.id} api={api} connection={connection} userId={user.id} tenant={connection.tenant?.id}
       offlineImages={offlineImages} configuredOrganizations={connection.organizations} signOut={signOut} /></div>}
   </>;
 }
@@ -1208,7 +1209,7 @@ function FestappMailSession({ connection, organization }: {
 function DirectMailSession({ connection, callback }: { connection: Connection; callback: GoogleCallback | null }) {
   const [session, setSession] = useState<Session | null>();
   const callbackUsed = useRef(false);
-  const [checked, setChecked] = useState<{ token: string; decision: string }>();
+  const [checked, setChecked] = useState<{ token: string; decision: string; organization?: number }>();
   const token = session?.access_token;
   const params = new URLSearchParams(location.search);
   const scope = connection.tenant?.id ?? positiveId(params.get('organization'));
@@ -1216,7 +1217,13 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
   const newsletterOrganization = scopedTenant && (scopedTenant.newsletterOnly || params.get('view') === 'newsletters')
     ? scopedTenant.id : undefined;
   const organization = newsletterOrganization ?? connection.tenant?.id;
-  const assurance = checked?.token === token ? checked?.decision : undefined;
+  const currentIdentity = token && tokenIdentity(token);
+  const sameScope = checked?.organization === organization;
+  const assurance = sameScope && checked?.token === token ? checked?.decision : undefined;
+  // Renewing MFA can rotate the token in place. Keep the existing Desk mounted
+  // during the new server decision, and hide its data until that decision arrives.
+  const checkingSameSession = !newsletterOrganization && !assurance && sameScope && checked?.decision === 'allowed'
+    && Boolean(currentIdentity && currentIdentity === tokenIdentity(checked.token));
   const api = useMemo(() => new MailApi(connection.client), [connection]);
 
   useEffect(() => {
@@ -1231,7 +1238,7 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
     if (!token) return;
     let live = true;
     void connection.client.rpc('get_account_assurance_v1', organization ? { p_organization: organization } : {}).then(({ data, error }) => {
-      if (live) setChecked({ token, decision: !error && typeof data === 'string' ? data : 'unavailable' });
+      if (live) setChecked({ token, organization, decision: !error && typeof data === 'string' ? data : 'unavailable' });
     });
     return () => { live = false; };
   }, [connection, organization, token]);
@@ -1246,12 +1253,17 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
   if (assurance === 'passkey_enrollment_required') return <PasskeyEnrollment connection={connection} email={session.user.email ?? ''} signOut={signOut} />;
   if (assurance === 'passkey_required') return <PasskeyVerification connection={connection} userId={session.user.id} email={session.user.email ?? ''} signOut={signOut} />;
   if (assurance === 'mfa_required' || assurance === 'proof_required') return <Verification connection={connection} signOut={signOut} />;
-  if (!assurance) return <SessionStatus message={m.verifying()} />;
-  if (assurance !== 'allowed') return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1><MailBrandLabel /></h1><p>{m.verificationRequired()}</p><button onClick={signOut}>{m.signOut()}</button></div></main>;
+  if (!assurance && !checkingSameSession) return <SessionStatus message={m.verifying()} />;
+  if (assurance && assurance !== 'allowed') return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1><MailBrandLabel /></h1><p>{m.verificationRequired()}</p><button onClick={signOut}>{m.signOut()}</button></div></main>;
   if (newsletterOrganization) {
     return <NewsletterStudio key={session.user.id} api={api} userId={session.user.id} userEmail={session.user.email}
       organization={newsletterOrganization} tenant={scopedTenant} signOut={signOut} />;
   }
-  return <Desk key={session.user.id} api={api} userId={session.user.id} tenant={connection.tenant?.id}
-    configuredOrganizations={connection.organizations} signOut={signOut} />;
+  return <>
+    {checkingSameSession && <SessionStatus message={m.verifying()} />}
+    <div hidden={checkingSameSession} style={{ display: checkingSameSession ? 'none' : 'contents' }}>
+      <Desk key={currentIdentity || session.user.id} api={api} connection={connection} userId={session.user.id} tenant={connection.tenant?.id}
+        configuredOrganizations={connection.organizations} signOut={signOut} />
+    </div>
+  </>;
 }

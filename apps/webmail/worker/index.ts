@@ -1,3 +1,4 @@
+import { buildExport, exportKey, exportQueue, sweepExports } from "./exportJob";
 import { classifySpam, excerpt, type DecisionsAi } from './classification';
 import { digest, imageContentType, inlineType, MAX_MAIL_BYTES, MAX_UPLOAD_BYTES, parseInbound, tidyFilename, UUID } from './mail';
 import { authentication, dmarcAlignedSender } from './delivery';
@@ -11,6 +12,8 @@ type Env = InboundBindings & {
   WEBMAIL_INBOUND_OPERATIONS_TOKEN?: string;
   ASSETS: Fetcher;
   MAIL: R2Bucket;
+  EXPORTS?: R2Bucket;
+  EXPORT_SIGNAL?: Queue<string>;
   SUPABASE_URL: string;
   SUPABASE_ANON_KEY: string;
   WEBMAIL_TRANSPORT_TOKEN: string;
@@ -462,6 +465,22 @@ async function handle(request: Request, env: Env) {
     const object = await env.MAIL.get(`${FILE_ROOT}/${mailboxId}/uploads/${attachmentId}`);
     return object ? fileResponse(object, {}, false) : response({ error: 'Soubor nebyl nalezen.' }, 404);
   }
+  const archive = url.pathname.match(/^\/mail-api\/exports\/([a-f0-9-]{36})$/);
+  if (archive) {
+    if (!token) return response({ error: 'webmail_export_denied' }, 401);
+    if (!env.EXPORTS || request.method !== 'GET') return response({ error: 'webmail_export_denied' }, 404);
+    const id = archive[1];
+    const mailboxId = url.searchParams.get('mailbox');
+    const organization = Number(url.searchParams.get('organization'));
+    if (!UUID.test(id) || !mailboxId || !UUID.test(mailboxId) || !Number.isSafeInteger(organization) || organization<1) {
+      return response({ error: 'webmail_export_denied' }, 404);
+    }
+    const { lease } = await supabase<{ lease: string }>(env, '/rest/v1/rpc/webmail_export', token,
+      { p_action: 'authorize', p_data: { mailboxId, organization, exportId: id } });
+    const object = await env.EXPORTS.get(exportKey(id, lease));
+    if (!object) return response({ error: 'webmail_export_missing' }, 404);
+    return fileResponse(object, { name: 'festapp-mail.zip', type: 'application/zip' }, false);
+  }
   const file = url.pathname.match(/^\/mail-api\/files\/([^/]+)(?:\/([^/]+)\/([^/]+))?$/);
   if (!file) return response({ error: 'Cesta nebyla nalezena.' }, 404);
   if (!token) return response({ error: 'Přihlaste se.' }, 401);
@@ -504,6 +523,17 @@ async function purge(env: Env) {
 export default {
   email: receive,
   async queue(batch, env) {
+    if (batch.queue === exportQueue) {
+      if (!env.EXPORTS) throw new Error('webmail_export_storage_missing');
+      for (const message of batch.messages) {
+        if (typeof message.body === 'string' && UUID.test(message.body)) {
+          await buildExport(message.body, env.MAIL, env.EXPORTS, (action, data) =>
+            serviceRpc(env, 'webmail_export_worker', { p_action: action, p_data: data }));
+        }
+        message.ack();
+      }
+      return;
+    }
     const delivery = durable(env);
     for (const message of batch.messages) {
       if (typeof message.body === 'string') await delivery.consume(message.body);
@@ -516,8 +546,11 @@ export default {
     } else if (event.cron === '* * * * *') {
       const delivery = durable(env);
       // A failure listing R2 must not prevent existing ledger rows from progressing.
-      const outcomes = await Promise.allSettled([delivery.recover(), delivery.sweep()]);
-      if (outcomes.some(item => item.status === 'rejected')) throw new Error('webmail_inbound_scan_failed');
+      const operations = [delivery.recover(), delivery.sweep()];
+      if (env.EXPORTS && env.EXPORT_SIGNAL) operations.push(sweepExports(env.EXPORTS, env.EXPORT_SIGNAL, (action, data) =>
+        serviceRpc(env, 'webmail_export_worker', { p_action: action, p_data: data })));
+      const outcomes = await Promise.allSettled(operations);
+      if (outcomes.some(item => item.status === 'rejected')) throw new Error('webmail_scheduled_scan_failed');
     }
   },
   async fetch(request, env) {

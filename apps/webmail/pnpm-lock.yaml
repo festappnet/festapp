@@ -48,6 +48,9 @@ importers:
       expo-router:
         specifier: ~57.0.19
         version: 57.0.32(8eebbad4e607e4b829656ed448fdb8c5)
+      fflate:
+        specifier: 0.8.4
+        version: 0.8.4
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438

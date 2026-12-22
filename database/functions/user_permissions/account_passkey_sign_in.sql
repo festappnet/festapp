@@ -131,7 +131,7 @@ CREATE OR REPLACE FUNCTION public.exchange_passkey_sign_in_v1(
 )
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = public, extensions AS $$
-DECLARE v_sealed text; v_session uuid;
+DECLARE v_sealed text; v_session uuid; v_challenge text;
 BEGIN
   PERFORM public.require_service_role();
   DELETE FROM public.account_passkey_sign_in_attempts a
@@ -154,9 +154,10 @@ BEGIN
     AND NOT EXISTS (SELECT FROM public.account_mfa_recovery_holds h WHERE h.user_id = s.user_id)
     AND public.resolve_mfa_channel_policy_v1(a.client_id, a.organization, a.origin, a.redirect_uri)
           ->'methods'->'passkey' @> jsonb_build_object('signIn', true, 'signInRevision', a.sign_in_revision)
-  RETURNING a.sealed_session, s.id INTO v_sealed, v_session;
+  RETURNING a.sealed_session, s.id, a.code_challenge INTO v_sealed, v_session, v_challenge;
   IF v_session IS NOT NULL THEN
-    INSERT INTO public.account_passkey_primary_proofs(session_id, organization) VALUES (v_session, p_organization);
+    INSERT INTO public.account_passkey_primary_proofs(session_id, organization, code_challenge)
+      VALUES (v_session, p_organization, v_challenge);
     DELETE FROM public.account_passkey_recovery_pending_login
       WHERE user_id=(SELECT user_id FROM auth.sessions WHERE id=v_session);
   END IF;

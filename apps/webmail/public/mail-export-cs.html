@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Export zpráv ve Festapp Poště</title>
+  <style>
+    body { background: Canvas; color: CanvasText; margin: auto; max-width: 46rem; padding: 1.5rem; font: 1rem/1.6 system-ui, sans-serif; }
+    h1, h2 { line-height: 1.2; }
+  </style>
+</head>
+<body><main>
+<h1>Export zpráv ve Festapp Poště</h1>
+<p>Vyberte schránku a otevřete <strong>Nastavení schránky → Export zpráv</strong>. Pokud tuto volbu nevidíte, požádejte správce organizace o oprávnění k exportu dané schránky.</p>
+<h2>Výběr a potvrzení</h2>
+<p>Výchozí výběr obsahuje doručenou, odeslanou a archivovanou poštu i vlastní složky. Spam a koš přidejte zaškrtnutím. Koncepty, naplánované a neodeslané zprávy jsou vynechány. Datumy od a do platí pro celé vybrané dny v UTC.</p>
+<p>Zkontrolujte schránku, složky a odhad počtu zpráv. Potvrďte totožnost přístupovým klíčem nebo bezpečnostním klíčem. Pokud nastavení účtu dovoluje použít ověřovací aplikaci, můžete zadat její jednorázový kód. Rozpracovaný export najdete ve stejné sekci i po obnovení stránky.</p>
+<h2>Stažení a otevření</h2>
+<p>Archiv je dostupný 24 hodin od dokončení. Před stažením znovu potvrďte totožnost, pokud vypršelo pětiminutové ověření nebo jste změnili relaci. U velkých archivů můžete zvolit užší období nebo použít prohlížeč, který umí ukládat soubor přímo na disk.</p>
+<p>Rozbalte ZIP. Pro každou zahrnutou složku obsahuje jeden soubor MBOX. V Apple Mail použijte <strong>Soubor → Importovat schránky</strong>, zvolte <strong>Soubory ve formátu mbox</strong> a vyberte rozbalené soubory. Soubor <code>manifest.json</code> uvádí mapu složek, původ každé zprávy a případné výjimky.</p>
+<p>Originály obsahují uložené MIME včetně příloh a hlaviček vláken. Rekonstrukce odeslané zprávy vychází z uložené zprávy a dostupných příloh. U částečného výsledku najdete chybějící položky a přílohy v souhrnu. Pro diagnostiku jednotlivé zprávy můžete v Poště dál použít <strong>Stáhnout originál</strong>.</p>
+</main></body>
+</html>

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Export messages in Festapp Mail</title>
+  <style>
+    body { background: Canvas; color: CanvasText; margin: auto; max-width: 46rem; padding: 1.5rem; font: 1rem/1.6 system-ui, sans-serif; }
+    h1, h2 { line-height: 1.2; }
+  </style>
+</head>
+<body><main>
+<h1>Export messages in Festapp Mail</h1>
+<p>Select a mailbox and open <strong>Mailbox settings → Export messages</strong>. If you do not see this option, ask your organization administrator for export permission for that mailbox.</p>
+<h2>Review and confirm</h2>
+<p>The default selection includes Inbox, Sent, Archive and custom folders. Select Spam or Trash to include them. Drafts, scheduled mail and unsent messages are excluded. Both date filters include the entire selected day in UTC.</p>
+<p>Review the mailbox, folders and estimated message count. Confirm your identity with a passkey or security key. If your account allows authenticator verification, you can enter its one-time code. Reopen this section after refreshing the page to see the progress.</p>
+<h2>Download and open</h2>
+<p>The archive is available for 24 hours after completion. Confirm your identity again when the five-minute verification window expires or your session changes. For large archives, choose a shorter period or use a browser that can save the download directly to disk.</p>
+<p>Unzip the archive. It contains one MBOX file per selected folder. In Apple Mail, choose <strong>File → Import Mailboxes</strong>, select <strong>Files in mbox format</strong> and choose the extracted files. The <code>manifest.json</code> file lists folder names, message sources and any exceptions.</p>
+<p>Originals contain the stored MIME, including attachments and threading headers. Reconstructions of sent mail use the saved message and available attachments. The summary for a partial export lists missing messages and attachments. Use <strong>Download original</strong> in Mail to inspect an individual message.</p>
+</main></body>
+</html>
