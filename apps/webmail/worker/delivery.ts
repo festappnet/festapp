@@ -1,5 +1,36 @@
 import type { Check, Delivery } from '../src/delivery';
 
+function unquotedResults(field: string): string | null {
+  let visible = '';
+  let commentDepth = 0;
+  let quoted = false;
+  let escaped = false;
+  for (const character of field) {
+    if (escaped) {
+      escaped = false;
+    } else if (commentDepth > 0) {
+      if (character === '\\') escaped = true;
+      if (character === '(') commentDepth++;
+      if (character === ')') commentDepth--;
+    } else if (quoted) {
+      if (character === '\\') escaped = true;
+      if (character === '"') quoted = false;
+    } else if (character === '(') {
+      visible += ' ';
+      commentDepth = 1;
+    } else if (character === '"') {
+      // Keep the value opaque without introducing a property or result delimiter.
+      visible += '""';
+      quoted = true;
+    } else if (character === ')' || character === '\\') {
+      return null;
+    } else {
+      visible += character;
+    }
+  }
+  return quoted || commentDepth > 0 ? null : visible;
+}
+
 export function dmarcAlignedSender(raw: ArrayBuffer, recipient: string, from: string) {
   const email = from.trim().toLowerCase();
   const at = email.lastIndexOf('@');
@@ -22,10 +53,8 @@ export function authentication(prefix: ArrayBuffer, recipient: string): Delivery
   const first = lines.find(line => /^authentication-results\s*:/i.test(line));
   if (!first || !/^authentication-results:\s*mx\.cloudflare\.net\s*;/i.test(first)) return {};
   const details: Delivery = {};
-  // Ignore comments before splitting on semicolons. Unsupported nesting or
-  // quoted strings must never manufacture an extra positive result.
-  const value = first.toLowerCase().replace(/\([^()]*\)/g, ' ');
-  if (/[()"\\]/.test(value)) return {};
+  const value = unquotedResults(first.toLowerCase());
+  if (value === null) return {};
   for (const part of value.split(';').slice(1)) {
     const match = /^\s*(spf|dkim|dmarc)=(pass|fail|softfail|neutral|none|temperror|permerror|policy)(?:\s|$)/.exec(part);
     if (!match) continue;
