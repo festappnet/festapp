@@ -3892,7 +3892,9 @@
     },
     {
       "migration": "20261219213000_organization_passkey_management.sql",
-      "active": true,
+      "active": false,
+      "checkSources": true,
+      "sha256": "2807e8c41f13b306b9f79ba65f67cf50bdf394788b6ee8622596ceaa76dd534e",
       "header": "-- Add organization-wide passkey administration with explicit recovery reviewer grants.",
       "sources": [
         "user_permissions/organization_passkeys.sql",
@@ -4671,6 +4673,28 @@
         "webmail/manage.sql": [
           "public.webmail_mutate_alias_internal(text,uuid,uuid,text,bigint)",
           "public.webmail_admin_internal(text,jsonb)"
+        ]
+      }
+    },
+    {
+      "migration": "20261222160000_account_recovery_routing.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Route access recovery for accounts without a passkey through password setup.",
+      "sources": [
+        "user_permissions/account_passkey_recovery.sql"
+      ],
+      "selectors": {
+        "user_permissions/account_passkey_recovery.sql": [
+          "request_passkey_recovery_internal",
+          "request_passkey_recovery_v1",
+          "request_access_passkey_recovery_v1"
+        ]
+      },
+      "privilegeSelectors": {
+        "user_permissions/account_passkey_recovery.sql": [
+          "public.request_passkey_recovery_internal(bigint,text)",
+          "public.request_access_passkey_recovery_v1(bigint,text)"
         ]
       }
     }

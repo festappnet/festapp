@@ -3324,6 +3324,8 @@
     "dashboard": "Stripe Dashboard öffnen"
   },
   "AccountSecurity": {
+    "recoverKey": "Zugang wiederherstellen",
+    "requestSent": "Wenn eine Wiederherstellung möglich ist, erhalten Sie per E-Mail einen Link und weitere Hinweise.",
     "additionalVerification": "Weitere Verifizierungsmethoden",
     "noMethods": "Für dieses Konto sind hier keine weiteren Verifizierungsmethoden verfügbar.",
     "methodsLoadFailed": "Die Verifizierungsmethoden konnten nicht geladen werden.",

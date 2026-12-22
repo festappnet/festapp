@@ -89,7 +89,6 @@ export class LoginModal extends HTMLElement {
         if (this.currentView === 'login' && this.recoveryIntent?.action === 'recover-access') {
             this.currentView = 'forgot';
             this.recoveryIntent = null;
-            this.webmailRecovery = true;
         }
         this._render();
         GoogleAuthService.capability().then(enabled => {
@@ -105,9 +104,7 @@ export class LoginModal extends HTMLElement {
                 alternative.hidden = false;
                 this.authContainer.querySelector('#lost-key-support')?.remove();
             }
-            if (this.currentView !== 'login') return;
-            if (this.recoveryIntent) this._setView('recover-key');
-            else this._updateContent(true);
+            if (this.currentView === 'login' && this.recoveryIntent) this._setView('recover-key');
         });
         this._passkeyCapability = PasskeyService.capability();
         this._passkeyCapability.then(enabled => {
@@ -319,7 +316,7 @@ export class LoginModal extends HTMLElement {
                 <button type="button" class="btn-secondary" id="webauthn-verify" ${this.isLoading ? 'disabled' : ''}>${CommonStrings.mfaVerifySecurityKey}</button>` : '';
             return `<h2>${CommonStrings.signIn}</h2>${feedback}${codeForm}${keyAction}`;
         }
-        if (this.currentView === 'google_proof') return `<h2>${this.googleResult?.intent === 'unlink' ? CommonStrings.googleUnlink : CommonStrings.googleLink}</h2><p class="auth-subtitle">${this.googleResult?.intent === "unlink" ? CommonStrings.googleUnlinkProof : CommonStrings.googleProof}</p>${feedback}<form id="google-proof-form" novalidate>${validatedField('email', CommonStrings.email, 'email', true, 0, '', 'username')}${validatedField('password', CommonStrings.password, 'password', true, 0, '', 'current-password')}<button type="submit" class="btn-primary" ${this.isLoading ? 'disabled' : ''}>${this.isLoading ? CommonStrings.loading : this.googleResult?.intent === 'unlink' ? CommonStrings.googleUnlink : CommonStrings.googleLink}</button><div class="auth-links"><button type="button" class="btn-link" id="link-forgot">${CommonStrings.forgotPassword}</button><button type="button" class="btn-link" id="google-restart">${CommonStrings.googleRetry}</button></div></form>`;
+        if (this.currentView === 'google_proof') return `<h2>${this.googleResult?.intent === 'unlink' ? CommonStrings.googleUnlink : CommonStrings.googleLink}</h2><p class="auth-subtitle">${this.googleResult?.intent === "unlink" ? CommonStrings.googleUnlinkProof : CommonStrings.googleProof}</p>${feedback}<form id="google-proof-form" novalidate>${validatedField('email', CommonStrings.email, 'email', true, 0, '', 'username')}${validatedField('password', CommonStrings.password, 'password', true, 0, '', 'current-password')}<button type="submit" class="btn-primary" ${this.isLoading ? 'disabled' : ''}>${this.isLoading ? CommonStrings.loading : this.googleResult?.intent === 'unlink' ? CommonStrings.googleUnlink : CommonStrings.googleLink}</button><div class="auth-links"><button type="button" class="btn-link" id="link-forgot">${LocalizationService.tr('AccountSecurity.recoverKey')}</button><button type="button" class="btn-link" id="google-restart">${CommonStrings.googleRetry}</button></div></form>`;
         if (this.currentView === 'google_profile') return `<h2>${CommonStrings.googleProfile}</h2>${feedback}<form id="google-profile-form" novalidate><div class="form-row">${validatedField('firstName', CommonStrings.firstName, 'text', true, 0, '', 'given-name')}${validatedField('lastName', CommonStrings.lastName, 'text', true, 0, '', 'family-name')}</div><p id="google-profile-email"></p>${this.googleResult?.mailboxRequired ? `<p>${CommonStrings.googleMailbox}</p><button type="button" class="btn-secondary" id="google-send-code">${CommonStrings.googleSendCode}</button>${validatedField('mailbox-code',CommonStrings.googleCode,'text',false)}<button type="button" class="btn-secondary" id="google-verify-code">${CommonStrings.googleVerifyCode}</button>` : ''}<label class="auth-consent"><input type="checkbox" id="google-consent" required><span>${CommonStrings.googleConsent} <a href="${AppConfig.termsUrl}" target="_blank" rel="noopener noreferrer">${CommonStrings.googleTerms}</a> <a href="${AppConfig.privacyUrl}" target="_blank" rel="noopener noreferrer">${CommonStrings.googlePrivacy}</a></span></label><div class="google-profile-actions"><button type="submit" class="btn-primary" ${this.isLoading || this.googleResult?.mailboxRequired ? 'disabled' : ''}>${this.isLoading ? CommonStrings.loading : CommonStrings.googleCreate}</button><button type="button" class="btn-link" id="google-link">${CommonStrings.googleLink}</button></div></form>`;
         const entryHeader = title => `
             <header class="auth-header"><h2>${title}</h2></header>
@@ -341,8 +338,7 @@ export class LoginModal extends HTMLElement {
                             ${this.isLoading ? CommonStrings.loading : CommonStrings.signIn}
                         </button>
                         <div class="auth-links">
-                            ${this.recoveryEnabled ? `<button type="button" class="btn-link" id="recover-key">${LocalizationService.tr('AccountSecurity.recoverKey')}</button>` : ''}
-                            <button type="button" class="btn-link" id="link-forgot">${CommonStrings.forgotPassword}</button>
+                            <button type="button" class="btn-link" id="link-forgot">${LocalizationService.tr('AccountSecurity.recoverKey')}</button>
                         </div>
                     </form>
                 </div>
@@ -402,15 +398,13 @@ export class LoginModal extends HTMLElement {
             `;
         } else if (this.currentView === 'forgot') {
             return `
-                <h2>${CommonStrings.resetPassword}</h2>
-                <p>${CommonStrings.existingAccountRecoveryHelp}</p>
+                <h2>${LocalizationService.tr('AccountSecurity.recoverKey')}</h2>
                 <form id="forgot-form" novalidate>
                     ${validatedField('email', CommonStrings.email, 'email', true)}
                     <button type="submit" class="btn-primary" ${this.isLoading ? 'disabled' : ''}>
                         ${this.isLoading ? CommonStrings.loading : CommonStrings.sendResetEmail}
                     </button>
                     <p id="reset-request-feedback" role="status" hidden></p>
-                    ${this.webmailRecovery ? this._lostKeyOption() : ''}
                     <button type="button" class="btn-secondary" id="btn-back">${CommonStrings.back}</button>
                 </form>
             `;
@@ -971,7 +965,7 @@ export class LoginModal extends HTMLElement {
         try {
             await AuthService.resetPasswordForEmail(email);
             if (form.isConnected) {
-                feedback.textContent = CommonStrings.passwordResetRequestAccepted;
+                feedback.textContent = LocalizationService.tr('AccountSecurity.requestSent');
                 feedback.hidden = false;
             }
         } catch {

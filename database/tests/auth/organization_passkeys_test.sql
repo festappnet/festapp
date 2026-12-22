@@ -56,6 +56,18 @@ BEGIN
  INSERT INTO public.account_mfa_channel_methods(client_id,method,offer_enabled,registration_enabled,sign_in_enabled)
  VALUES('organization-passkey-fixture','passkey',true,true,true);
 
+ PERFORM set_config('request.jwt.claims','{"role":"service_role"}',true);
+ PERFORM assert_true(NOT has_function_privilege('anon','public.request_access_passkey_recovery_v1(bigint,text)','execute')
+   AND NOT has_function_privilege('authenticated','public.request_access_passkey_recovery_v1(bigint,text)','execute'),
+   'only trusted routing can learn whether the passkey path applies');
+ UPDATE auth.users SET encrypted_password=NULL WHERE id=member_id;
+ PERFORM assert_true(public.request_access_passkey_recovery_v1(org,'member@example.invalid') IS FALSE,
+   'recovering a member with no key can proceed to password setup');
+ PERFORM assert_eq(public.resolve_password_reset_account_v1(org,'member@example.invalid')->>'userId',
+   member_id::text,'password setup resolves an existing member without a password');
+ PERFORM assert_true(public.request_access_passkey_recovery_v1(other_org,'member@example.invalid') IS FALSE,
+   'routing does not cross the organization boundary');
+
  PERFORM pg_temp.passkey_admin_session(owner_id);
  PERFORM assert_eq(public.get_organization_passkeys_v1(org)->'accounts','[]'::jsonb,
    'initial view is limited to accounts with active organization settings');
@@ -175,6 +187,12 @@ BEGIN
 
  INSERT INTO auth.webauthn_credentials(user_id,credential_id,public_key) VALUES
   (owner_id,'\x01','\x01'),(member_id,'\x02','\x02');
+ INSERT INTO public.passkey_recovery_challenges(hash, target, organization, recipient)
+   VALUES ('fixture-recent-passkey-request', member_id, org, 'member@example.invalid');
+ PERFORM set_config('request.jwt.claims','{"role":"service_role"}',true);
+ PERFORM assert_true(public.request_access_passkey_recovery_v1(org,'member@example.invalid') IS TRUE,
+   'a member with a lost key stays on key recovery when throttled');
+ PERFORM pg_temp.passkey_admin_session(owner_id);
  INSERT INTO public.passkey_recovery_requests(id,organization,target,recipient,confirmed_at) VALUES
   (request1,org,owner_id,'owner@example.invalid',clock_timestamp()),
   (request2,org,member_id,'member@example.invalid',NULL),

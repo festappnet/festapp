@@ -3989,6 +3989,10 @@
       "signature": "public.request_passkey_recovery_v1(bigint,text)",
       "source": "database/functions/user_permissions/account_passkey_recovery.sql"
     },
+    "cc5f94c61dee674a0f18f3d9b1df3262d75beb775c2b78f173c6358d40b585da": {
+      "signature": "public.request_access_passkey_recovery_v1(bigint,text)",
+      "source": "database/functions/user_permissions/account_passkey_recovery.sql"
+    },
     "0c25d788a876c32765d58e522eeac1bb514e1b6765dc90a14cead9fa3f20f976": {
       "signature": "public.confirm_passkey_recovery_v1(bigint,text)",
       "source": "database/functions/user_permissions/account_passkey_recovery.sql"

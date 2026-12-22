@@ -104,7 +104,7 @@ describe('LoginModal Conditional Registration', () => {
     });
 
     for (const managed of [false, true]) {
-        it(`opens webmail password reset with managed recovery ${managed ? 'available' : 'offline'}`, async t => {
+        it(`opens one general webmail recovery form with managed recovery ${managed ? 'available' : 'offline'}`, async t => {
             const { AppConfig } = await import('../../src/app_config.js');
             const { SupabaseService } = await import('../../src/services/supabase_service.js');
             const { takeRecoveryIntent } = await import('../../src/components/users/passkey_recovery.js');
@@ -135,7 +135,8 @@ describe('LoginModal Conditional Registration', () => {
             const form = modal.authContainer.querySelector('#forgot-form');
             form.querySelector('#email').value = 'member@example.test';
             await new Promise(resolve => setImmediate(resolve));
-            assert.equal(form.querySelector('#recover-key').hidden, !managed);
+            assert.equal(form.querySelector('#recover-key'), null);
+            assert.equal(modal.authContainer.querySelector('h2').textContent, 'AccountSecurity.recoverKey');
             assert.equal(calls.length, 1);
             form.requestSubmit();
             await new Promise(resolve => setImmediate(resolve));
@@ -143,18 +144,31 @@ describe('LoginModal Conditional Registration', () => {
                 ['passkey_recovery_origin_v1', { p_organization: 8 }],
                 ['send-reset-password-link', { body: { email: 'member@example.test', organization: 8 } }],
             ]);
-            assert.equal(form.querySelector('[role=status]').textContent, CommonStrings.passwordResetRequestAccepted);
-            if (managed) {
-                form.querySelector('#recover-key').click();
-                const recovery = modal.authContainer.querySelector('#recover-key-form');
-                recovery.querySelector('#recovery-email').value = 'member@example.test';
-                recovery.requestSubmit();
-                assert.deepEqual(calls[2], ['request_passkey_recovery_v1', {
-                    p_organization: 8, p_email: 'member@example.test',
-                }]);
-            }
+            assert.equal(form.querySelector('[role=status]').textContent, 'AccountSecurity.requestSent');
+
         });
     }
+
+    it('handles a lost-key request reached from passkey verification without a public account lookup', async t => {
+        const { AppConfig } = await import('../../src/app_config.js');
+        const { SupabaseService } = await import('../../src/services/supabase_service.js');
+        const { recoveryForm, submitRecovery } = await import('../../src/components/users/passkey_recovery.js');
+        const previous = AppConfig.organization;
+        AppConfig.organization = 8;
+        t.after(() => { AppConfig.organization = previous; });
+        const invoke = t.mock.fn(async () => ({ data: { accepted: true } }));
+        t.mock.method(SupabaseService, 'getClient', () => ({ functions: { invoke } }));
+        t.mock.method(SupabaseService, 'getGuestClient', () => assert.fail('no public account lookup'));
+        document.body.innerHTML = recoveryForm('recover-key');
+        const form = document.querySelector('#recover-key-form');
+        form.elements.email.value = 'member@example.test';
+        await submitRecovery({ preventDefault() {}, currentTarget: form }, { action: 'recover-key' });
+        assert.deepEqual(invoke.mock.calls.map(call => call.arguments), [[
+            'send-reset-password-link',
+            { body: { email: 'member@example.test', organization: 8, recovery: 'lost_passkey' } },
+        ]]);
+        assert.equal(form.querySelector('[role=status]').textContent, 'AccountSecurity.requestSent');
+    });
 
     it('keeps recovery off by default and requires explicit email confirmation', async t => {
         const { SupabaseService } = await import('../../src/services/supabase_service.js');
@@ -490,7 +504,7 @@ describe('LoginModal Conditional Registration', () => {
         email.value = 'first@example.test';
         form.dispatchEvent(new Event('submit', { cancelable: true }));
         await new Promise(resolve => setImmediate(resolve));
-        assert.equal(feedback.textContent, CommonStrings.passwordResetRequestAccepted);
+        assert.equal(feedback.textContent, 'AccountSecurity.requestSent');
         assert.equal(feedback.hidden, false);
         assert.equal(form.querySelector('button[type=submit]').disabled, false);
         email.value = 'corrected@example.test';
