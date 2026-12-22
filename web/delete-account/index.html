@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
-  <title>Smazání účtu | vstupenky.online</title>
+  <title>Smazání účtu | Hvězda Mořská</title>
   <style>
 body{margin:0;background:#f6f7fb;color:#15182d;font:17px/1.55 system-ui,sans-serif}main{max-width:620px;margin:auto;padding:52px 22px}.card{background:white;border-radius:18px;padding:28px;box-shadow:0 8px 35px #19204018}button{border:0;border-radius:10px;padding:14px 18px;font:700 16px system-ui;cursor:pointer;background:#b42318;color:#fff}button:disabled{opacity:.55}a{color:#0000b8}.muted{color:#5a6178}
 dialog{box-sizing:border-box;width:min(28rem,calc(100% - 32px));max-height:calc(100% - 32px);border:0;border-radius:18px;padding:24px;color:inherit;box-shadow:0 12px 40px #19204050}
@@ -31,9 +31,9 @@ const action = document.querySelector('#action');
 const button = document.querySelector('#confirm');
 const confirmation = document.querySelector('#delete-confirmation');
 const token = new URLSearchParams(location.search).get('token') || '';
-const endpoint = "https://kjdpmixlnhntmxjedpxh.supabase.co/functions/v1/confirm-account-deletion";
-const apiKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtqZHBtaXhsbmhudG14amVkcHhoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MDE5NDI5NzEsImV4cCI6MjAxNzUxODk3MX0.06nTXCL-i1GxLckfEyCNlVVwt62QTzKUezqmsYSR_MI";
-const authStorageKey = "sb-kjdpmixlnhntmxjedpxh-auth-token";
+const endpoint = "https://api.festapp.net/functions/v1/confirm-account-deletion";
+const apiKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzg3OTA4NjQyLCJleHAiOjE5NDU1ODg2NDJ9.uE20X1ueXZlul4F1fRfV5wXFVlGd8QKBFUHMIo1XD4M";
+const authStorageKey = "sb-lwfpdjxsdmkfyrzqbrlk-auth-token";
 
 async function clearInvalidSession() {
   try {
