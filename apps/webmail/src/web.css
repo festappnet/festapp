@@ -466,13 +466,20 @@ textarea { min-height: 80px; resize: vertical; }
 .settings .rule { border-bottom: 1px solid var(--line); padding-block: 10px; }
 .settings .rule button { grid-column: 1 / -1; justify-self: end; }
 .settings :is(fieldset > button, .next-action) { justify-self: start; }
+form.mailbox-settings {
+  display: grid;
+  height: calc(100% - var(--pane-gap));
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.mailbox-settings-scroll { overflow: auto; overscroll-behavior: contain; }
 .mailbox-settings > footer, .settings .grant-actions {
-  position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px;
   padding: 12px var(--settings-pad) calc(12px + env(safe-area-inset-bottom)); background: var(--surface);
   border-top: 1px solid var(--line); border-radius: 0 0 12px 12px;
 }
 .mailbox-settings output { margin-inline-end: auto; font-size: 14px; }
-.settings :is(input, select, textarea, button) { scroll-margin-block-end: 88px; }
+.settings .grant-actions { position: sticky; bottom: 0; z-index: 1; }
+.settings:not(.mailbox-settings) :is(input, select, textarea, button) { scroll-margin-block-end: 88px; }
 .settings-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .settings-list li > button { flex: none; }
 .settings-list li > div { display: grid; gap: 4px; font-size: 14px; }
