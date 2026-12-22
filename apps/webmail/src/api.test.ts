@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addresses, blankDraft, importedDraft, namespacedEmail, replyDelivery, replyDraft, replyRecipients, visibleBcc, type Mailbox, type Message } from './api';
+import { m } from './paraglide/messages.js';
+import { setLocale } from './paraglide/runtime.js';
+import { addresses, blankDraft, importedDraft, namespacedEmail, replyDelivery, replyDraft, replyRecipients, visibleBcc, MailApi, type Mailbox, type Message } from './api';
 
 test('login reuses the canonical organization-prefixed address', () => {
   const tenant = { id: 3, name: 'Tickets' };
@@ -95,4 +97,25 @@ test('bounds delivery discovery and ignores a late result even when the lookup i
   assert.equal(signal?.aborted, true);
   finish({ recipient: 'alias@example.org' });
   assert.equal(await replyDelivery({ delivery: async () => { throw Error('unavailable'); } }, 'mailbox', 'message'), undefined);
+});
+
+test('sending reports a recipient limit with a localized retry time', async () => {
+  const error = {
+    code: 'PT429', message: 'abuse_limit_exceeded',
+    details: JSON.stringify({ ruleKey: 'email.webmail.recipient.burst', retryAfterSeconds: 72 }),
+  };
+  const client = { rpc: async () => ({ error }) } as unknown as ConstructorParameters<typeof MailApi>[0];
+  const api = new MailApi(client);
+  setLocale('cs', { reload: false });
+  await assert.rejects(api.call('send'), (reason: Error) => {
+    assert.ok(reason.message.startsWith(m.mailSendRecipientLimit()));
+    assert.match(reason.message, /Zkuste to znovu od .*\d{1,2}:\d{2}/);
+    return true;
+  });
+  setLocale('en', { reload: false });
+  error.details = '';
+  error.message = 'webmail_hourly_limit';
+  await assert.rejects(api.call('send'), {
+    message: m.mailSendRetryLater({ reason: m.mailSendMailboxLimit() }),
+  });
 });

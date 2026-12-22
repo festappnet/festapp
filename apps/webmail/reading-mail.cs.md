@@ -21,3 +21,6 @@ Volbou **Zpět na zprávu** se vrátíte ke zprávě, kterou jste otevřeli.
 Po kliknutí na **Odeslat** se zobrazí potvrzení o zařazení zprávy k odeslání.
 Při volbě **Naplánovat odeslání** Pošta potvrdí naplánování. Průběh najdete
 ve složce **K odeslání**.
+
+Při vyčerpání limitu odesílání zůstane zpráva v konceptu. Pošta uvede důvod
+a čas dalšího pokusu, pokud jej lze určit.
