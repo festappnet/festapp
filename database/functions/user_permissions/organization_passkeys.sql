@@ -21,13 +21,13 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,exte
 $$;
 REVOKE ALL ON FUNCTION public.managed_passkey_recovery_enabled_internal(bigint) FROM PUBLIC,anon,authenticated,service_role;
 
-CREATE OR REPLACE FUNCTION public.organization_passkey_reviewer_eligible_internal(p_organization bigint,p_user uuid)
+CREATE OR REPLACE FUNCTION public.organization_passkey_admin_eligible_internal(p_organization bigint,p_user uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
  SELECT EXISTS (
    SELECT FROM public.organization_users m
    JOIN public.user_info i ON i.id=m."user" AND i.organization=m.organization
    JOIN auth.users a ON a.id=i.id
-   WHERE m.organization=p_organization AND m."user"=p_user AND m.is_admin AND NOT m.is_hidden
+   WHERE m.organization=p_organization AND m."user"=p_user AND m.is_admin
      AND a.deleted_at IS NULL AND NOT a.is_anonymous
      AND (a.banned_until IS NULL OR a.banned_until<=statement_timestamp())
      AND a.email=public.format_auth_email(p_organization,i.email_readonly)
@@ -37,6 +37,14 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,exte
        WHERE membership."user"=p_user AND membership.is_manager AND NOT public.is_demo_unit(unit.id)
      )
  );
+$$;
+REVOKE ALL ON FUNCTION public.organization_passkey_admin_eligible_internal(bigint,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.organization_passkey_reviewer_eligible_internal(p_organization bigint,p_user uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
+ SELECT public.organization_passkey_admin_eligible_internal(p_organization,p_user)
+   AND EXISTS (SELECT FROM public.organization_users m
+     WHERE m.organization=p_organization AND m."user"=p_user AND NOT m.is_hidden);
 $$;
 REVOKE ALL ON FUNCTION public.organization_passkey_reviewer_eligible_internal(bigint,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
@@ -48,7 +56,7 @@ BEGIN
  IF public.can_manage_organization_settings(p_organization) IS NOT TRUE
     OR public.get_account_assurance_v1(p_organization) IS DISTINCT FROM 'allowed'
  THEN RAISE insufficient_privilege; END IF;
- IF public.organization_passkey_reviewer_eligible_internal(p_organization,v_actor) IS NOT TRUE THEN
+ IF public.organization_passkey_admin_eligible_internal(p_organization,v_actor) IS NOT TRUE THEN
    RETURN jsonb_build_object('visible',false,'enabled',false,'accounts','[]'::jsonb);
  END IF;
  IF public.organization_passkeys_enabled_internal(p_organization) IS NOT TRUE THEN
@@ -59,7 +67,8 @@ BEGIN
  WITH accounts AS (
    SELECT i.id, nullif(btrim(concat_ws(' ',i.name,i.surname)),'') AS name, i.email_readonly AS email,
      a.assigned_at IS NOT NULL AS required, g.reviewer IS NOT NULL AS granted,
-     i.id<>v_actor AND (g.reviewer IS NOT NULL
+     i.id<>v_actor AND public.organization_passkey_reviewer_eligible_internal(p_organization,v_actor)
+       AND (g.reviewer IS NOT NULL
        OR public.organization_passkey_reviewer_eligible_internal(p_organization,i.id)) AS can_grant,
      r.id IS NOT NULL AS can_review, r.id AS request_id, r.requested_at, r.approved_at,
      h.replacement_expires_at AS link_expires_at

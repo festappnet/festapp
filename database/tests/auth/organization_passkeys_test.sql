@@ -194,6 +194,22 @@ BEGIN
  DELETE FROM public.unit_passkey_assignments WHERE unit=owner_unit AND user_id=manager_only;
  PERFORM assert_true(NOT (result->'accounts' @> jsonb_build_array(jsonb_build_object('id',outsider)))
    AND NOT (result->'accounts' @> jsonb_build_array(jsonb_build_object('id',hidden_id))),'foreign and hidden accounts are absent');
+ INSERT INTO public.unit_users(unit,"user",is_manager) VALUES(owner_unit,hidden_id,true);
+ PERFORM pg_temp.passkey_admin_session(hidden_id);
+ PERFORM assert_true(public.get_organization_passkeys_v1(org,'example.invalid')->>'enabled'='true'
+   AND public.get_unit_passkeys_v1(owner_unit)->>'managerPolicy'='false',
+   'a hidden administrator can manage passkeys with the same scoped role');
+ PERFORM assert_true(public.get_unit_passkeys_v1(owner_unit)->'members'->hidden_id::text IS NULL
+   AND public.get_unit_passkeys_v1(reviewer_unit)->>'enabled'='false',
+   'a hidden administrator stays absent from the grid and cannot access an unmanaged unit');
+ PERFORM assert_eq(public.manage_manager_passkey_policy_v1(org,owner_unit,true,true)->>'outcome',
+   'preview','a hidden administrator can preview the scoped manager policy');
+ PERFORM assert_eq((SELECT outcome FROM public.manage_account_passkey_assignment_v1(org,ARRAY[member_id],true,NULL,true)),
+   'would_assign','a hidden administrator can preview the individual requirement');
+ PERFORM assert_true(public.organization_passkey_reviewer_eligible_internal(org,hidden_id) IS FALSE,
+   'assignment controls do not independently confer recovery reviewer eligibility');
+ DELETE FROM public.unit_users WHERE unit=owner_unit AND "user"=hidden_id;
+ PERFORM pg_temp.passkey_admin_session(owner_id);
  PERFORM assert_eq((SELECT outcome FROM public.manage_account_passkey_assignment_v1(org,ARRAY[member_id],true,'fixture',true)),
  'would_assign','administrator previews an organization requirement');
  PERFORM assert_eq((SELECT outcome FROM public.manage_account_passkey_assignment_v1(org,ARRAY[member_id],true,NULL,false)),

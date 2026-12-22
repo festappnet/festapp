@@ -92,7 +92,7 @@ BEGIN
     PERFORM 1 FROM public.unit_users membership JOIN public.units unit ON unit.id=membership.unit
     WHERE unit.organization=p_organization AND membership."user"=auth.uid()
     ORDER BY membership.unit FOR SHARE OF membership,unit;
-    IF public.organization_passkey_reviewer_eligible_internal(p_organization,auth.uid()) IS NOT TRUE THEN
+    IF public.organization_passkey_admin_eligible_internal(p_organization,auth.uid()) IS NOT TRUE THEN
       RAISE insufficient_privilege USING MESSAGE = 'passkey_assignment_forbidden';
     END IF;
   END IF;
