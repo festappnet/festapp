@@ -11,7 +11,7 @@ export const customerChangeHeaders = {
   "Referrer-Policy": "no-referrer",
 };
 export type ChangeInput = {
-  action: "challenge" | "resolve" | "preview" | "command";
+  action: "challenge" | "challenge_status" | "resolve" | "preview" | "command";
   token: string;
   orderId?: number;
   operation?: string;
@@ -21,6 +21,7 @@ export type ChangeInput = {
 };
 export async function readCustomerChangeInput(
   request: Request,
+  onAction?: (action: string) => void,
 ): Promise<ChangeInput> {
   if (!request.body) throw new Error("INVALID_INPUT");
   const reader = request.body.getReader();
@@ -47,6 +48,7 @@ export async function readCustomerChangeInput(
   const data = JSON.parse(
     new TextDecoder("utf-8", { fatal: true }).decode(bytes),
   );
+  if (typeof data?.action === "string") onAction?.(data.action);
   if (
     !data || Array.isArray(data) || typeof data !== "object" ||
     Object.keys(data).some((k) =>
@@ -60,7 +62,8 @@ export async function readCustomerChangeInput(
         "fingerprint",
       ].includes(k)
     ) ||
-    !["challenge", "resolve", "preview", "command"].includes(data.action) ||
+    !["challenge", "challenge_status", "resolve", "preview", "command"]
+      .includes(data.action) ||
     typeof data.token !== "string" || !/^[a-f0-9]{64}$/.test(data.token) ||
     (data.orderId !== undefined &&
       (!Number.isSafeInteger(data.orderId) || data.orderId <= 0)) ||
@@ -146,6 +149,7 @@ export async function prepareCustomerChangeDelivery(
     attachments: [],
   };
   return {
+    recipient: context.recipient,
     tokenHash: await sha256Text(token),
     contentHash: await sha256Text(JSON.stringify(source)),
     source: await sealEmail(source),

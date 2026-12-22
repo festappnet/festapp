@@ -106,3 +106,22 @@ test('two different selected-ticket cancellations cannot commit from the same st
  assert.equal(Number(await scalar("SELECT count(*) FROM public.get_order_tickets_internal($1) WHERE state='storno'",[x.order])),1);
  assert.equal(Number(await scalar('SELECT price FROM eshop.orders WHERE id=$1',[x.order])),1000);
 },{twoTickets:true}));
+
+test('concurrent retries of one challenge enqueue exactly one email', async () => workspace(async ({scalar,x,race}) => {
+ const id=randomUUID();
+ const delivery={tokenHash:'8'.repeat(64),contentHash:'9'.repeat(64),source:{},email:{}};
+ const issue=c=>c.query(
+  "SELECT public.customer_order_change_gateway('challenge',$1,$2,'cancel',$3,$4,NULL,$5,$6) r",
+  [x.readToken,x.order,{reason:'Cannot attend'},id,delivery,'7'.repeat(64)]
+ ).then(result=>result.rows[0].r);
+ const outcomes=await race([issue,issue]);
+ assert.deepEqual(outcomes.map(outcome=>outcome.value),[{code:202},{code:202}]);
+ assert.equal(Number(await scalar(
+  "SELECT count(*) FROM public.email_messages WHERE order_id=$1 AND code='CUSTOMER_ORDER_CHANGE'",
+  [x.order]
+ )),1);
+ assert.equal(Number(await scalar(
+  'SELECT count(*) FROM eshop.customer_order_change_attempts WHERE order_id=$1',
+  [x.order]
+ )),1);
+}));

@@ -23,6 +23,8 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,extens
   WHEN 'image.records' THEN 9 WHEN 'auth.password' THEN 2 WHEN 'document.output' THEN 4 WHEN 'image.storage' THEN 3 WHEN 'monitor.thresholds' THEN 6 WHEN 'auth.password.change' THEN 3
   WHEN 'email.notification' THEN 3 WHEN 'email.notification.backlog' THEN 4 WHEN 'email.notification.prepare' THEN 2 WHEN 'email.send.notification' THEN 3
   WHEN 'email.transactional' THEN 4 WHEN 'email.send.transactional' THEN 2
+  WHEN 'email.customer_change' THEN 2 WHEN 'email.send.customer_change' THEN 2
+  WHEN 'customer_change.status' THEN 1
   WHEN 'email.ticket_resend' THEN 4 WHEN 'email.send.ticket_resend' THEN 4
   WHEN 'email.send.ordinary' THEN 2 WHEN 'email.send.auth' THEN 2 WHEN 'email.send.commitment' THEN 2
   WHEN 'buyer_email.preview' THEN 2 WHEN 'buyer_email.test' THEN 3 WHEN 'buyer_email.notice' THEN 4

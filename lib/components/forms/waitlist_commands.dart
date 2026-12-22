@@ -57,7 +57,13 @@ class WaitlistCommands {
           'p_token': token,
           'p_offer_id': offerId,
           'p_order_id': orderId,
-          'p_client_capabilities': ['form_pages_v1', 'product_buyer_fields_v1', 'contribution_v1', 'contribution_settings_v1', 'contribution_currency_settings_v1'],
+          'p_client_capabilities': [
+            'form_pages_v1',
+            'product_buyer_fields_v1',
+            'contribution_v1',
+            'contribution_settings_v1',
+            'contribution_currency_settings_v1',
+          ],
         },
       ),
     );
@@ -191,20 +197,36 @@ class WaitlistCommands {
         rethrow;
       }
     }, principalProvider: principal);
-    final raw = await transport.invoke(
-      endpoint,
-      snapshot,
-      commandId: commandId,
-    );
-    final response = ClientCommandResponse.from(raw);
+    final ClientCommandResponse response;
+    try {
+      final raw = await transport.invoke(
+        endpoint,
+        snapshot,
+        commandId: commandId,
+      );
+      response = ClientCommandResponse.from(raw);
+    } catch (_) {
+      throw WaitlistCommandException({
+        'errorCode': 'WAITLIST_RESULT_UNCERTAIN',
+        'commandId': commandId,
+      });
+    }
     if (response.code == 200 ||
         (response.code >= 400 &&
             response.code < 500 &&
             response.code != 408 &&
-            response.code != 429)) {
+            response.code != 429) ||
+        (response.code == 429 &&
+            response.status == 'rejected' &&
+            response.data['errorCode'] == 'ABUSE_LIMIT_EXCEEDED')) {
       _pending.remove(identity);
     }
-    if (response.code != 200) throw WaitlistCommandException(response.data);
+    if (response.code != 200)
+      throw WaitlistCommandException({
+        ...response.data,
+        'code': response.code,
+        'commandId': response.mutation['commandId'],
+      });
     await applyClientCommandReplacements(response);
     return response.data;
   }

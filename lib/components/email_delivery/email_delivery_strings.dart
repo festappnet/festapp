@@ -14,6 +14,24 @@ class EmailDeliveryStrings {
   static String get allStates => 'EmailDelivery.allStates'.tr();
   static String get history => 'EmailDelivery.history'.tr();
   static String get unavailable => 'EmailDelivery.state.unavailable'.tr();
+  static String? deliveryReason(String? value) =>
+      const {
+        'recipient_deferred',
+        'capacity_deferred',
+        'recipient_expired',
+        'capacity_expired',
+        'link_expired',
+        'email_recipient',
+        'email_service',
+        'order_limit',
+        'shared_limit',
+        'context',
+        'preparation_failed',
+      }.contains(value)
+      ? 'EmailDelivery.reasons.$value'.tr()
+      : null;
+  static String deliveryTime(String key, String time) =>
+      'EmailDelivery.times.$key'.tr(namedArgs: {'time': time});
   static String state(String value) => 'EmailDelivery.state.$value'.tr();
   static String kind(String value) =>
       value == 'order_tickets' && RightsService.currentOccasion() != null

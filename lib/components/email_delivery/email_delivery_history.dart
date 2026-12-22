@@ -70,6 +70,7 @@ class _EmailDeliveryHistoryState extends State<EmailDeliveryHistory> {
     'unknown',
     'suppressed',
     'cancelled',
+    'expired',
     'skipped',
     'unavailable',
   ];
@@ -563,6 +564,22 @@ int _compareEmailTimes(
   return newestFirst ? second.compareTo(first) : first.compareTo(second);
 }
 
+Iterable<String> _deliveryFacts(Map? delivery, String locale) sync* {
+  final reason = EmailDeliveryStrings.deliveryReason(
+    delivery?['reason'] as String?,
+  );
+  if (reason != null) yield reason;
+  for (final key in ['retry_at', 'expires_at', 'accepted_at', 'delivered_at']) {
+    final at = delivery?[key] as String?;
+    if (at != null) {
+      yield EmailDeliveryStrings.deliveryTime(
+        key,
+        LocaleDateTime.instant(at, locale),
+      );
+    }
+  }
+}
+
 Widget emailDeliveryMessageContent(
   BuildContext context,
   Map result, {
@@ -602,6 +619,8 @@ Widget emailDeliveryMessageContent(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       if (showState && state != null) Text(EmailDeliveryStrings.state(state)),
+      for (final fact in _deliveryFacts(message?['delivery'] as Map?, locale))
+        Text(fact),
       if (trackingState != state)
         Text(EmailDeliveryStrings.state(trackingState)),
       if (message?['last_error'] == 'post_action_failed' &&
@@ -641,6 +660,9 @@ class _EmailDeliveryTimelineState extends State<EmailDeliveryTimeline> {
     'p_occasion': widget.occasionId,
     'p_order': widget.orderId,
   });
+  late final _attempts = widget.messageId == null
+      ? widget.read('get_order_email_summary', {'p_order': widget.orderId})
+      : Future<dynamic>.value();
   final _details = <String, Future<dynamic>>{};
   @override
   Widget build(BuildContext context) => FutureBuilder<List<EmailDeliveryModel>>(
@@ -659,8 +681,6 @@ class _EmailDeliveryTimelineState extends State<EmailDeliveryTimeline> {
                 message.messageId == widget.messageId,
           )
           .toList();
-      if (visible.isEmpty)
-        return Text(EmailDeliveryStrings.recovery('noMessages'));
       mergeSort(
         visible,
         compare: (a, b) => _compareEmailTimes(
@@ -672,6 +692,45 @@ class _EmailDeliveryTimelineState extends State<EmailDeliveryTimeline> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          FutureBuilder<dynamic>(
+            future: _attempts,
+            builder: (context, summary) {
+              final result = summary.data;
+              final attempts = result is Map
+                  ? result['unenqueued_changes'] as List? ?? const []
+                  : const [];
+              final locale = Localizations.localeOf(context).toString();
+              if (attempts.isEmpty) {
+                if (visible.isEmpty &&
+                    summary.connectionState == ConnectionState.done) {
+                  return Text(EmailDeliveryStrings.recovery('noMessages'));
+                }
+                return const SizedBox.shrink();
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final row in attempts)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        EmailDeliveryStrings.kind('customer_order_change'),
+                      ),
+                      subtitle: Text(
+                        [
+                          EmailDeliveryStrings.state('not_queued'),
+                          LocaleDateTime.instant(
+                            row['created_at'] as String,
+                            locale,
+                          ),
+                          ..._deliveryFacts(row as Map, locale),
+                        ].join(' · '),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
           for (final message in visible)
             ExpansionTile(
               key: PageStorageKey((
@@ -686,6 +745,11 @@ class _EmailDeliveryTimelineState extends State<EmailDeliveryTimeline> {
                 [
                   message.recipient ?? '',
                   EmailDeliveryStrings.state(message.state),
+                  if (EmailDeliveryStrings.deliveryReason(
+                        message.delivery?['reason'] as String?,
+                      )
+                      case final reason?)
+                    reason,
                   if (message.stateAt case final timestamp?)
                     LocaleDateTime.instant(
                       timestamp.toIso8601String(),

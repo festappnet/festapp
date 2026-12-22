@@ -163,6 +163,9 @@ BEGIN
   RETURN;
  END IF;
  policy:=policies->('email.'||admission_group);
+ IF admission_group='ordinary' THEN
+  policy:=public.customer_change_email_rules_internal(m,policy,'email.customer_change');
+ END IF;
  IF NOT is_auth AND m.unit IS NULL THEN
   -- System producers without a Unit retain tenant and recipient bounds.
   policy:=jsonb_set(policy,'{rules}',(SELECT jsonb_agg(value) FROM jsonb_array_elements(policy->'rules') WHERE value->>'scope_kind'<>'unit'));

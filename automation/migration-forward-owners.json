@@ -4525,6 +4525,71 @@
           "public.webmail_export(text,jsonb)"
         ]
       }
+    },
+    {
+      "migration": "20261222150000_order_challenge_delivery.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Record scoped challenge attempts and project delivery from the existing email queue.",
+      "sources": [
+        "customer_order_changes/delivery_schema.sql",
+        "customer_order_changes/delivery.sql",
+        "emails/delivery_projection.sql",
+        "abuse/policy.sql",
+        "abuse/email.sql",
+        "abuse/ticket_resend.sql",
+        "notification_center/email.sql",
+        "notification_center/maintenance.sql",
+        "emails/email_queue.sql",
+        "emails/email_reporting.sql",
+        "customer_order_changes/commands.sql",
+        "eshop_waitlist/commands.sql",
+        "eshop_waitlist/email_preview.sql",
+        "customer_order_changes/delivery_adoption.sql"
+      ],
+      "selectors": {
+        "abuse/policy.sql": [
+          "abuse_effective_rules_v1"
+        ],
+        "abuse/email.sql": [
+          "admit_email_intent_v1"
+        ],
+        "abuse/ticket_resend.sql": [
+          "charge_email_send_recipient_internal_v1"
+        ],
+        "notification_center/email.sql": [
+          "notification_center_email_internal"
+        ],
+        "notification_center/maintenance.sql": [
+          "maintain_notification_center"
+        ],
+        "emails/email_queue.sql": [
+          "email_intent_valid",
+          "claim_email",
+          "begin_email_send",
+          "enqueue_prepared_email",
+          "recover_email_delivery"
+        ],
+        "emails/email_reporting.sql": [
+          "order_email_current_issues_bulk",
+          "get_order_email_summaries",
+          "get_order_email_summary",
+          "get_email_delivery_page",
+          "email_delivery_detail_internal",
+          "get_email_delivery_detail"
+        ],
+        "customer_order_changes/commands.sql": [
+          "customer_order_change_gateway"
+        ],
+        "eshop_waitlist/commands.sql": [
+          "execute_waitlist_command_client_sync_v1"
+        ]
+      },
+      "privilegeSelectors": {
+        "emails/email_reporting.sql": [
+          "public.email_reporting_state_at_internal(public.email_messages,text)"
+        ]
+      }
     }
   ]
 }

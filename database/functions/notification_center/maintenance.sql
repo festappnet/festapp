@@ -79,7 +79,7 @@ BEGIN
   FOR m IN SELECT em.id,em.message_id FROM public.email_messages em JOIN public.notification_center_organizations a ON a.organization=em.organization
    LEFT JOIN public.notification_center_source_state ns ON ns.organization=em.organization AND ns.source_key='email:'||em.message_id
    WHERE em.id>after_id AND em.workflow_state IN ('pending','preparing','sending','retry_wait','unknown')
-   AND (coalesce((ns.state->>'dueAt')::timestamptz,em.target_time)<=clock_timestamp()-interval '30 minutes' OR (em.message_kind='waitlist_offer' AND em.expires_at<=clock_timestamp()+interval '5 minutes'))
+   AND (coalesce((ns.state->>'dueAt')::timestamptz,em.target_time)<=clock_timestamp()-interval '30 minutes' OR ((em.message_kind='waitlist_offer' OR public.is_customer_change_email_internal(em)) AND em.expires_at<=clock_timestamp()+interval '5 minutes'))
    ORDER BY em.id LIMIT greatest(1,least(p_limit,500)) LOOP
    PERFORM public.notification_center_email_internal(m.message_id); maximum:=m.id; processed:=processed+1;
   END LOOP;

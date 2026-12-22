@@ -11,6 +11,7 @@ import '../../../services/time_helper.dart';
 
 import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 
+import '../../email_delivery/email_delivery_history.dart';
 import '../../eshop/db_orders.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -105,6 +106,9 @@ class _WaitlistOffersDialogState extends State<WaitlistOffersDialog> {
   DateTime? _expiresAt;
   String? get _expiryTimeZone => _preview?['timeZone'] as String?;
   String? _error;
+  Map<String, dynamic>? _uncertainSend;
+  bool _refreshBeforeSend = false;
+  int? _limitedOrder;
   bool _busy = true;
   @override
   void initState() {
@@ -117,7 +121,11 @@ class _WaitlistOffersDialogState extends State<WaitlistOffersDialog> {
       (widget.selectedOrderIds == null ||
           widget.selectedOrderIds!.contains(id));
 
-  Future<void> _load({Map<String, dynamic>? initialProposal}) async {
+  Future<void> _load({
+    Map<String, dynamic>? initialProposal,
+    bool preserveSelection = false,
+  }) async {
+    final previousCounts = Map<int, int>.of(_counts);
     setState(() => _busy = true);
     try {
       final formLink = widget.form?.definition.link;
@@ -176,6 +184,13 @@ class _WaitlistOffersDialogState extends State<WaitlistOffersDialog> {
           _counts[id] = count;
         }
       }
+      if (preserveSelection) {
+        for (final entry in _eligibleCounts.entries) {
+          _counts[entry.key] = (previousCounts[entry.key] ?? 0)
+              .clamp(0, entry.value)
+              .toInt();
+        }
+      }
       setState(() {
         _proposal = proposal;
         _error = null;
@@ -201,12 +216,23 @@ class _WaitlistOffersDialogState extends State<WaitlistOffersDialog> {
       );
 
   Future<void> _send() async {
-    if (_proposal == null ||
-        !_canSend(
-          FormCapacityModel.fromJson(
-            Map<String, dynamic>.from(_proposal!['capacity']),
-          ),
-        )) {
+    if (_refreshBeforeSend && _uncertainSend == null) {
+      final selected = Map<int, int>.of(_counts)..removeWhere((_, count) => count == 0);
+      await _load(preserveSelection: true);
+      if (!mounted || _error != null) return;
+      _refreshBeforeSend = false;
+      if (selected.entries.any((entry) => _counts[entry.key] != entry.value)) {
+        setState(() => _error = WaitlistStrings.stale);
+        return;
+      }
+    }
+    if (_uncertainSend == null &&
+        (_proposal == null ||
+            !_canSend(
+              FormCapacityModel.fromJson(
+                Map<String, dynamic>.from(_proposal!['capacity']),
+              ),
+            ))) {
       return;
     }
     setState(() {
@@ -218,35 +244,92 @@ class _WaitlistOffersDialogState extends State<WaitlistOffersDialog> {
         if (e.value > 0) {'orderId': e.key, 'count': e.value},
     ];
     try {
+      final payload =
+          _uncertainSend ??
+          {
+            'formId': widget._formId,
+            'revision': _proposal!['revision'],
+            'recipients': recipients,
+            'expiresAt': _expiresAt!.toUtc().toIso8601String(),
+          };
+      _uncertainSend = payload;
       final result = await (widget.executeCommand ?? _commands.command)(
         'send',
-        {
-          'formId': widget._formId,
-          'revision': _proposal!['revision'],
-          'recipients': recipients,
-          'expiresAt': _expiresAt!.toUtc().toIso8601String(),
-        },
+        payload,
       );
       if (result['code'] != 200) throw WaitlistCommandException(result);
       if (!mounted) return;
       final messenger = ScaffoldMessenger.of(context);
+      final navigator = Navigator.of(context);
+      final occasionId =
+          widget.form?.definition.occasionId ?? _preview?['occasionId'] as int?;
+      final sent = payload['recipients'] as List;
+      final orderId = sent.length == 1 ? sent.single['orderId'] as int : null;
       Navigator.pop(context, true);
       messenger.showSnackBar(
         SnackBar(
+          action: occasionId == null
+              ? null
+              : SnackBarAction(
+                  label: WaitlistStrings.text('deliveryHistory'),
+                  onPressed: () => showDialog<void>(
+                    context: navigator.context,
+                    builder: (_) => EmailDeliveryHistory(
+                      occasionId: occasionId,
+                      orderId: orderId,
+                    ),
+                  ),
+                ),
           content: Text(
             WaitlistStrings.text(
-              recipients.length == 1 ? 'offerSending' : 'offersSending',
+              sent.length == 1 ? 'offerSending' : 'offersSending',
             ),
           ),
         ),
       );
-    } catch (_) {
-      if (mounted) {
-        setState(() {
+    } on WaitlistCommandException catch (error) {
+      if (!mounted) return;
+      final data = error.data;
+      final code = data['errorCode'];
+      setState(() {
+        _limitedOrder = null;
+        if (code == 'WAITLIST_RESULT_UNCERTAIN') {
+          final id = data['commandId'];
+          _error = [
+            WaitlistStrings.text('deliveryUncertain'),
+            if (id != null) id,
+          ].join(' ');
+          return;
+        }
+        _uncertainSend = null;
+        if (code == 'ABUSE_LIMIT_EXCEEDED') {
+          _refreshBeforeSend = true;
+          _limitedOrder = data['orderId'] as int?;
+          _error = WaitlistStrings.text(
+            _limitedOrder != null || data['limitReason'] == 'email_recipient'
+                ? 'deliveryRecipientLimited'
+                : 'deliveryLimited',
+          );
+          final retryAt = DateTime.tryParse(data['retryAt']?.toString() ?? '');
+          if (retryAt != null && retryAt.isAfter(DateTime.now())) {
+            final formatted = DateFormat.yMMMd().add_jm().format(
+              retryAt.toLocal(),
+            );
+            _error =
+                '$_error ${WaitlistStrings.text('deliveryRetryAt').replaceAll('{time}', formatted)}';
+          }
+        } else if (code == 'OFFER_CHANGED') {
           _proposal = null;
           _error = WaitlistStrings.stale;
-        });
-      }
+        } else {
+          _error =
+              '${WaitlistStrings.text('deliveryFailed')} ${data['commandId'] ?? ''}'
+                  .trim();
+        }
+      });
+    } catch (_) {
+      if (mounted)
+        setState(() => _error = WaitlistStrings.text('deliveryUncertain'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -331,10 +414,14 @@ class _WaitlistOffersDialogState extends State<WaitlistOffersDialog> {
     final selected = count > 0;
     final canIncrease =
         !_busy &&
+        _uncertainSend == null &&
         count < limit &&
         _total < capacity.offerablePlaces &&
         capacity.canSendOffers;
-    final label = name.isNotEmpty ? name : order?.orderSymbol ?? '#$id';
+    final nameLabel = name.isNotEmpty ? name : order?.orderSymbol ?? '#$id';
+    final label = _limitedOrder == id
+        ? '$nameLabel · ${WaitlistStrings.text('deliveryRecipientLabel')}'
+        : nameLabel;
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -348,7 +435,10 @@ class _WaitlistOffersDialogState extends State<WaitlistOffersDialog> {
                 key: ValueKey('offer-select-$id'),
                 value: selected,
                 semanticLabel: label,
-                onChanged: !_busy && (selected || canIncrease)
+                onChanged:
+                    !_busy &&
+                        _uncertainSend == null &&
+                        (selected || canIncrease)
                     ? (value) =>
                           setState(() => _counts[id] = value == true ? 1 : 0)
                     : null,
@@ -581,7 +671,9 @@ class _WaitlistOffersDialogState extends State<WaitlistOffersDialog> {
           ),
         if (_proposal != null)
           FilledButton(
-            onPressed: _canSend(capacity!) ? _send : null,
+            onPressed: !_busy && (_uncertainSend != null || _canSend(capacity!))
+                ? _send
+                : null,
             child: Text(
               widget.targetOrderId == null
                   ? WaitlistStrings.send

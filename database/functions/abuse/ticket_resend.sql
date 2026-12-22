@@ -32,9 +32,13 @@ REVOKE ALL ON FUNCTION public.ticket_resend_scopes_internal_v1(public.email_mess
 
 CREATE OR REPLACE FUNCTION public.charge_email_send_recipient_internal_v1(m public.email_messages)
 RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$
-DECLARE resend_scopes jsonb; limit_detail text;
+DECLARE resend_scopes jsonb; limit_detail text; policy jsonb;
 BEGIN
- PERFORM public.abuse_charge_v1(public.abuse_effective_rules_v1('email.send.'||m.admission_class,m.unit,m.organization),
+ policy:=public.abuse_effective_rules_v1('email.send.'||m.admission_class,m.unit,m.organization);
+ IF m.admission_class='ordinary' THEN
+  policy:=public.customer_change_email_rules_internal(m,policy,'email.send.customer_change');
+ END IF;
+ PERFORM public.abuse_charge_v1(policy,
   jsonb_build_object('recipient',CASE WHEN m.admission_class='notification' THEN m.recipient_user::text ELSE public.abuse_recipient_key_v1(m.recipient) END,'global','all'));
 EXCEPTION WHEN SQLSTATE 'PT429' THEN
  GET STACKED DIAGNOSTICS limit_detail = PG_EXCEPTION_DETAIL;

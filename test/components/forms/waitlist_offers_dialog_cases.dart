@@ -304,81 +304,119 @@ void main() {
       },
     );
   }
-  for (final succeeds in [true, false]) {
-    testWidgetsWithEnvironment(() => _environment,
-        'send closes with confirmation only on success: $succeeds', (
-      tester,
-    ) async {
-      bool? result;
-      var proposalLoads = 0;
-      final sentRevisions = <int>[];
-      await _environment.pumpWidget(
-        tester,
-        MaterialApp(builder: DependencyMaterialBridge.builder,
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                child: const Text('open'),
-                onPressed: () async {
-                  result = await showDialog<bool>(
-                    context: context,
-                    builder: (_) => WaitlistOffersDialog(
-                      form: FormBundle(definition: FormDefinition(id: 7)),
-                      loadProposal: (_) async => {
-                        'revision': ++proposalLoads,
-                        'serverTime': '2026-10-13T12:00:00Z',
-                        'offerDurationSeconds': 3600,
-                        'capacity': {
-                          'enabled': true,
-                          'canSendOffers': true,
-                          'offerablePlaces': 2,
+  for (final outcome in [200, 409, 429]) {
+    testWidgetsWithEnvironment(
+      () => _environment,
+      'send handles its confirmed result and preserves the limited selection: $outcome',
+      (tester) async {
+        bool? result;
+        var proposalLoads = 0;
+        final sentRevisions = <int>[];
+        final sentRecipients = <Object?>[];
+        await _environment.pumpWidget(
+          tester,
+          MaterialApp(
+            builder: DependencyMaterialBridge.builder,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  child: const Text('open'),
+                  onPressed: () async {
+                    result = await showDialog<bool>(
+                      context: context,
+                      builder: (_) => WaitlistOffersDialog(
+                        form: FormBundle(definition: FormDefinition(id: 7)),
+                        loadProposal: (_) async => {
+                          'revision': ++proposalLoads,
+                          'serverTime': '2026-10-13T12:00:00Z',
+                          'offerDurationSeconds': 3600,
+                          'capacity': {
+                            'enabled': true,
+                            'canSendOffers': true,
+                            'offerablePlaces': 2,
+                          },
+                          'recipients': [
+                            {'orderId': 5, 'count': 1, 'waitingCount': 1},
+                            {'orderId': 6, 'count': 1, 'waitingCount': 1},
+                          ],
                         },
-                        'recipients': [
-                          {'orderId': 5, 'count': 1, 'waitingCount': 1},
-                          {'orderId': 6, 'count': 1, 'waitingCount': 1},
-                        ],
-                      },
-                      loadPreview: (_) async => {},
-                      executeCommand: (_, payload) async {
-                        sentRevisions.add(payload['revision'] as int);
-                        return {'code': succeeds ? 200 : 409};
-                      },
-                    ),
-                  );
-                },
+                        loadPreview: (_) async => {},
+                        executeCommand: (_, payload) async {
+                          sentRevisions.add(payload['revision'] as int);
+                          sentRecipients.add(payload['recipients']);
+                          final code =
+                              outcome == 429 && sentRevisions.length > 1
+                              ? 200
+                              : outcome;
+                          return {
+                            'code': code,
+                            if (code == 409) 'errorCode': 'OFFER_CHANGED',
+                            if (code == 429) ...{
+                              'errorCode': 'ABUSE_LIMIT_EXCEEDED',
+                              'limitReason': 'email_recipient',
+                              'orderId': 5,
+                            },
+                          };
+                        },
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.tap(find.text('open'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, WaitlistStrings.send));
-      await tester.pumpAndSettle();
-      if (succeeds) {
-        expect(result, true);
-        expect(find.byType(WaitlistOffersDialog), findsNothing);
-        expect(
-          find.text(WaitlistStrings.text('offersSending')),
-          findsOneWidget,
         );
-      } else {
-        expect(result, isNull);
-        expect(find.byType(WaitlistOffersDialog), findsOneWidget);
-        expect(find.text(WaitlistStrings.stale), findsOneWidget);
-        expect(find.text(CommonStrings.refresh), findsOneWidget);
-        expect(find.byType(SnackBar), findsNothing);
-        await tester.tap(find.text(CommonStrings.refresh));
+        await tester.tap(find.text('open'));
         await tester.pumpAndSettle();
-        expect(find.text(WaitlistStrings.stale), findsNothing);
-        await tester
-            .tap(find.widgetWithText(FilledButton, WaitlistStrings.send));
+        await tester.tap(
+          find.widgetWithText(FilledButton, WaitlistStrings.send),
+        );
         await tester.pumpAndSettle();
-        expect(sentRevisions, [1, 2]);
-        expect(find.text(WaitlistStrings.stale), findsOneWidget);
-      }
-      expect(tester.takeException(), isNull);
-    });
+        if (outcome == 429) {
+          expect(
+            find.text(WaitlistStrings.text('deliveryRecipientLimited')),
+            findsOneWidget,
+          );
+          expect(
+            tester
+                .widget<Checkbox>(find.byKey(const ValueKey('offer-select-5')))
+                .value,
+            true,
+          );
+          expect(result, isNull);
+          await tester.tap(
+            find.widgetWithText(FilledButton, WaitlistStrings.send),
+          );
+          await tester.pumpAndSettle();
+          expect(sentRevisions, [1, 2]);
+          expect(sentRecipients.last, sentRecipients.first);
+          expect(result, true);
+        } else if (outcome == 200) {
+          expect(result, true);
+          expect(find.byType(WaitlistOffersDialog), findsNothing);
+          expect(
+            find.text(WaitlistStrings.text('offersSending')),
+            findsOneWidget,
+          );
+        } else {
+          expect(result, isNull);
+          expect(find.byType(WaitlistOffersDialog), findsOneWidget);
+          expect(find.text(WaitlistStrings.stale), findsOneWidget);
+          expect(find.text(CommonStrings.refresh), findsOneWidget);
+          expect(find.byType(SnackBar), findsNothing);
+          await tester.tap(find.text(CommonStrings.refresh));
+          await tester.pumpAndSettle();
+          expect(find.text(WaitlistStrings.stale), findsNothing);
+          await tester.tap(
+            find.widgetWithText(FilledButton, WaitlistStrings.send),
+          );
+          await tester.pumpAndSettle();
+          expect(sentRevisions, [1, 2]);
+          expect(find.text(WaitlistStrings.stale), findsOneWidget);
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testWidgetsWithEnvironment(

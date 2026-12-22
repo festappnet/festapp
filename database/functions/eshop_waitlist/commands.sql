@@ -31,6 +31,7 @@ DECLARE fid bigint; occ bigint; oid bigint; offer uuid; mode text; c jsonb; resu
  hash text; selected bigint[]; expected integer; changed integer; recipients jsonb; r jsonb; delivery jsonb;
  person jsonb; created_ticket bigint; slot_ids uuid[]; expiry timestamptz; f public.forms; people jsonb; n integer; before_users uuid[];
  previous_sub text; actor_kind text; o eshop.orders; entity_changes jsonb:='[]';
+ limit_detail text; limit_rule text; retry_seconds integer;
 BEGIN
  PERFORM public.require_client_sync_service_role_v1();
  IF p_operation NOT IN ('register','send','accept','decline','cancel','withdraw') OR p_command_id IS NULL OR p_client_id IS NULL
@@ -52,6 +53,17 @@ BEGIN
  previous_sub:=current_setting('request.jwt.claim.sub',true);
  PERFORM set_config('request.jwt.claim.sub',coalesce(p_actor::text,''),true);
  hash:=encode(extensions.digest(jsonb_build_object('operation',p_operation,'payload',CASE WHEN p_payload ? 'orderDetails' THEN jsonb_set(p_payload,'{orderDetails}',public.strip_payment_sources_internal(p_payload->'orderDetails')) ELSE p_payload END,'actor',p_actor)::text,'sha256'),'hex');
+ -- A failed preparation may still be recovering a committed send. A read-only
+ -- pass must never claim a new command or enqueue without its sealed envelope.
+ IF p_operation='send' AND p_deliveries IS NULL THEN
+  SELECT CASE WHEN receipt.status='expired' THEN public.expired_client_mutation_response_v1(receipt) ELSE receipt.response END
+  INTO result FROM public.client_mutation_receipts receipt WHERE receipt.command_id=p_command_id
+   AND receipt.command_name='inventory.waitlist.send' AND receipt.occasion=occ AND receipt.actor_id=p_actor
+   AND receipt.request_sha256=hash AND receipt.status IN ('completed','expired');
+  PERFORM set_config('request.jwt.claim.sub',coalesce(previous_sub,''),true);
+  IF result#>'{data,retryAfterSeconds}' IS NOT NULL THEN result:=result#-'{data,retryAfterSeconds}'; END IF;
+  RETURN jsonb_set(result,'{mutation,replayed}','true');
+ END IF;
  BEGIN
   IF p_actor IS NULL THEN claim:=public.begin_anonymous_client_mutation_v1(p_command_id,'inventory.waitlist.'||p_operation,occ,p_client_id,hash); actor_kind:='unknown';
   ELSE claim:=public.begin_client_mutation_v1(p_command_id,'inventory.waitlist.'||p_operation,occ,p_actor,hash); actor_kind:='user'; END IF;
@@ -61,6 +73,10 @@ BEGIN
  END;
  IF claim->>'disposition'='replay' THEN
   result:=claim->'response';
+  IF p_operation='send' THEN
+   IF result#>'{data,retryAfterSeconds}' IS NOT NULL THEN result:=result#-'{data,retryAfterSeconds}'; END IF;
+   result:=jsonb_set(result,'{mutation,replayed}','true');
+  END IF;
   IF p_actor IS NULL AND p_operation IN ('register','accept') THEN
    result:=jsonb_set(result,'{data,analytics}',coalesce(public.form_purchase_datalayer_internal((result#>>'{data,order,id}')::bigint),public.form_conversion_datalayer_internal((result#>>'{data,order,id}')::bigint,CASE WHEN p_operation='register' THEN 'waitlist' ELSE 'free_registration' END),'null'::jsonb));
   END IF;
@@ -170,8 +186,23 @@ BEGIN
   END IF;
   PERFORM public.notification_center_form_capacity_internal(fid,p_actor);
   result:=result||jsonb_build_object('capacity',public.get_form_capacity_snapshot_internal(fid));
- EXCEPTION WHEN OTHERS THEN
-  result:=CASE WHEN left(SQLERRM,1)='{' THEN SQLERRM::jsonb ELSE jsonb_build_object('code',409,'errorCode',SQLERRM,'message',SQLERRM) END;
+ EXCEPTION WHEN SQLSTATE 'PT429' THEN
+  GET STACKED DIAGNOSTICS limit_detail=PG_EXCEPTION_DETAIL;
+  limit_rule:=nullif(limit_detail,'')::jsonb->>'ruleKey';
+  retry_seconds:=(nullif(limit_detail,'')::jsonb->>'retryAfterSeconds')::integer;
+  result:=jsonb_strip_nulls(jsonb_build_object('code',429,'errorCode','ABUSE_LIMIT_EXCEEDED',
+   'limitReason',CASE WHEN limit_rule LIKE 'email.%.recipient.%' THEN 'email_recipient'
+    WHEN limit_rule LIKE 'email.%' THEN 'email_service' ELSE 'service' END,
+   'orderId',CASE WHEN p_operation='send' AND limit_rule LIKE 'email.%.recipient.%' THEN oid END,
+   'retryAfterSeconds',CASE WHEN retry_seconds BETWEEN 1 AND 604800 THEN retry_seconds END,
+   'retryAt',CASE WHEN retry_seconds BETWEEN 1 AND 604800 THEN statement_timestamp()+make_interval(secs=>retry_seconds) END));
+  result:=public.complete_client_mutation_outcome_v1(p_command_id,'rejected',429,result);
+  PERFORM set_config('request.jwt.claim.sub',coalesce(previous_sub,''),true); RETURN result;
+ WHEN OTHERS THEN
+  result:=CASE WHEN left(SQLERRM,1)='{' THEN SQLERRM::jsonb
+   WHEN p_operation='send' AND SQLERRM NOT IN ('OFFER_CHANGED','OFFER_EXPIRED','FORM_CAPACITY_EXCEEDED','WAITLIST_NOT_AVAILABLE')
+    THEN jsonb_build_object('code',409,'errorCode','WAITLIST_COMMAND_FAILED')
+   ELSE jsonb_build_object('code',409,'errorCode',SQLERRM,'message',SQLERRM) END;
   result:=public.complete_client_mutation_outcome_v1(p_command_id,'rejected',
    CASE WHEN (result->>'code')::integer BETWEEN 200 AND 599 THEN (result->>'code')::integer ELSE 409 END,result);
   PERFORM set_config('request.jwt.claim.sub',coalesce(previous_sub,''),true); RETURN result;
