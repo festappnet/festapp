@@ -4726,7 +4726,8 @@
     },
     {
       "migration": "20261222170000_passkey_policy_admin_visibility.sql",
-      "active": true,
+      "active": false,
+      "sha256": "a3e84e8652cca80149b7505baa5a566112a6bd1452317b60cd912e1d211200c1",
       "checkSources": true,
       "header": "-- Separate administrative passkey controls from recovery reviewer visibility.",
       "sources": [
@@ -4754,6 +4755,38 @@
       "privilegeSelectors": {
         "user_permissions/organization_passkeys.sql": [
           "public.organization_passkey_admin_eligible_internal(bigint,uuid)"
+        ]
+      }
+    },
+    {
+      "migration": "20261222173500_passkey_role_levels.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Extend passkey policy scopes with cumulative editor and reader requirements.",
+      "sources": [
+        "user_permissions/manager_passkey_policies.sql",
+        "user_permissions/passkey_role_policy_storage.sql",
+        "user_permissions/unit_passkeys.sql",
+        "user_permissions/organization_passkeys.sql"
+      ],
+      "selectors": {
+        "user_permissions/manager_passkey_policies.sql": [
+          "passkey_policy_unit_roles_internal",
+          "manager_passkey_subjects_internal",
+          "manage_passkey_role_policy_v2",
+          "manage_manager_passkey_policy_v1"
+        ],
+        "user_permissions/unit_passkeys.sql": [
+          "get_unit_passkeys_v1"
+        ],
+        "user_permissions/organization_passkeys.sql": [
+          "get_organization_passkeys_v1"
+        ]
+      },
+      "privilegeSelectors": {
+        "user_permissions/manager_passkey_policies.sql": [
+          "public.passkey_policy_unit_roles_internal(bigint,bigint)",
+          "public.manage_passkey_role_policy_v2(bigint,bigint,text,boolean)"
         ]
       }
     }

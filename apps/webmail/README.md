@@ -21,6 +21,10 @@ direct message links also open the exact message. Choose **Show conversation**
 to read its context and **Back to message** to return to the message you
 opened. Your Inbox view is saved for your account in this browser.
 
+After you select **Send**, Mail confirms that it queued the message. If you
+select **Schedule send**, Mail confirms the schedule. Check the **Outbox**
+for messages waiting to be sent.
+
 ## Newsletters
 
 Open **Newsletters** in Festapp Mail, or follow the newsletter shortcut in the

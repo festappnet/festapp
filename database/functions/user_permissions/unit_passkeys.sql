@@ -67,6 +67,11 @@ BEGIN
     'managerPolicy', CASE WHEN public.can_manage_manager_passkey_policy_internal(v_org,p_unit)
       THEN EXISTS (SELECT FROM public.manager_passkey_policies p WHERE p.organization=v_org AND p.unit=p_unit)
     END,
+    'managerPolicyRole', CASE WHEN public.can_manage_manager_passkey_policy_internal(v_org,p_unit)
+      THEN (SELECT CASE WHEN p.reader_assigned_at IS NOT NULL THEN 'reader'
+                        WHEN p.editor_assigned_at IS NOT NULL THEN 'editor' ELSE 'manager' END
+            FROM public.manager_passkey_policies p WHERE p.organization=v_org AND p.unit=p_unit)
+    END,
     'members', coalesce((
     SELECT jsonb_object_agg(m."user", jsonb_build_object(
       'required', a.assigned_at IS NOT NULL,
@@ -82,6 +87,16 @@ BEGIN
       ) OR EXISTS (
         SELECT FROM public.manager_passkey_assignments policy
         WHERE policy.user_id = m."user" AND policy.organization = v_org
+      ),
+      'requiredByOrganization', EXISTS (
+        SELECT FROM public.account_passkey_assignments org WHERE org.user_id=m."user" AND org.organization=v_org
+      ) OR EXISTS (
+        SELECT FROM public.manager_passkey_assignments policy
+        WHERE policy.user_id=m."user" AND policy.organization=v_org AND policy.unit IS NULL
+      ),
+      'requiredByUnitPolicy', EXISTS (
+        SELECT FROM public.manager_passkey_assignments policy
+        WHERE policy.user_id=m."user" AND policy.organization=v_org AND policy.unit=p_unit
       ),
       'canManage', public.can_assign_unit_passkey_internal(p_unit,v_org,m."user"),
       'identity', concat_ws(' ', nullif(btrim(concat_ws(' ',i.name,i.surname)),''), '(' || i.email_readonly || ')')))

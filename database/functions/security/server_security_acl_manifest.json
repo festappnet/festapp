@@ -4515,6 +4515,11 @@
       "authenticated": true,
       "service_role": false
     },
+    "public.manage_passkey_role_policy_v2(bigint,bigint,text,boolean)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
     "public.manage_manager_passkey_policy_v1(bigint,bigint,boolean,boolean)": {
       "anon": false,
       "authenticated": true,

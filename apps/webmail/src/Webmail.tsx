@@ -184,6 +184,12 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
   const [checked, setChecked] = useState<string[]>([]);
   const [trashSelection, setTrashSelection] = useState<{ ids: string[]; navigation: object }>();
   const [error, setError, reportError] = useNotice();
+  const [sendConfirmation, setSendConfirmation] = useState<Pick<Message, 'id' | 'revision' | 'status'>>();
+  useEffect(() => {
+    if (!sendConfirmation) return;
+    const timeout = window.setTimeout(() => setSendConfirmation(undefined), 6000);
+    return () => window.clearTimeout(timeout);
+  }, [sendConfirmation]);
   const [loading, setLoading] = useState(true);
   const [listUnavailable, setListUnavailable] = useState(false);
   const [pendingReader, setPendingReader] = useState<{ navigation: object }>();
@@ -1236,6 +1242,7 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
               : current);
           }}
           close={(submitted, localOnly) => {
+            if (submitted) setSendConfirmation({ id: submitted.id, revision: submitted.revision, status: submitted.status });
             if (localOnly) setError(mobileFestapp() ? m.draftSavedInSession : m.draftSavedOnDevice);
             listCache.clear();
             setDrafts((current) => current.filter((entry) => draftKey(entry.initial) !== key));
@@ -1269,6 +1276,12 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
             }
           }} />;
       })}
+    </div>
+    <div className="mail-send-confirmation" role="status" aria-atomic="true">
+      {sendConfirmation && <span key={`${sendConfirmation.id}/${sendConfirmation.revision}`}>
+        <MailIcon name={sendConfirmation.status === 'scheduled' ? 'calendar' : 'send'} />
+        {sendConfirmation.status === 'scheduled' ? m.sendConfirmationScheduled() : m.sendConfirmationQueued()}
+      </span>}
     </div>
   </div>;
 }

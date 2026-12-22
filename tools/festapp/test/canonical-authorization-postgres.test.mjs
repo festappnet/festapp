@@ -772,6 +772,9 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
     const expectedColumns=privateColumns.flatMap(({table_name,column_name})=>ownerColumns.map(g=>({...g,table_name,column_name})));
     expectedColumns.push(...['user_id','organization','assigned_at'].flatMap(column_name=>
       passkeyViewGrants(ownerColumns).map(g=>({...g,column_name}))));
+    expectedColumns.push(...passkeyViewGrants(ownerColumns)
+      .filter(g=>g.table_name==='manager_passkey_assignments')
+      .map(g=>({...g,column_name:'unit'})));
     const bindingColumns=(await db.query("select table_name,column_name from information_schema.columns where table_schema='eshop' and table_name=any($1)",[serviceBindingTables])).rows;
     expectedColumns.push(...bindingColumns.flatMap(({table_name,column_name})=>ownerColumns.filter(g=>g.privilege_type==='SELECT').map(g=>({...g,table_name,column_name,grantee:'service_role',is_grantable:'NO'}))));
     const notificationColumns=(await db.query("select table_name,column_name from information_schema.columns where table_schema='public' and table_name=any($1)",[notificationTables])).rows;

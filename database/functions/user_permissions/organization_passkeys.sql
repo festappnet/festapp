@@ -67,6 +67,7 @@ BEGIN
  WITH accounts AS (
    SELECT i.id, nullif(btrim(concat_ws(' ',i.name,i.surname)),'') AS name, i.email_readonly AS email,
      a.assigned_at IS NOT NULL AS required, g.reviewer IS NOT NULL AS granted,
+     inherited.user_id IS NOT NULL AS "requiredByPolicy",
      i.id<>v_actor AND public.organization_passkey_reviewer_eligible_internal(p_organization,v_actor)
        AND (g.reviewer IS NOT NULL
        OR public.organization_passkey_reviewer_eligible_internal(p_organization,i.id)) AS can_grant,
@@ -76,6 +77,8 @@ BEGIN
    JOIN auth.users u ON u.id=i.id
    LEFT JOIN public.organization_users m ON m.organization=i.organization AND m."user"=i.id
    LEFT JOIN public.account_passkey_assignments a ON a.organization=i.organization AND a.user_id=i.id
+   LEFT JOIN (SELECT DISTINCT user_id FROM public.manager_passkey_assignments
+     WHERE organization=p_organization AND unit IS NULL) inherited ON inherited.user_id=i.id
    LEFT JOIN public.organization_passkey_recovery_reviewers g ON g.organization=i.organization AND g.reviewer=i.id
    LEFT JOIN LATERAL (
      SELECT q.id,q.requested_at,q.approved_at,q.case_id FROM public.passkey_recovery_requests q
@@ -91,13 +94,16 @@ BEGIN
      AND u.deleted_at IS NULL AND NOT u.is_anonymous
      AND (a.user_id IS NOT NULL OR u.email=public.format_auth_email(p_organization,i.email_readonly))
      AND (p_after IS NULL OR i.id>p_after)
-     AND (CASE WHEN v_query='' THEN a.user_id IS NOT NULL OR g.reviewer IS NOT NULL OR r.id IS NOT NULL
+     AND (CASE WHEN v_query='' THEN a.user_id IS NOT NULL OR inherited.user_id IS NOT NULL OR g.reviewer IS NOT NULL OR r.id IS NOT NULL
        ELSE position(v_query in lower(concat_ws(' ',i.name,i.surname,i.email_readonly)))>0 END)
    ORDER BY i.id LIMIT 51
  ), page AS (SELECT * FROM accounts ORDER BY id LIMIT 50)
  SELECT jsonb_build_object('enabled',true,
    'managerPolicy',EXISTS (SELECT FROM public.manager_passkey_policies p
      WHERE p.organization=p_organization AND p.unit IS NULL),
+   'managerPolicyRole',(SELECT CASE WHEN p.reader_assigned_at IS NOT NULL THEN 'reader'
+      WHEN p.editor_assigned_at IS NOT NULL THEN 'editor' ELSE 'manager' END
+      FROM public.manager_passkey_policies p WHERE p.organization=p_organization AND p.unit IS NULL),
    'accounts',coalesce(
    (SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id) FROM page p),'[]'::jsonb),
    'nextCursor',CASE WHEN (SELECT count(*) FROM accounts)>50 THEN (SELECT id FROM page ORDER BY id DESC LIMIT 1) END)

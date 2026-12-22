@@ -19,33 +19,40 @@ ALTER TABLE public.manager_passkey_policy_audit ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.manager_passkey_policies, public.manager_passkey_policy_audit
   FROM PUBLIC, anon, authenticated, service_role;
 
-CREATE OR REPLACE FUNCTION public.manager_passkey_subjects_internal(
-  p_organization bigint, p_unit bigint
+CREATE OR REPLACE FUNCTION public.passkey_policy_unit_roles_internal(
+ p_organization bigint, p_unit bigint
 )
-RETURNS TABLE(user_id uuid, email text)
+RETURNS TABLE(user_id uuid,email text,access_level integer)
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path = public, extensions AS $$
-  SELECT i.id, i.email_readonly
-  FROM (
-    SELECT r."user" FROM public.organization_users r
-    WHERE p_unit IS NULL AND r.organization = p_organization AND r.is_admin
-    UNION
-    SELECT r."user" FROM public.unit_users r JOIN public.units u ON u.id = r.unit
-    WHERE u.organization = p_organization AND (p_unit IS NULL OR r.unit = p_unit)
-      AND r.is_manager AND NOT public.is_demo_unit(u.id)
-  ) roles
-  JOIN public.user_info i ON i.id = roles."user" AND i.organization = p_organization
-  JOIN auth.users a ON a.id = i.id
-  WHERE a.deleted_at IS NULL AND NOT a.is_anonymous
-    AND (a.banned_until IS NULL OR a.banned_until <= statement_timestamp());
+ SELECT i.id,i.email_readonly,min(roles.access_level)
+ FROM (
+   SELECT r."user",1 AS access_level FROM public.organization_users r
+   WHERE p_unit IS NULL AND r.organization=p_organization AND r.is_admin
+   UNION ALL
+   SELECT r."user",CASE WHEN r.is_manager THEN 1 WHEN r.is_editor THEN 2 ELSE 3 END
+   FROM public.unit_users r JOIN public.units u ON u.id=r.unit
+   WHERE u.organization=p_organization AND (p_unit IS NULL OR r.unit=p_unit)
+     AND (r.is_manager OR r.is_editor OR r.is_editor_view) AND NOT public.is_demo_unit(u.id)
+ ) roles
+ JOIN public.user_info i ON i.id=roles."user" AND i.organization=p_organization
+ JOIN auth.users a ON a.id=i.id
+ WHERE a.deleted_at IS NULL AND NOT a.is_anonymous
+   AND (a.banned_until IS NULL OR a.banned_until<=statement_timestamp())
+ GROUP BY i.id,i.email_readonly;
+$$;
+REVOKE ALL ON FUNCTION public.passkey_policy_unit_roles_internal(bigint,bigint)
+ FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.manager_passkey_subjects_internal(
+ p_organization bigint, p_unit bigint
+)
+RETURNS TABLE(user_id uuid,email text)
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = public, extensions AS $$
+ SELECT r.user_id,r.email FROM public.passkey_policy_unit_roles_internal(p_organization,p_unit) r
+ WHERE r.access_level=1;
 $$;
 REVOKE ALL ON FUNCTION public.manager_passkey_subjects_internal(bigint,bigint)
-  FROM PUBLIC, anon, authenticated, service_role;
-
-CREATE VIEW public.manager_passkey_assignments WITH (security_invoker = true) AS
-SELECT subject.user_id, policy.organization, policy.assigned_at
-FROM public.manager_passkey_policies policy
-CROSS JOIN LATERAL public.manager_passkey_subjects_internal(policy.organization, policy.unit) subject;
-REVOKE ALL ON public.manager_passkey_assignments FROM PUBLIC, anon, authenticated, service_role;
+ FROM PUBLIC, anon, authenticated, service_role;
 
 -- Administrative visibility flags do not change the effective account requirement.
 CREATE OR REPLACE VIEW public.effective_passkey_assignments WITH (security_invoker = true) AS
@@ -77,18 +84,19 @@ $$;
 REVOKE ALL ON FUNCTION public.can_manage_manager_passkey_policy_internal(bigint,bigint)
   FROM PUBLIC, anon, authenticated, service_role;
 
-CREATE OR REPLACE FUNCTION public.manage_manager_passkey_policy_v1(
-  p_organization bigint, p_unit bigint, p_assign boolean, p_preview boolean DEFAULT true
+CREATE OR REPLACE FUNCTION public.manage_passkey_role_policy_v2(
+  p_organization bigint, p_unit bigint, p_access_level text, p_preview boolean DEFAULT true
 )
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
 DECLARE
   v_actor uuid := auth.uid();
-  v_active boolean;
+  v_current text;
+  v_level integer;
   v_count integer;
   v_blocked integer;
   v_now timestamptz;
 BEGIN
-  IF p_assign IS NULL OR p_preview IS NULL THEN
+  IF p_preview IS NULL OR (p_access_level IS NOT NULL AND p_access_level NOT IN ('manager','editor','reader')) THEN
     RAISE invalid_parameter_value USING MESSAGE='invalid_passkey_assignment';
   END IF;
   IF public.can_manage_manager_passkey_policy_internal(p_organization,p_unit) IS NOT TRUE THEN
@@ -111,23 +119,30 @@ BEGIN
     END IF;
   END IF;
 
-  SELECT EXISTS (SELECT FROM public.manager_passkey_policies p
-    WHERE p.organization = p_organization AND p.unit IS NOT DISTINCT FROM p_unit) INTO v_active;
-  IF v_active = p_assign THEN RETURN jsonb_build_object('outcome','unchanged'); END IF;
+  SELECT CASE WHEN p.reader_assigned_at IS NOT NULL THEN 'reader'
+              WHEN p.editor_assigned_at IS NOT NULL THEN 'editor' ELSE 'manager' END
+    INTO v_current FROM public.manager_passkey_policies p
+    WHERE p.organization = p_organization AND p.unit IS NOT DISTINCT FROM p_unit;
+  IF v_current IS NOT DISTINCT FROM p_access_level THEN
+    RETURN jsonb_build_object('outcome','unchanged');
+  END IF;
 
-  SELECT count(*) INTO v_count FROM public.manager_passkey_subjects_internal(p_organization,p_unit);
-  IF p_assign THEN
+  v_level := CASE coalesce(p_access_level,v_current)
+    WHEN 'manager' THEN 1 WHEN 'editor' THEN 2 ELSE 3 END;
+  SELECT count(*) INTO v_count FROM public.passkey_policy_unit_roles_internal(p_organization,p_unit) s
+    WHERE s.access_level <= v_level;
+  IF p_access_level IS NOT NULL THEN
     -- A dynamic policy must also allow enrollment for managers appointed later.
     IF public.get_passkey_enrollment_origin_internal(p_organization,NULL) IS NULL THEN
       RETURN jsonb_build_object('outcome','passkey_enrollment_channel_unavailable');
     END IF;
     SELECT count(*) INTO v_blocked
-    FROM public.manager_passkey_subjects_internal(p_organization,p_unit) s
-    WHERE public.passkey_assignment_error_internal(p_organization,s.user_id,s.email,true) IS NOT NULL
+    FROM public.passkey_policy_unit_roles_internal(p_organization,p_unit) s
+    WHERE s.access_level <= v_level AND (public.passkey_assignment_error_internal(p_organization,s.user_id,s.email,true) IS NOT NULL
       OR (NOT public.has_usable_account_password_internal(s.user_id) AND NOT EXISTS (
         SELECT FROM auth.webauthn_credentials c WHERE c.user_id = s.user_id
           AND public.passkey_credential_is_active_internal(s.user_id,c.id)
-      ));
+      )));
     IF v_blocked > 0 THEN
       RETURN jsonb_build_object('outcome','passkey_initial_proof_unavailable','blockedCount',v_blocked);
     END IF;
@@ -137,16 +152,48 @@ BEGIN
   END IF;
 
   v_now := clock_timestamp();
-  IF p_assign THEN
-    INSERT INTO public.manager_passkey_policies (organization,unit,assigned_at)
-      VALUES (p_organization,p_unit,v_now);
+  IF p_access_level IS NOT NULL THEN
+    INSERT INTO public.manager_passkey_policies AS policy(organization,unit,assigned_at,editor_assigned_at,reader_assigned_at)
+    VALUES (p_organization,p_unit,v_now,CASE WHEN v_level>=2 THEN v_now END,CASE WHEN v_level=3 THEN v_now END)
+    ON CONFLICT (organization,unit) DO UPDATE SET
+      editor_assigned_at=CASE WHEN v_level>=2 THEN coalesce(policy.editor_assigned_at,v_now) END,
+      reader_assigned_at=CASE WHEN v_level=3 THEN coalesce(policy.reader_assigned_at,v_now) END;
   ELSE
     DELETE FROM public.manager_passkey_policies p
       WHERE p.organization = p_organization AND p.unit IS NOT DISTINCT FROM p_unit;
   END IF;
-  INSERT INTO public.manager_passkey_policy_audit (organization,unit,actor_id,assigned,changed_at)
-    VALUES (p_organization,p_unit,v_actor,p_assign,v_now);
+  INSERT INTO public.manager_passkey_policy_audit (organization,unit,actor_id,assigned,access_level,changed_at)
+    VALUES (p_organization,p_unit,v_actor,p_access_level IS NOT NULL,p_access_level,v_now);
   RETURN jsonb_build_object('outcome','saved','affectedCount',v_count);
+END $$;
+REVOKE ALL ON FUNCTION public.manage_passkey_role_policy_v2(bigint,bigint,text,boolean)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.manage_passkey_role_policy_v2(bigint,bigint,text,boolean) TO authenticated;
+
+-- Older clients can still toggle the manager policy without narrowing an active rule.
+CREATE OR REPLACE FUNCTION public.manage_manager_passkey_policy_v1(
+  p_organization bigint, p_unit bigint, p_assign boolean, p_preview boolean DEFAULT true
+)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
+BEGIN
+ IF p_assign IS NULL OR p_preview IS NULL THEN
+   RAISE invalid_parameter_value USING MESSAGE='invalid_passkey_assignment';
+ END IF;
+ IF public.can_manage_manager_passkey_policy_internal(p_organization,p_unit) IS NOT TRUE THEN
+   RAISE insufficient_privilege USING MESSAGE='passkey_assignment_forbidden';
+ END IF;
+ IF public.get_account_assurance_v1(p_organization,true) IS DISTINCT FROM 'allowed' THEN
+   RETURN jsonb_build_object('outcome','proof_required');
+ END IF;
+ IF p_assign THEN
+   PERFORM 1 FROM public.organizations WHERE id=p_organization FOR NO KEY UPDATE;
+   IF EXISTS (SELECT FROM public.manager_passkey_policies p
+     WHERE p.organization=p_organization AND p.unit IS NOT DISTINCT FROM p_unit) THEN
+     RETURN jsonb_build_object('outcome','unchanged');
+   END IF;
+ END IF;
+ RETURN public.manage_passkey_role_policy_v2(p_organization,p_unit,
+   CASE WHEN p_assign THEN 'manager' END,p_preview);
 END $$;
 REVOKE ALL ON FUNCTION public.manage_manager_passkey_policy_v1(bigint,bigint,boolean,boolean)
   FROM PUBLIC, anon, authenticated, service_role;

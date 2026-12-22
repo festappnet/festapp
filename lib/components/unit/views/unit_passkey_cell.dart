@@ -21,6 +21,9 @@ class UnitPasskeys extends ChangeNotifier {
   int _revision = 0;
   bool enabled = false;
   bool? managerPolicy;
+  String? managerPolicyRole;
+  bool get canOpenManagerPolicy =>
+      managerPolicy != null && _actor == _client.auth.currentUser?.id;
   bool _opening = false;
   bool _disposed = false;
 
@@ -57,6 +60,9 @@ class UnitPasskeys extends ChangeNotifier {
     _members = enabled ? Map<String, dynamic>.from(result['members']) : {};
     _recovery = enabled ? recovery : {};
     managerPolicy = enabled ? result['managerPolicy'] as bool? : null;
+    managerPolicyRole = managerPolicy == true
+        ? (result['managerPolicyRole'] as String? ?? 'manager')
+        : null;
     notifyListeners();
     return enabled;
   }
@@ -72,7 +78,7 @@ class UnitPasskeys extends ChangeNotifier {
     ),
     titleTextAlign: TrinaColumnTextAlign.center,
     type: TrinaColumnType.text(),
-    width: 60,
+    width: 138,
     minWidth: 60,
     cellPadding: EdgeInsets.zero,
     readOnly: true,
@@ -90,10 +96,18 @@ class UnitPasskeys extends ChangeNotifier {
         final recovery = _recovery[user];
         final unitRequiresPasskey = member['required'] == true;
         final requiredElsewhere = member['requiredElsewhere'] == true;
+        final requiredByOrganization = member['requiredByOrganization'] == true;
+        final requiredByUnitPolicy = member['requiredByUnitPolicy'] == true;
         final badge = recovery?.badge;
         final label = [
-          _text(unitRequiresPasskey ? 'required' : 'optional'),
-          if (requiredElsewhere) _text('requiredElsewhere'),
+          if (unitRequiresPasskey || !requiredElsewhere)
+            _text(unitRequiresPasskey ? 'required' : 'optional'),
+          if (requiredByOrganization) _text('requiredByOrganization'),
+          if (requiredByUnitPolicy) _text('requiredByUnitPolicy'),
+          if (requiredElsewhere &&
+              !requiredByOrganization &&
+              !requiredByUnitPolicy)
+            _text('requiredElsewhere'),
           if (badge != null) _text(badge),
         ].join('. ');
         final icon = Stack(
@@ -120,17 +134,28 @@ class UnitPasskeys extends ChangeNotifier {
               ),
           ],
         );
-        if (member['canManage'] != true && recovery == null) {
-          return Center(
-            child: Tooltip(message: label, child: icon),
-          );
-        }
-        return Center(
-          child: IconButton(
-            tooltip: label,
-            icon: icon,
-            onPressed: () => _open(context, user as String),
-          ),
+        final control = member['canManage'] != true && recovery == null
+            ? Tooltip(message: label, child: icon)
+            : IconButton(
+                tooltip: label,
+                icon: icon,
+                onPressed: () => _open(context, user as String),
+              );
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            control,
+            if (requiredByOrganization)
+              Flexible(
+                child: Tooltip(
+                  message: _text('requiredByOrganization'),
+                  child: Text(
+                    _text('applicationPolicyShort'),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+          ],
         );
       },
     ),

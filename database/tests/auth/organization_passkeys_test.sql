@@ -32,6 +32,7 @@ DECLARE
  self_request uuid:=gen_random_uuid();
  result jsonb;
  policy_preview jsonb;
+ manager_since timestamptz;
 BEGIN
  INSERT INTO public.organizations(id,title,data) VALUES
  (org,'Passkey workshop','{"IS_REGISTRATION_ENABLED":true,"ORGANIZATION_PASSKEYS_ENABLED":true,"DEFAULT_URL":"https://passkeys.example.invalid","DEFAULT_LANGUAGE":"en"}'),
@@ -157,6 +158,38 @@ BEGIN
    'saved','unit policy can be disabled again');
  PERFORM assert_eq((SELECT count(*) FROM public.manager_passkey_policy_audit WHERE organization=org),4::bigint,
    'only successful policy changes are logged');
+
+ INSERT INTO public.unit_users(unit,"user",is_editor,is_editor_view) VALUES
+   (owner_unit,reviewer1,true,false),(owner_unit,reviewer2,false,true);
+ PERFORM assert_eq(public.manage_passkey_role_policy_v2(org,owner_unit,'manager',false)->>'outcome',
+   'saved','manager-only configuration is available through the role editor');
+ SELECT assigned_at INTO manager_since FROM public.manager_passkey_policies WHERE organization=org AND unit=owner_unit;
+ PERFORM assert_eq(public.manage_passkey_role_policy_v2(org,owner_unit,'editor',false)->>'outcome',
+   'saved','editors are added to the existing manager policy');
+ PERFORM assert_true(EXISTS(SELECT FROM public.manager_passkey_assignments WHERE unit=owner_unit AND user_id=reviewer1)
+   AND NOT EXISTS(SELECT FROM public.manager_passkey_assignments WHERE unit=owner_unit AND user_id=reviewer2)
+   AND EXISTS(SELECT FROM public.manager_passkey_assignments WHERE unit=owner_unit AND user_id=owner_id AND assigned_at=manager_since),
+   'editor scope includes managers without resetting their requirement');
+ PERFORM assert_eq(public.manage_passkey_role_policy_v2(org,owner_unit,'reader',false)->>'outcome',
+   'saved','reading scope includes editors and managers');
+ PERFORM assert_eq(public.manage_manager_passkey_policy_v1(org,owner_unit,true,false)->>'outcome',
+   'unchanged','legacy on saves preserve the wider policy');
+ PERFORM assert_true(public.get_unit_passkeys_v1(owner_unit)->'members'->reviewer2::text
+   @> '{"required":false,"requiredElsewhere":true,"requiredByUnitPolicy":true,"requiredByOrganization":false}',
+   'unit grid identifies the reader requirement as inherited from the current unit policy');
+ PERFORM assert_eq(public.manage_passkey_role_policy_v2(org,NULL,'reader',false)->>'outcome',
+   'saved','application-wide policy can cover all unit roles');
+ PERFORM assert_true(public.get_unit_passkeys_v1(owner_unit)->'members'->reviewer2::text
+   @> '{"requiredByOrganization":true,"requiredByUnitPolicy":true}',
+   'the unit grid reports organization-wide inheritance even with an active unit policy');
+ PERFORM assert_eq(public.manage_passkey_role_policy_v2(org,owner_unit,'editor',false)->>'outcome',
+   'saved','removing readers narrows only the selected scope');
+ PERFORM assert_true(EXISTS(SELECT FROM public.effective_passkey_assignments WHERE organization=org AND user_id=reviewer2)
+   AND NOT EXISTS(SELECT FROM public.manager_passkey_assignments WHERE unit=owner_unit AND user_id=reviewer2),
+   'the organization-wide requirement still applies when the local checkbox is cleared');
+ PERFORM public.manage_passkey_role_policy_v2(org,NULL,NULL,false);
+ PERFORM public.manage_passkey_role_policy_v2(org,owner_unit,NULL,false);
+ DELETE FROM public.unit_users WHERE unit=owner_unit AND "user" IN (reviewer1,reviewer2);
 
  PERFORM assert_true(public.get_unit_passkeys_v1(owner_unit)->'members'->manager_only::text
    @> '{"required":false,"requiredElsewhere":false}', 'account without a requirement is optional');

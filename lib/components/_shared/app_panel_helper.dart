@@ -91,7 +91,7 @@ class AppPanelHelper {
         itemTitleBuilder: (item) => item.title ?? '---',
         itemIdBuilder: (item) => item.id,
         onItemSelected: (item) async {
-          await RouterService.navigateToUnitAdmin(originalContext, item);
+          await RouterService.switchUnitAdmin(originalContext, item);
         },
         onCreateNew: (RightsService
                     .occasionLinkModel?.organization?.isUnitCreationEnabled ==
@@ -719,7 +719,7 @@ class AppPanelHelper {
                               itemTitleBuilder: (i) => i.title ?? '---',
                               itemIdBuilder: (i) => i.id,
                               onItemSelected: (item) async =>
-                                  await RouterService.navigateToUnitAdmin(
+                                  await RouterService.switchUnitAdmin(
                                       context, item),
                               onCreateNew: (RightsService
                                           .occasionLinkModel
