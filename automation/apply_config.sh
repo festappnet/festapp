@@ -522,13 +522,14 @@ if [ "$BACKEND_ACTIVATION_PHASE" = canonical ]; then
     DELETE_ACCOUNT_ANON_KEY="$BACKEND_ACTIVATION_CANONICAL_SUPABASE_ANON_KEY"
 fi
 python3 - "$DELETE_ACCOUNT_TEMPLATE" "$DELETE_ACCOUNT_FILE" "$APP_NAME" \
-    "$DELETE_ACCOUNT_SUPABASE_URL" "$DELETE_ACCOUNT_ANON_KEY" "$WEB_SUPPORTED_LANGUAGES" <<'PY'
+    "$DELETE_ACCOUNT_SUPABASE_URL" "$DELETE_ACCOUNT_ANON_KEY" "$WEB_SUPPORTED_LANGUAGES" \
+    "$SUPABASE_AUTH_STORAGE_KEY" <<'PY'
 from write_if_changed import write_text
 import html
 import json
 import sys
 
-template_path, output_path, app_name, supabase_url, anon_key, languages = sys.argv[1:]
+template_path, output_path, app_name, supabase_url, anon_key, languages, auth_storage_key = sys.argv[1:]
 source = open(template_path, encoding="utf-8").read()
 from pathlib import Path
 locale = languages.split(',')[0]
@@ -545,6 +546,7 @@ replacements = {
         supabase_url.rstrip("/") + "/functions/v1/confirm-account-deletion"
     ),
     "__FESTAPP_ANON_KEY__": json.dumps(anon_key),
+    "__FESTAPP_AUTH_STORAGE_KEY__": json.dumps(auth_storage_key),
 }
 for token, value in replacements.items():
     if token not in source:

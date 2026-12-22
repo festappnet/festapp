@@ -5,16 +5,54 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>Smazání účtu | vstupenky.online</title>
-  <style>body{margin:0;background:#f6f7fb;color:#15182d;font:17px/1.55 system-ui,sans-serif}main{max-width:620px;margin:auto;padding:52px 22px}.card{background:white;border-radius:18px;padding:28px;box-shadow:0 8px 35px #19204018}button{border:0;border-radius:10px;padding:14px 18px;font:700 16px system-ui;cursor:pointer;background:#b42318;color:#fff}button:disabled{opacity:.55}a{color:#0000b8}.muted{color:#5a6178}</style>
+  <style>
+body{margin:0;background:#f6f7fb;color:#15182d;font:17px/1.55 system-ui,sans-serif}main{max-width:620px;margin:auto;padding:52px 22px}.card{background:white;border-radius:18px;padding:28px;box-shadow:0 8px 35px #19204018}button{border:0;border-radius:10px;padding:14px 18px;font:700 16px system-ui;cursor:pointer;background:#b42318;color:#fff}button:disabled{opacity:.55}a{color:#0000b8}.muted{color:#5a6178}
+dialog{box-sizing:border-box;width:min(28rem,calc(100% - 32px));max-height:calc(100% - 32px);border:0;border-radius:18px;padding:24px;color:inherit;box-shadow:0 12px 40px #19204050}
+dialog::backdrop{background:#15182d80}
+dialog h2{margin:0;font-size:1.35rem}
+dialog .actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:24px}
+dialog button[value="cancel"]{background:#eceef4;color:#15182d}
+</style>
 </head>
 <body><main><div class="card"><h1>Smazání účtu</h1><p id="status" role="status">Ověřuji jednorázový odkaz…</p><div id="action" hidden><p>Smazáním ztratíte přístup k účtu, účasti, uloženému programu a soukromým údajům. Zákonem vyžadované záznamy mohou zůstat pouze bez přímé identity.</p><p><strong>Pouhé otevření této stránky účet nemaže.</strong></p><button id="confirm" type="button">Trvale smazat účet</button></div><p class="muted"><a href="/privacy/choices">Jak smazání funguje</a></p></div></main>
+<dialog id="delete-confirmation" aria-labelledby="delete-title" aria-describedby="delete-description">
+  <form method="dialog">
+    <h2 id="delete-title">Trvale smazat účet</h2>
+    <p id="delete-description">Opravdu chcete nevratně smazat celý účet?</p>
+    <div class="actions">
+      <button value="cancel" autofocus>Zrušit</button>
+      <button value="delete">Trvale smazat účet</button>
+    </div>
+  </form>
+</dialog>
 <script type="module">
 const status = document.querySelector('#status');
 const action = document.querySelector('#action');
 const button = document.querySelector('#confirm');
+const confirmation = document.querySelector('#delete-confirmation');
 const token = new URLSearchParams(location.search).get('token') || '';
 const endpoint = "https://kjdpmixlnhntmxjedpxh.supabase.co/functions/v1/confirm-account-deletion";
 const apiKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtqZHBtaXhsbmhudG14amVkcHhoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MDE5NDI5NzEsImV4cCI6MjAxNzUxODk3MX0.06nTXCL-i1GxLckfEyCNlVVwt62QTzKUezqmsYSR_MI";
+const authStorageKey = "sb-kjdpmixlnhntmxjedpxh-auth-token";
+
+async function clearInvalidSession() {
+  try {
+    const stored = localStorage.getItem(authStorageKey);
+    const accessToken = JSON.parse(stored)?.access_token;
+    if (typeof accessToken !== 'string' || !accessToken) return;
+    const response = await fetch(new URL('/auth/v1/user', endpoint), {
+      headers: { apikey: apiKey, Authorization: `Bearer ${accessToken}` },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5000),
+    });
+    if (response.ok) return;
+    const body = await response.json();
+    if (['user_not_found', 'session_not_found'].includes(body.error_code ?? body.code) &&
+        localStorage.getItem(authStorageKey) === stored) localStorage.removeItem(authStorageKey);
+  } catch {
+    // Storage or Auth can be temporarily unavailable.
+  }
+}
 async function inspect() {
   if (!token) { status.textContent = "Odkaz není platný."; return; }
   try {
@@ -25,13 +63,27 @@ async function inspect() {
     action.hidden = false;
   } catch { status.textContent = "Ověření se nezdařilo. Zkuste to později."; }
 }
-button.addEventListener('click', async () => {
-  if (!confirm("Opravdu chcete nevratně smazat celý účet?")) return;
+button.addEventListener('click', () => {
+  confirmation.returnValue = '';
+  confirmation.showModal();
+});
+confirmation.addEventListener('close', async () => {
+  if (confirmation.returnValue !== 'delete' || button.disabled) return;
   button.disabled = true; status.textContent = "Smazání se zpracovává…";
   try {
     const response = await fetch(endpoint, {method:'POST', headers:{'content-type':'application/json',apikey:apiKey}, body:JSON.stringify({token})});
     const body = await response.json().catch(() => ({}));
-    if (response.ok && ['completed','already_completed','processing'].includes(body.status)) { action.hidden = true; status.textContent = body.status === 'processing' ? "Smazání probíhá. Tuto stránku můžete později znovu načíst." : "Účet byl smazán."; return; }
+    if (response.ok && ['completed', 'already_completed'].includes(body.status)) {
+      action.hidden = true;
+      status.textContent = "Účet byl smazán.";
+      await clearInvalidSession();
+      return;
+    }
+    if (body.status === 'processing') {
+      status.textContent = "Smazání probíhá. Tuto stránku můžete později znovu načíst.";
+      button.disabled = false;
+      return;
+    }
     status.textContent = response.status === 410 ? "Platnost odkazu vypršela." : "Smazání se nezdařilo. Zkuste to později.";
   } catch { status.textContent = "Smazání se nezdařilo. Zkuste to později."; }
   button.disabled = false;

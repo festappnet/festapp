@@ -33,6 +33,10 @@ export class AuthService {
             p_organization: organization,
         });
         if (organization !== AppConfig.organization || !await this._matchesSession(client, session)) throw new Error('invalid_session');
+        if (data === 'invalid_session' || (error?.code === '42501' && error.message === 'invalid_session')) {
+            await this.cancelVerification({ session });
+            throw new Error('invalid_session');
+        }
         if (error) throw new Error('assurance_unavailable');
         if (data === 'allowed') return null;
         RightsService.clearCapabilities();

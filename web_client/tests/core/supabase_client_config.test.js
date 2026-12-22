@@ -103,6 +103,36 @@ test('invalid historical refresh token clears only the local session and continu
   assert.equal(values.get(SupabaseService.originMarkerKey), resolvedBackend.supabaseUrl);
 });
 
+test('same-origin startup removes a deleted account session and preserves a newer session', async () => {
+  for (const replacement of [null, 'new-account-session']) {
+    const values = new Map([
+      [SupabaseService.originMarkerKey, resolvedBackend.supabaseUrl],
+      [SupabaseService.tokenKey, 'deleted-account-session'],
+    ]);
+    globalThis.localStorage = {
+      getItem: key => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, value),
+      removeItem: key => values.delete(key),
+    };
+    const signOut = mock.fn(async () => ({error: null}));
+    SupabaseService._client = {
+      auth: {
+        getSession: async () => {
+          if (replacement) values.set(SupabaseService.tokenKey, replacement);
+          return {data: {session: null}, error: {code: 'session_not_found'}};
+        },
+        signOut,
+      },
+    };
+    SupabaseService._initialization = null;
+
+    await SupabaseService.initialize();
+
+    assert.equal(values.get(SupabaseService.tokenKey) ?? null, replacement);
+    assert.deepEqual(signOut.mock.calls.map(call => call.arguments), replacement ? [] : [[{scope: 'local'}]]);
+  }
+});
+
 test('failed cutover refresh does not advance the backend-origin marker', async () => {
   const values = new Map([[SupabaseService.originMarkerKey, 'https://old.example.test']]);
   globalThis.localStorage = {
