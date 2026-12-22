@@ -55,9 +55,8 @@ BEGIN
   DELETE FROM mail.webmail_addresses
   WHERE organization=org AND mailbox=p_mailbox AND address=alias_address AND NOT is_primary;
   IF NOT FOUND THEN RAISE EXCEPTION 'webmail_alias_missing'; END IF;
-  UPDATE mail.webmail_members SET send_as=array_remove(send_as,alias_address),
-   preferred_sender=CASE WHEN preferred_sender=alias_address THEN NULL ELSE preferred_sender END
-   WHERE mailbox=p_mailbox AND (alias_address=ANY(send_as) OR preferred_sender=alias_address);
+  UPDATE mail.webmail_members SET send_as=array_remove(send_as,alias_address)
+   WHERE mailbox=p_mailbox AND alias_address=ANY(send_as);
   PERFORM public.webmail_fence_revoked_senders_internal(org,p_mailbox,NULL);
  ELSE RAISE invalid_parameter_value USING MESSAGE='webmail_invalid_action';
  END CASE;
@@ -203,9 +202,7 @@ BEGIN
      CASE WHEN (p_data->>'manage')::boolean THEN gen_random_uuid() END)
     ON CONFLICT(mailbox,actor) DO UPDATE SET manage=excluded.manage,send_as=excluded.send_as,
      export_grant=CASE WHEN excluded.manage AND webmail_members.manage
-      THEN coalesce(webmail_members.export_grant,excluded.export_grant) ELSE excluded.export_grant END,
-     preferred_sender=CASE WHEN webmail_members.preferred_sender=ANY(excluded.send_as)
-      THEN webmail_members.preferred_sender END;
+      THEN coalesce(webmail_members.export_grant,excluded.export_grant) ELSE excluded.export_grant END;
   END IF;
   PERFORM public.webmail_fence_revoked_senders_internal(org,box,actor_id);
  ELSE RAISE EXCEPTION 'webmail_invalid_action'; END IF;

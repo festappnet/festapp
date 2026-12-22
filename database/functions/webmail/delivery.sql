@@ -1,8 +1,17 @@
 -- Called under the same organization lock as the grant edit and send permit.
--- Persist revocation for the affected queued revision even if the grant is restored.
+-- Clear preferences for lost grants and persist revocation on queued revisions
+-- even if the grant is restored later.
 CREATE OR REPLACE FUNCTION public.webmail_fence_revoked_senders_internal(
  p_organization bigint,p_mailbox uuid,p_actor uuid)
 RETURNS void LANGUAGE sql SET search_path=public,extensions AS $$
+ UPDATE mail.webmail_members m SET preferred_sender=NULL
+ FROM mail.webmail_boxes b
+ WHERE b.id=m.mailbox AND b.organization=p_organization AND (p_mailbox IS NULL OR b.id=p_mailbox)
+  AND (p_actor IS NULL OR m.actor=p_actor) AND m.preferred_sender IS NOT NULL
+  AND NOT EXISTS (
+   SELECT 1 FROM public.webmail_send_addresses_internal(b.id,m.actor,false) a
+   WHERE a.address=m.preferred_sender);
+
  UPDATE mail.webmail_deliveries d SET sender_revoked=true
  FROM mail.webmail_items i JOIN mail.webmail_boxes b ON b.id=i.mailbox, public.email_messages q
  WHERE (d.mailbox,d.item,d.revision)=(i.mailbox,i.id,i.revision)

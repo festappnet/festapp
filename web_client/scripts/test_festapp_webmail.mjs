@@ -432,7 +432,10 @@ const server = createServer(async (request, response) => {
     if (pathname === '/rest/v1/rpc/webmail') {
       const { p_action: action, p_data: data } = JSON.parse(await body(request));
       if (action === 'context') return json(response, { profile: { name: ownUser.name, email: ownUser.email },
-        organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: organizationAdmin, digestAgeHours: 48, digestIntervalHours: 24, historyCutoff: editionCutoff, ...mobileAccess }], mailboxes: contextMailboxes });
+        organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: organizationAdmin, digestAgeHours: 48, digestIntervalHours: 24, historyCutoff: editionCutoff, ...mobileAccess }],
+        mailboxes: contextMailboxes.map((item) => item.manage
+          ? { ...item, sendAs: [...new Set([...item.sendAs, ...item.aliases])] }
+          : item) });
       if (action === 'recipient_suggestions') {
         if (data.mailboxId === first.id) return json(response, []);
         assert.equal(data.mailboxId, second.id);
@@ -1965,6 +1968,8 @@ try {
     await admin.getByRole('button', { name: 'Přidělit přístup' }).waitFor();
     assert.equal(writes.at(-1).data.id, undefined);
     assert.equal(writes.at(-1).data.name, 'Hosté');
+    const inheritedAlias = 'programovy-tym@example.org';
+    contextMailboxes = contextMailboxes.map((item) => item.id === second.id ? { ...item, aliases: [inheritedAlias] } : item);
     await admin.getByRole('button', { name: 'Provoz pošty' }).click();
     await admin.getByLabel('Nejkratší odstup').fill('36');
     await admin.getByRole('button', { name: 'Uložit intervaly' }).click();
@@ -2030,6 +2035,15 @@ try {
     const assigned = page.getByRole('group', { name: /Přednášky/ });
     assert.equal(await firstGrant.isChecked(), true);
     assert.equal(await assigned.getByLabel('Přístup ke zprávám').isChecked(), true);
+    const manageGrant = assigned.getByLabel('Spravovat schránku', { exact: true });
+    const inheritedSender = assigned.getByLabel(`Odesílat jako ${inheritedAlias}`, { exact: true });
+    assert.equal(await inheritedSender.isChecked(), false);
+    await manageGrant.check();
+    assert.equal(await inheritedSender.isChecked(), true);
+    assert.equal(await inheritedSender.isDisabled(), true);
+    await manageGrant.uncheck();
+    assert.equal(await inheritedSender.isChecked(), false);
+    assert.equal(await inheritedSender.isDisabled(), false);
     await assigned.getByLabel(`Odesílat jako ${second.address}`).check();
     await firstGrant.uncheck();
     await page.getByRole('button', { name: 'Přidat všechny současné schránky' }).click();
@@ -2095,8 +2109,8 @@ async function assertAliases(page, desktop) {
 
   await navigate('Nastavení schránky');
   const settings = page.locator('.mailbox-settings');
-  await settings.getByText('Výchozí adresa odesílatele', { exact: true }).waitFor();
-  assert.equal(await settings.getByRole('combobox', { name: 'Výchozí adresa odesílatele' }).count(), 0);
+  const defaultFrom = settings.getByRole('combobox', { name: 'Výchozí adresa odesílatele' });
+  await defaultFrom.getByRole('option', { name: fixtureAlias, exact: true }).waitFor({ state: 'attached' });
 
   const layout = await settings.locator('.mailbox-settings-scroll').evaluate((area) => {
     const footer = area.nextElementSibling;
@@ -2138,6 +2152,10 @@ async function assertAliases(page, desktop) {
   await settings.getByText('harmonogram@example.org', { exact: true }).waitFor();
   assert.deepEqual(writes.at(-1), { action: 'alias_add', data: { mailboxId: second.id, address: 'harmonogram@example.org' } });
   assert.deepEqual(projected().sendAs, []);
+  await settings.getByRole('button', { name: 'Moje nastavení', exact: true }).click();
+  await defaultFrom.getByRole('option', { name: 'harmonogram@example.org', exact: true }).waitFor({ state: 'attached' });
+  assert.equal(await defaultFrom.getByRole('option', { name: second.address, exact: true }).count(), 0);
+  await settings.getByRole('button', { name: 'Aliasy', exact: true }).click();
   assert.equal(await settings.getByRole('button', { name: 'Odebrat alias ' + second.address, exact: true }).count(), 0);
   const removeManaged = settings.getByRole('button', { name: 'Odebrat alias harmonogram@example.org', exact: true });
   await removeManaged.click();
@@ -2150,7 +2168,7 @@ async function assertAliases(page, desktop) {
   assert.deepEqual(writes.at(-1), { action: 'alias_remove', data: { mailboxId: second.id, address: 'harmonogram@example.org' } });
 
   organizationAdmin = true;
-  replace({ sendAs: [second.address, fixtureAlias] });
+  replace({ sendAs: [second.address] });
   await page.goto(`${loopback(server)}/#mail/8/${second.id}/inbox`);
   await page.reload();
   await navigate('Nastavení schránky');
@@ -2194,7 +2212,7 @@ async function assertAliases(page, desktop) {
   const replyId = [...drafts.values()].find((item) => item.replyToId === incoming.id && item.from === fixtureAlias)?.id;
   assert.ok(replyId);
 
-  replace({ sendAs: [second.address], preferredSender: null, effectiveSender: second.address });
+  replace({ manage: false, sendAs: [second.address], preferredSender: null, effectiveSender: second.address });
   await page.reload();
   await editor.getByText(/Pro původní adresu chybí oprávnění/).waitFor();
   assert.equal(await from().inputValue(), fixtureAlias);
