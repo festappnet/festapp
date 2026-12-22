@@ -34,7 +34,14 @@ The hourly uploader streams logs through gzip and age without writing plaintext
 to disk. It downloads the encrypted object to verify its SHA-256. New R2 archives are named `runtime-logs.txt.gz.age`. Recovery streams
 them through `age --decrypt` and then `gzip --decompress --stdout`. Older
 `runtime-logs.txt.age` archives contain text after decryption. Both names use
-the same 30-day retention policy.
+the same 30-day minimum retention. After each verified upload, `prune-runtime-logs.py`
+lists the host's log keys recursively without fetching per-object metadata.
+It checks all eligible UTC run directories, including missed runs. Only the two
+archive names above can expire, and rclone still checks their modification
+times with `--min-age`. Unknown paths are preserved. A failed listing or deletion
+fails the job before the success receipt. Install the helper with the uploader.
+To preview deletions, run the helper with `--config` pointing to the protected
+rclone configuration for the backup bucket and omit `--apply`.
 
 ## Recovery evidence
 

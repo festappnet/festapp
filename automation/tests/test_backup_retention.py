@@ -1,7 +1,10 @@
 import datetime as dt
 import importlib.util
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -9,6 +12,9 @@ from unittest import mock
 spec = importlib.util.spec_from_file_location('retention', Path(__file__).parents[1] / 'hetzner-supabase/backup/prune-online-backups.py')
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
+log_spec = importlib.util.spec_from_file_location('runtime_logs', Path(spec.origin).with_name('prune-runtime-logs.py'))
+logs = importlib.util.module_from_spec(log_spec)
+log_spec.loader.exec_module(logs)
 
 
 def prefix(day):
@@ -299,6 +305,88 @@ class WeeklyRetentionTest(unittest.TestCase):
             f'<DeleteResult xmlns="{module.NS["s"]}"><Error><Code>AccessDenied</Code></Error></DeleteResult>')
         with self.assertRaisesRegex(RuntimeError, 'partial deletion'):
             module.Store.delete(self.store, [self.child + '/manifest.json'])
+
+
+class RuntimeLogRetentionTest(unittest.TestCase):
+    def test_exact_utc_cutoff_missed_runs_and_unknown_paths(self):
+        cutoff = dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc)
+        aged = '20261128/20261128T235959Z'
+        boundary = '20261201/20261201T000000Z'
+        paths = [
+            aged + '/runtime-logs.txt.age', boundary + '/runtime-logs.txt.gz.age',
+            boundary + '/runtime-logs.txt.age', aged + '/other.age',
+            '20261201/20261201T000001Z/runtime-logs.txt.age',
+            '20261101/20261102T000000Z/runtime-logs.txt.age',
+            '20261131/20261131T000000Z/runtime-logs.txt.age',
+            '20261001/20261001T000000Z/unrelated.age',
+            '../20261001T000000Z/runtime-logs.txt.age',
+            '../' + aged + '/runtime-logs.txt.age',
+        ]
+        self.assertEqual(logs.candidate_runs([{'Path': p} for p in paths], cutoff), [aged, boundary])
+
+    def test_discovery_is_metadata_free_and_failures_propagate(self):
+        with mock.patch.object(subprocess, 'check_output') as listing, mock.patch.object(subprocess, 'run') as run:
+            with self.assertRaises(ValueError):
+                logs.prune('config', 29, apply=True)
+            listing.assert_not_called()
+            listing.return_value = b'[]'
+            logs.prune('config', 30)
+            self.assertEqual(listing.call_args.args[0], [
+                'rclone', '--config', 'config', 'lsjson', logs.REMOTE, '--files-only',
+                '--recursive', '--fast-list', '--no-modtime', '--no-mimetype',
+            ])
+            listing.side_effect = subprocess.CalledProcessError(1, 'lsjson')
+            with self.assertRaises(subprocess.CalledProcessError):
+                logs.prune('config', 30, apply=True)
+            run.assert_not_called()
+            listing.side_effect = None
+            listing.return_value = b'[{"Path":"20200101/20200101T000000Z/runtime-logs.txt.age"}]'
+            run.side_effect = subprocess.CalledProcessError(1, 'delete')
+            with self.assertRaises(subprocess.CalledProcessError):
+                logs.prune('config', 37, apply=True)
+            cmd = run.call_args.args[0]
+            self.assertTrue(run.call_args.kwargs['check'])
+            self.assertNotIn('--dry-run', cmd)
+            self.assertEqual(cmd[cmd.index('--min-age') + 1], '37d')
+
+    @unittest.skipUnless(shutil.which('rclone'), 'Local rclone required to compare dry runs')
+    def test_local_dry_run_matches_previous_mtime_selection(self):
+        real_run = subprocess.run
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(logs, 'REMOTE', tmp):
+            now = dt.datetime.now(dt.timezone.utc)
+            expected = set()
+            for age, mtime_age, name in [(45, 45, logs.ARCHIVES[0]), (31, 31, logs.ARCHIVES[1]),
+                                         (32, 29, logs.ARCHIVES[0]), (1, 1, logs.ARCHIVES[1])]:
+                run = (now - dt.timedelta(days=age)).strftime('%Y%m%d/%Y%m%dT%H%M%SZ')
+                path = Path(tmp, run, name)
+                path.parent.mkdir(parents=True)
+                path.touch()
+                mtime = (now - dt.timedelta(days=mtime_age)).timestamp()
+                os.utime(path, (mtime, mtime))
+                if mtime_age > 30:
+                    expected.add(path)
+
+            def preview(cmd, **kwargs):
+                if cmd[3] != 'delete':
+                    return real_run(cmd, **kwargs)
+                self.assertIn('--dry-run', cmd)
+                self.assertTrue(Path(cmd[4]).is_relative_to(tmp))
+                result = real_run([*cmd, '--use-json-log'], stderr=subprocess.PIPE, **kwargs)
+                for line in result.stderr.splitlines():
+                    entry = json.loads(line)
+                    if entry.get('msg', '').startswith('Skipped delete as --dry-run'):
+                        selected.add(Path(cmd[4], entry['object']))
+                return result
+
+            selected = set()
+            preview(['rclone', '--config', '/dev/null', 'delete', tmp, '--min-age', '30d',
+                     '--rmdirs', '--dry-run'], check=True)
+            self.assertEqual(selected, expected)
+            selected.clear()
+            with mock.patch.object(subprocess, 'run', side_effect=preview):
+                logs.prune('/dev/null', 30)
+            self.assertEqual(selected, expected)
+            self.assertEqual(len(list(Path(tmp).rglob('*.age'))), 4)
 
 
 if __name__ == '__main__':

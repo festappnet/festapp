@@ -84,7 +84,12 @@ test('runtime logs are encrypted before leaving the host and retained off-host',
   assert.match(upload, /--arg archive_name "\$ARCHIVE_NAME"/);
   assert.match(upload, /archive_name:\$archive_name/);
   assert.match(upload, /cat "\$REMOTE\/\$ARCHIVE_NAME" \| sha256sum/);
-  assert.match(upload, /off_host_verified:true/);
+  const cleanup = upload.indexOf('python3 "$SCRIPT_DIR/prune-runtime-logs.py" --config "$RCLONE_CONFIG" --days "$RETENTION_DAYS" --apply');
+  const verified = upload.indexOf('fail "off-host log artifact checksum mismatch"');
+  assert.ok(verified >= 0 && verified < cleanup);
+  assert.ok(cleanup < upload.indexOf('off_host_verified:true'));
+  const installer = fs.readFileSync(path.join(backup, 'install-online-backup.sh'), 'utf8');
+  assert.match(installer, /install .*prune-runtime-logs\.py" \/opt\/festapp-backup\/prune-runtime-logs\.py/);
   assert.match(upload, /no_check_bucket = true/);
   assert.match(upload, /production_cutover_authorized:false/);
   assert.doesNotMatch(upload, /docker compose (?:stop|down|restart|up)/);
