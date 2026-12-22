@@ -315,7 +315,8 @@ test('verified paid registration contact skips AI and reuses a positive mailbox 
   });
   const trace = 'Received: from host by cloudflare-email.net for <hello@example.org>; date\r\n';
   for (const [index, result] of ['pass', 'pass', 'fail'].entries()) {
-    const auth = `Authentication-Results: mx.cloudflare.net; dmarc=${result} header.from=example.com\r\n`;
+    const auth = `Authentication-Results: mx.cloudflare.net; dmarc=${result} header.from=example.com;\r\n`
+      + ' arc=pass smtp.remote-ip="2001:db8::1"\r\n';
     const message = trace + auth + example.replace('first@example.com', `participant-${index}@example.com`);
     await worker.email({ from: 'sender@example.com', to: 'hello@example.org',
       raw: new Response(message).body, rawSize: message.length } as unknown as ForwardableEmailMessage, env);
