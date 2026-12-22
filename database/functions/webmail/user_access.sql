@@ -80,8 +80,7 @@ BEGIN
    VALUES(box,p_actor,manages_mailbox,addresses,CASE WHEN manages_mailbox THEN gen_random_uuid() END)
    ON CONFLICT(mailbox,actor) DO UPDATE SET manage=excluded.manage,send_as=excluded.send_as,
     export_grant=CASE WHEN excluded.manage AND m.manage THEN coalesce(m.export_grant,excluded.export_grant)
-      ELSE excluded.export_grant END,
-    preferred_sender=CASE WHEN m.preferred_sender=ANY(excluded.send_as) THEN m.preferred_sender END
+      ELSE excluded.export_grant END
     WHERE (m.manage,m.send_as) IS DISTINCT FROM (excluded.manage,excluded.send_as);
  END LOOP;
  DELETE FROM mail.webmail_members m USING mail.webmail_boxes b

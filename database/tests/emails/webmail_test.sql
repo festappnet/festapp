@@ -239,6 +239,9 @@ BEGIN
    IF public.webmail('settings',params||'{"extendedPreview":true}')->'extendedPreview' IS DISTINCT FROM 'true'::jsonb
     THEN RAISE EXCEPTION 'extended preview preference was not saved'; END IF;
    UPDATE mail.webmail_members SET send_as='{}' WHERE mailbox=box AND actor=person;
+   IF public.admit_notification_delivery_v1(push_id)->'can_reply' IS DISTINCT FROM 'true'::jsonb
+    THEN RAISE EXCEPTION 'push did not recognize the inherited manager sender'; END IF;
+   UPDATE mail.webmail_members SET manage=false WHERE mailbox=box AND actor=person;
    UPDATE mail.webmail_items SET from_name=NULL WHERE mailbox=box AND id=(msg->>'id')::uuid;
    push_delivery:=public.admit_notification_delivery_v1(push_id);
    IF push_delivery->'extended_preview' IS DISTINCT FROM 'true'::jsonb
@@ -246,7 +249,7 @@ BEGIN
     OR push_delivery->'can_reply' IS DISTINCT FROM 'false'::jsonb
     THEN RAISE EXCEPTION 'push did not respect preview choice or read-only grant'; END IF;
    UPDATE mail.webmail_items SET from_name='Alice Nováková' WHERE mailbox=box AND id=(msg->>'id')::uuid;
-   UPDATE mail.webmail_members SET send_as=ARRAY[address] WHERE mailbox=box AND actor=person;
+   UPDATE mail.webmail_members SET manage=true,send_as=ARRAY[address] WHERE mailbox=box AND actor=person;
    PERFORM public.webmail('settings',params||'{"notify":false}');
    IF public.admit_notification_delivery_v1(push_id)->>'discarded'<>'true' THEN RAISE EXCEPTION 'disabled mail preference was ignored'; END IF;
    PERFORM public.webmail('settings',params||'{"notify":true}');
@@ -699,10 +702,12 @@ BEGIN
  UPDATE mail.webmail_purge_jobs SET available_at=now()-interval '1 minute' WHERE id=(jobs#>>'{0,id}')::uuid;
  IF public.webmail_purge_batch() IS DISTINCT FROM jobs OR public.webmail_purge_ack(ARRAY[(jobs#>>'{0,id}')::uuid])->>'count'<>'1'
   THEN RAISE EXCEPTION 'purge retry or acknowledgment'; END IF;
+ UPDATE mail.webmail_members SET manage=false WHERE mailbox=box AND actor=person;
  BEGIN
   PERFORM public.webmail('save',params||jsonb_build_object('id',draft,'revision',0,'from','alias@'||domain_name));
-  RAISE EXCEPTION 'unauthorized alias allowed';
+  RAISE EXCEPTION 'ordinary mailbox member sent from an ungranted alias';
  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_send_denied' THEN RAISE; END IF; END;
+ UPDATE mail.webmail_members SET manage=true WHERE mailbox=box AND actor=person;
  PERFORM public.webmail_register_upload(params||jsonb_build_object('id',upload,'userId',person,'name','doc.pdf','type','application/pdf','size',42));
  payload:=params||jsonb_build_object('id',draft,'revision',0,'replyToId',msg->>'id','subject','Re: Reply',
   'from',address,'to',jsonb_build_array('one@test.invalid'),
@@ -1364,6 +1369,12 @@ BEGIN
  IF saved->>'effectiveSender' IS NOT NULL OR saved->>'preferredSender' IS DISTINCT FROM alias_address
   THEN RAISE EXCEPTION 'temporary transport change lost preference or exposed address'; END IF;
  PERFORM public.webmail_verify_domain(org,domain_name,true,true);
+ PERFORM public.webmail('member',params||jsonb_build_object('userId',admin_id,'manage',true,'sendAs',jsonb_build_array(primary_address)));
+ saved:=public.webmail('settings',params);
+ IF saved->>'preferredSender' IS DISTINCT FROM alias_address OR saved->>'effectiveSender' IS DISTINCT FROM alias_address
+  OR NOT saved->'sendAs' ? alias_address
+  OR EXISTS(SELECT 1 FROM mail.webmail_members WHERE mailbox=box AND actor=admin_id AND alias_address=ANY(send_as))
+  THEN RAISE EXCEPTION 'manager inheritance did not preserve the alias preference without a direct grant'; END IF;
  saved:=public.webmail('save',params||jsonb_build_object('id',draft_id,'revision',0,'from',alias_address,
   'to','["recipient@test.invalid"]'::jsonb,'subject','Finance','text','Scheduled mail'));
  PERFORM public.webmail('send',params||jsonb_build_object('id',draft_id,'revision',saved->'revision','sendAt',now()+interval '1 hour'));
@@ -1384,7 +1395,7 @@ BEGIN
  IF saved->>'preferredSender' IS NOT NULL OR saved->>'effectiveSender' IS DISTINCT FROM primary_address
   OR saved->>'replySenderMode' IS DISTINCT FROM 'delivered' OR public.webmail_intent_valid_internal(queue_row)
   THEN RAISE EXCEPTION 'revocation lost behavior or left a permitted queue intent'; END IF;
- PERFORM public.webmail('member',params||jsonb_build_object('userId',admin_id,'sendAs',jsonb_build_array(primary_address,alias_address)));
+ PERFORM public.webmail('member',params||jsonb_build_object('userId',admin_id,'manage',true,'sendAs',jsonb_build_array(primary_address)));
  IF NOT public.can_send_webmail(box,admin_id,alias_address) OR public.webmail_intent_valid_internal(queue_row)
   THEN RAISE EXCEPTION 'restoring the grant must not resume a revoked queue intent'; END IF;
  saved:=public.webmail('get',params||jsonb_build_object('id',draft_id));
@@ -1454,9 +1465,15 @@ BEGIN
  IF jsonb_array_length(saved->'aliases')<>limit_count
   OR (saved->>'aliasLimit')::integer IS DISTINCT FROM limit_count
   OR NOT saved->'aliasDomains' ? domain_name
-  OR jsonb_array_length(saved->'sendAs')<>0
+  OR jsonb_array_length(saved->'sendAs')<>limit_count
+  OR NOT saved->'sendAs' ? managed_alias
+  OR public.can_send_webmail(managed_box,member_id,'team-it@'||domain_name)
   OR (public.webmail_resolve_recipient(managed_alias)->>'mailboxId')::uuid IS DISTINCT FROM managed_box
-  THEN RAISE EXCEPTION 'alias creation did not preserve the manager scope, limit or sending rights'; END IF;
+  THEN RAISE EXCEPTION 'alias creation did not preserve manager scope, limit or inherited sending rights'; END IF;
+ PERFORM public.webmail_verify_domain(org,domain_name,true,false);
+ IF public.can_send_webmail(managed_box,member_id,managed_alias)
+  THEN RAISE EXCEPTION 'manager bypassed disabled sending for the domain'; END IF;
+ PERFORM public.webmail_verify_domain(org,domain_name,true,true);
  BEGIN
   PERFORM public.webmail('alias_add',managed_params||jsonb_build_object('address','over-limit@'||domain_name));
   RAISE EXCEPTION 'manager exceeded the mailbox alias limit';

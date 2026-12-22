@@ -229,9 +229,14 @@ export function UserMailboxes({ api, organization, userId, mailboxes, onSaved, n
             setGrants(event.target.checked ? [...grants, { mailboxId: mailbox.id, manage: false, sendAs: [] }] : grants.filter(({ mailboxId }) => mailboxId !== mailbox.id));
           }} />{m.accessMessages()}</label>
           {grant && <><label className="check"><input type="checkbox" checked={grant.manage} onChange={(event) => changeGrant(mailbox.id, { manage: event.target.checked })} />{m.manageMailbox()}</label>
-            {[mailbox.address, ...mailbox.aliases].map((address) => <label className="check" key={address}><input type="checkbox" checked={grant.sendAs.includes(address)} onChange={(event) => changeGrant(mailbox.id, {
-              sendAs: event.target.checked ? [...grant.sendAs, address] : grant.sendAs.filter((item) => item !== address),
-            })} />{m.sendAs({ address })}</label>)}</>}
+            {[mailbox.address, ...mailbox.aliases].map((address) => {
+              const inherited = grant.manage && address !== mailbox.address;
+              return <label className="check" key={address}><input type="checkbox"
+                checked={inherited || grant.sendAs.includes(address)} disabled={inherited}
+                onChange={(event) => changeGrant(mailbox.id, {
+                  sendAs: event.target.checked ? [...grant.sendAs, address] : grant.sendAs.filter((item) => item !== address),
+                })} />{m.sendAs({ address })}</label>;
+            })}</>}
         </fieldset>;
       })}
       <div className="actions grant-actions">{error && <p className="error" role="alert">{error}</p>}<button className="primary" disabled={saving}>{m.savePermissions()}</button><button type="button" disabled={saving} onClick={() => { setError(); setEditing(null); }}>{m.cancel()}</button>

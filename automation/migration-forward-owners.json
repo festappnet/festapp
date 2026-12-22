@@ -4608,7 +4608,8 @@
     },
     {
       "migration": "20261222153000_webmail_manage_aliases.sql",
-      "active": true,
+      "active": false,
+      "sha256": "3cbf011485af3393a995b495db607963e8d174ee88cbe7e4aebe3db381f6ba98",
       "checkSources": true,
       "header": "-- Share authorized alias additions and removals between mailbox settings and administration.\nDROP FUNCTION public.webmail_add_alias_internal(uuid,uuid,text,bigint);",
       "sources": [
@@ -4631,6 +4632,45 @@
         ],
         "webmail/rpc.sql": [
           "public.webmail(text,jsonb)"
+        ]
+      }
+    },
+    {
+      "migration": "20261222154500_webmail_manager_alias_senders.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Inherit alias sending from the mailbox manager role and reconcile lost sender rights.",
+      "sources": [
+        "user_permissions/webmail.sql",
+        "webmail/delivery.sql",
+        "webmail/manage.sql",
+        "webmail/user_access.sql"
+      ],
+      "selectors": {
+        "user_permissions/webmail.sql": [
+          "webmail_send_addresses_internal"
+        ],
+        "webmail/delivery.sql": [
+          "webmail_fence_revoked_senders_internal"
+        ],
+        "webmail/manage.sql": [
+          "webmail_mutate_alias_internal",
+          "webmail_admin_internal"
+        ],
+        "webmail/user_access.sql": [
+          "webmail_set_user_mailboxes_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "user_permissions/webmail.sql": [
+          "public.webmail_send_addresses_internal(uuid,uuid,boolean)"
+        ],
+        "webmail/delivery.sql": [
+          "public.webmail_fence_revoked_senders_internal(bigint,uuid,uuid)"
+        ],
+        "webmail/manage.sql": [
+          "public.webmail_mutate_alias_internal(text,uuid,uuid,text,bigint)",
+          "public.webmail_admin_internal(text,jsonb)"
         ]
       }
     }

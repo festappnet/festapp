@@ -84,3 +84,7 @@ Scénáře `aliases`, `desktop-and-origins` a `mobile` prošly v izolovaném Chr
 Dosavadní `alias_remove` procházel administrací organizace, zatímco `alias_add` kontroloval i správce konkrétní schránky. Obě akce teď používají společné oprávnění a zámek schránkové organizace. Odebrání pozastaví čekající zprávy z odebrané adresy, odebere odesílací oprávnění, vyčistí osobní výchozí volby a zapíše audit. Stávající doručená pošta a obsah konceptů zůstávají dostupné. K potvrzení slouží stejný dialog v nastavení schránky i v administraci.
 
 Úplný provozní snímek D1 mohl dosud obsahovat i odebraný alias, který Worker přijal a následně zadržel kvůli změně trasy v databázi. Při dostupném registru Worker nyní ověřuje každou novou příjmovou obálku v PostgreSQL a odebranou adresu odmítne ještě před příjmovým zápisem. Při výpadku využije známé trasy z úplného snímku. V obálce již přijaté zprávy ponechá původní schránku. Pokud trasa mezitím zanikla nebo se změnila, zadrží zprávu pro kontrolu.
+
+## Odesílání z aliasů správcem schránky
+
+Výběr odesílatele dříve vycházel pouze z adres uložených v `send_as`. Správce nyní získá odesílání ze všech aliasů své schránky přímo z role, pokud má doména odesílání povolené. Právo k hlavní adrese a výslovná práva zadaná v Přístupech se řídí uloženými volbami. Stejnou pravomoc vyhodnocují pole Od, osobní preference i kontrola čekající zprávy před odesláním. Při ztrátě posledního oprávnění k adrese Pošta vyčistí neplatnou výchozí volbu a pozastaví dříve naplánované zprávy.

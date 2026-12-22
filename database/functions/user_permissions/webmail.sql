@@ -15,14 +15,17 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$
   JOIN mail.webmail_settings s ON s.organization=b.organization
   WHERE public.webmail_organization_member_internal(b.organization,m.actor) AND m.mailbox=p_mailbox AND m.actor=p_actor AND s.enabled);
 $$;
--- The durable revocation check uses the stored grant without temporary transport state.
+-- A manager can send from aliases of that mailbox. A direct grant can also
+-- permit a specific address, including the primary address. The durable
+-- revocation check ignores temporary transport state.
 CREATE OR REPLACE FUNCTION public.webmail_send_addresses_internal(
  p_mailbox uuid,p_actor uuid,p_only_available boolean DEFAULT true)
 RETURNS TABLE(address text,is_primary boolean) LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  SELECT a.address,a.is_primary FROM mail.webmail_members m
  JOIN mail.webmail_addresses a ON a.mailbox=m.mailbox
  JOIN mail.webmail_domains d ON (d.organization,d.domain)=(a.organization,a.domain)
- WHERE m.mailbox=p_mailbox AND m.actor=p_actor AND a.address=ANY(m.send_as)
+ WHERE m.mailbox=p_mailbox AND m.actor=p_actor
+  AND (a.address=ANY(m.send_as) OR (m.manage AND NOT a.is_primary))
   AND (NOT p_only_available OR (d.send AND public.can_read_webmail(p_mailbox,p_actor)));
 $$;
 REVOKE ALL ON FUNCTION public.webmail_send_addresses_internal(uuid,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
