@@ -65,7 +65,7 @@ CREATE OR REPLACE FUNCTION public.can_manage_manager_passkey_policy_internal(
 )
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path = public, extensions AS $$
   SELECT public.can_manage_organization_settings(p_organization)
-    AND public.organization_passkey_reviewer_eligible_internal(p_organization,auth.uid())
+    AND public.organization_passkey_admin_eligible_internal(p_organization,auth.uid())
     AND CASE WHEN p_unit IS NULL THEN public.organization_passkeys_enabled_internal(p_organization)
       ELSE EXISTS (
         SELECT FROM public.units u

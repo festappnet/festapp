@@ -4701,7 +4701,8 @@
     },
     {
       "migration": "20261222161500_manager_passkey_policies.sql",
-      "active": true,
+      "active": false,
+      "sha256": "0bac6ccb322cb020191634f8796baf93025d6fb1c3ad64135d778be6fdfc16d3",
       "checkSources": true,
       "header": "-- Add dynamic administrator passkey policies at organization and unit scope.",
       "sources": [
@@ -4720,6 +4721,39 @@
         ],
         "user_permissions/account_passkey_assignments.sql": [
           "manage_account_passkey_assignment_v1"
+        ]
+      }
+    },
+    {
+      "migration": "20261222170000_passkey_policy_admin_visibility.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Separate administrative passkey controls from recovery reviewer visibility.",
+      "sources": [
+        "user_permissions/organization_passkeys.sql",
+        "user_permissions/unit_passkeys.sql",
+        "user_permissions/account_passkey_assignments.sql",
+        "user_permissions/manager_passkey_policies.sql"
+      ],
+      "selectors": {
+        "user_permissions/organization_passkeys.sql": [
+          "organization_passkey_admin_eligible_internal",
+          "organization_passkey_reviewer_eligible_internal",
+          "get_organization_passkeys_v1"
+        ],
+        "user_permissions/unit_passkeys.sql": [
+          "can_access_unit_passkeys_internal"
+        ],
+        "user_permissions/account_passkey_assignments.sql": [
+          "manage_account_passkey_assignment_v1"
+        ],
+        "user_permissions/manager_passkey_policies.sql": [
+          "can_manage_manager_passkey_policy_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "user_permissions/organization_passkeys.sql": [
+          "public.organization_passkey_admin_eligible_internal(bigint,uuid)"
         ]
       }
     }

@@ -25,7 +25,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path = public, e
   SELECT public.unit_passkeys_enabled_internal(p_organization) OR (
     public.organization_passkeys_enabled_internal(p_organization)
     AND public.can_manage_organization_settings(p_organization)
-    AND public.organization_passkey_reviewer_eligible_internal(p_organization,auth.uid())
+    AND public.organization_passkey_admin_eligible_internal(p_organization,auth.uid())
     AND public.can_manage_unit_users(p_unit)
     AND NOT public.is_demo_unit(p_unit)
   );
