@@ -913,6 +913,8 @@
     "outcomeUnknownHint": "Wir konnten nicht bestätigen, ob Ihre Bestellung erstellt wurde. Prüfen Sie Ihre E-Mails, bevor Sie eine neue Bestellung aufgeben. Für denselben Versuch kehren Sie zum Formular zurück, ohne die Seite neu zu laden.",
     "capacityOrderTitle": "Die Bestellung wurde nicht erstellt",
     "capacityRegistrationTitle": "Die Anmeldung wurde nicht erstellt",
+    "confirmationDeferred": "Das E-Mail-Limit für diese Adresse ist erreicht. Wir versuchen später automatisch, die Bestätigung zu senden. Das Formular muss nicht erneut abgeschickt werden.",
+    "confirmationUnverified": "Die Zustellung der Bestätigung konnte nicht überprüft werden. Das Formular muss nicht erneut abgeschickt werden.",
     "emailRecipientLimit": "Das Limit für automatische Nachrichten an diese E-Mail-Adresse ist vorübergehend erreicht.",
     "emailServiceLimit": "Das Limit für den E-Mail-Versand ist vorübergehend erreicht.",
     "serviceLimit": "Der Dienst ist vorübergehend ausgelastet und konnte keine weitere Anfrage annehmen.",

@@ -917,6 +917,8 @@
     "outcomeUnknownHint": "Nie udało się potwierdzić, czy zamówienie zostało utworzone. Przed złożeniem nowego zamówienia prosimy sprawdzić e-mail. Aby ponowić tę samą próbę, prosimy wrócić do formularza bez odświeżania strony.",
     "capacityOrderTitle": "Zamówienie nie zostało utworzone",
     "capacityRegistrationTitle": "Zgłoszenie nie zostało utworzone",
+    "confirmationDeferred": "Osiągnięto limit wiadomości dla tego adresu. Później automatycznie ponowimy próbę wysłania potwierdzenia. Nie trzeba ponownie wysyłać formularza.",
+    "confirmationUnverified": "Nie udało się zweryfikować doręczenia potwierdzenia. Nie trzeba ponownie wysyłać formularza.",
     "emailRecipientLimit": "Limit automatycznych wiadomości dla tego adresu e-mail został tymczasowo osiągnięty.",
     "emailServiceLimit": "Limit wysyłania wiadomości e-mail został tymczasowo osiągnięty.",
     "serviceLimit": "Usługa jest chwilowo przeciążona i nie mogła przyjąć kolejnego żądania.",

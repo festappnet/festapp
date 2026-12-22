@@ -121,7 +121,7 @@ window.openMultipage = async ({offer = false} = {}) => {
     };
 };
 
-window.openProgramOffer = async () => {
+window.openProgramOffer = async ({optionalFood = false} = {}) => {
     const [{FormPage}, {WaitlistCommands}, {LocalizationService}, {default: catalog}] = await Promise.all([
         import('../../../src/components/forms/form_page.js'),
         import('../../../src/components/forms/waitlist_commands.js'),
@@ -157,7 +157,7 @@ window.openProgramOffer = async () => {
                 [25, 'Pouze program - pátek až neděle', 900],
             ]),
             makeField(4, 'Tričko', 'other', 'select_one', [[31, 'Nechci', 0], [32, 'Velikost M', 200]]),
-            makeField(5, 'Občerstvení', 'other', 'select_many', [[41, 'Snídaně', 60], [42, 'Večeře', 120]]),
+            {...makeField(5, 'Občerstvení', 'other', 'select_many', [[41, 'Snídaně', 60], [42, 'Večeře', 120]]), is_required: !optionalFood},
         ],
     });
     model.offerBundle = {

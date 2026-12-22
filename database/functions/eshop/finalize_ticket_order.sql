@@ -488,10 +488,7 @@ BEGIN
         RAISE LOG 'checkout_admission_limited %', jsonb_build_object(
             'ruleKey',admission_detail::jsonb->'ruleKey',
             'retryAfterSeconds',admission_detail::jsonb->'retryAfterSeconds');
-        result := jsonb_build_object('code',429,'errorCode','ABUSE_LIMIT_EXCEEDED',
-            'message','Capacity is temporarily limited. Try again later.',
-            'retryAfterSeconds',admission_detail::jsonb->'retryAfterSeconds',
-            'needsPolicyChange',admission_detail::jsonb->'needsPolicyChange');
+        result := public.checkout_limit_internal(admission_detail);
     WHEN OTHERS THEN
         IF SQLERRM='DISCOUNT_INVALID' THEN RETURN jsonb_build_object('code',400,'errorCode','DISCOUNT_INVALID'); END IF;
         -- In case of any error, the inner block is rolled back and we capture the error message.

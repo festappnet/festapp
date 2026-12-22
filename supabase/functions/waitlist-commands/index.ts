@@ -1,3 +1,5 @@
+import { createConfirmationReceipt } from "../_shared/confirmationReceipt.ts";
+import { abuseLimitDetails } from "../_shared/abuseLimit.ts";
 import { executeWaitlistOperation } from "./executeOperation.ts";
 import { openOrderOverviewUrl } from "../_shared/customerOrderAccess.ts";
 import { createUserClient, supabaseAdmin } from "../_shared/supabaseUtil.ts";
@@ -67,6 +69,9 @@ Deno.serve(async (request) => {
       serviceRpc: (name, args) => supabaseAdmin.rpc(name, args),
       prepareDelivery: prepareWaitlistDelivery,
     });
+    if (error?.code === "PT429") {
+      return respond(abuseLimitDetails(error.details));
+    }
     if (error) {
       // SQL domain failures contain a controlled envelope. Never echo request
       // payloads, capabilities, provider errors, or arbitrary database details.
@@ -81,6 +86,14 @@ Deno.serve(async (request) => {
     if (operation === "register") {
       const result = data?.data || data;
       if (result?.code === 200 && result.order?.id) {
+        const receipt = await createConfirmationReceipt(
+          commandId,
+          result.order.id,
+        );
+        const registration = receipt
+          ? { ...result, delivery_receipt: receipt }
+          : result;
+        let overview;
         try {
           const source = await supabaseAdmin.rpc(
             "get_registered_order_overview_source_v1",
@@ -90,19 +103,18 @@ Deno.serve(async (request) => {
             },
           );
           if (!source.error) {
-            const url = await openOrderOverviewUrl(
+            overview = await openOrderOverviewUrl(
               source.data,
               source.data.source,
-            );
-            return respond(
-              data?.data
-                ? { ...data, data: { ...result, orderOverviewUrl: url } }
-                : { ...data, orderOverviewUrl: url },
             );
           }
         } catch {
           /* Registration succeeded; the queued email remains the delivery path. */
         }
+        const response = overview
+          ? { ...registration, orderOverviewUrl: overview }
+          : registration;
+        return respond(data?.data ? { ...data, data: response } : response);
       }
     }
     return respond(data);

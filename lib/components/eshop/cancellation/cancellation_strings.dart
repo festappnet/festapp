@@ -11,6 +11,19 @@ abstract final class CancellationStrings {
   }
 
   static const _sk = {
+    'policies': 'Storno podmienky',
+    'eventPolicies': 'Storno podmienky podujatia',
+    'formPolicies': 'Storno podmienky formulára',
+    'ownEvent': 'Vlastné podmienky podujatia',
+    'inheritEvent': 'Prevziať z podujatia',
+    'unitSource': 'Organizácia',
+    'inheritUnit': 'Prevziať podmienky organizácie',
+    'organizationRulesMissing':
+        'Organizácia zatiaľ nemá predvolené storno podmienky.',
+    'eventPolicyLocation': 'Podmienky podujatia upravíte v časti Nastavenia → Pokročilé nastavenia → Storno podmienky.',
+    'backfillUnit': 'Predvolené podmienky organizácie pre podujatia a formuláre bez vlastnej výnimky.',
+    'policySettingsSummary':
+        'Predvolené podmienky organizácie a výnimky pre formuláre',
     'renamePolicy': 'Premenovať podmienky',
     'policyNameInvalid': 'Zadajte názov s dĺžkou 1 až 120 znakov.',
     'unpaidReservationFree': 'Nezaplatená rezervácia bez storno poplatku',
@@ -68,7 +81,7 @@ abstract final class CancellationStrings {
   }
 
   static const _copy = <String, (String, String)>{
-    'unitSource': ('Pořadatel', 'Organizer'),
+    'unitSource': ('Organizace', 'Organization'),
     'eventSource': ('Akce', 'Event'),
     'formSource': ('Formulář', 'Form'),
     'eventPolicies': ('Storno podmínky akce', 'Event cancellation policy'),
@@ -89,10 +102,14 @@ abstract final class CancellationStrings {
       'Převzaté sazby a výjimky',
       'Inherited rates and exceptions',
     ),
-    'inheritUnit': ('Převzít od pořadatele', 'Use organizer settings'),
-    'organizerRulesMissing': (
-      'Pořadatel zatím nemá výchozí storno podmínky.',
-      'The organizer has not set a default cancellation policy.',
+    'inheritUnit': ('Převzít podmínky organizace', 'Use organization policy'),
+    'organizationRulesMissing': (
+      'Organizace zatím nemá výchozí storno podmínky.',
+      'The organization has not set a default cancellation policy.',
+    ),
+    'eventPolicyLocation': (
+      'Podmínky akce upravíte v části Nastavení → Pokročilá nastavení → Storno podmínky.',
+      'To edit the event policy, open Settings → Advanced Settings → Cancellation policy.',
     ),
     'openOrganizerSettings': (
       'Nastavit výchozí storno podmínky pořadatele',
@@ -119,8 +136,8 @@ abstract final class CancellationStrings {
       'Assign terms to earlier bookings',
     ),
     'backfillUnit': (
-      'Výchozí podmínky pořadatele pro akce a formuláře bez vlastní výjimky.',
-      'Organizer defaults for events and forms without an override.',
+      'Výchozí podmínky organizace pro akce a formuláře bez vlastní výjimky.',
+      'Organization defaults for events and forms without an override.',
     ),
     'backfillDateStep': (
       '1 ze 2 · Období objednávek',
@@ -192,8 +209,8 @@ abstract final class CancellationStrings {
       'Could not verify the assignment. Preview the bookings again.',
     ),
     'policySettingsSummary': (
-      'Výchozí podmínky pořadatele a výjimky pro formuláře',
-      'Organizer defaults and form exceptions',
+      'Výchozí podmínky organizace a výjimky pro formuláře',
+      'Organization defaults and form exceptions',
     ),
     'unpaid_contract_unconfirmed': (
       'Nezaplacení bez potvrzené smlouvy',

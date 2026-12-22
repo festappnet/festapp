@@ -270,14 +270,15 @@ BEGIN
  SELECT coalesce(tickets.message_id,confirmation.message_id) INTO v_message
  FROM public.email_messages confirmation
  JOIN eshop.orders o ON o.id=confirmation.order_id
- LEFT JOIN public.email_messages tickets ON o.price=0
+ LEFT JOIN public.email_messages tickets ON confirmation.message_kind='order_confirmation' AND o.price=0
    AND public.order_checkout_email_kind_internal(o.id)='order_tickets'
    AND tickets.organization=confirmation.organization
    AND tickets.occasion=confirmation.occasion
    AND tickets.order_id=o.id AND tickets.message_kind='order_tickets'
    AND tickets.recipient=confirmation.recipient AND tickets.source_version=confirmation.source_version
    AND tickets.dedupe_key=public.order_email_automatic_key_internal(o.id,confirmation.source_version,o.data->>'email')
- WHERE confirmation.message_kind='order_confirmation'
+ WHERE (confirmation.message_kind='order_confirmation'
+   OR (confirmation.message_kind='waitlist_confirmation' AND confirmation.dedupe_key=p_command::text||':'||p_order::text))
    AND confirmation.data->>'command_id'=p_command::text AND confirmation.order_id=p_order
  ORDER BY confirmation.id
  LIMIT 1;
@@ -298,7 +299,9 @@ BEGIN
  SELECT * INTO m FROM public.email_messages WHERE message_id=v_message;
  RETURN CASE WHEN EXISTS(SELECT 1 FROM public.email_delivery_events e WHERE e.message_id=m.message_id AND e.invalid_recipient AND e.recipient=lower(m.recipient)) THEN 'invalid_email'
  WHEN m.bounced_at IS NOT NULL OR m.complained_at IS NOT NULL OR m.provider_failure IN ('reject','rendering_failure') THEN 'failed'
- WHEN m.delivered_at IS NOT NULL THEN 'delivered' WHEN m.workflow_state='accepted' THEN 'accepted' WHEN m.workflow_state IN ('unknown','dead','suppressed','expired','cancelled','retry_wait') THEN m.workflow_state ELSE 'queued' END;
+ WHEN m.delivered_at IS NOT NULL THEN 'delivered' WHEN m.workflow_state='accepted' THEN 'accepted'
+ WHEN m.workflow_state='pending' AND m.last_error='recipient_deferred' THEN 'deferred'
+ WHEN m.workflow_state IN ('unknown','dead','suppressed','expired','cancelled','retry_wait') THEN m.workflow_state ELSE 'queued' END;
 END $$;
 REVOKE ALL ON FUNCTION public.get_email_confirmation_status(text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.get_email_confirmation_status(text) TO service_role;

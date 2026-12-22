@@ -1,6 +1,10 @@
 /** Public, bounded projection of a canonical admission rejection. */
 export function abuseLimitDetails(value?: string) {
-  let details: { ruleKey?: string; retryAfterSeconds?: number } = {};
+  let details: {
+    ruleKey?: string;
+    retryAfterSeconds?: number;
+    needsPolicyChange?: boolean;
+  } = {};
   try {
     details = JSON.parse(value ?? "{}");
   } catch { /* No public detail is required for a known rejection. */ }
@@ -14,6 +18,9 @@ export function abuseLimitDetails(value?: string) {
       : "service",
     ...(Number.isSafeInteger(retry) && retry! > 0 && retry! <= 604800
       ? { retryAfterSeconds: retry }
+      : {}),
+    ...(typeof details?.needsPolicyChange === "boolean"
+      ? { needsPolicyChange: details.needsPolicyChange }
       : {}),
   };
 }
