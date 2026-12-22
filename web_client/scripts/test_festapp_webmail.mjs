@@ -1037,6 +1037,11 @@ try {
       status: 'imported', archivedSource: true,
       subject: `Přípravy programu ${index + 1}`, html: '<p>Poznámky k programu velehradu.</p>'.repeat(65), text: 'Poznámky k programu velehradu.\n'.repeat(65),
     }));
+    newMail[29].html = `<style>
+      html, body { height: 100% !important }
+      @media (max-height: 3500px) { .program { min-height: 4000px !important } }
+      </style>
+      <div class="program" style="min-height: calc(100dvh + 900px)">${newMail[29].html}</div>`;
     Object.assign(newMail[0], {
       text: '\r\n\u00a0\u200b',
       html: '<div style="display: none !important">Skryté záhlaví</div><p>&nbsp;</p><script>Skrytý skript</script>' +
@@ -1105,6 +1110,20 @@ try {
       const area = document.querySelector('.workspace');
       return area.scrollHeight > area.clientHeight + 20;
     });
+    await page.waitForFunction(() => document.querySelector('.mail-body').clientHeight > 160);
+    const scrollHeights = await workspace.evaluate(async (pane) => {
+      const heights = new Set();
+      for (let frame = 0; frame < 12; frame++) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        pane.scrollTop += 30;
+        heights.add(pane.scrollHeight);
+      }
+      return [...heights];
+    });
+    assert.equal(scrollHeights.length, 1, `Reader layout kept changing while scrolling: ${scrollHeights.join(', ')}`);
+    assert.ok(await page.locator('.mail-body').evaluate(frame =>
+      frame.clientHeight >= frame.contentDocument.querySelector('.program').getBoundingClientRect().bottom),
+    'the complete message must fit inside the reader frame');
     await assertReaderFooter(page);
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-dlouha-zprava-${desktop ? 'desktop' : 'mobil'}.png`) });
     await workspace.evaluate((element) => { element.scrollTop = element.scrollHeight / 2; });
