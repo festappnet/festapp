@@ -434,6 +434,20 @@ textarea { min-height: 80px; resize: vertical; }
 .thread-content > .spam-verdict { margin-block: 4px 8px; }
 .chip button { padding: 0 3px; border: 0; color: inherit; background: transparent; }
 .error { color: var(--ink); font-size: 14px; }
+.mail-send-confirmation {
+  position: fixed; z-index: 6; pointer-events: none;
+  inset-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+  inset-block-end: max(16px, env(safe-area-inset-bottom));
+}
+.mail-send-confirmation > span {
+  display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--control-line);
+  border-radius: 8px; box-shadow: 0 6px 20px var(--shadow);
+}
+.mail-send-confirmation svg { flex: none; color: var(--link); }
+@media (max-width: 700px) {
+  .mail-send-confirmation { text-align: center; }
+}
 .notice { background: var(--notice); border: 1px solid var(--tint); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
 .settings {
   --settings-pad: clamp(16px, 2.5vw, 28px);

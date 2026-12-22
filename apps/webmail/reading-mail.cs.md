@@ -1,4 +1,4 @@
-# Čtení ve Festapp Poště
+# Čtení a odesílání ve Festapp Poště
 
 V **Doručené poště** jsou ve výchozím zobrazení **Konverzace**. Související
 zprávy vidíte na jednom řádku. Počet zahrnuje i další zprávy dostupné v konverzaci,
@@ -17,3 +17,7 @@ Pro čtení jednotlivých e-mailů otevřete **Nastavení schránky** a v část
 pro váš účet v tomto prohlížeči. Výsledek vyhledávání a odkaz na zprávu otevřou
 konkrétní e-mail. Pomocí **Zobrazit konverzaci** uvidíte i související zprávy.
 Volbou **Zpět na zprávu** se vrátíte ke zprávě, kterou jste otevřeli.
+
+Po kliknutí na **Odeslat** se zobrazí potvrzení o zařazení zprávy k odeslání.
+Při volbě **Naplánovat odeslání** Pošta potvrdí naplánování. Průběh najdete
+ve složce **K odeslání**.

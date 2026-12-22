@@ -198,6 +198,7 @@ const guideLogo = process.env.WEBMAIL_GUIDE_LOGO ? await readFile(process.env.WE
 if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
 const uploads = [];
 const sends = [];
+let rejectNextSend = false;
 let unexpectedCredentials = false;
 let dedicatedOrigin = false;
 const mobileAccess = { mobileIos: true, mobileAndroid: true };
@@ -612,6 +613,10 @@ const server = createServer(async (request, response) => {
         return json(response, draft);
       }
       if (action === 'send') {
+        if (rejectNextSend) {
+          rejectNextSend = false;
+          return json(response, { error: 'fixture_send_failed' }, 500);
+        }
         const draft = drafts.get(data.id);
         if (!draft || draft.mailboxId !== data.mailboxId || draft.revision !== data.revision) return json(response, { error: 'invalid_draft' }, 409);
         const date = new Date().toISOString();
@@ -1678,14 +1683,14 @@ try {
     const to = page.getByRole('combobox', { name: 'Komu', exact: true });
     await to.fill('novak jana');
     await page.getByRole('option', { name: /Jana Nováková.*Účastníci/ }).waitFor();
-    await page.getByRole('option', { name: /Jana Nováková/ }).getByText('Správce organizace', { exact: true }).waitFor();
-    await page.getByRole('option', { name: /Jana Nováková/ }).getByText('Program · Správce jednotky', { exact: true }).waitFor();
+    await page.getByRole('option', { name: /Jana Nováková/ }).getByText('Administrátor aplikace', { exact: true }).waitFor();
+    await page.getByRole('option', { name: /Jana Nováková/ }).getByText('Program · Správce organizace', { exact: true }).waitFor();
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-adresati-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
     await to.press('ArrowDown');
     await to.press('Enter');
     assert.equal(await to.inputValue(), '');
     await activeEditor.getByRole('button', { name: 'Odebrat jana@example.org' }).waitFor();
-    assert.equal(await activeEditor.getByText('Správce organizace', { exact: true }).count(), 0);
+    assert.equal(await activeEditor.getByText('Administrátor aplikace', { exact: true }).count(), 0);
     await to.evaluate((field) => {
       const clipboardData = new DataTransfer();
       clipboardData.setData('text/plain', 'Petr Dvořák <petr@example.org>; kontrola@example.org');
@@ -1872,6 +1877,8 @@ try {
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-planovani-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
     await confirmSchedule.click();
     await activeEditor.waitFor({ state: 'hidden' });
+    const sendConfirmation = page.locator('.mail-send-confirmation[role=status]');
+    await sendConfirmation.getByText('Odeslání zprávy bylo naplánováno.').waitFor();
     assert.equal(sends.at(-1).sendAt, expectedSendTime);
     assert.deepEqual(sends.at(-1).to, []);
     assert.deepEqual(sends.at(-1).bcc, ['karel@example.org']);
@@ -1927,8 +1934,13 @@ try {
     await to.fill('jana@example.org');
     await to.press('Enter');
     await activeEditor.getByLabel('Předmět').fill('Potvrzení programu');
+    rejectNextSend = true;
+    await activeEditor.getByRole('button', { name: 'Odeslat', exact: true }).click();
+    await activeEditor.getByRole('alert').filter({ hasText: 'Operaci se nepodařilo dokončit.' }).waitFor();
+    assert.equal(await sendConfirmation.getByText('Zpráva byla zařazena k odeslání.').count(), 0);
     await activeEditor.getByRole('button', { name: 'Odeslat', exact: true }).click();
     await activeEditor.waitFor({ state: 'hidden' });
+    await sendConfirmation.getByText('Zpráva byla zařazena k odeslání.').waitFor();
     const signed = sends.at(-1);
     assert.match(signed.html, /Dobrý den,[\s\S]*<strong>Jana<\/strong>[\s\S]*src="cid:/);
     assert.doesNotMatch(signed.html, /data:image/);

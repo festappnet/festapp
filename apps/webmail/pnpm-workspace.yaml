@@ -1,3 +1,5 @@
+# Keep Expo Router inside the project so Metro resolves app routes.
+enableGlobalVirtualStore: false
 packages:
   - .
 allowBuilds:
