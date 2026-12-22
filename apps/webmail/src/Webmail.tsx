@@ -36,7 +36,7 @@ import { MailListCache } from './mailListCache';
 import { MailboxSwitcher, UnreadCount } from './MailboxSwitcher';
 import { readLastMailOrganization, readMailLocation, resolveMailLocation, saveMailLocation, type MailLocation } from './mailLocation';
 import { conversationPreference, mergeThreadRows, threadRows, type ThreadPage } from './threadReading';
-import { listenToMailHistory, readMailRoute, writeMailRoute, type MailRoute } from './mailRoute';
+import { listenToMailHistory, readMailRoute, writeMailRoute, type MailboxSettingsSection, type MailRoute } from './mailRoute';
 
 const folders = (): [string, string][] => [
   ['inbox', m.folderInbox()], ['sent', m.folderSent()], ['drafts', m.folderDrafts()],
@@ -185,7 +185,7 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
   const pendingDraftRecovery = useEffectEvent(() => unresolvedDrafts);
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [mobile, setMobile] = useState(false);
-  const [openAbsence, setOpenAbsence] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<MailboxSettingsSection>(initialRoute?.settingsSection ?? 'personal');
   const [view, setView] = useState<MailRoute['view']>(initialRoute?.view ?? (link.get('view') === 'admin' ? 'admin' : 'mail'));
   const [checked, setChecked] = useState<string[]>([]);
   const [trashSelection, setTrashSelection] = useState<{ ids: string[]; navigation: object }>();
@@ -579,6 +579,7 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
     setFilters((current) => current.unread === route.filters.unread && current.hasAttachments === route.filters.hasAttachments &&
       current.after === route.filters.after && current.before === route.filters.before ? current : route.filters);
     setPage(route.page); setView(route.view === 'admin' && !org.admin ? 'mail' : route.view);
+    setSettingsSection(route.settingsSection ?? 'personal');
     setDraftOwner(''); setThread([]); setSelected(''); setShowFolders(false); setPendingReader(undefined); setError();
     setLinkedId(route.message);
     setTarget(route.message ? { message: route.message, owner: route.owner ?? route.mailboxId,
@@ -589,10 +590,10 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
   useLayoutEffect(() => {
     if (!canSavePosition || !organizationId || !folder || target || (view === 'admin' && !organization?.admin)) return;
     const message = view === 'mail' ? readerMessage : undefined;
-    writeMailRoute({ organization: organizationId, mailboxId, folder, edition, view, page, filters: filterFields,
+    writeMailRoute({ organization: organizationId, mailboxId, folder, edition, view, settingsSection, page, filters: filterFields,
       query, scope: searchScope, message: message?.id, owner: message?.mailboxId, conversation: threadView }, userId, replaceRoute.current);
     replaceRoute.current = false;
-  }, [canSavePosition, organizationId, mailboxId, folder, edition, view, page, filterFields, query, searchScope,
+  }, [canSavePosition, organizationId, mailboxId, folder, edition, view, settingsSection, page, filterFields, query, searchScope,
     readerMessage?.id, readerMessage?.mailboxId, userId, target, organization?.admin, threadView]);
 
   function navigateFolder(next: string, nextMailboxId = mailboxId) {
@@ -993,14 +994,14 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
           unavailable={mailboxCounts?.unavailable} /></span>}
       </button>)}</nav>}
       <nav className="settings-links">{newsletterOrganization && newsletterOrganization === organizationId && !mobileFestapp() &&
-        <a className="newsletter-nav" href={newsletterUrl(newsletterOrganization)}>{m.newsletters()}</a>}{mailbox && <button aria-current={view === 'settings' ? 'page' : undefined} onClick={() => { setOpenAbsence(false); setView('settings'); setShowFolders(false); }}>{m.mailboxSettings()}</button>}
+        <a className="newsletter-nav" href={newsletterUrl(newsletterOrganization)}>{m.newsletters()}</a>}{mailbox && <button aria-current={view === 'settings' ? 'page' : undefined} onClick={() => { setSettingsSection('personal'); setView('settings'); setShowFolders(false); }}>{m.mailboxSettings()}</button>}
       {organization?.admin && <button aria-current={view === 'admin' ? 'page' : undefined} onClick={() => { setView('admin'); setShowFolders(false); }}>{m.mailAdmin()}</button>}</nav>
     </aside>
     <main ref={workspace} className="workspace" tabIndex={0} inert={modalCompose || undefined}>
       {error && <div className="error notice" role="alert">{error}<button className="quiet" onClick={() => setError()}>{m.close()}</button></div>}
       {view === 'admin' && organization?.admin ? <Admin key={organization.id} api={api} organization={organization} userId={userId} change={refreshContext}
         noticeTenant={noticeTenant} noticeSender={noticeSender} /> :
-      view === 'settings' && mailbox ? <MailboxSettings connection={connection} conversations={conversations} changeReadingMode={changeReadingMode} openAbsence={openAbsence} key={mailbox.id} api={api} mailbox={mailbox} change={refreshContext} imageSettings={imageSettings} /> :
+      view === 'settings' && mailbox ? <MailboxSettings connection={connection} conversations={conversations} changeReadingMode={changeReadingMode} section={settingsSection} selectSection={setSettingsSection} key={mailbox.id} api={api} mailbox={mailbox} change={refreshContext} imageSettings={imageSettings} /> :
       !mailbox || !organization?.enabled ? <section className="panel empty"><h1>{m.mail()}</h1>{!context && !error ? <MailSkeleton message={m.loadingMail()} /> : context && <p>{!organization?.enabled ? m.mailDisabled() : m.noMailboxAccess()}</p>}
         {context && organization?.enabled && !mailbox && (organization.admin
           ? <button type="button" className="primary" onClick={() => setView('admin')}>{m.mailAdmin()}</button>
@@ -1017,7 +1018,7 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
             {inboxReadingMode && <ReadingMode conversations={conversations} change={changeReadingMode} />}
           </header>
           {!globalSearch && <AbsenceBanner mailbox={mailbox} edit={() => {
-            setOpenAbsence(true); setView('settings'); setShowFolders(false);
+            setSettingsSection('absence'); setView('settings'); setShowFolders(false);
           }} />}
           <MessageFilters filters={filters} change={changeFilters} editions={Boolean(historyCutoff)} />
           {((!globalSearch && mailboxRows.length > 0) || showPager || total !== undefined) && <div className="actions bulk">

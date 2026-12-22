@@ -712,6 +712,7 @@
   "mailExportPrepareDownload": "Připravit stažení",
   "mailExportDiscard": "Odstranit export",
   "mailExportAccess": "Oprávnění k exportu schránky",
+  "mailExportAccessRequired": "Pro export požádejte správce organizace o oprávnění ke konkrétní schránce. Správce ho nastaví v nabídce Správa pošty → Schránky a aliasy → Upravit schránku.",
   "mailExportAccessHelp": "Člen s tímto oprávněním může po novém ověření totožnosti stáhnout poštu ze schránky. Změny se ukládají ihned.",
   "readingMode": "Zobrazení doručené pošty",
   "conversationMode": "Konverzace",

@@ -712,6 +712,7 @@
   "mailExportPrepareDownload": "Prepare download",
   "mailExportDiscard": "Remove export",
   "mailExportAccess": "Mailbox export permission",
+  "mailExportAccessRequired": "Ask an organization administrator for permission to export this mailbox. They can grant it under Mail administration → Mailboxes and aliases → Edit mailbox.",
   "mailExportAccessHelp": "A member with this permission can download mail from this mailbox after confirming their identity. Changes take effect immediately.",
   "readingMode": "Inbox view",
   "conversationMode": "Conversations",
