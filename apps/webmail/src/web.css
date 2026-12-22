@@ -1094,3 +1094,13 @@ select.language-picker { width: auto; justify-self: end; font-size: 13px; }
 .newsletter-delivery-settings summary span { color: var(--muted); margin-inline-start: 4px; }
 .newsletter-delivery-settings .newsletter-audience { border: 0; padding: 2px 0 0; }
 .newsletter-delivery-settings .newsletter-audience strong { font-size: 13px; }
+
+.mailbox-addresses { margin-block-start: 20px; }
+.mail-address { overflow-wrap: anywhere; min-width: 0; }
+.mailbox-addresses .actions > label { min-width: 0; }
+.mailbox-addresses .actions select, .compose-envelope select { min-width: 0; max-width: 100%; }
+.sender-address .recipient-issue { display: block; }
+@media (max-width: 700px) {
+  .mailbox-addresses .settings-list li { align-items: flex-start; flex-direction: column; }
+  .mailbox-addresses .actions > label { width: 100%; }
+}

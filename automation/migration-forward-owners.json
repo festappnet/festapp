@@ -4362,6 +4362,53 @@
           "public.admit_transactional_email_rate_internal(public.email_messages,boolean)"
         ]
       }
+    },
+    {
+      "migration": "20261222120000_webmail_aliases.sql",
+      "active": true,
+      "header": "-- Add mailbox sender preferences, targeted alias administration and a send permit fence.",
+      "sources": [
+        "webmail/sender_preferences_schema.sql",
+        "user_permissions/webmail.sql",
+        "webmail/projections.sql",
+        "webmail/delivery.sql",
+        "webmail/user_access.sql",
+        "webmail/manage.sql",
+        "webmail/rpc.sql",
+        "webmail/transport.sql",
+        "emails/email_queue.sql"
+      ],
+      "selectors": {
+        "user_permissions/webmail.sql": [
+          "webmail_send_addresses_internal",
+          "can_send_webmail"
+        ],
+        "webmail/projections.sql": [
+          "webmail_box_internal",
+          "webmail_delivery_internal"
+        ],
+        "webmail/delivery.sql": [
+          "webmail_fence_revoked_senders_internal",
+          "webmail_intent_valid_internal"
+        ],
+        "webmail/user_access.sql": [
+          "webmail_set_user_mailboxes_internal"
+        ],
+        "webmail/transport.sql": [
+          "webmail_verify_domain"
+        ],
+        "emails/email_queue.sql": [
+          "begin_email_send"
+        ]
+      },
+      "privilegeSelectors": {
+        "webmail/delivery.sql": [
+          "public.webmail_fence_revoked_senders_internal(bigint,uuid,uuid)"
+        ],
+        "user_permissions/webmail.sql": [
+          "public.webmail_send_addresses_internal(uuid,uuid,boolean)"
+        ]
+      }
     }
   ]
 }

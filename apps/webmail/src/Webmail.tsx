@@ -11,7 +11,7 @@ import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, u
 import { createClient, type Session, type User } from '@supabase/supabase-js';
 import { Admin } from './Admin';
 import { MailboxSettings } from './MailboxSettings';
-import { blankDraft, connect, importedDraft, isEditableDraft, MailApi, MissingMailMessage, replyDraft, replyRecipients, type Attachment, type Connection, type Context, type LoginOrganization, type Mailbox, type Message } from './api';
+import { blankDraft, connect, importedDraft, isEditableDraft, MailApi, MissingMailMessage, replyDelivery, replyDraft, replyRecipients, usesDeliverySender, type Attachment, type Connection, type Context, type LoginOrganization, type Mailbox, type Message } from './api';
 import { clearRecoveries, Composer, readDraftRecovery, recoveries } from './Composer';
 import { takeGoogleCallback, type GoogleCallback } from './googleSignIn';
 import { Login, PasskeyEnrollment, PasskeyVerification, Verification } from './Login';
@@ -190,6 +190,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
   const listScroll = useRef({ top: 0, mailboxId: '', messageId: '', offset: 0 });
   const returnToList = useRef(false);
   const openSequence = useRef(0);
+  const replySequence = useRef(0);
+  useLayoutEffect(() => () => { ++replySequence.current; }, []);
   const replaceRoute = useRef(true);
   const [target, setTarget] = useState(() => {
     const message = initialRoute ? initialRoute.message : link.get('message');
@@ -241,7 +243,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
 
   const mailboxCounts = unread?.organization === organizationId && organization?.enabled ? unread : undefined;
   useMailFavicon(mailboxes, mailboxCounts?.counts);
-  const authorizedDrafts = context?.mailboxes.filter((item) => item.sendAs.length && context.organizations.some(
+  const authorizedDrafts = context?.mailboxes.filter((item) => context.organizations.some(
     (org) => org.id === item.organization && org.enabled,
   ));
   const composerMailboxId = byId.has(draftOwner) && drafts.some(({ initial }) => initial.mailboxId === draftOwner)
@@ -257,7 +259,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
     if (!context) return;
     setDrafts((current) => {
       const allowed = current.filter(({ initial }) => context.mailboxes.some((item) => item.id === initial.mailboxId &&
-        item.sendAs.length && context.organizations.some((org) => org.id === item.organization && org.enabled)));
+        context.organizations.some((org) => org.id === item.organization && org.enabled)));
       return allowed.length === current.length ? current : allowed;
     });
   }, [context]);
@@ -265,7 +267,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
     const pending = pendingDraftRecovery();
     if (!context || !pending.length) return;
     const controller = new AbortController();
-    const available = context.mailboxes.filter((item) => item.sendAs.length && context.organizations.some(
+    const available = context.mailboxes.filter((item) => context.organizations.some(
       (org) => org.enabled && org.id === item.organization));
     const unresolved = new Set<SavedDraftWindow>();
     async function restore(saved: SavedDraftWindow): Promise<DraftWindow | undefined> {
@@ -698,7 +700,11 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
     workspace.current?.scrollTo(0, 0);
     setPage(next); setThread([]); setSelected(''); setChecked([]); setPendingReader(undefined);
   }
+  const composeContext = useRef({ drafts, byId });
+  useLayoutEffect(() => { composeContext.current = { drafts, byId }; }, [drafts, byId]);
   function compose(initial: Message, replyAction?: ReplyAction) {
+    ++replySequence.current;
+    const { drafts } = composeContext.current;
     if (drafts.length >= MAX_DRAFT_WINDOWS && !drafts.some((window) => draftKey(window.initial) === draftKey(initial))) {
       const owner = authorizedDrafts?.find(({ id }) => id === drafts[0]?.initial.mailboxId);
       setError(() => m.tooManyDraftWindows({ mailbox: owner?.name || m.mailbox() }));
@@ -710,7 +716,18 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
   function replyTo(owner: Mailbox, mail: Message, mode: ReplyAction) {
     const existing = drafts.find(({ initial, replyAction }) => replyAction === mode &&
       initial.mailboxId === owner.id && initial.replyToId === mail.id);
-    compose(existing?.initial ?? replyDraft(owner, mail, mode), mode);
+    if (existing) compose(existing.initial, mode);
+    else if (!usesDeliverySender(owner, mail)) compose(replyDraft(owner, mail, mode), mode);
+    else {
+      const request = ++replySequence.current;
+      const reader = openSequence.current;
+      void replyDelivery(api, owner.id, mail.id).then((delivery) => {
+        if (request !== replySequence.current || reader !== openSequence.current || currentNavigation.current !== navigation) return;
+        const latestOwner = composeContext.current.byId.get(owner.id);
+        if (!latestOwner?.sendAs.length) return;
+        compose(replyDraft(latestOwner, mail, mode, latestOwner === owner ? delivery : undefined), mode);
+      });
+    }
     if (!mobile && existing && existing.mode !== 'minimized') {
       const slot = existing.mode === 'inline' ? inlineSlot.current : draftTray.current;
       if (existing.mode === 'inline') slot?.scrollIntoView({ block: 'nearest' });
@@ -954,6 +971,7 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
         return <Composer key={key} inlineSlot={inlineSlot} draftTray={draftTray} api={api} mailbox={owner} initial={initial} userId={userId} mode={mode} restoreMode={restoreMode}
           visible={visible} modalTitleId={modalCompose && key === activeKey ? modalTitleId : undefined} mobile={mobile}
           timeZone={configuredOrganizations.find(({ id }) => id === owner.organization)?.timeZone}
+          refreshSenderPermissions={refreshContext}
           modeChanged={(next) => setDrafts((current) => changeDraftMode(current, key, next))}
           markPersisted={() => {
             listCache.clear();
@@ -961,7 +979,8 @@ function Desk({ api, userId, signOut, tenant, configuredOrganizations, offlineIm
               ? current.map((entry) => draftKey(entry.initial) === key ? { ...entry, blank: false } : entry)
               : current);
           }}
-          close={(submitted) => {
+          close={(submitted, localOnly) => {
+            if (localOnly) setError(mobileFestapp() ? m.draftSavedInSession : m.draftSavedOnDevice);
             listCache.clear();
             setDrafts((current) => current.filter((entry) => draftKey(entry.initial) !== key));
             if (owner.id === composerMailboxId && currentNavigation.current === navigation) {

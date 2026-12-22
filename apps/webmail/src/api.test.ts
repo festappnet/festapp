@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addresses, blankDraft, namespacedEmail, replyDraft, replyRecipients, visibleBcc, type Mailbox, type Message } from './api';
+import { addresses, blankDraft, importedDraft, namespacedEmail, replyDelivery, replyDraft, replyRecipients, visibleBcc, type Mailbox, type Message } from './api';
 
 test('login reuses the canonical organization-prefixed address', () => {
   const tenant = { id: 3, name: 'Tickets' };
@@ -62,4 +62,37 @@ test('new mail and replies insert the organization signature above the quote', (
   assert.equal(legacy.text, 'My signature\nSecond line');
   assert.equal(blankDraft({ ...mailbox, signature: legacy.text, signatureUseTemplate: true }).text, fresh.text);
   assert.equal(blankDraft({ ...mailbox, signatureHtml: '' }).html, '');
+});
+
+test('uses the personal default and only an authorized, verified envelope for a reply', () => {
+  const primary = 'team@example.org';
+  const alias = 'finance@example.org';
+  const mailbox = { id: 'm', address: primary, aliases: [alias], sendAs: [primary, alias],
+    effectiveSender: alias, replySenderMode: 'delivered', signature: '' } as Mailbox;
+  const incoming = { ...blankDraft(mailbox), status: 'received', from: 'sender@example.net', to: [alias] };
+  assert.equal(blankDraft(mailbox).from, alias);
+  assert.equal(importedDraft(mailbox, { ...incoming, from: 'old@example.org' }).from, alias);
+  assert.equal(replyDraft(mailbox, incoming, 'forward', { recipient: primary }).from, alias);
+  assert.equal(replyDraft(mailbox, incoming, 'all', { recipient: primary }).from, primary);
+  assert.equal(replyDraft(mailbox, incoming, 'reply').from, alias);
+  assert.equal(replyDraft(mailbox, { ...incoming, mailboxId: 'other' }, 'reply', { recipient: primary }).from, alias);
+  assert.equal(replyDraft(mailbox, { ...incoming, status: 'imported' }, 'reply').from, alias);
+  assert.equal(replyDraft({ ...mailbox, sendAs: [alias] }, incoming, 'reply', { recipient: primary }).from, alias);
+  assert.equal(replyDraft({ ...mailbox, effectiveSender: primary }, incoming, 'reply').from, primary);
+  assert.equal(blankDraft({ ...mailbox, effectiveSender: null, sendAs: [alias, primary] }).from, primary);
+});
+
+test('bounds delivery discovery and ignores a late result even when the lookup ignores abort', async () => {
+  let signal: AbortSignal | undefined;
+  let finish: (value: { recipient: string }) => void = () => {};
+  const delivery = await replyDelivery({ delivery(box, id, request) {
+    assert.equal(box, 'mailbox');
+    assert.equal(id, 'message');
+    signal = request;
+    return new Promise((resolve) => { finish = resolve; });
+  } }, 'mailbox', 'message', 10);
+  assert.equal(delivery, undefined);
+  assert.equal(signal?.aborted, true);
+  finish({ recipient: 'alias@example.org' });
+  assert.equal(await replyDelivery({ delivery: async () => { throw Error('unavailable'); } }, 'mailbox', 'message'), undefined);
 });

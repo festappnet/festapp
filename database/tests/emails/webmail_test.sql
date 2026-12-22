@@ -1165,4 +1165,130 @@ BEGIN
  IF public.webmail_intent_valid_internal(stored) OR public.get_webmail_render_context(stored.message_id,attempt) IS NOT NULL
   THEN RAISE EXCEPTION 'revoked send allowed'; END IF;
 END $$;
+DO $$
+DECLARE
+ org bigint; foreign_org bigint; box uuid; admin_id uuid:=gen_random_uuid(); member_id uuid:=gen_random_uuid();
+ session_id uuid; actor_id uuid; claims jsonb; admin_claims jsonb; params jsonb; primary_address text;
+ alias_address text; domain_name text; draft_id uuid:=gen_random_uuid(); saved jsonb; queue_row public.email_messages;
+ legacy jsonb; member_revision text; queue_token uuid:=gen_random_uuid(); queue_attempt uuid;
+BEGIN
+ INSERT INTO public.organizations(title) VALUES('Finance team') RETURNING id INTO org;
+ INSERT INTO public.organizations(title) VALUES('Another organization') RETURNING id INTO foreign_org;
+ FOREACH actor_id IN ARRAY ARRAY[admin_id,member_id] LOOP
+  INSERT INTO auth.users(id,email) VALUES(actor_id,public.format_auth_email(org,actor_id||'@test.invalid'));
+  INSERT INTO public.user_info(id,organization,email_readonly) VALUES(actor_id,org,actor_id||'@test.invalid');
+  session_id:=gen_random_uuid();
+  INSERT INTO auth.sessions(id,user_id,aal) VALUES(session_id,actor_id,'aal1');
+  claims:=jsonb_build_object('role','authenticated','session_id',session_id,'sub',actor_id,'aal','aal1',
+   'exp',extract(epoch FROM now())::bigint+3600);
+  IF actor_id=admin_id THEN admin_claims:=claims; END IF;
+ END LOOP;
+ INSERT INTO public.organization_users(organization,"user",is_admin) VALUES(org,admin_id,true);
+ PERFORM set_config('request.jwt.claim.sub',admin_id::text,true);
+ PERFORM set_config('request.jwt.claims',admin_claims::text,true);
+ domain_name:='finance-'||org||'.invalid';
+ primary_address:='team@'||domain_name;
+ alias_address:='finance@'||domain_name;
+ params:=jsonb_build_object('organization',org);
+ PERFORM public.webmail('configure',params||'{"enabled":true,"receive":true}');
+ PERFORM public.webmail('domain',params||jsonb_build_object('domain',domain_name));
+ box:=(public.webmail('mailbox',params||jsonb_build_object('name','Finance','address',primary_address))->>'id')::uuid;
+ params:=params||jsonb_build_object('mailboxId',box);
+ legacy:=params||jsonb_build_object('id',box,'name','Finance team','address',primary_address,'aliases','[]'::jsonb);
+ BEGIN
+  PERFORM public.webmail('alias_add',params||jsonb_build_object('address',alias_address));
+  RAISE EXCEPTION 'inactive alias accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'webmail_address_domain_unavailable' THEN RAISE; END IF; END;
+ PERFORM public.webmail_verify_domain(org,domain_name,true,true);
+ BEGIN
+  PERFORM public.webmail('alias_add',params||jsonb_build_object('address','finance team@'||domain_name));
+  RAISE EXCEPTION 'invalid alias accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'webmail_invalid_address' THEN RAISE; END IF; END;
+ PERFORM public.webmail('mailbox',legacy);
+ PERFORM public.webmail('alias_add',params||jsonb_build_object('address','  '||upper(alias_address)||' '));
+ BEGIN
+  PERFORM public.webmail('mailbox',legacy);
+  RAISE EXCEPTION 'stale editor permitted to overwrite aliases';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'webmail_revision_conflict' THEN RAISE; END IF; END;
+ BEGIN
+  PERFORM public.webmail('alias_add',params||jsonb_build_object('address',primary_address));
+  RAISE EXCEPTION 'occupied address accepted';
+ EXCEPTION WHEN unique_violation THEN IF SQLERRM<>'webmail_address_taken' THEN RAISE; END IF; END;
+ BEGIN
+  PERFORM public.webmail('alias_remove',params||jsonb_build_object('organization',foreign_org,'address',alias_address));
+  RAISE EXCEPTION 'cross-tenant admin accepted';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'webmail_admin_denied' THEN RAISE; END IF; END;
+ IF (public.webmail_resolve_recipient(alias_address)->>'mailboxId')::uuid IS DISTINCT FROM box
+  OR (public.webmail_resolve_recipient(primary_address)->>'mailboxId')::uuid IS DISTINCT FROM box
+  THEN RAISE EXCEPTION 'alias routing or primary address lost'; END IF;
+ PERFORM public.webmail('member',params||jsonb_build_object('userId',admin_id,'sendAs',jsonb_build_array(primary_address,alias_address)));
+ PERFORM public.webmail('member',params||jsonb_build_object('userId',member_id,'sendAs',jsonb_build_array(primary_address)));
+ saved:=public.webmail('settings',params||jsonb_build_object('preferredSender',alias_address,'replySenderMode','delivered'));
+ IF saved->>'effectiveSender' IS DISTINCT FROM alias_address THEN RAISE EXCEPTION 'alias preference ignored'; END IF;
+ PERFORM set_config('request.jwt.claim.sub',member_id::text,true);
+ PERFORM set_config('request.jwt.claims',claims::text,true);
+ BEGIN
+  PERFORM public.webmail('settings',params||jsonb_build_object('preferredSender',alias_address));
+  RAISE EXCEPTION 'ungranted preference accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN IF SQLERRM<>'webmail_invalid_sender_settings' THEN RAISE; END IF; END;
+ saved:=public.webmail('settings',params||'{"notify":false}');
+ IF saved->>'effectiveSender' IS DISTINCT FROM primary_address OR saved->>'replySenderMode' IS DISTINCT FROM 'default'
+  OR NOT saved->'aliases' ? alias_address OR saved->'sendAs' ? alias_address
+  THEN RAISE EXCEPTION 'preferences or sending rights shared between members'; END IF;
+ PERFORM set_config('request.jwt.claim.sub',admin_id::text,true);
+ PERFORM set_config('request.jwt.claims',admin_claims::text,true);
+ PERFORM public.webmail_verify_domain(org,domain_name,true,false);
+ saved:=public.webmail('settings',params||'{"notify":false}');
+ IF saved->>'effectiveSender' IS NOT NULL OR saved->>'preferredSender' IS DISTINCT FROM alias_address
+  THEN RAISE EXCEPTION 'temporary transport change lost preference or exposed address'; END IF;
+ PERFORM public.webmail_verify_domain(org,domain_name,true,true);
+ saved:=public.webmail('save',params||jsonb_build_object('id',draft_id,'revision',0,'from',alias_address,
+  'to','["recipient@test.invalid"]'::jsonb,'subject','Finance','text','Scheduled mail'));
+ PERFORM public.webmail('send',params||jsonb_build_object('id',draft_id,'revision',saved->'revision','sendAt',now()+interval '1 hour'));
+ SELECT q.* INTO STRICT queue_row FROM public.email_messages q JOIN mail.webmail_deliveries d ON d.queue_id=q.message_id
+  WHERE d.mailbox=box AND d.item=draft_id;
+ IF NOT public.webmail_intent_valid_internal(queue_row) THEN RAISE EXCEPTION 'valid alias intent denied'; END IF;
+ UPDATE public.email_messages SET workflow_state='preparing',lease_token=queue_token,
+  lease_until=now()+interval '60 seconds',prepared='{}' WHERE message_id=queue_row.message_id;
+ INSERT INTO public.email_attempts(message_id,lease_token,state) VALUES(queue_row.message_id,queue_token,'preparing')
+  RETURNING attempt_id INTO queue_attempt;
+ IF public.get_webmail_render_context(queue_row.message_id,queue_token)->>'from' IS DISTINCT FROM alias_address
+  THEN RAISE EXCEPTION 'render context changed the authorized alias'; END IF;
+ SELECT d->>'revision' INTO STRICT member_revision
+ FROM jsonb_array_elements(public.webmail('organization_users',params||jsonb_build_object('query',admin_id||'@test.invalid'))) AS d;
+ PERFORM public.webmail('user_mailboxes',params||jsonb_build_object('userId',admin_id,'expectedRevision',member_revision,
+  'grants',jsonb_build_array(jsonb_build_object('mailboxId',box,'manage',false,'sendAs',jsonb_build_array(primary_address)))));
+ saved:=public.webmail('settings',params||'{"notify":true}');
+ IF saved->>'preferredSender' IS NOT NULL OR saved->>'effectiveSender' IS DISTINCT FROM primary_address
+  OR saved->>'replySenderMode' IS DISTINCT FROM 'delivered' OR public.webmail_intent_valid_internal(queue_row)
+  THEN RAISE EXCEPTION 'revocation lost behavior or left a permitted queue intent'; END IF;
+ PERFORM public.webmail('member',params||jsonb_build_object('userId',admin_id,'sendAs',jsonb_build_array(primary_address,alias_address)));
+ IF NOT public.can_send_webmail(box,admin_id,alias_address) OR public.webmail_intent_valid_internal(queue_row)
+  THEN RAISE EXCEPTION 'restoring the grant must not resume a revoked queue intent'; END IF;
+ saved:=public.webmail('get',params||jsonb_build_object('id',draft_id));
+ IF saved->>'status' IS DISTINCT FROM 'paused' THEN RAISE EXCEPTION 'revoked send must show as paused'; END IF;
+ saved:=public.begin_email_send(queue_attempt,queue_token);
+ IF saved->>'disposition' IS DISTINCT FROM 'cancelled'
+  OR EXISTS(SELECT 1 FROM public.email_messages WHERE message_id=queue_row.message_id AND workflow_state<>'cancelled')
+  THEN RAISE EXCEPTION 'revoked alias reached a send permit: %',saved->>'disposition'; END IF;
+ saved:=public.webmail('get',params||jsonb_build_object('id',draft_id));
+ IF saved->>'from' IS DISTINCT FROM alias_address OR saved->>'text' IS DISTINCT FROM 'Scheduled mail'
+  THEN RAISE EXCEPTION 'revocation rewrote queued content'; END IF;
+ saved:=public.webmail('cancel',params||jsonb_build_object('id',draft_id));
+ IF saved->>'folder' IS DISTINCT FROM 'drafts' OR saved->>'from' IS DISTINCT FROM alias_address
+  OR saved->>'text' IS DISTINCT FROM 'Scheduled mail'
+  THEN RAISE EXCEPTION 'safe cancellation did not recover the original draft'; END IF;
+ PERFORM public.webmail('send',params||jsonb_build_object('id',draft_id,'revision',saved->'revision','sendAt',now()+interval '1 hour'));
+ SELECT q.* INTO STRICT queue_row FROM public.email_messages q JOIN mail.webmail_deliveries d ON d.queue_id=q.message_id
+  JOIN mail.webmail_items i ON (i.mailbox,i.id,i.revision)=(d.mailbox,d.item,d.revision)
+  WHERE d.mailbox=box AND d.item=draft_id;
+ IF NOT public.webmail_intent_valid_internal(queue_row) THEN RAISE EXCEPTION 'explicitly rescheduled draft incorrectly inherited a revocation'; END IF;
+ PERFORM public.webmail('settings',params||jsonb_build_object('preferredSender',alias_address));
+ PERFORM public.webmail('alias_remove',params||jsonb_build_object('address',alias_address));
+ IF public.webmail_resolve_recipient(alias_address) IS NOT NULL
+  OR EXISTS(SELECT 1 FROM mail.webmail_members WHERE mailbox=box AND (alias_address=ANY(send_as) OR preferred_sender=alias_address))
+  OR public.webmail_intent_valid_internal(queue_row)
+  OR NOT EXISTS(SELECT 1 FROM mail.webmail_deliveries WHERE queue_id=queue_row.message_id AND sender_revoked)
+  THEN RAISE EXCEPTION 'alias removal left a route, preference, or send intent'; END IF;
+END $$;
 ROLLBACK;

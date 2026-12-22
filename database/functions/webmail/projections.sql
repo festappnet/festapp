@@ -6,8 +6,10 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
   'aliases',ARRAY(SELECT address FROM mail.webmail_addresses WHERE mailbox=b.id AND NOT is_primary ORDER BY address),
   'transportDisabled',transport.disabled,
   'navigationGroup',coalesce(navigation.navigation_group,CASE WHEN transport.disabled THEN 'archive' ELSE 'main' END),
-  'sendAs',ARRAY(SELECT address FROM mail.webmail_addresses a JOIN mail.webmail_domains d USING(domain)
-   WHERE mailbox=b.id AND address=ANY(m.send_as) AND d.send ORDER BY is_primary DESC,address),
+  'sendAs',senders.addresses,
+  'preferredSender',m.preferred_sender,'replySenderMode',m.reply_sender_mode,
+  'effectiveSender',CASE WHEN m.preferred_sender=ANY(senders.addresses)
+   THEN m.preferred_sender ELSE senders.addresses[1] END,
   'unreadDigest',(SELECT coalesce(p.enabled,true) FROM mail.webmail_digest_config c
     LEFT JOIN mail.webmail_digest_profiles p ON p.organization=c.organization AND p.actor=p_actor
     WHERE c.organization=b.organization AND c.started_at<=statement_timestamp()),
@@ -35,6 +37,10 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
    coalesce(bool_or(d.receive),false) AS can_receive
   FROM mail.webmail_addresses a JOIN mail.webmail_domains d USING(domain) WHERE a.mailbox=b.id
  ) transport
+ CROSS JOIN LATERAL (
+  SELECT ARRAY(SELECT a.address FROM public.webmail_send_addresses_internal(b.id,p_actor) a
+   ORDER BY a.is_primary DESC,a.address) AS addresses
+ ) senders
  WHERE m.actor=p_actor AND m.mailbox=b.id AND public.can_read_webmail(b.id,p_actor);
 $$;
 CREATE OR REPLACE FUNCTION public.webmail_inbox_item(p_cutoff timestamptz, i mail.webmail_items)
@@ -70,6 +76,8 @@ RETURNS TABLE(status text,recipients jsonb,folder text) LANGUAGE sql STABLE SET 
  WITH deliveries AS (
   SELECT d.recipient, CASE WHEN q.complained_at IS NOT NULL THEN 'complained'
    WHEN q.bounced_at IS NOT NULL THEN 'bounced' WHEN q.delivered_at IS NOT NULL THEN 'delivered'
+   WHEN d.sender_revoked AND (q.workflow_state IN ('pending','retry_wait','preparing','blocked')
+    OR (q.workflow_state='cancelled' AND q.last_error='intent_invalid' AND q.attempt_count=0)) THEN 'blocked'
    ELSE coalesce(q.workflow_state,'unknown') END AS state
   FROM mail.webmail_deliveries d LEFT JOIN public.email_messages q ON q.message_id=d.queue_id
   WHERE d.mailbox=p_mailbox AND d.item=p_item AND d.revision=p_revision

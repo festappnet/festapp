@@ -38,7 +38,8 @@ type Conflict = { conflict: true; current: Message | null };
 type Recovery = Message & { discardRevision?: number };
 type UploadPlacement = 'attachment' | 'inline' | 'body-drop';
 type Props = {
-  api: MailApi; mailbox: Mailbox; initial: Message; userId: string; close: (submitted?: Message) => void;
+  api: MailApi; mailbox: Mailbox; initial: Message; userId: string; close: (submitted?: Message, localOnly?: boolean) => void;
+  refreshSenderPermissions: () => Promise<void>;
   mode: DraftMode; restoreMode: OpenDraftMode; modalTitleId?: string; visible: boolean; modeChanged: (mode: DraftMode) => void;
   markPersisted: () => void;
   inlineSlot: RefObject<HTMLDivElement | null>; draftTray: RefObject<HTMLDivElement | null>;
@@ -78,7 +79,7 @@ export function clearRecoveries(userId: string) {
   for (const key of mailStorage().keys()) if (key.startsWith(prefix)) mailStorage().removeItem(key);
 }
 
-export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId, close, mode, restoreMode, modalTitleId, visible, modeChanged, markPersisted, mobile, timeZone }: Props) {
+export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId, close, refreshSenderPermissions, mode, restoreMode, modalTitleId, visible, modeChanged, markPersisted, mobile, timeZone }: Props) {
   const [recovery] = useState(() => openDraftRecoverySlot(recoveryKey(userId, mailbox.id, initial.id)));
   const [restored] = useState(() => parseRecovery(recovery.initial));
   const [draft, setDraft] = useState<Message>(() => {
@@ -157,7 +158,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const sendDisabled = uploading || fieldsDisabled || Boolean(conflict) || missingDraft || !canSendFrom;
   const hasRecipient = recipientFields.some((field) => draft[field].length);
   const needsRecipient = !hasRecipient && !recipientFields.some((field) => recipientQueries[field].trim());
-  const envelopeRequired = !canSendFrom || !hasRecipient;
+  const envelopeRequired = !hasRecipient;
   const showEnvelope = !inline || envelopeOpen || envelopeRequired;
   const showScheduleSummary = !scheduleOpen && scheduled !== null;
   const resizeLabel = mode === 'expanded' ? m.restoreNamedDraft({ subject: title }) : m.expandNamedDraft({ subject: title });
@@ -349,6 +350,14 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     };
   });
 
+  async function changeDraft<T>(action: 'save' | 'send', data: object) {
+    try { return await api.call<T>(action, data); }
+    catch (reason) {
+      if (reason instanceof MailError && reason.translate === m.senderUnavailable) void refreshSenderPermissions();
+      throw reason;
+    }
+  }
+
   const save = async (forDiscard = false): Promise<void> => {
     const discardBlocksSave = () => discardRevision.current !== null || (!forDiscard && (discardConfirmationOpen.current || terminal.current === 'discarding'));
     if (discardBlocksSave()) return;
@@ -358,7 +367,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     attemptedSave.current = true;
     const task = (async () => {
       setStatus(m.saving);
-      const result = await api.call<Message | Conflict>('save', { ...snapshot, revision: revision.current });
+      const result = await changeDraft<Message | Conflict>('save', { ...snapshot, revision: revision.current });
       if (!isActive()) return;
       if ('conflict' in result) {
         setConflict(result.current);
@@ -454,7 +463,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       if (revision.current === 0) dirty.current = true;
       await save();
       if (!isActive()) return;
-      const submitted = await api.call<Message>('send', { mailboxId: mailbox.id, id: initial.id, revision: revision.current,
+      const submitted = await changeDraft<Message>('send', { mailboxId: mailbox.id, id: initial.id, revision: revision.current,
         ...(sendAt ? { sendAt: sendAt.toISOString() } : {}) });
       if (!isActive()) return;
       try { recovery.clear(); } catch { /* The send is durable. */ }
@@ -509,14 +518,25 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
 
   async function saveAndClose() {
     if (uploadInProgress.current || terminal.current || discardRevision.current !== null || !finishRecipientQueries()) return;
-    if (dirty.current && (conflict || missingDraft || !canSendFrom)) {
+    if (dirty.current && (conflict || missingDraft)) {
       if (minimized) modeChanged(restoreMode);
-      setError(!canSendFrom ? m.permissionDenied : m.chooseDraft);
+      setError(m.chooseDraft);
       return;
     }
     terminal.current = 'closing';
     setClosing(true);
-    try { await save(); if (isActive()) close(); }
+    try {
+      if (!canSendFrom && dirty.current) {
+        try { await pending.current; } catch { /* The local copy is required if the server save failed. */ }
+        if (!isActive()) return;
+        // The backup slot's ownership check keeps a newer copy from another tab safe.
+        if (dirty.current) backup({ ...latest.current, revision: revision.current });
+        close(undefined, dirty.current);
+      } else {
+        await save();
+        if (isActive()) close();
+      }
+    }
     catch (reason) { if (minimized) modeChanged(restoreMode); reportError(reason); }
     finally { terminal.current = null; setClosing(false); }
   }
@@ -683,16 +703,20 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     </header>
     <div className="compose-body" id={bodyId} hidden={minimized}>
     <fieldset className="compose-fields" disabled={fieldsDisabled}>
-    <div id={envelopeId} className="compose-envelope" hidden={!showEnvelope}>
-    {mailbox.sendAs.length === 1 && canSendFrom
+    <div className="compose-envelope">
+    {!mailbox.sendAs.length
+      ? <div className="sender-address"><strong>{m.from()}</strong> <span>{draft.from || m.noSendingAddresses()}</span>
+        {draft.from && <small className="recipient-issue" role="status">{m.noSendingAddresses()}</small>}</div>
+      : mailbox.sendAs.length === 1 && canSendFrom
       ? <div className="sender-address"><strong>{m.from()}</strong> <span>{draft.from}</span></div>
-      : <label>{m.from()}<select aria-label={m.from()} value={draft.from} onChange={(event) => {
-        if (inline) setEnvelopeOpen(true);
+      : <label>{m.from()}<select aria-label={m.from()} aria-describedby={!canSendFrom ? envelopeId + "-sender" : undefined} value={draft.from} onChange={(event) => {
         update({ from: event.target.value });
       }}>
         {!canSendFrom && <option value={draft.from} disabled>{draft.from || m.from()}</option>}
         {mailbox.sendAs.map((email) => <option key={email}>{email}</option>)}
-      </select>{!canSendFrom && <small className="recipient-issue">{m.senderUnavailable()}</small>}</label>}
+      </select>{!canSendFrom && <small id={envelopeId + "-sender"} className="recipient-issue" role="status">{m.senderUnavailable()}</small>}</label>}
+    </div>
+    <div id={envelopeId} className="compose-envelope" hidden={!showEnvelope}>
     {recipientEditor('to', m.to(), !extraRecipients && (
       <button className="quiet compose-add-cc" type="button" onClick={() => {
         setExtraRecipients(true);

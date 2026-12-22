@@ -419,6 +419,10 @@ BEGIN
  PERFORM 1 FROM public.notification_center_email_profiles p JOIN public.email_messages m ON m.recipient_user=p.recipient
  JOIN public.email_attempts a ON a.message_id=m.message_id WHERE a.attempt_id=p_attempt AND m.message_kind='admin_notification_digest' FOR UPDATE OF p;
 
+ -- Order the Webmail send permit against address and access changes before taking queue locks.
+ PERFORM 1 FROM mail.webmail_settings s JOIN public.email_messages m ON m.organization=s.organization
+ JOIN public.email_attempts a ON a.message_id=m.message_id
+ WHERE a.attempt_id=p_attempt AND m.message_kind='webmail' FOR SHARE OF s;
  PERFORM public.payment_policy_fence_internal(m.organization) FROM public.email_messages m
  JOIN public.email_attempts a ON a.message_id=m.message_id WHERE a.attempt_id=p_attempt AND m.order_id IS NOT NULL;
  PERFORM 1 FROM public.forms f JOIN public.sale_opening_campaigns c ON c.form_id=f.id
