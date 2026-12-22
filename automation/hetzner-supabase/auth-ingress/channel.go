@@ -33,6 +33,7 @@ type channelPolicy struct {
 type channelStore struct {
 	providerAuth          string
 	avPasskeyAuth         string
+	passkeyBrokerToken    string
 	passkeySeal           cipher.AEAD
 	androidPasskeyOrigins map[string]string
 	iosPasskeyOrigins     map[string]string

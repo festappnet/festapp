@@ -45,10 +45,10 @@ func (store *channelStore) providerPOST(r *http.Request, path string, body any) 
 }
 
 func (store *channelStore) providerRequest(r *http.Request, method, path string, body any) (status int, response []byte) {
-	return store.providerRequestAt(r, store.providerAuth, method, path, body)
+	return store.providerRequestAt(r, store.providerAuth, method, path, body, "")
 }
 
-func (store *channelStore) providerRequestAt(r *http.Request, upstream, method, path string, body any) (status int, response []byte) {
+func (store *channelStore) providerRequestAt(r *http.Request, upstream, method, path string, body any, passkeyRP string) (status int, response []byte) {
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return 0, nil
@@ -64,6 +64,10 @@ func (store *channelStore) providerRequestAt(r *http.Request, upstream, method, 
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", r.Header.Get("Authorization"))
 	request.Header.Set("apikey", store.token)
+	if passkeyRP != "" {
+		request.Header.Set("X-Festapp-Passkey-Rp", passkeyRP)
+		request.Header.Set("X-Festapp-Passkey-Token", store.passkeyBrokerToken)
+	}
 	if address := r.Header.Get("X-Festapp-Client-IP"); address != "" {
 		request.Header.Set("X-Festapp-Client-IP", address)
 	}

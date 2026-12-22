@@ -74,7 +74,7 @@ async function qualifyRequestHookInstallation(db) {
 }
 
 test('production-pinned GoTrue qualifies MFA, independent delegation and live session changes',
-{skip:!connection,timeout:240000},async t=>{
+{skip:!connection,timeout:480000},async t=>{
     const db=await openDisposableDatabase(connection);t.after(()=>db.end());
     t.diagnostic(JSON.stringify({realtimeInventory:await qualifyRealtimeInventory(db)}));
     await db.query('BEGIN');const f=await fixture(db,1);await db.query('COMMIT');
@@ -98,6 +98,7 @@ test('production-pinned GoTrue qualifies MFA, independent delegation and live se
     const serviceToken=await token('service_role');
     let authPort,restPort,authIngress=false,strictAuthUrl='',aliasClientRoute=false;
     const tenantAuth={};
+    let passkeyCutover, changePasskeyRuntime;
     const activation=JSON.stringify({backend:'canonical',generation:1,schemaVersion:1,tenantId:'fixture'});
     const browserProof=process.env.FESTAPP_MFA_BROWSER_PROOF==='1';
     const aliasRateProof=process.env.FESTAPP_GMAIL_ALIAS_RATE_PROOF==='1';
@@ -105,6 +106,17 @@ test('production-pinned GoTrue qualifies MFA, independent delegation and live se
     const proxy=createServer(async(req,res)=>{
         try {
             if(req.url==='/fixture-activation'&&aliasClientRoute){res.writeHead(200).end(activation);return;}
+            if(changePasskeyRuntime && req.method==='POST' && req.headers.authorization==='Bearer '+serviceToken &&
+                ['/fixture-auth-cutover/unified','/fixture-auth-cutover/legacy'].includes(req.url)){
+                try{
+                    const gateway=await changePasskeyRuntime(req.url.endsWith('/unified'));
+                    res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({gateway}));
+                }catch(error){
+                    t.diagnostic('Isolated Auth process switch: '+String(error.message).split('\n')[0]);
+                    res.writeHead(502).end();
+                }
+                return;
+            }
             const routes={'/auth/v1':aliasClientRoute?new URL(strictAuthUrl).port:authPort,'/rest/v1':restPort};
             const prefix=Object.keys(routes).find(path=>req.url.startsWith(path+'/'));
             if(!prefix){res.writeHead(404).end();return;}
@@ -153,13 +165,13 @@ test('production-pinned GoTrue qualifies MFA, independent delegation and live se
         await exec('go',['build','-mod=readonly','-o',binary,'.'],{
             cwd:new URL('../../../automation/hetzner-supabase/auth-ingress/',import.meta.url),
         });
-        async function startIngress(extraArgs, providerPort=authPort){
+        async function startIngress(extraArgs, providerPort=authPort, overrides={}){
             const args=[
                 '-direct-gotrue','-upstream','http://127.0.0.1:'+providerPort,
                 '-policy-origin','http://127.0.0.1:'+proxy.address().port,
             ];
             const gateway=spawn(binary,[...args,...extraArgs],
-                {stdio:['ignore','pipe','inherit'],env:{FESTAPP_AUTH_POLICY_SERVICE_TOKEN:serviceToken,FESTAPP_PASSKEY_HANDOFF_KEY:randomBytes(32).toString("hex")}});
+                {stdio:['ignore','pipe','inherit'],env:{FESTAPP_AUTH_POLICY_SERVICE_TOKEN:serviceToken,FESTAPP_PASSKEY_HANDOFF_KEY:randomBytes(32).toString("hex"),...overrides}});
             const closed=once(gateway,'close');
             t.after(async()=>{gateway.kill();await closed;});
             const [address]=await Promise.race([
@@ -174,6 +186,7 @@ test('production-pinned GoTrue qualifies MFA, independent delegation and live se
         strictAuthUrl='http://'+strictHost;
         if(browserProof){
             const host=await startIngress(['-qualify-provider']);
+            const tenantPorts={};
             for (const [id, rp, related] of [
                 [3, 'vstupenky.online', []],
                 [8, 'app.absolventskyvelehrad.cz', ['https://mail.absolventskyvelehrad.cz']],
@@ -194,8 +207,71 @@ test('production-pinned GoTrue qualifies MFA, independent delegation and live se
                     await new Promise(resolve=>setTimeout(resolve,100));
                 }
                 assert(ready,'Owned GoTrue for organization '+id+' did not become healthy');
+                tenantPorts[id]=port;
                 tenantAuth[id]='http://'+await startIngress([],port);
             }
+            const unifiedName=name+'-unified', unifiedImage=unifiedName+':2.200.0-festapp.1';
+            await exec('docker',['build','-t',unifiedImage,'automation/hetzner-supabase/auth-provider'],{
+                cwd:new URL('../../../',import.meta.url), maxBuffer:4*1024*1024,
+            });
+            const brokerToken=randomBytes(32).toString('hex');
+            const handoffKey=randomBytes(32).toString('hex');
+            const unifiedEnvironment={...authEnvironment,
+                GOTRUE_WEBAUTHN_RP_ID:'vstupenky.online',
+                GOTRUE_WEBAUTHN_RP_ORIGINS:'https://vstupenky.online,https://hvezdamorska.festapp.net',
+                GOTRUE_PASSKEY_BROKER_TOKEN:brokerToken,
+                GOTRUE_PASSKEY_BROKER_ALTERNATE_RP_RP_ID:'app.absolventskyvelehrad.cz',
+                GOTRUE_PASSKEY_BROKER_ALTERNATE_RP_RP_DISPLAY_NAME:'AV fixture',
+                GOTRUE_PASSKEY_BROKER_ALTERNATE_RP_RP_ORIGINS:'https://app.absolventskyvelehrad.cz,https://mail.absolventskyvelehrad.cz',
+                GOTRUE_DB_CLEANUP_ENABLED:'false',
+            };
+            t.after(async()=>{await exec('docker',['rm','-f',unifiedName]).catch(()=>{});
+                await exec('docker',['image','rm',unifiedImage]).catch(()=>{});});
+            await exec('docker',['create','--name',unifiedName,'--memory','256m','--cpus','0.5',
+                '--label','festapp.owned-mfa-test='+project,'-p','127.0.0.1::9999',
+                ...Object.keys(unifiedEnvironment).flatMap(k=>['-e',k]),unifiedImage],
+                {env:{...process.env,...unifiedEnvironment}});
+            const startLegacy=async ports=>'http://'+await startIngress([],ports[3],{
+                FESTAPP_PASSKEY_HANDOFF_KEY:handoffKey, FESTAPP_AV_PASSKEY_AUTH_UPSTREAM:'http://127.0.0.1:'+ports[8],
+            });
+            passkeyCutover={legacy:await startLegacy(tenantPorts)};
+            const legacyNames=[name,name+'-org-3',name+'-org-8'];
+            let providerState='legacy';
+            async function ready(provider){
+                for(let attempt=0;attempt<120;attempt++){
+                    try{const response=await fetch(provider+'/health');if(response.ok)return await response.json();}catch{}
+                    await new Promise(resolve=>setTimeout(resolve,100));
+                }
+                throw new Error('Owned Auth candidate failed readiness');
+            }
+            changePasskeyRuntime=async unified=>{
+                if(unified){
+                    assert.equal(providerState,'legacy');
+                    providerState='switching';
+                    await exec('docker',['stop',...legacyNames]);
+                    await exec('docker',['start',unifiedName]);
+                    const port=Number((await exec('docker',['port',unifiedName,'9999/tcp'])).stdout.trim().split(':').at(-1));
+                    const provider='http://127.0.0.1:'+port;
+                    assert.equal((await ready(provider)).version,'v2.200.0-festapp.1');
+                    assert.equal((await fetch(provider+'/passkeys/authentication/options',{method:'POST',
+                        headers:{'Content-Type':'application/json'},body:'{}'})).status,403,
+                        'Unified GoTrue requires the internal broker context');
+                    providerState='unified';
+                    return 'http://'+await startIngress([],port,{FESTAPP_PASSKEY_HANDOFF_KEY:handoffKey,
+                        FESTAPP_PASSKEY_BROKER_TOKEN:brokerToken});
+                }
+                assert.equal(providerState,'unified');
+                providerState='switching';
+                await exec('docker',['stop',unifiedName]);
+                await exec('docker',['start',...legacyNames]);
+                const ports={};
+                await Promise.all([3,8].map(async id=>{
+                    ports[id]=Number((await exec('docker',['port',name+'-org-'+id,'9999/tcp'])).stdout.trim().split(':').at(-1));
+                    assert.equal((await ready('http://127.0.0.1:'+ports[id])).version.replace(/^v/,''),'2.197.0');
+                }));
+                providerState='restored';
+                return startLegacy(ports);
+            };
             authPort=Number(host.split(':')[1]);
             authIngress=true;
             await exec('python3',['automation/hetzner-supabase/auth-ingress/check-caddy.py'],{
@@ -369,7 +445,8 @@ test('production-pinned GoTrue qualifies MFA, independent delegation and live se
     }
     const env={PATH:process.env.PATH,HOME:process.env.HOME,FESTAPP_MCP_TEST_DATABASE_URL:connection,FESTAPP_LOCAL_AUTH_URL:origin,FESTAPP_LOCAL_AUTH_ANON:await token('anon'),
         FESTAPP_LOCAL_AUTH_SERVICE:serviceToken,FESTAPP_LOCAL_AUTH_ORGANIZATION:String(f.org),
-        FESTAPP_MFA_BROWSER_PROOF:browserProof?'1':'0',FESTAPP_LOCAL_GMAIL_ALIAS_PROOF:aliasProof?'1':'0',FESTAPP_LOCAL_STRICT_AUTH_URL:strictAuthUrl,FESTAPP_ASSIGNMENT_TEST_AUTH:JSON.stringify(tenantAuth)};
+        FESTAPP_MFA_BROWSER_PROOF:browserProof?'1':'0',FESTAPP_LOCAL_GMAIL_ALIAS_PROOF:aliasProof?'1':'0',FESTAPP_LOCAL_STRICT_AUTH_URL:strictAuthUrl,FESTAPP_ASSIGNMENT_TEST_AUTH:JSON.stringify(tenantAuth),
+        FESTAPP_PASSKEY_CUTOVER_TEST:JSON.stringify(passkeyCutover??null)};
     const result=await new Promise(resolve=>{
         const child=spawn('deno',['run','--quiet','--check','--frozen','--lock=supabase/functions/deno.lock','--allow-env','--allow-read','--allow-net',
             browserProof?'--allow-run=psql,node':'--allow-run=psql','supabase/tests/gotrue_mfa_flow.ts'],{cwd:new URL('../../../',import.meta.url),env,stdio:['ignore','pipe','pipe']});
@@ -380,6 +457,7 @@ test('production-pinned GoTrue qualifies MFA, independent delegation and live se
     const report=JSON.parse(result.stdout);
     if(aliasProof)assert.equal(report.googleAliasPasswordAndTotp,true);
     if(browserProof){
+        assert.deepEqual(report.passkeyCutover, {historicalRPs:2, rollbackRPs:2, relayedChallenges:4, renewedSessions:4});
         assert.equal(report.brokeredWebAuthnRecoveryReplacement,true);
         assert.equal(report.brokeredPasskeyPrimaryProof,true);
         assert.equal(report.webClientAgainstPinnedAuth,true);
