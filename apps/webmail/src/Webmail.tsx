@@ -31,6 +31,7 @@ import { changeDraftMode, clearDraftWorkspace, draftKey, draftPlacement, insertS
   readDraftWorkspace, saveDraftWorkspace, type DraftWindow, type ReplyAction, type SavedDraftWindow } from './draftWindows';
 import { MailBrand, MailBrandLabel } from './brand';
 import { useMailFavicon } from './useMailFavicon';
+import { submissionReceipt, watchSubmission, type SendReceipt } from './sendConfirmation';
 import { useMailRefresh } from './useMailRefresh';
 import { MailListCache } from './mailListCache';
 import { MailboxSwitcher, UnreadCount } from './MailboxSwitcher';
@@ -47,7 +48,7 @@ const PAGE_SIZE = 50;
 const MESSAGE_REFRESH_MS = 15_000;
 const SENT_STATUSES = new Set(['sent', 'delivered', 'partial']);
 const DELIVERY = new Map(Object.entries({
-  queued: m.deliveryQueued, paused: m.deliveryPaused, sent: m.deliverySent, delivered: m.deliveryDelivered,
+  queued: m.deliverySending, paused: m.deliveryPaused, sent: m.deliverySent, delivered: m.deliveryDelivered,
   retry: m.deliveryRetry, unknown: m.deliveryUnknown, failed: m.deliveryFailed,
   bounced: m.deliveryBounced, partial: m.deliveryPartial, scheduled: m.deliveryScheduled, suppressed: m.deliverySuppressed,
 }));
@@ -184,12 +185,18 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
   const [checked, setChecked] = useState<string[]>([]);
   const [trashSelection, setTrashSelection] = useState<{ ids: string[]; navigation: object }>();
   const [error, setError, reportError] = useNotice();
-  const [sendConfirmation, setSendConfirmation] = useState<Pick<Message, 'id' | 'revision' | 'status'>>();
+  const [sendConfirmation, setSendConfirmation] = useState<SendReceipt>();
   useEffect(() => {
     if (!sendConfirmation) return;
-    const timeout = window.setTimeout(() => setSendConfirmation(undefined), 6000);
+    const finish = (receipt?: SendReceipt) => setSendConfirmation((current) => current === sendConfirmation ? receipt : current);
+    if (sendConfirmation.status === 'pending') {
+      const controller = new AbortController();
+      watchSubmission(api, sendConfirmation, controller.signal, finish);
+      return () => controller.abort();
+    }
+    const timeout = window.setTimeout(() => finish(), 6000);
     return () => window.clearTimeout(timeout);
-  }, [sendConfirmation]);
+  }, [api, sendConfirmation]);
   const [loading, setLoading] = useState(true);
   const [listUnavailable, setListUnavailable] = useState(false);
   const [pendingReader, setPendingReader] = useState<{ navigation: object }>();
@@ -879,18 +886,6 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
     finally { setCopying(false); }
   }
 
-  async function cancelScheduled(mail: Message) {
-    const request = openSequence.current;
-    try {
-      const draft = await api.call<Message>('cancel', { mailboxId: mail.mailboxId, id: mail.id });
-      listCache.clear();
-      if (currentNavigation.current !== navigation || request !== openSequence.current) return;
-      compose(draft);
-      closeReader();
-      void refreshRows();
-    } catch (reason) { if (currentNavigation.current === navigation && request === openSequence.current) reportError(reason); }
-  }
-
   function changePage(next: number) {
     setTarget(null); setLinkedId(null);
     ++openSequence.current;
@@ -1187,7 +1182,6 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
                   {mail.author && mail.status && SENT_STATUSES.has(mail.status) && <p className="message-author">{m.author({ name: mail.author })}</p>}
                   {mail.status === 'draft' && mail.folder === 'trash' && <p className="message-delivery-status">{m.discardedDraft()}</p>}
                   {mail.status && DELIVERY.has(mail.status) && <p className="message-delivery-status">{DELIVERY.get(mail.status)?.()}</p>}
-                  {mail.folder === 'outbox' && <button onClick={() => void cancelScheduled(mail)}>{m.returnToDrafts()}</button>}
                   <MessageBody api={api} mail={mail} imageSettings={imageSettings} />
                   {mail.archivedSource && mail.folder === 'drafts' && readerMailbox.sendAs.length > 0 && <button disabled={copying} onClick={() => void copyDraft(mail, false)}>{m.editableCopy()}</button>}
                   {mail.attachments.length > 0 && <MessageAttachments api={api} mail={mail} download={(file) => void download(api, mail, file).catch((reason) => reportError(reason))} />}
@@ -1242,7 +1236,7 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
               : current);
           }}
           close={(submitted, localOnly) => {
-            if (submitted) setSendConfirmation({ id: submitted.id, revision: submitted.revision, status: submitted.status });
+            if (submitted) setSendConfirmation(submissionReceipt(submitted));
             if (localOnly) setError(mobileFestapp() ? m.draftSavedInSession : m.draftSavedOnDevice);
             listCache.clear();
             setDrafts((current) => current.filter((entry) => draftKey(entry.initial) !== key));
@@ -1280,7 +1274,9 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
     <div className="mail-send-confirmation" role="status" aria-atomic="true">
       {sendConfirmation && <span key={`${sendConfirmation.id}/${sendConfirmation.revision}`}>
         <MailIcon name={sendConfirmation.status === 'scheduled' ? 'calendar' : 'send'} />
-        {sendConfirmation.status === 'scheduled' ? m.sendConfirmationScheduled() : m.sendConfirmationQueued()}
+        {sendConfirmation.status === 'scheduled' ? m.sendConfirmationScheduled()
+          : sendConfirmation.status === 'pending' ? m.sendConfirmationPending()
+          : m.sendConfirmationSent()}
       </span>}
     </div>
   </div>;

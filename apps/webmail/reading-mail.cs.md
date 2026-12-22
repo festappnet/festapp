@@ -18,9 +18,10 @@ pro váš účet v tomto prohlížeči. Výsledek vyhledávání a odkaz na zpr�
 konkrétní e-mail. Pomocí **Zobrazit konverzaci** uvidíte i související zprávy.
 Volbou **Zpět na zprávu** se vrátíte ke zprávě, kterou jste otevřeli.
 
-Po kliknutí na **Odeslat** se zobrazí potvrzení o zařazení zprávy k odeslání.
-Při volbě **Naplánovat odeslání** Pošta potvrdí naplánování. Průběh najdete
-ve složce **K odeslání**.
+Po kliknutí na **Odeslat** se zobrazí oznámení **Odesílá se…**. Jakmile
+služba přijme zprávu k odeslání všem příjemcům, stejné oznámení se změní
+na **Zpráva byla odeslána.** Doručení do schránek příjemců může nastat
+později. Po volbě **Naplánovat odeslání** Pošta potvrdí naplánování zvlášť.
 
 Při vyčerpání limitu odesílání zůstane zpráva v konceptu. Pošta uvede důvod
 a čas dalšího pokusu, pokud jej lze určit.
