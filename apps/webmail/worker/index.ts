@@ -419,8 +419,8 @@ async function handle(request: Request, env: Env) {
   if (!url.pathname.startsWith('/mail-api/') && !url.pathname.startsWith('/internal/')) {
     return webmailPage(request, env, url.origin);
   }
-  // srcdoc inherits the app's local-only img-src. After explicit consent the
-  // reader mounts sanitized nodes in this empty, separately restricted frame.
+  // The reader's srcdoc sets its own data-only image policy. After consent or
+  // validation of newsletter images, render sanitized content in this frame.
   if (request.method === 'GET' && url.pathname === '/mail-api/image-frame') {
     return new Response('<!doctype html><html><head></head><body></body></html>', { headers: {
       'content-type': 'text/html; charset=utf-8',
