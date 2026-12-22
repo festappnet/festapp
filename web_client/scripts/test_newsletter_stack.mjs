@@ -17,6 +17,9 @@ assertLocalDatabaseUrl(databaseUrl);
 const db = new pg.Client({ connectionString: databaseUrl });
 const dist = fileURLToPath(new URL('../../apps/webmail/dist', import.meta.url));
 const html = await readFile(resolve(dist, 'index.html'));
+const assetHeaders = await readFile(resolve(dist, '_headers'), 'utf8');
+const policy = assetHeaders.match(/^\s*Content-Security-Policy:[ 	]*(.+)$/mi)?.[1];
+assert.ok(policy, 'the built Mail app must provide its production content security policy');
 const photos = new Map();
 const recipients = ['alena@example.invalid', 'barbora@example.invalid', 'cyril@example.invalid'];
 
@@ -57,6 +60,7 @@ const server = createServer(async (req, res) => {
     }
     if (path === '/') {
       res.setHeader('content-type', 'text/html');
+      res.setHeader('content-security-policy', policy);
       return res.end(html);
     }
     const asset = resolve(dist, '.' + path);
@@ -254,8 +258,11 @@ try {
   const editor = page.getByRole('textbox', { name: 'Text zprávy', exact: true });
   const frame = page.locator('.newsletter-preview iframe').contentFrame();
   await editor.getByRole('heading', { name: 'Jak vzniká město' }).waitFor();
-  const photo = frame.getByRole('img', { name: 'Abstraktní kompozice v terakotové a krémové' });
-  await photo.evaluate(image => image.decode());
+  const alt = 'Abstraktní kompozice v terakotové a krémové';
+  const inlinePhoto = editor.getByRole('img', { name: alt });
+  const previewPhoto = frame.getByRole('img', { name: alt });
+  await inlinePhoto.evaluate(image => image.decode());
+  await previewPhoto.evaluate(image => image.decode());
   assert.equal(photos.size, 1);
   await page.locator('.newsletter-delivery-settings summary').click();
   await page.getByRole('checkbox', { name: /Externí odběratelé/ }).check();
@@ -270,7 +277,8 @@ try {
   await page.reload();
   await page.getByLabel('Předmět', { exact: true }).waitFor();
   assert.equal(await page.getByLabel('Předmět', { exact: true }).inputValue(), 'Letní zprávy klubu');
-  await photo.evaluate(image => image.decode());
+  await inlinePhoto.evaluate(image => image.decode());
+  await previewPhoto.evaluate(image => image.decode());
 
   stage = 'approving two recipients for a one-message daily quota';
   await db.query(`UPDATE public.email_capacity SET paused=false,worker_url=NULL,quota_at=now(),max_rate=10,daily_quota=1000,

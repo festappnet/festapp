@@ -16,8 +16,8 @@ Form audiences also require access to the orders
 in the source event.
 
 Choose **Talk invitation** or **Events digest**, or start blank.
-The abstract template banner is part of the message and appears in the visual editor and
-email preview. When you switch templates, confirm replacing the draft content. Format headings, lists, quotes and links and
+The visual editor and email preview show the template banner and uploaded
+images, including after you reopen a saved draft. When you switch templates, confirm replacing the draft content. Format headings, lists, quotes and links and
 drop images directly into the message. Select an image to edit its alt text,
 move it or remove it. The **HTML** view edits the same message body and keeps
 supported email formatting. Use **Email preview** to check desktop, phone-width

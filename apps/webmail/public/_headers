@@ -1,5 +1,5 @@
 /*
-  Content-Security-Policy: default-src 'self'; base-uri 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.festapp.net https://image-api.festapp.net; img-src 'self' data: blob:; frame-src 'self' blob: data:; font-src 'self' data:; object-src 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; base-uri 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.festapp.net https://image-api.festapp.net; img-src 'self' data: blob: https://img.festapp.net/images/ https://a.img.festapp.net/images/; frame-src 'self' blob: data:; font-src 'self' data:; object-src 'none'; form-action 'self'; frame-ancestors 'none'
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   Permissions-Policy: camera=(), microphone=(), geolocation=()
