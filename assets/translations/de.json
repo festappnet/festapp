@@ -4073,6 +4073,15 @@
     "ledgerIncomplete": "Der Zahlungsverlauf ist unvollständig. Der Finanzstatus muss geprüft werden.",
     "dispute": "Zahlungsstreit"
   },
+  "ManagerPasskeyPolicy": {
+    "title": "Passkeys für Administratoren",
+    "enabled": "Admin-Passkeys: erforderlich",
+    "disabled": "Admin-Passkeys: optional",
+    "impactUnit": "Dies gilt für aktuelle und künftige Leiter dieser Organisation bei der Anmeldung in der gesamten App. Aktuelle Leiter: {count}.",
+    "impactOrganization": "Dies gilt für aktuelle und künftige Leiter aller Organisationen sowie für App-Administratoren. Derzeit betroffene Konten: {count}.",
+    "impactRemove": "Dadurch entfällt diese Anforderung. Vorhandene Schlüssel und andere Anforderungen bleiben gültig.",
+    "unavailable": "Alle aktuellen und künftigen Administratoren müssen einen Passkey einrichten können."
+  },
   "OrganizationPasskeys": {
     "title": "Erforderliche Passkeys",
     "description": "Suchen Sie nach einem Namen oder einer E-Mail-Adresse und öffnen Sie das Konto.",
@@ -4100,7 +4109,7 @@
     "remove": "Passkey nicht mehr verlangen",
     "impactAdd": "Bei der nächsten Anmeldung in dieser Organisation ist für alle Einheiten ein Passkey erforderlich. Wer keinen hat, muss einen erstellen. Bestehende Sitzungen bleiben aktiv.",
     "impactRemove": "Nur die Anforderung dieser Einheit wird entfernt. Passkeys und andere Anforderungen bleiben erhalten.",
-    "reason": "Grund der Änderung",
+    "reason": "Hinweis (optional)",
     "proof": "Bitte bestätigen Sie zuerst erneut Ihre Identität.",
     "unavailable": "Für dieses Konto ist keine Passkey-Registrierung verfügbar.",
     "failed": "Änderung konnte nicht bestätigt werden. Aktualisieren Sie die Tabelle und versuchen Sie es erneut."

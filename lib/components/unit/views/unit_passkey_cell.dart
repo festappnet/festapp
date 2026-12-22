@@ -20,6 +20,7 @@ class UnitPasskeys extends ChangeNotifier {
   Map<String, UnitRecovery> _recovery = {};
   int _revision = 0;
   bool enabled = false;
+  bool? managerPolicy;
   bool _opening = false;
   bool _disposed = false;
 
@@ -55,6 +56,7 @@ class UnitPasskeys extends ChangeNotifier {
         result['enabled'] == true;
     _members = enabled ? Map<String, dynamic>.from(result['members']) : {};
     _recovery = enabled ? recovery : {};
+    managerPolicy = enabled ? result['managerPolicy'] as bool? : null;
     notifyListeners();
     return enabled;
   }

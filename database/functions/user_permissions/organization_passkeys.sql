@@ -86,7 +86,10 @@ BEGIN
        ELSE position(v_query in lower(concat_ws(' ',i.name,i.surname,i.email_readonly)))>0 END)
    ORDER BY i.id LIMIT 51
  ), page AS (SELECT * FROM accounts ORDER BY id LIMIT 50)
- SELECT jsonb_build_object('enabled',true,'accounts',coalesce(
+ SELECT jsonb_build_object('enabled',true,
+   'managerPolicy',EXISTS (SELECT FROM public.manager_passkey_policies p
+     WHERE p.organization=p_organization AND p.unit IS NULL),
+   'accounts',coalesce(
    (SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id) FROM page p),'[]'::jsonb),
    'nextCursor',CASE WHEN (SELECT count(*) FROM accounts)>50 THEN (SELECT id FROM page ORDER BY id DESC LIMIT 1) END)
  INTO v_result;

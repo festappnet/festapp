@@ -4075,6 +4075,15 @@
     "ledgerIncomplete": "Historia płatności jest niepełna. Stan finansowy wymaga weryfikacji.",
     "dispute": "Spór płatniczy"
   },
+  "ManagerPasskeyPolicy": {
+    "title": "Klucze dostępu dla administratorów",
+    "enabled": "Klucze administratorów: wymagane",
+    "disabled": "Klucze administratorów: opcjonalne",
+    "impactUnit": "Wymóg dotyczy obecnych i przyszłych zarządców tej organizacji podczas logowania do całej aplikacji. Obecni zarządcy: {count}.",
+    "impactOrganization": "Wymóg dotyczy obecnych i przyszłych zarządców wszystkich organizacji oraz administratorów aplikacji. Objęte konta: {count}.",
+    "impactRemove": "Wyłącza wymóg z tego ustawienia. Istniejące klucze i pozostałe wymagania pozostają w mocy.",
+    "unavailable": "Włączenie wymaga, aby wszyscy obecni i przyszli administratorzy mogli skonfigurować klucz dostępu."
+  },
   "OrganizationPasskeys": {
     "title": "Wymagane klucze dostępu",
     "description": "Wyszukaj konto według nazwy lub adresu e-mail i otwórz ustawienia.",
@@ -4102,7 +4111,7 @@
     "remove": "Przestań wymagać klucza",
     "impactAdd": "Przy następnym logowaniu do organizacji klucz będzie wymagany we wszystkich jednostkach. Osoby bez klucza będą musiały go utworzyć. Obecne sesje pozostaną aktywne.",
     "impactRemove": "Zniknie tylko wymóg tej jednostki. Klucze i pozostałe wymagania pozostaną bez zmian.",
-    "reason": "Powód zmiany",
+    "reason": "Notatka (opcjonalna)",
     "proof": "Najpierw ponownie potwierdź swoją tożsamość.",
     "unavailable": "Rejestracja klucza jest niedostępna dla tego konta.",
     "failed": "Nie udało się potwierdzić zmiany. Odśwież tabelę i spróbuj ponownie."

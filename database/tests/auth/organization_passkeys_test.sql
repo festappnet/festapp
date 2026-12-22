@@ -31,6 +31,7 @@ DECLARE
  request2 uuid:=gen_random_uuid();
  self_request uuid:=gen_random_uuid();
  result jsonb;
+ policy_preview jsonb;
 BEGIN
  INSERT INTO public.organizations(id,title,data) VALUES
  (org,'Passkey workshop','{"IS_REGISTRATION_ENABLED":true,"ORGANIZATION_PASSKEYS_ENABLED":true,"DEFAULT_URL":"https://passkeys.example.invalid","DEFAULT_LANGUAGE":"en"}'),
@@ -82,6 +83,81 @@ BEGIN
  PERFORM assert_true(NOT EXISTS(SELECT FROM public.unit_passkey_recoveries_v1(owner_unit)),
    'organization activation leaves unit recovery grants disabled');
 
+ PERFORM assert_true(NOT has_function_privilege('anon','public.manage_manager_passkey_policy_v1(bigint,bigint,boolean,boolean)','execute')
+   AND NOT has_function_privilege('service_role','public.manage_manager_passkey_policy_v1(bigint,bigint,boolean,boolean)','execute'),
+   'only authenticated organization administrators can call policy management');
+ BEGIN
+   PERFORM public.manage_manager_passkey_policy_v1(org,reviewer_unit,true,true);
+   RAISE EXCEPTION 'Unexpected access to another unit';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ BEGIN
+   PERFORM public.manage_manager_passkey_policy_v1(other_org,owner_unit,true,true);
+   RAISE EXCEPTION 'Unit was accepted under a foreign organization';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ PERFORM pg_temp.passkey_admin_session(manager_only);
+ BEGIN
+   PERFORM public.manage_manager_passkey_policy_v1(org,owner_unit,true,false);
+   RAISE EXCEPTION 'Unexpected access for a unit-only manager';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ PERFORM pg_temp.passkey_admin_session(owner_id,interval '1 hour');
+ PERFORM assert_eq(public.manage_manager_passkey_policy_v1(org,owner_unit,true,true)->>'outcome',
+   'proof_required','changing an administrator policy requires fresh account proof');
+ PERFORM pg_temp.passkey_admin_session(owner_id);
+ UPDATE public.account_mfa_channel_methods SET registration_pilot_user=owner_id
+   WHERE client_id='organization-passkey-fixture' AND method='passkey';
+ PERFORM assert_eq(public.manage_manager_passkey_policy_v1(org,owner_unit,true,true)->>'outcome',
+   'passkey_enrollment_channel_unavailable','a pilot cannot enroll future managers automatically');
+ UPDATE public.account_mfa_channel_methods SET registration_pilot_user=NULL
+   WHERE client_id='organization-passkey-fixture' AND method='passkey';
+ policy_preview:=public.manage_manager_passkey_policy_v1(org,owner_unit,true,true);
+ PERFORM assert_true(policy_preview @> '{"outcome":"preview","affectedCount":2}'
+   AND NOT EXISTS(SELECT FROM public.manager_passkey_policies WHERE organization=org),
+   'preview shows all current managers without creating a policy');
+ PERFORM assert_eq(public.manage_manager_passkey_policy_v1(org,owner_unit,true,false)->>'outcome',
+   'saved','administrator can enable the policy on their unit');
+ PERFORM assert_eq(public.get_unit_passkeys_v1(owner_unit)->>'managerPolicy','true','unit projection reflects the policy');
+ PERFORM assert_true(EXISTS(SELECT FROM public.effective_passkey_assignments WHERE user_id=manager_only AND organization=org)
+   AND NOT EXISTS(SELECT FROM public.effective_passkey_assignments WHERE user_id IN (reviewer1,admin_only,outsider)),
+   'only managers of the selected unit gain an effective organization requirement');
+ PERFORM assert_eq(public.get_account_assurance_v1(org),'allowed','sessions started before activation keep their current assurance');
+ INSERT INTO public.unit_users(unit,"user") VALUES(reviewer_unit,manager_only);
+ PERFORM pg_temp.passkey_admin_session(reviewer1);
+ PERFORM assert_true(public.get_unit_passkeys_v1(reviewer_unit)->'members'->manager_only::text
+   @> '{"required":false,"requiredElsewhere":true}', 'manager policy appears in the other unit');
+ DELETE FROM public.unit_users WHERE unit=reviewer_unit AND "user"=manager_only;
+ PERFORM pg_temp.passkey_admin_session(manager_only);
+ UPDATE auth.sessions SET created_at=clock_timestamp() WHERE id=(auth.jwt()->>'session_id')::uuid;
+ PERFORM assert_eq(public.get_account_assurance_v1(org),'passkey_enrollment_required',
+   'new manager session has the same requirement across the organization');
+
+ PERFORM pg_temp.passkey_admin_session(owner_id);
+ INSERT INTO public.unit_users(unit,"user",is_manager) VALUES(owner_unit,member_id,true);
+ PERFORM assert_true(EXISTS(SELECT FROM public.effective_passkey_assignments WHERE user_id=member_id AND organization=org),
+   'appointing a new manager applies the unit policy immediately');
+ UPDATE public.unit_users SET is_manager=false WHERE unit=owner_unit AND "user"=member_id;
+ PERFORM assert_true(NOT EXISTS(SELECT FROM public.effective_passkey_assignments WHERE user_id=member_id AND organization=org),
+   'demotion removes the inherited requirement');
+ DELETE FROM public.unit_users WHERE unit=owner_unit AND "user"=member_id;
+
+ PERFORM assert_eq(public.manage_manager_passkey_policy_v1(org,NULL,true,false)->>'outcome',
+   'saved','organization policy covers administrators and managers in all units');
+ PERFORM assert_eq(public.get_organization_passkeys_v1(org)->>'managerPolicy','true','organization projection reflects the policy');
+ PERFORM assert_true(EXISTS(SELECT FROM public.effective_passkey_assignments WHERE user_id=admin_only AND organization=org)
+   AND EXISTS(SELECT FROM public.effective_passkey_assignments WHERE user_id=reviewer1 AND organization=org)
+   AND NOT EXISTS(SELECT FROM public.effective_passkey_assignments WHERE user_id=outsider),
+   'organization scope includes application administrators and managers without crossing tenants');
+ PERFORM assert_eq(public.manage_manager_passkey_policy_v1(org,NULL,false,false)->>'outcome',
+   'saved','organization policy can be removed independently');
+ PERFORM assert_true(EXISTS(SELECT FROM public.effective_passkey_assignments WHERE user_id=manager_only AND organization=org),
+   'the unit policy survives removal of the organization policy');
+ PERFORM assert_eq(public.manage_manager_passkey_policy_v1(org,owner_unit,false,false)->>'outcome',
+   'saved','unit policy can be disabled again');
+ PERFORM assert_eq((SELECT count(*) FROM public.manager_passkey_policy_audit WHERE organization=org),4::bigint,
+   'only successful policy changes are logged');
+
  PERFORM assert_true(public.get_unit_passkeys_v1(owner_unit)->'members'->manager_only::text
    @> '{"required":false,"requiredElsewhere":false}', 'account without a requirement is optional');
 
@@ -98,7 +174,7 @@ BEGIN
    VALUES(owner_unit,manager_only,statement_timestamp());
  PERFORM assert_true(public.get_unit_passkeys_v1(owner_unit)->'members'->manager_only::text
    @> '{"required":true,"requiredElsewhere":true}', 'unit and organization requirements can coexist');
- PERFORM assert_eq(public.manage_unit_passkey_assignment_v1(owner_unit,manager_only,false,'fixture',false)->>'outcome',
+ PERFORM assert_eq(public.manage_unit_passkey_assignment_v1(owner_unit,manager_only,false,'',false)->>'outcome',
    'saved','administrator can remove the local requirement');
  PERFORM assert_true(public.get_unit_passkeys_v1(owner_unit)->'members'->manager_only::text
    @> '{"required":false,"requiredElsewhere":true}', 'removing the local requirement keeps the organization requirement visible');
@@ -120,7 +196,7 @@ BEGIN
    AND NOT (result->'accounts' @> jsonb_build_array(jsonb_build_object('id',hidden_id))),'foreign and hidden accounts are absent');
  PERFORM assert_eq((SELECT outcome FROM public.manage_account_passkey_assignment_v1(org,ARRAY[member_id],true,'fixture',true)),
  'would_assign','administrator previews an organization requirement');
- PERFORM assert_eq((SELECT outcome FROM public.manage_account_passkey_assignment_v1(org,ARRAY[member_id],true,'fixture',false)),
+ PERFORM assert_eq((SELECT outcome FROM public.manage_account_passkey_assignment_v1(org,ARRAY[member_id],true,NULL,false)),
  'assigned','administrator assigns member without a unit');
  PERFORM assert_true(public.get_organization_passkeys_v1(org)->'accounts' @>
    jsonb_build_array(jsonb_build_object('id',member_id,'required',true)),'assignment is displayed from the server');
