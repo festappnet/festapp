@@ -39,6 +39,7 @@ class _OrganizationPasskeySettingsState
   int _revision = 0;
   bool? _enabled;
   bool? _managerPolicy;
+  String? _managerPolicyRole;
   bool _visible = false;
   bool _loading = false;
   bool _failed = false;
@@ -125,6 +126,9 @@ class _OrganizationPasskeySettingsState
       setState(() {
         _enabled = result['enabled'] == true;
         _managerPolicy = result['managerPolicy'] as bool?;
+        _managerPolicyRole = _managerPolicy == true
+            ? (result['managerPolicyRole'] as String? ?? 'manager')
+            : null;
         _visible = result['visible'] != false;
         _accounts = [..._accounts, ...rows];
         _nextCursor = result['nextCursor'] as String?;
@@ -146,7 +150,7 @@ class _OrganizationPasskeySettingsState
     }
   }
 
-  Future<void> _openManagerPolicy(bool enabled) async {
+  Future<void> _openManagerPolicy() async {
     final actor = _client.auth.currentUser?.id;
     final organization = widget.organizationId;
     if (!_isCurrent(actor, organization)) return;
@@ -154,7 +158,7 @@ class _OrganizationPasskeySettingsState
       context,
       organization: organization,
       scopeLabel: widget.organizationTitle,
-      enabled: enabled,
+      accessLevel: _managerPolicyRole,
     );
     if (_isCurrent(actor, organization)) await _load();
   }
@@ -179,6 +183,7 @@ class _OrganizationPasskeySettingsState
         alignment: Alignment.center,
         scopeLabel: widget.organizationTitle,
         organizationScope: true,
+        requiredElsewhere: account['requiredByPolicy'] == true,
         identity: identity,
         assign: assign,
         recovery: (context) => recovery.panel(context, identity, () {}),
@@ -238,14 +243,13 @@ class _OrganizationPasskeySettingsState
             ),
             if (_enabled == false) Text(_text('disabled')),
             if (_enabled == true) ...[
-              if (_managerPolicy case final enabled?)
+              if (_managerPolicy != null)
                 Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: OutlinedButton(
-                    onPressed: _loading
-                        ? null
-                        : () => _openManagerPolicy(enabled),
-                    child: Text(managerPasskeyPolicyLabel(enabled)),
+                  child: OutlinedButton.icon(
+                    onPressed: _loading ? null : _openManagerPolicy,
+                    icon: const Icon(Icons.vpn_key),
+                    label: Text(managerPasskeyPolicyLabel()),
                   ),
                 ),
               Text(_text('description')),
@@ -279,9 +283,13 @@ class _OrganizationPasskeySettingsState
                 subtitle: Text(
                   [
                     if (account['name'] != null) account['email'] ?? '',
-                    _text(
-                      account['required'] == true ? 'required' : 'optional',
-                    ),
+                    if (account['required'] == true ||
+                        account['requiredByPolicy'] != true)
+                      _text(
+                        account['required'] == true ? 'required' : 'optional',
+                      ),
+                    if (account['requiredByPolicy'] == true)
+                      'UnitPasskey.requiredByOrganization'.tr(),
                     if (account['granted'] == true) _text('reviewer'),
                     if (account['can_review'] == true)
                       'UnitPasskey.${account['approved_at'] == null ? 'pending' : 'approved'}'
@@ -289,7 +297,8 @@ class _OrganizationPasskeySettingsState
                   ].join(' · '),
                 ),
                 leading: Icon(
-                  account['required'] == true
+                  (account['required'] == true ||
+                          account['requiredByPolicy'] == true)
                       ? Icons.vpn_key
                       : Icons.vpn_key_outlined,
                 ),

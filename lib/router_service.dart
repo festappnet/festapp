@@ -7,6 +7,7 @@ import 'package:fstapp/services/public_link_path.dart';
 import 'package:fstapp/services/last_administration_context.dart';
 import 'package:fstapp/components/navigation/retained_draft_guard.dart';
 import 'package:fstapp/components/navigation/root_route_navigation.dart';
+import 'package:fstapp/components/navigation/navigation_paths.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -274,6 +275,39 @@ class RouterService {
   static Future<void> navigateToUnitAdmin(
       BuildContext context, UnitModel unit) async {
     await RouterService.navigate(context, "unit/${unit.id!}/edit");
+  }
+
+  @visibleForTesting
+  static String unitSwitchPath(int unitId, Uri current) {
+    final segments = current.pathSegments;
+    final isUnitAdmin =
+        segments.length >= 4 &&
+        segments[0] == 'unit' &&
+        int.tryParse(segments[1]) != null &&
+        segments[2] == 'edit';
+    const tabs = {
+      NavigationPaths.occasions,
+      NavigationPaths.users,
+      NavigationPaths.emailTemplates,
+      NavigationPaths.settings,
+      NavigationPaths.quotes,
+      NavigationPaths.bankAccounts,
+      NavigationPaths.cardPayments,
+    };
+    final tab = isUnitAdmin && tabs.contains(segments[3])
+        ? '/${segments[3]}'
+        : '';
+    return 'unit/$unitId/edit$tab';
+  }
+
+  static Future<void> switchUnitAdmin(
+    BuildContext context,
+    UnitModel unit,
+  ) async {
+    await navigate(
+      context,
+      unitSwitchPath(unit.id!, context.router.root.urlState.uri),
+    );
   }
 
   /// Leave the deleted occasion before the destination reloads its unit.

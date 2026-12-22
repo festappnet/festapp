@@ -4028,6 +4028,10 @@
     "c42d655c7d06209adc99c5606b264814700eac10dff73473e1ef895c61429b1f": {
       "signature": "public.manage_manager_passkey_policy_v1(bigint,bigint,boolean,boolean)",
       "source": "database/functions/user_permissions/manager_passkey_policies.sql"
+    },
+    "525118ebb5361f263ad7fad1dfd59c23a66a4cdd73ed3cadd40bf91f11c5356a": {
+      "signature": "public.manage_passkey_role_policy_v2(bigint,bigint,text,boolean)",
+      "source": "database/functions/user_permissions/manager_passkey_policies.sql"
     }
   }
 }

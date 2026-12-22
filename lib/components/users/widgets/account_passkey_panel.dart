@@ -17,6 +17,9 @@ class AccountPasskeyPanel extends StatefulWidget {
     this.previewImpact,
     this.unavailableMessage,
     this.showReason = true,
+    this.configuration,
+    this.previewLabel,
+    this.previewEnabled = true,
     required this.assign,
     required this.change,
     super.key,
@@ -31,6 +34,9 @@ class AccountPasskeyPanel extends StatefulWidget {
   final String Function()? previewImpact;
   final String? unavailableMessage;
   final bool showReason;
+  final Widget? configuration;
+  final String? previewLabel;
+  final bool previewEnabled;
   final Future<String> Function(bool preview, String reason)? change;
 
   @override
@@ -98,6 +104,8 @@ class _PasskeyPanelState extends State<AccountPasskeyPanel> {
               ),
               Text(widget.scopeLabel),
               if (widget.requiredElsewhere) Text(_text('requiredElsewhere')),
+              if (!confirming && widget.configuration != null)
+                IgnorePointer(ignoring: busy, child: widget.configuration!),
               if (!confirming && widget.recovery != null)
                 IgnorePointer(
                   ignoring: busy,
@@ -129,11 +137,14 @@ class _PasskeyPanelState extends State<AccountPasskeyPanel> {
                 ),
               if (widget.change != null)
                 FilledButton(
-                  onPressed: busy ? null : _submit,
+                  onPressed: busy || (!confirming && !widget.previewEnabled)
+                      ? null
+                      : _submit,
                   child: Text(
                     confirming
                         ? CommonStrings.confirm
-                        : _text(widget.assign ? 'add' : 'remove'),
+                        : widget.previewLabel ??
+                              _text(widget.assign ? 'add' : 'remove'),
                   ),
                 ),
               TextButton(
