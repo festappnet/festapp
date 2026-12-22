@@ -201,7 +201,11 @@ export function createRemoteApp(config, storage, { cookieKeys, jwks, brokerSecre
         let endpoint;
         try { endpoint = ingressEndpoint(config, req); } catch { return sendProblem(res, { code: 'INVALID_INGRESS' }); }
         req.integrationEndpoint = endpoint;
+        // Koa trusts X-Forwarded-Host in proxy mode. Bind it to the same
+        // configured authority as Host before any OAuth handler sees it.
+        const forwardedHost = req.headers['x-forwarded-host'];
         if (!loopback || (!endpoint && req.headers.host !== expected.host) ||
+            (!endpoint && forwardedHost !== undefined && forwardedHost !== expected.host) ||
             (canonical && req.headers['x-forwarded-proto'] !== 'https')) return res.sendStatus(400);
         if ((endpoint || req.path === '/mcp' || req.path.startsWith('/make/v1/')) && req.headers.origin && req.headers.origin !== (endpoint ? new URL(endpoint.publicBase).origin : config.issuer))
             return endpoint ? sendProblem(res, { code: 'FORBIDDEN' }, { endpoint, outcome: 'rejected' }) : res.sendStatus(403);
