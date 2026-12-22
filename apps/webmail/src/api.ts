@@ -4,6 +4,7 @@ import { MailError } from './notice';
 import { replyContent, signatureMarkup, templateSignature, textMarkup } from './markup';
 import type { SignatureProfile, SignatureTemplate } from './signature';
 import { m } from './paraglide/messages.js';
+import { getLocale } from './paraglide/runtime.js';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 export type Organization = { id: number; name: string; enabled: boolean; receive: boolean; admin: boolean; digestAgeHours?: number | null; digestIntervalHours?: number | null; mobileIos?: boolean; mobileAndroid?: boolean; mailboxQuotaBytes?: number; trashRetentionDays?: number; historyCutoff?: string | null; signatureTemplate?: SignatureTemplate };
@@ -79,6 +80,31 @@ export function isEditableDraft(message: Message | null | undefined) {
   return message?.status === 'draft' && message.folder === 'drafts' && !message.archivedSource;
 }
 
+function sendLimitError(message: string, details: string | null) {
+  let limit: { retryAfterSeconds?: number; ruleKey?: string } | null = null;
+  try {
+    limit = JSON.parse(details ?? 'null');
+  } catch {
+    // Older servers can return limits without structured details.
+  }
+  const rule = limit?.ruleKey;
+  if (rule === 'email.payload.bytes') return new MailError(m.mailSendPayloadLimit);
+  const reason = message === 'webmail_hourly_limit' ? m.mailSendMailboxLimit
+    : typeof rule === 'string' && rule.startsWith('email.webmail.recipient.') ? m.mailSendRecipientLimit
+    : rule === 'email.ordinary.organization.day' ? m.mailSendOrganizationLimit
+    : typeof rule === 'string' && rule.startsWith('email.backlog.') ? m.mailSendQueueLimit
+    : m.mailSendLimit;
+  const seconds = limit?.retryAfterSeconds;
+  if (typeof seconds !== 'number' || !Number.isSafeInteger(seconds) || seconds <= 0 || seconds > 2_147_483_647) {
+    return new MailError(() => m.mailSendRetryLater({ reason: reason() }));
+  }
+  const retryAt = new Date(Math.ceil((Date.now() + seconds * 1000) / 60_000) * 60_000);
+  return new MailError(() => m.mailSendRetryAt({
+    reason: reason(),
+    time: new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(retryAt),
+  }));
+}
+
 export class MailApi {
   constructor(readonly client: SupabaseClient, private readonly sessionToken?: () => Promise<string>) {}
 
@@ -86,6 +112,10 @@ export class MailApi {
     const request = this.client.rpc('webmail', { p_action: action, p_data: data });
     const result = await (signal ? request.abortSignal(signal) : request);
     if (result.error) {
+      if (action === 'send' && (result.error.message === 'webmail_hourly_limit'
+        || (result.error.code === 'PT429' && result.error.message === 'abuse_limit_exceeded'))) {
+        throw sendLimitError(result.error.message, result.error.details);
+      }
       if (result.error.message === 'webmail_trash_changed') throw new MailError(m.trashSelectionChanged);
       if (action === 'get' && result.error.code === 'P0002') throw new MissingMailMessage();
       if (result.error.message === 'webmail_revision_conflict') throw new MailError(action === 'send' ? m.draftChanged : m.permissionsChanged);

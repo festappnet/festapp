@@ -735,6 +735,29 @@ BEGIN
  PERFORM public.webmail_purge_ack(ARRAY[(jobs#>>'{0,id}')::uuid]);
  msg:=public.webmail('save',msg||'{"text":"Hello"}');
  IF msg->>'revision'<>'2' THEN RAISE EXCEPTION 'draft revision failed'; END IF;
+ DECLARE
+  recipient_key text:=public.abuse_recipient_key_v1('one@test.invalid');
+  bucket timestamptz:=date_trunc('minute',statement_timestamp());
+  limit_detail text;
+ BEGIN
+  INSERT INTO public.abuse_budget_usage VALUES
+   ('email.ordinary.recipient.burst',recipient_key,bucket,10,bucket+interval '2 minutes'),
+   ('email.webmail.recipient.burst',recipient_key,bucket,30,bucket+interval '2 minutes');
+  BEGIN
+   PERFORM public.webmail('send',msg);
+   RAISE EXCEPTION 'webmail accepted a submission over the recipient limit';
+  EXCEPTION WHEN SQLSTATE 'PT429' THEN
+   GET STACKED DIAGNOSTICS limit_detail=PG_EXCEPTION_DETAIL;
+   IF (limit_detail::jsonb->>'ruleKey') IS DISTINCT FROM 'email.webmail.recipient.burst'
+    OR coalesce((limit_detail::jsonb->>'retryAfterSeconds')::int,0) NOT BETWEEN 1 AND 120
+   THEN RAISE EXCEPTION 'wrong webmail limit response: %',limit_detail; END IF;
+  END;
+  IF EXISTS(SELECT FROM mail.webmail_deliveries WHERE mailbox=box AND item=draft)
+   OR (public.webmail('get',msg)->>'folder') IS DISTINCT FROM 'drafts'
+  THEN RAISE EXCEPTION 'recipient limit partially sent a draft'; END IF;
+  UPDATE public.abuse_budget_usage SET amount=9
+   WHERE rule_key='email.webmail.recipient.burst' AND scope_id=recipient_key AND bucket_at=bucket;
+ END;
  sent:=public.webmail('send',msg||jsonb_build_object('sendAt',now()+interval '1 day'));
  IF public.webmail('discard_draft',sent)->>'conflict' IS DISTINCT FROM 'true'
   THEN RAISE EXCEPTION 'discard moved scheduled mail'; END IF;
@@ -754,6 +777,19 @@ BEGIN
  PERFORM public.webmail('send',msg);
  UPDATE public.email_messages SET lease_token=attempt,lease_until=now()+interval '1 minute',workflow_state='preparing'
  WHERE organization=org AND message_kind='webmail' AND recipient='one@test.invalid' AND workflow_state='pending' RETURNING * INTO STRICT stored;
+ DECLARE
+  recipient_key text:=public.abuse_recipient_key_v1(stored.recipient);
+  bucket timestamptz:=date_trunc('minute',statement_timestamp());
+ BEGIN
+  INSERT INTO public.abuse_budget_usage VALUES
+   ('email.send.ordinary.recipient.burst',recipient_key,bucket,10,bucket+interval '2 minutes'),
+   ('email.send.webmail.recipient.burst',recipient_key,bucket,9,bucket+interval '2 minutes');
+  PERFORM public.charge_email_send_recipient_internal_v1(stored);
+  IF (SELECT amount FROM public.abuse_budget_usage
+      WHERE rule_key='email.send.webmail.recipient.burst' AND scope_id=recipient_key AND bucket_at=bucket)
+     IS DISTINCT FROM 10::bigint
+  THEN RAISE EXCEPTION 'webmail dispatch did not meter its own recipient budget'; END IF;
+ END;
  IF NOT public.webmail_intent_valid_internal(stored) OR public.get_webmail_render_context(stored.message_id,attempt) ? 'bcc'
   OR public.get_webmail_render_context(stored.message_id,attempt)->'references' IS DISTINCT FROM '["root@example.invalid","middle@example.invalid"]'::jsonb
   OR public.get_webmail_render_context(stored.message_id,attempt)->>'inReplyTo' IS DISTINCT FROM 'hello@example.invalid'

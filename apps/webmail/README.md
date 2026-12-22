@@ -25,6 +25,9 @@ After you select **Send**, Mail confirms that it queued the message. If you
 select **Schedule send**, Mail confirms the schedule. Check the **Outbox**
 for messages waiting to be sent.
 
+If you reach a sending limit, the message stays in Drafts. Mail explains the
+limit and shows when to try again if a retry time is available.
+
 ## Newsletters
 
 Open **Newsletters** in Festapp Mail, or follow the newsletter shortcut in the
