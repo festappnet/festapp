@@ -5451,6 +5451,12 @@
       "other": "Hace {count} días"
     },
     "activityCounts": {
+      "customer_order_request": {
+        "one": "{count} solicitud del cliente para cambiar el pedido",
+        "few": "{count} solicitudes de clientes para cambiar pedidos",
+        "many": "{count} solicitudes de clientes para cambiar pedidos",
+        "other": "{count} solicitudes de clientes para cambiar pedidos"
+      },
       "order_created": {
         "one": "{count} pedido nuevo",
         "few": "{count} pedidos nuevos",

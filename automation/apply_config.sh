@@ -876,6 +876,9 @@ if manifest.exists():
     source = manifest.read_text(encoding="utf-8")
     label = escape(android_label, {'"': "&quot;"})
     source = re.sub(r'android:label="[^"]*"', lambda _: f'android:label="{label}"', source, count=1)
+    # Android also uses the application icon in system notification previews.
+    icon = 'ic_launcher_absolventskyvelehrad' if android_id == 'fstapp.AV25' else 'ic_launcher'
+    source = re.sub(r'android:icon="[^"]*"', f'android:icon="@mipmap/{icon}"', source, count=1)
     write_text(manifest, source, encoding="utf-8")
 
 for activity in pathlib.Path(kotlin_root).glob("**/MainActivity.kt"):

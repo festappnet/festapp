@@ -3516,6 +3516,7 @@
     "acceptingWaitlist": "Прийом до черги очікування",
     "kinds": {
       "ticket_resale_payout": "Виплата за перепродаж квитка",
+      "customer_order_request": "Запит клієнта на зміну замовлення",
       "form_closed": "Форму закрито",
       "form_opened": "Форму відкрито",
       "occasion_joined": "Нові учасники заходу",
@@ -3605,6 +3606,12 @@
       "other": "{count} днів тому"
     },
     "activityCounts": {
+      "customer_order_request": {
+        "one": "{count} запит клієнта на зміну замовлення",
+        "few": "{count} запити клієнтів на зміну замовлення",
+        "many": "{count} запитів клієнтів на зміну замовлення",
+        "other": "{count} запиту клієнтів на зміну замовлення"
+      },
       "order_created": {
         "one": "{count} нове замовлення",
         "few": "{count} нові замовлення",

@@ -642,4 +642,17 @@ bash "$TMP_ROOT/automation/apply_config.sh" "$FIXTURE_CONF" > "$TMP_ROOT/reset-b
 assert_contains "$TMP_ROOT/web/index.html" 'data-loading-style="spinner"'
 assert_contains "$TMP_ROOT/lib/app_config.dart" "static const String loadingStyle = 'spinner';"
 
+# Android selects the AV application icon from the package identity and resets
+# the manifest when generating another tenant from the same checkout.
+sed 's/^ANDROID_APPLICATION_ID=.*/ANDROID_APPLICATION_ID=fstapp.AV25/' "$FIXTURE_CONF" > "$TMP_ROOT/automation/av-android.conf"
+"$TMP_ROOT/automation/apply_config.sh" "$TMP_ROOT/automation/av-android.conf" > "$TMP_ROOT/av-android.log" 2>&1 || { cat "$TMP_ROOT/av-android.log"; exit 1; }
+grep -Fq 'android:icon="@mipmap/ic_launcher_absolventskyvelehrad"' "$TMP_ROOT/android/app/src/main/AndroidManifest.xml"
+for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+    resource_dir="$PROJECT_ROOT/android/app/src/main/res/mipmap-$density"
+    test -s "$resource_dir/ic_launcher_absolventskyvelehrad.png"
+    ! cmp -s "$resource_dir/ic_launcher_absolventskyvelehrad.png" "$resource_dir/ic_launcher.png" || exit 1
+done
+"$TMP_ROOT/automation/apply_config.sh" "$FIXTURE_CONF" > "$TMP_ROOT/reset-android.log" 2>&1
+grep -Fq 'android:icon="@mipmap/ic_launcher"' "$TMP_ROOT/android/app/src/main/AndroidManifest.xml"
+
 echo "✅ apply_config.sh test passed"

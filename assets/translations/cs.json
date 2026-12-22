@@ -5572,6 +5572,12 @@
       "other": "Před {count} dny"
     },
     "activityCounts": {
+      "customer_order_request": {
+        "one": "{count} žádost o změnu objednávky",
+        "few": "{count} žádosti o změnu objednávky",
+        "many": "{count} žádostí o změnu objednávky",
+        "other": "{count} žádostí o změnu objednávky"
+      },
       "order_created": {
         "one": "{count} nová objednávka",
         "few": "{count} nové objednávky",
