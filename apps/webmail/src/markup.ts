@@ -198,6 +198,13 @@ export function readerDocument(html: string, text: string, imageUrls: ReadonlyMa
     filterReaderStyle(element.style);
     hasPalette ||= hasReaderPalette(element.style);
   }
+  // Measure the document's content even when a sender sets html or body to
+  // height: 100% !important in the email's stylesheet or inline styles.
+  for (const element of [page, page.querySelector('body')]) {
+    element?.style.setProperty('height', 'auto', 'important');
+    element?.style.setProperty('min-height', '0', 'important');
+    element?.style.setProperty('max-height', 'none', 'important');
+  }
   // The reader sizes its iframe to the content. The frame must not create
   // a vertical scrollbar before its first measurement or while images reflow.
   page.style.setProperty('overflow-y', 'hidden', 'important');
@@ -237,7 +244,6 @@ export function readerDocument(html: string, text: string, imageUrls: ReadonlyMa
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
     <style>
       :root { color-scheme: ${scheme} }
-      html, body { height: auto !important; min-height: 0 !important }
       :where(body) { display: flow-root; font: 16px/1.55 system-ui; overflow-wrap: anywhere; margin: 0 }
       :where(body > :first-child) { margin-block-start: 0 }
       :where(body > :last-child) { margin-block-end: 0 }

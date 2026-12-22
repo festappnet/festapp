@@ -21,9 +21,10 @@ direct message links also open the exact message. Choose **Show conversation**
 to read its context and **Back to message** to return to the message you
 opened. Your Inbox view is saved for your account in this browser.
 
-After you select **Send**, Mail confirms that it queued the message. If you
-select **Schedule send**, Mail confirms the schedule. Check the **Outbox**
-for messages waiting to be sent.
+After you select **Send**, the notification shows **Sending…**. It changes
+to **Message sent.** once the sending service accepts the message for all
+recipients. Delivery to their inboxes may take longer. **Schedule send**
+confirms scheduling separately.
 
 If you reach a sending limit, the message stays in Drafts. Mail explains the
 limit and shows when to try again if a retry time is available.
