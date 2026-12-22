@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { spawnSync } from 'node:child_process';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { campaignSink as sink } from './campaign-rehearsal.mjs';
 import { assertLocalDatabaseUrl, assertDisposableDatabase } from '../../web_client/tests/database/disposable_database.js';
 
 const root = new URL('../../', import.meta.url);
@@ -26,15 +25,6 @@ async function rpc(name, placeholders, args = []) {
     await db.query('ROLLBACK TO SAVEPOINT buyer_sink_rpc; RELEASE SAVEPOINT buyer_sink_rpc');
     throw error;
   }
-}
-function sink(input) {
-  const result = spawnSync('deno', ['run', '--frozen',
-    '--lock=supabase/functions/deno.lock', '--allow-env', '--allow-read',
-    'automation/email-delivery/buyer-email-rehearsal-render.ts'], {
-    cwd: fileURLToPath(root), env: { ...process.env, SUPABASE_URL: 'http://127.0.0.1:1', SUPABASE_SERVICE_ROLE_KEY: 'fixture' }, input: JSON.stringify(input), encoding: 'utf8',
-  });
-  assert.equal(result.status, 0, result.stderr);
-  return JSON.parse(result.stdout.trim().split('\n').at(-1));
 }
 async function prepare(row) {
   const context = await rpc('get_buyer_email_render_context', '$1,$2', [row.message_id, row.lease_token]);

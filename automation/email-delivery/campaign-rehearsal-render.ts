@@ -11,14 +11,23 @@ import { sendSes } from "../../supabase/functions/_shared/sesProvider.ts";
 const input = JSON.parse(await new Response(Deno.stdin.readable).text());
 const sender = "sender@example.invalid";
 Deno.env.set("DEFAULT_EMAIL", sender);
+Deno.env.set(
+  "NEWSLETTER_UNSUBSCRIBE_URL",
+  "https://example.invalid/newsletter-unsubscribe",
+);
+Deno.env.delete("EMAIL_SES_NEWSLETTER_OPEN_SET");
+Deno.env.delete("EMAIL_SES_NEWSLETTER_ENGAGEMENT_SET");
 Deno.env.set("EMAIL_PAYLOAD_KEY", btoa("b".repeat(32)));
 
 if (input.action === "seal") {
   console.log(JSON.stringify(await sealEmail(input.draft)));
 } else if (input.action === "prepare") {
+  const contextRpc = input.row.message_kind === "newsletter"
+    ? "get_newsletter_render_context"
+    : "get_buyer_email_render_context";
   const snapshot = await renderQueuedEmail(input.row, async (name, args) => {
     if (
-      name !== "get_buyer_email_render_context" ||
+      name !== contextRpc ||
       args?.p_message !== input.row.message_id ||
       args?.p_token !== input.row.lease_token
     ) {
@@ -34,6 +43,7 @@ if (input.action === "seal") {
   );
 } else if (input.action === "send") {
   const prepared = await openEmail<PreparedEmail>(input.prepared);
+  const newsletter = prepared.newsletter != null;
   let captured;
   const providerId = await sendSes(
     prepared,
@@ -44,15 +54,17 @@ if (input.action === "seal") {
       secretKey: "fixture",
       transactionalSet: "fixture-transactional",
       securitySet: "fixture-no-tracking",
+      newsletterSender: sender,
+      newsletterSet: "fixture-newsletter",
       maxBytes: 30_000_000,
     },
-    {},
+    newsletter ? { message_kind: "newsletter" } : {},
     true,
     async (_url, init) => {
       if (captured) throw new Error("duplicate_sink_send");
       captured = JSON.parse(String(init?.body));
       return Response.json({
-        MessageId: `buyer-fixture-${crypto.randomUUID()}`,
+        MessageId: `campaign-fixture-${crypto.randomUUID()}`,
       });
     },
   );

@@ -115,6 +115,18 @@ jobs:
       - name: Install isolated Chromium test runner
         if: steps.selection.outputs.browser == 'true'
         run: bash automation/ci/browser.sh
+      - name: Install pinned Supabase CLI
+        if: steps.selection.outputs.sql == 'true'
+        run: bash automation/ci/supabase.sh
+      - name: Install PostgreSQL client
+        if: steps.selection.outputs.sql == 'true'
+        run: command -v psql >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y postgresql-client; }
+      - name: Prepare isolated database image
+        if: steps.selection.outputs.sql == 'true'
+        env:
+          FESTAPP_CI_NEEDS_DATABASE: 'true'
+          FESTAPP_CI_NEEDS_BROWSER: 'false'
+        run: bash automation/ci/prepare-seat.sh
       - &policy-restore-deno
         name: Restore pinned Deno dependencies
         if: steps.selection.outputs.deno == 'true'
