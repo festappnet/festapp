@@ -33,6 +33,7 @@ DECLARE
  result jsonb;
  policy_preview jsonb;
  manager_since timestamptz;
+ hidden_password_hash text;
 BEGIN
  INSERT INTO public.organizations(id,title,data) VALUES
  (org,'Passkey workshop','{"IS_REGISTRATION_ENABLED":true,"ORGANIZATION_PASSKEYS_ENABLED":true,"DEFAULT_URL":"https://passkeys.example.invalid","DEFAULT_LANGUAGE":"en"}'),
@@ -235,8 +236,25 @@ BEGIN
  PERFORM assert_true(public.get_unit_passkeys_v1(owner_unit)->'members'->hidden_id::text IS NULL
    AND public.get_unit_passkeys_v1(reviewer_unit)->>'enabled'='false',
    'a hidden administrator stays absent from the grid and cannot access an unmanaged unit');
- PERFORM assert_eq(public.manage_manager_passkey_policy_v1(org,owner_unit,true,true)->>'outcome',
-   'preview','a hidden administrator can preview the scoped manager policy');
+ PERFORM assert_true(public.manage_manager_passkey_policy_v1(org,owner_unit,true,true)
+   @> '{"outcome":"preview","affectedCount":2}',
+   'a hidden administrator can preview the unit policy and is excluded from its visible count');
+ PERFORM assert_true(public.manage_passkey_role_policy_v2(org,NULL,'manager',true)
+   @> '{"outcome":"preview","affectedCount":5}',
+   'the application preview excludes hidden administrators and counts each visible account once');
+ SELECT encrypted_password INTO hidden_password_hash FROM auth.users WHERE id=hidden_id;
+ UPDATE auth.users SET encrypted_password='' WHERE id=hidden_id;
+ PERFORM assert_true(public.manage_passkey_role_policy_v2(org,owner_unit,'manager',true)
+   @> '{"outcome":"passkey_initial_proof_unavailable","blockedCount":0}',
+   'a hidden administrator still blocks activation when unable to enroll without appearing in the blocked count');
+ UPDATE auth.users SET encrypted_password=hidden_password_hash WHERE id=hidden_id;
+ PERFORM assert_true(public.manage_passkey_role_policy_v2(org,owner_unit,'manager',false)
+   @> '{"outcome":"saved","affectedCount":2}', 'saving returns the visible count');
+ PERFORM assert_true(EXISTS (
+     SELECT FROM public.manager_passkey_assignments WHERE unit=owner_unit AND user_id=hidden_id
+   ), 'the rule still applies to the hidden administrator');
+ PERFORM assert_eq(public.manage_passkey_role_policy_v2(org,owner_unit,NULL,false)->>'outcome',
+   'saved','the same administrator can remove the scoped policy');
  PERFORM assert_eq((SELECT outcome FROM public.manage_account_passkey_assignment_v1(org,ARRAY[member_id],true,NULL,true)),
    'would_assign','a hidden administrator can preview the individual requirement');
  PERFORM assert_true(public.organization_passkey_reviewer_eligible_internal(org,hidden_id) IS FALSE,

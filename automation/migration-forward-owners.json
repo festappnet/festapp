@@ -4760,7 +4760,8 @@
     },
     {
       "migration": "20261222173500_passkey_role_levels.sql",
-      "active": true,
+      "sha256": "fc9f769563179a7be117dd506d0b6c803ff78955b7f3ca3658be091f96eca4f4",
+      "active": false,
       "checkSources": true,
       "header": "-- Extend passkey policy scopes with cumulative editor and reader requirements.",
       "sources": [
@@ -4787,6 +4788,20 @@
         "user_permissions/manager_passkey_policies.sql": [
           "public.passkey_policy_unit_roles_internal(bigint,bigint)",
           "public.manage_passkey_role_policy_v2(bigint,bigint,text,boolean)"
+        ]
+      }
+    },
+    {
+      "migration": "20261222185500_passkey_preview_visible_count.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Count visible accounts in passkey policy previews and results.",
+      "sources": [
+        "user_permissions/manager_passkey_policies.sql"
+      ],
+      "selectors": {
+        "user_permissions/manager_passkey_policies.sql": [
+          "manage_passkey_role_policy_v2"
         ]
       }
     }
