@@ -44,8 +44,8 @@ h1, h2, h3, p { margin: 0; }
 h1 { font-size: 24px; letter-spacing: -.025em; }
 h2 { font-size: 18px; letter-spacing: -.012em; }
 label { font-size: 13px; font-weight: 600; display: grid; gap: 5px; }
-input:not([type=checkbox]), select, textarea { width: 100%; padding: 8px 10px; min-height: 36px; border: 1px solid var(--control-line); border-radius: 7px; background: var(--surface); }
-input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
+input:not([type=checkbox], [type=radio]), select, textarea { width: 100%; padding: 8px 10px; min-height: 36px; border: 1px solid var(--control-line); border-radius: 7px; background: var(--surface); }
+input:is([type=checkbox], [type=radio]) { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
 textarea { min-height: 80px; resize: vertical; }
 .check, .inline:not(.draft-window) { display: flex; align-items: center; gap: 7px; }
 .inline:not(.draft-window) input { width: auto; }
@@ -135,7 +135,7 @@ textarea { min-height: 80px; resize: vertical; }
 .login-title h1 { font-size: 22px; line-height: 1.25; text-wrap: balance; }
 .login-title p, .login-language { color: var(--muted); font-size: 14px; }
 .login-form label { gap: 6px; }
-.login-form input:not([type=checkbox]), .login-form select {
+.login-form input:not([type=checkbox], [type=radio]), .login-form select {
   min-width: 0;
   min-height: 46px;
   padding: 10px 14px;
@@ -506,7 +506,7 @@ textarea { min-height: 80px; resize: vertical; }
 @container settings (max-width: 630px) {
   .settings-header nav { gap: 4px; }
   .settings-header button { font-size: 14px; flex: 1 1 auto; }
-  .settings :is(button, .check, select, input:not([type=checkbox])) { min-height: 44px; }
+  .settings :is(button, .check, select, input:not([type=checkbox], [type=radio])) { min-height: 44px; }
   .settings :is(input, select, textarea) { font-size: 16px; }
   .settings :is(.settings-tools, .access-tools) > *, .settings .mail-service form.actions > * { width: 100%; flex-basis: 100%; }
   .access-choice button { flex: auto; padding: 6px; font-size: 14px; }

@@ -2029,6 +2029,9 @@ async function assertAliases(page, desktop) {
   };
   const editor = page.locator('.draft-window:visible');
   const from = () => editor.getByRole('combobox', { name: 'Od', exact: true });
+  await page.goto(`${loopback(server)}/#mail/8/${second.id}/inbox?view=settings&section=export`);
+  await page.getByRole('heading', { name: 'Export zpráv', exact: true }).waitFor();
+  await page.getByText('Pro export požádejte správce organizace o oprávnění ke konkrétní schránce.', { exact: false }).waitFor();
   await navigate('Správa pošty');
   const admin = page.locator('.admin-settings');
   await admin.getByRole('button', { name: 'Upravit schránku Přednášky' }).click();
@@ -2053,6 +2056,16 @@ async function assertAliases(page, desktop) {
   replace({ sendAs: [second.address, fixtureAlias] });
   await page.reload();
   await navigate('Nastavení schránky');
+  const senderRadio = settings.getByRole('radio', { name: 'Použít adresu, na kterou zpráva přišla' });
+  const senderLayout = await senderRadio.evaluate((radio) => {
+    const label = radio.closest('label');
+    const input = radio.getBoundingClientRect();
+    const bounds = label.getBoundingClientRect();
+    return { inputWidth: input.width, labelWidth: bounds.width, inputLeft: input.left, labelLeft: bounds.left };
+  });
+  assert.ok(senderLayout.inputWidth <= 24, `sender radio is too wide: ${senderLayout.inputWidth}px`);
+  assert.ok(senderLayout.labelWidth - senderLayout.inputWidth >= 120, 'sender radio label has insufficient room');
+  assert.ok(senderLayout.inputLeft >= senderLayout.labelLeft - 1, 'sender radio escapes its label');
   await settings.getByRole('combobox', { name: 'Výchozí adresa odesílatele' }).selectOption(fixtureAlias);
   await settings.getByRole('radio', { name: 'Použít adresu, na kterou zpráva přišla' }).check();
   await settings.getByRole('button', { name: 'Uložit nastavení' }).click();

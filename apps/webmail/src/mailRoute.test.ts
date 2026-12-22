@@ -15,6 +15,10 @@ test('mail links preserve folders, filters, selected message and settings withou
   assert.deepEqual(parseMailHash(mailHash(route), 8), route);
   assert.equal(parseMailHash(mailHash({ ...inbox, view: 'settings' }))?.view, 'settings');
   assert.equal(parseMailHash(mailHash({ ...inbox, view: 'admin' }))?.view, 'admin');
+  const exportLink = mailHash({ ...inbox, view: 'settings', settingsSection: 'export' });
+  assert.equal(exportLink, `#mail/8/${mailboxId}/inbox?view=settings&section=export`);
+  assert.equal(parseMailHash(exportLink, 8)?.settingsSection, 'export');
+  assert.equal(parseMailHash(mailHash(inbox) + '?section=export')?.settingsSection, undefined);
 });
 
 test('reject foreign tenants and malformed paths and discard invalid message, date or offset values', () => {
