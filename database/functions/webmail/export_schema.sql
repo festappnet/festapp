@@ -1,6 +1,6 @@
 ALTER TABLE public.account_passkey_primary_proofs ADD COLUMN code_challenge text;
 
--- An explicit grant has a generation. Revocation and regrant never revive an archive.
+-- The export generation is assigned by the mailbox manager role. A demotion and promotion rotate it.
 ALTER TABLE mail.webmail_members ADD COLUMN export_grant uuid;
 
 CREATE TABLE mail.webmail_exports (
@@ -81,7 +81,7 @@ CREATE OR REPLACE FUNCTION public.webmail_export_grant_internal(p_org bigint,p_b
 RETURNS uuid LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  SELECT m.export_grant FROM mail.webmail_members m JOIN mail.webmail_boxes b ON b.id=m.mailbox
  WHERE b.organization=p_org AND m.mailbox=p_box AND m.actor=p_actor
- AND public.can_read_webmail(p_box,p_actor);
+ AND public.can_manage_webmail(p_box,p_actor);
 $$;
 REVOKE ALL ON FUNCTION public.webmail_export_grant_internal(bigint,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 

@@ -44,7 +44,10 @@ BEGIN
  INSERT INTO mail.webmail_settings(organization,enabled,receive) VALUES(org,true,true),(foreign_org,true,true);
  INSERT INTO mail.webmail_boxes(id,organization,name,folders)
   VALUES(box,org,'Registrace','{}'),(foreign_box,foreign_org,'Jiná schránka','{}');
- INSERT INTO mail.webmail_members(mailbox,actor,manage) VALUES(box,actor,false),(box,colleague,true);
+ INSERT INTO mail.webmail_domains(organization,domain) VALUES(org,'archive.example.invalid');
+ INSERT INTO mail.webmail_addresses(address,mailbox,organization,is_primary)
+  VALUES('program@archive.example.invalid',box,org,true);
+ INSERT INTO mail.webmail_members(mailbox,actor,manage) VALUES(box,actor,false),(box,colleague,false);
  INSERT INTO mail.webmail_items(mailbox,id,thread_id,kind,folder,changed_at,labels,raw_key,content)
   VALUES(box,inbox_item,inbox_item,'received','inbox','2026-12-01 02:00:00+00',ARRAY['Program'],'example-original','{}'),
    (box,spam_item,spam_item,'received','spam','2026-12-01 02:00:00+00','{}',NULL,'{}'),
@@ -58,10 +61,11 @@ BEGIN
  PERFORM assert_true((public.webmail('attachment_scope',jsonb_build_object('mailboxId',box,'messageId',inbox_item,'raw',true))->>'ok')::boolean,
   'Shared reader still has their existing original download');
  PERFORM pg_temp.export_actor(colleague,other_actor_session);
+ PERFORM assert_eq(public.webmail_export('available',data),'false','Organization administration alone does not grant export');
  PERFORM pg_temp.export_denied('access_set',data||jsonb_build_object('userId',colleague,'allowed',true),'webmail_export_denied');
- PERFORM public.webmail_export('access_set',data||jsonb_build_object('userId',actor,'allowed',true));
+ PERFORM public.webmail('member',data||jsonb_build_object('userId',actor,'manage',true,'sendAs','[]'::jsonb));
  PERFORM pg_temp.export_actor(actor,primary_id);
- PERFORM assert_eq(public.webmail_export('available',data),'true','An explicit grant enables exports for the member');
+ PERFORM assert_eq(public.webmail_export('available',data),'true','An assigned mailbox manager can export');
  PERFORM pg_temp.export_denied('list',data||jsonb_build_object('organization',foreign_org),'webmail_export_denied');
  PERFORM pg_temp.export_denied('list',data||jsonb_build_object('organization',foreign_org,'mailboxId',foreign_box),'webmail_export_denied');
  PERFORM assert_true(public.webmail_export('folders',data) ? 'Program','A removed folder is available while it still contains visible mail');
@@ -135,12 +139,16 @@ BEGIN
  PERFORM pg_temp.export_denied('verify',jsonb_build_object('challenge',second_proof),'webmail_export_proof_required');
 
  PERFORM pg_temp.export_actor(colleague,other_actor_session);
- PERFORM public.webmail_export('access_set',data||jsonb_build_object('userId',actor,'allowed',false));
+ rows:=public.webmail('organization_users',data||jsonb_build_object('query',actor))->0;
+ rows:=public.webmail('user_mailboxes',data||jsonb_build_object('userId',actor,'expectedRevision',rows->>'revision',
+  'grants',jsonb_build_array(jsonb_build_object('mailboxId',box,'manage',false,'sendAs','[]'::jsonb))));
  PERFORM pg_temp.export_actor(actor,primary_id);
  PERFORM pg_temp.export_denied('authorize',data,'webmail_export_denied');
  PERFORM pg_temp.export_actor(colleague,other_actor_session);
- PERFORM public.webmail_export('access_set',data||jsonb_build_object('userId',actor,'allowed',true));
+ PERFORM public.webmail('user_mailboxes',data||jsonb_build_object('userId',actor,'expectedRevision',rows->>'revision',
+  'grants',jsonb_build_array(jsonb_build_object('mailboxId',box,'manage',true,'sendAs','[]'::jsonb))));
  PERFORM pg_temp.export_actor(actor,primary_id);
+ PERFORM assert_eq(public.webmail_export('available',data),'true','A restored manager can create a new export');
  PERFORM pg_temp.export_denied('authorize',data,'webmail_export_denied');
  PERFORM set_config('request.jwt.claim.role','service_role',true);
  PERFORM set_config('request.jwt.claims','{"role":"service_role"}',true);

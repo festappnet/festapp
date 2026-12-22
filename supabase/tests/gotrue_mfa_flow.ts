@@ -95,7 +95,7 @@ async function exportFixture(id: number, actor: string) {
         INSERT INTO mail.webmail_settings(organization,enabled,receive) VALUES(${id},true,true)
             ON CONFLICT(organization) DO UPDATE SET enabled=true;
         INSERT INTO mail.webmail_boxes(id,organization,name) VALUES('${mailboxId}',${id},'Program');
-        INSERT INTO mail.webmail_members(mailbox,actor,export_grant) VALUES('${mailboxId}','${actor}',gen_random_uuid());
+        INSERT INTO mail.webmail_members(mailbox,actor,manage,export_grant) VALUES('${mailboxId}','${actor}',true,gen_random_uuid());
     `);
     return (action: string, data: object, jwt: string) => rest('rpc/webmail_export', jwt, {
         method: 'POST', body: { p_action: action, p_data: { mailboxId, organization: id, ...data } },

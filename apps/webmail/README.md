@@ -257,14 +257,13 @@ Migration `20261214123900` does not reprocess stored EML files. Previously recei
 
 ## Mailbox exports
 
-Open **Mailbox settings → Export messages** after an organization administrator
-grants export permission to your mailbox membership. The user guides cover the
+Mailbox managers can open **Mailbox settings → Export messages**. The user guides cover the
 [English workflow](public/mail-export-en.html) and the [Czech workflow](public/mail-export-cs.html).
 The authenticator-code option uses the direct Mail browser session. A session
 opened through the Festapp bridge uses a passkey when its browser supports it.
-Administrators manage exports for other existing mailbox members under **Mailboxes
-and aliases → Edit mailbox → Mailbox export permission**. Revoking the grant
-invalidates outstanding exports, including after a later regrant.
+Organization administrators assign mailbox managers under **Mail administration
+→ Access**. Removing mailbox management invalidates outstanding exports. Restoring
+the role allows new exports.
 
 The ZIP uses mboxrd. Each record starts with an envelope separator. Extraction
 removes one leading `>` from lines matching `^>+From ` and retains exactly
