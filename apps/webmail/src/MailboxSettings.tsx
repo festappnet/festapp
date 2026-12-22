@@ -6,6 +6,7 @@ import { m } from './paraglide/messages.js';
 import { defaultSender, type Connection, type MailApi, type Mailbox, type ReplySenderMode, type Rule } from './api';
 import { MailboxExport } from './MailboxExport';
 import { exportRpc } from './exportApi';
+import type { MailboxSettingsSection } from './mailRoute';
 import { SettingsNav } from './SettingsNav';
 import { AppVersion } from './AppVersion';
 import { SignatureSettings, type SignatureDraft } from './SignatureSettings';
@@ -13,9 +14,9 @@ import { signatureMarkup } from './markup';
 import { SIGNATURE_HTML_BYTES } from './signature';
 import type { MailImageSettings, RemoteImagePreference } from './mailImagePreferences';
 
-export function MailboxSettings({ conversations, changeReadingMode, api, connection, mailbox, change, imageSettings, openAbsence }: {
+export function MailboxSettings({ conversations, changeReadingMode, api, connection, mailbox, change, imageSettings, section, selectSection }: {
   conversations: boolean; changeReadingMode: (next: boolean) => void;
-  openAbsence?: boolean; connection: Connection; api: MailApi; mailbox: Mailbox; change: () => Promise<void>; imageSettings: MailImageSettings;
+  section: MailboxSettingsSection; selectSection: (section: MailboxSettingsSection) => void; connection: Connection; api: MailApi; mailbox: Mailbox; change: () => Promise<void>; imageSettings: MailImageSettings;
 }) {
   const imagePreferenceLabel = useId();
   const [signature, setSignature] = useState<SignatureDraft>(() => ({
@@ -40,17 +41,17 @@ export function MailboxSettings({ conversations, changeReadingMode, api, connect
   const [rules, setRules] = useState<Rule[]>(mailbox.rules ?? []);
   const [status, setStatus, reportStatus] = useNotice();
   const [busy, setBusy] = useState(false);
-  type Section = 'personal' | 'shared' | 'absence' | 'export';
-  const [selectedScope, setScope] = useState<Section>(openAbsence ? 'absence' : 'personal');
-  const [exportAllowed, setExportAllowed] = useState(false);
+  const scope = section === 'export' || mailbox.manage ? section : 'personal';
+  const [exportAllowed, setExportAllowed] = useState<boolean>();
   useEffect(() => {
+    if (scope !== 'export') return;
     const controller = new AbortController();
+    setExportAllowed(undefined);
     void exportRpc<boolean>(api, 'available', { organization: mailbox.organization, mailboxId: mailbox.id }, controller.signal)
       .then(allowed => { if (!controller.signal.aborted) setExportAllowed(allowed); })
-      .catch(() => undefined);
+      .catch(reason => { if (!controller.signal.aborted) reportStatus(reason); });
     return () => controller.abort();
-  }, [api, mailbox.organization, mailbox.id]);
-  const scope = (selectedScope === 'export' ? exportAllowed : mailbox.manage) ? selectedScope : 'personal';
+  }, [api, mailbox.organization, mailbox.id, scope]);
   const [dirty, setDirty] = useState({ personal: false, shared: false, absence: false });
   function markDirty() {
     setStatus();
@@ -96,13 +97,19 @@ export function MailboxSettings({ conversations, changeReadingMode, api, connect
     } catch (reason) { reportStatus(reason); }
     finally { setBusy(false); }
   }
-  const sections: [Section, string][] = [['personal', m.personalMailboxSettings()]];
+  const sections: [MailboxSettingsSection, string][] = [['personal', m.personalMailboxSettings()]];
   if (mailbox.manage) sections.push(['shared', m.sharedMailboxSettings()], ['absence', m.absenceTitle()]);
-  if (exportAllowed) sections.push(['export', m.mailExportTitle()]);
+  sections.push(['export', m.mailExportTitle()]);
   const navigation = <SettingsNav title={m.mailboxSettings()} context={mailbox.address}
-    sections={sections} value={scope} disabled={busy} select={(next) => { setScope(next); setStatus(); }} />;
+    sections={sections} value={scope} disabled={busy} select={(next) => { selectSection(next); setStatus(); }} />;
   if (scope === 'export') return <div className="panel settings mailbox-settings">
-    {navigation}<MailboxExport api={api} connection={connection} mailbox={mailbox} />
+    {navigation}
+    {exportAllowed ? <MailboxExport api={api} connection={connection} mailbox={mailbox} />
+      : <section className="settings-content" aria-label={m.mailExportTitle()}>
+        <h2>{m.mailExportTitle()}</h2>
+        <p role="status">{status || (exportAllowed === false ? m.mailExportAccessRequired() : m.verifying())}</p>
+      </section>}
+
   </div>;
 
   return <form className="panel settings mailbox-settings" aria-label={m.mailboxSettings()} onSubmit={submit} onChange={markDirty}>

@@ -1,9 +1,12 @@
 import type { MailLocation } from './mailLocation';
 import type { MessageFilterState } from './MessageFilters';
 
+export type MailboxSettingsSection = 'personal' | 'shared' | 'absence' | 'export';
+
 export type MailRoute = MailLocation & {
   organization: number;
   view: 'mail' | 'settings' | 'admin';
+  settingsSection?: MailboxSettingsSection;
   page: number;
   filters: Omit<MessageFilterState, 'edition'>;
   message?: string;
@@ -28,6 +31,9 @@ export function mailHash(route: MailRoute) {
   const params = new URLSearchParams();
   if (route.view !== 'mail') params.set('view', route.view);
   else if (route.message) params.set('message', route.message);
+  if (route.view === 'settings' && route.settingsSection && route.settingsSection !== 'personal') {
+    params.set('section', route.settingsSection);
+  }
   if (route.page && !route.query) params.set('page', String(route.page + 1));
   if (route.edition) params.set('edition', route.edition);
   if (route.filters.unread) params.set('unread', '1');
@@ -49,12 +55,14 @@ export function parseMailHash(hash: string, tenant?: number): MailRoute | null {
   if (folder.includes('\0')) return null;
   const params = new URLSearchParams(match[4]);
   const view = params.get('view');
+  const section = params.get('section');
   const message = params.get('message');
   const edition = params.get('edition');
   const page = Number(params.get('page'));
   return {
     organization, mailboxId: match[2], folder,
     view: view === 'admin' || view === 'settings' ? view : 'mail',
+    ...(view === 'settings' && (section === 'shared' || section === 'absence' || section === 'export') ? { settingsSection: section } : {}),
     message: !view && message && uuid.test(message) ? message : undefined,
     edition: edition === 'current' || edition === 'previous' ? edition : undefined,
     page: Number.isInteger(page) && page > 0 && page <= 1_000_000 ? page - 1 : 0,

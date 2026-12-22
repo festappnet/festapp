@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "tenantId": "absolventskyvelehrad",
-  "baseMainSha": "1a60aec183826a42484dfa3f776c1e18ef5ebb5f",
+  "baseMainSha": "d730dde13f59f15d5f60bac2165ddaacc16bfbd1",
   "release": {
     "version": "0.20.799+1405"
   }
