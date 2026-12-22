@@ -57,10 +57,44 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE SET search_path=public,extensions AS $$
 $$;
 REVOKE ALL ON FUNCTION public.webmail_reference_data_internal(jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
+-- Headers establish relationships only within the destination mailbox. Stop at
+-- the first known identity, even if it is ambiguous or has a different subject.
+CREATE OR REPLACE FUNCTION public.webmail_header_parent_internal(p_box uuid,p_data jsonb)
+RETURNS TABLE(item uuid,thread uuid) LANGUAGE sql STABLE SET search_path=public,extensions AS $$
+ WITH headers AS (
+  SELECT p_data->>'inReplyTo' AS value,0::bigint AS priority
+  UNION ALL
+  SELECT value,-ord FROM jsonb_array_elements_text(
+    CASE WHEN jsonb_typeof(p_data->'references')='array' THEN p_data->'references' ELSE '[]' END
+   ) WITH ORDINALITY AS refs(value,ord)
+ ), valid AS (
+  SELECT substr(value,2,length(value)-2) AS id,priority FROM headers
+  WHERE octet_length(value)<=252 AND value COLLATE "C" ~ '^<[!-;=?A-~]+@[!-;=?A-~]+>$'
+  ORDER BY (priority=0) DESC,priority LIMIT 101
+ ), candidates AS (
+  SELECT h.priority,i.id FROM valid h JOIN mail.webmail_items i
+   ON i.mailbox=p_box AND i.internet_id=h.id AND i.kind<>'draft' AND i.deleted_at IS NULL
+  UNION
+  SELECT h.priority,i.id FROM valid h JOIN public.email_messages q ON q.provider_message_id=split_part(h.id,'@',1)
+  JOIN mail.webmail_deliveries d ON d.queue_id=q.message_id AND d.mailbox=p_box
+  JOIN mail.webmail_items i ON (i.mailbox,i.id,i.revision)=(d.mailbox,d.item,d.revision)
+  WHERE lower(split_part(h.id,'@',2)) COLLATE "C" ~ '^([a-z0-9-]+[.])*amazonses[.]com$'
+   AND i.kind='outgoing' AND i.deleted_at IS NULL
+ ), nearest AS (
+  SELECT id,count(*) OVER (PARTITION BY priority) AS matches FROM candidates
+  ORDER BY (priority=0) DESC,priority LIMIT 1
+ )
+ SELECT i.id,i.thread_id FROM nearest n JOIN mail.webmail_items i ON (i.mailbox,i.id)=(p_box,n.id)
+ WHERE n.matches=1 AND
+  lower(regexp_replace(btrim(coalesce(i.content->>'subject','')),'^((re|aw|sv)[[:space:]]*:[[:space:]]*)+','','i'))=
+  lower(regexp_replace(btrim(coalesce(p_data->>'subject','')),'^((re|aw|sv)[[:space:]]*:[[:space:]]*)+','','i'));
+$$;
+REVOKE ALL ON FUNCTION public.webmail_header_parent_internal(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.webmail_receive(p_data jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE box uuid; b mail.webmail_boxes; new_id uuid:=gen_random_uuid(); parent uuid; original uuid; original_key text; stored_size bigint;
- fingerprint text:=p_data->>'digest'; parent_subject text; rule jsonb; destination text:='inbox';
+ fingerprint text:=p_data->>'digest'; parent_item uuid; rule jsonb; destination text:='inbox';
  tags text[]:='{}'; content_data jsonb; reply mail.webmail_items; sender text; incoming_from text:=lower(p_data->>'from');
  delivery text:=p_data->>'deliveryId'; raw_hash text:=p_data->>'rawHash'; receipt mail.webmail_inbound_receipts;
  delivery_result jsonb; silent_recovery boolean:=coalesce(p_data->'recoverySilent'='true',false);
@@ -108,28 +142,7 @@ BEGIN
   END IF;
   RETURN delivery_result;
  END IF;
- -- Prefer the explicit parent, then walk References from newest to oldest.
- -- Resolve SES identifiers in that same order because SES rewrites Message-ID.
- WITH headers AS (
-  SELECT trim(both '<>' FROM p_data->>'inReplyTo') AS internet_id,0::bigint AS priority
-  UNION ALL
-  SELECT trim(both '<>' FROM value),-ord
-  FROM jsonb_array_elements_text(p_data->'references') WITH ORDINALITY AS refs(value,ord)
- ), candidates AS (
-  SELECT h.priority,0 AS source,i.id,i.changed_at,i.thread_id,i.content->>'subject' AS subject
-  FROM headers h JOIN mail.webmail_items i ON i.mailbox=box AND i.internet_id=h.internet_id
-  UNION ALL
-  SELECT h.priority,1,i.id,i.changed_at,i.thread_id,i.content->>'subject'
-  FROM headers h JOIN public.email_messages q ON q.provider_message_id=split_part(h.internet_id,'@',1)
-  JOIN mail.webmail_deliveries d ON d.queue_id=q.message_id AND d.mailbox=box
-  JOIN mail.webmail_items i ON (i.mailbox,i.id,i.revision)=(d.mailbox,d.item,d.revision)
-  WHERE split_part(h.internet_id,'@',2)='amazonses.com' OR h.internet_id LIKE '%@%.amazonses.com'
- )
- SELECT thread_id,subject INTO parent,parent_subject FROM candidates
- ORDER BY (priority=0) DESC,priority,source,changed_at DESC,id LIMIT 1;
- IF lower(regexp_replace(btrim(coalesce(parent_subject,'')),'^((re|aw|sv)[[:space:]]*:[[:space:]]*)+','','i'))
-  <> lower(regexp_replace(btrim(coalesce(p_data->>'subject','')),'^((re|aw|sv)[[:space:]]*:[[:space:]]*)+','','i'))
- THEN parent:=NULL; END IF;
+ SELECT item,thread INTO parent_item,parent FROM public.webmail_header_parent_internal(box,p_data);
  IF silent_recovery OR spam_allowlisted OR coalesce(spam_fingerprint,'') !~ '^[0-9a-f]{64}$' THEN
   spam_fingerprint:=NULL;
  ELSE
@@ -178,8 +191,8 @@ BEGIN
   RETURN jsonb_build_object('mailboxId',box,'id',NULL,'quotaExceeded',true);
  END IF;
  UPDATE mail.webmail_boxes SET used_bytes=used_bytes+stored_size+octet_length(content_data::text) WHERE id=box;
- INSERT INTO mail.webmail_items(mailbox,id,thread_id,kind,folder,labels,digest,raw_key,internet_id,from_name,content,incoming_bytes,trashed_at,spammed_at,spam_fingerprint)
- VALUES(box,new_id,coalesce(parent,new_id),'received',destination,tags,fingerprint,p_data->>'rawKey',
+ INSERT INTO mail.webmail_items(mailbox,id,thread_id,reply_to_id,kind,folder,labels,digest,raw_key,internet_id,from_name,content,incoming_bytes,trashed_at,spammed_at,spam_fingerprint)
+ VALUES(box,new_id,coalesce(parent,new_id),parent_item,'received',destination,tags,fingerprint,p_data->>'rawKey',
   nullif(trim(both '<>' FROM p_data->>'messageId'),''),
   nullif(btrim(left(p_data->>'fromName',160)),''),content_data,stored_size,
   CASE WHEN destination='trash' THEN now() END,CASE WHEN destination='spam' THEN now() END,spam_fingerprint);

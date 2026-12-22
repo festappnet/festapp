@@ -47,6 +47,7 @@ type ArchiveMessage = {
   parsed: Awaited<ReturnType<typeof PostalMime.parse>>;
   labels: string[];
   sourceThread?: string;
+  sourceAccount: string;
 };
 
 async function* readSourceMessages(base: string, source: Source, mailbox: number): AsyncGenerator<ArchiveMessage> {
@@ -77,6 +78,7 @@ async function* readSourceMessages(base: string, source: Source, mailbox: number
       bytes,
       parsed,
       sourceKey,
+      sourceAccount: digest(sourceAddress),
       rawSha256,
       labels: verifiedEmlLabels ?? gmailLabels(decodeWords(exportedLabels ?? '')),
       sourceThread: header('x-gm-thrid') || header('x-gmail-thread-id'),
@@ -115,7 +117,7 @@ function isArchiveLabel(value: unknown) {
 }
 
 async function writeMessage(destination: Destination, recipient: string, mailboxId: string, message: ArchiveMessage, archiveLabels: string[] = []) {
-  const { raw, bytes, parsed, labels, sourceKey, rawSha256, sourceThread } = message;
+  const { raw, bytes, parsed, labels, sourceKey, rawSha256, sourceThread, sourceAccount } = message;
   const state = gmailState(labels);
   const { attachments, digest: _digest, autoReplyAllowed: _auto, ...mail } = await parseInbound(bytes, parsed.from?.address || '', recipient);
   const transportDigest = digest(`workspace:${sourceKey}`);
@@ -133,7 +135,7 @@ async function writeMessage(destination: Destination, recipient: string, mailbox
   return destination.send<{ id?: string; duplicate?: boolean; quotaExceeded?: boolean }>('record', { ...mail, ...state, mailboxId,
     bcc: parsed.bcc?.flatMap((address) => address.address ? [address.address] : []) ?? [],
     recipient, rawKey, rawSize: raw.length, rawSha256, digest: transportDigest, sourceKey,
-    sourceThread, gmailLabels: [...new Set([...labels, ...archiveLabels])], attachments: files });
+    sourceThread, sourceAccount, gmailLabels: [...new Set([...labels, ...archiveLabels])], attachments: files });
 }
 
 async function run() {

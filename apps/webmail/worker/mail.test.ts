@@ -73,7 +73,8 @@ test('only one unambiguous In-Reply-To without References is a reply ancestry fa
   assert.equal((await parse(one + '\r\nReferences: <first@example.net>')).singleParent, false);
   assert.equal((await parse(one + '\r\n' + one)).singleParent, false);
   const multiple = await parse(one + ' <third@example.net>');
-  assert.equal(multiple.inReplyTo, '<third@example.net>');
+  assert.equal(multiple.inReplyTo, undefined);
+  assert.equal((await parse(one + '\r\n' + one)).inReplyTo, undefined);
   assert.equal(multiple.singleParent, false);
 });
 
@@ -82,4 +83,24 @@ test('digest ignores auto-responses, mailing lists, spam and null reverse paths'
     assert.equal((await parseInbound(bytes(header + '\r\n' + body), 'alice@example.net', 'a@example.org')).digestEligible, false);
   }
   assert.equal((await parseInbound(bytes(body), '', 'a@example.org')).digestEligible, false);
+});
+
+test('parallel subjects, several senders and SES references travel as distinct identity fields', async () => {
+  const receive = (name: string, subject: string, id: string, ancestry = '') =>
+    parseInbound(bytes(`From: ${name} <${name.toLowerCase()}@example.net>\r\nSubject: ${subject}\r\nMessage-ID: <${id}@example.net>\r\n${ancestry}\r\nPřijedeme v pátek.`),
+      `${name.toLowerCase()}@example.net`, 'alias@example.org');
+  const first = await receive('Anna', 'Příjezd v pátek', 'first');
+  const other = await receive('Pavel', 'Příjezd v pátek', 'parallel');
+  const ancestry = 'In-Reply-To: <ses-reply@email.amazonses.com>\r\nReferences: <first@example.net>\r\n <ses-reply@email.amazonses.com>\r\n';
+  const reply = await receive('Tomáš', 'Re: Příjezd v pátek', 'reply', ancestry);
+  const changed = await receive('Klára', 'Jiný termín příjezdu', 'changed', ancestry);
+  assert.equal(first.subject, other.subject);
+  assert.notEqual(first.messageId, other.messageId);
+  assert.equal(first.inReplyTo, undefined);
+  assert.equal(other.inReplyTo, undefined);
+  assert.equal(reply.inReplyTo, '<ses-reply@email.amazonses.com>');
+  assert.deepEqual(reply.references, ['<first@example.net>', '<ses-reply@email.amazonses.com>']);
+  assert.deepEqual(changed.references, reply.references);
+  assert.notEqual(changed.subject, reply.subject);
+  assert.notEqual(changed.from, reply.from);
 });

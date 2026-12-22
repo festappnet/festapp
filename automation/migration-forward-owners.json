@@ -4365,7 +4365,9 @@
     },
     {
       "migration": "20261222120000_webmail_aliases.sql",
-      "active": true,
+      "sha256": "49bfab11cafb91f2bb33588e44da1983c807a141ac24a8ee2a8bb94f8045abf6",
+      "active": false,
+      "checkSources": true,
       "header": "-- Add mailbox sender preferences, targeted alias administration and a send permit fence.",
       "sources": [
         "webmail/sender_preferences_schema.sql",
@@ -4423,6 +4425,42 @@
       "selectors": {
         "user_permissions/account_passkey_sign_in.sql": [
           "exchange_passkey_sign_in_v1"
+        ]
+      }
+    },
+    {
+      "migration": "20261222133000_webmail_threading.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Resolve mailbox threads consistently and expose paged reader summaries.",
+      "sources": [
+        "webmail/workspace_thread_schema.sql",
+        "webmail/transport.sql",
+        "webmail/workspace.sql",
+        "webmail/projections.sql",
+        "webmail/rpc.sql"
+      ],
+      "selectors": {
+        "webmail/transport.sql": [
+          "webmail_header_parent_internal",
+          "webmail_receive"
+        ],
+        "webmail/workspace.sql": [
+          "webmail_import_workspace"
+        ],
+        "webmail/projections.sql": [
+          "webmail_thread_page_internal"
+        ],
+        "webmail/rpc.sql": [
+          "webmail"
+        ]
+      },
+      "privilegeSelectors": {
+        "webmail/transport.sql": [
+          "public.webmail_header_parent_internal(uuid,jsonb)"
+        ],
+        "webmail/projections.sql": [
+          "public.webmail_thread_page_internal(uuid,uuid,uuid,jsonb)"
         ]
       }
     }

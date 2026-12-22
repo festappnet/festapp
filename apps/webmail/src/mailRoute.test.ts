@@ -44,6 +44,10 @@ test('share the owning mailbox, keep private search state bound to the same user
     writeMailRoute({ ...search, owner, message }, 'account', false);
     writeMailRoute({ ...search, owner, message }, 'account', false);
     assert.deepEqual(calls, ['replace', 'push']);
+    writeMailRoute({ ...search, owner, message, conversation: true }, 'account', true);
+    assert.equal(readMailRoute('account', 8)?.conversation, true);
+    assert.equal(readMailRoute('other', 8)?.conversation, undefined);
+    assert.equal((history.state.festappMail as { fromList?: boolean }).fromList, true);
     assert.equal(history.state.router, 1);
     assert.equal(location.search, '?festapp=1&mobile=ios&organization=8&theme=dark');
     assert.equal(location.hash, `#mail/8/${owner}/inbox?message=${message}`);

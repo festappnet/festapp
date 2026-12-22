@@ -1,5 +1,5 @@
 import type { Check, Delivery } from './delivery';
-import { useEffect, useId, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { replyRecipients, visibleBcc, type MailApi, type Mailbox, type Message, type MessageSender } from './api';
 import type { ReplyAction } from './draftWindows';
 import { MailIcon, type MailIconName } from './MailIcon';
@@ -15,8 +15,8 @@ function Action({ icon, label, labeled, ...props }: ComponentProps<'button'> & {
   </button>;
 }
 
-export function ReaderToolbar({ mail, mailbox, folders, close, update, multiple }: {
-  mail: Message; mailbox: Mailbox; folders: [string, string][]; close: () => void; multiple: boolean;
+export function ReaderToolbar({ mail, mailbox, folders, close, update, multiple, children }: {
+  mail: Message; mailbox: Mailbox; folders: [string, string][]; close: () => void; multiple: boolean; children?: ReactNode;
   update: (ids: string[], fields: Partial<Message>, closeThread?: boolean) => Promise<void>;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -93,6 +93,7 @@ export function ReaderToolbar({ mail, mailbox, folders, close, update, multiple 
         </div>
       </div>}
     </div>
+    {children}
     {multiple && <span className="reader-target" title={m.messageActionsFor({ sender: mail.from })}>{mail.from}</span>}
   </header>;
 }

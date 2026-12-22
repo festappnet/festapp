@@ -111,6 +111,12 @@ BEGIN
   IF p_action='unread_counts' THEN
    RETURN jsonb_build_object('inboxUnread',public.webmail_unread_counts_internal(b.organization,who,history_boundary));
   END IF;
+  IF p_action='thread' AND p_data->'page'='true' THEN
+   SELECT public.webmail_thread_page_internal(box,(p_data->>'threadId')::uuid,who,p_data)
+    INTO result WHERE public.can_read_webmail(box,who);
+   IF NOT FOUND THEN RAISE EXCEPTION 'webmail_access_denied'; END IF;
+   RETURN result;
+  END IF;
   -- Keep the page and exact total on one snapshot with the same predicates.
   -- Inline matches so the indexed page can stop early. Only projected page rows
   -- need message content beyond the fields used for filtering.
@@ -155,7 +161,10 @@ BEGIN
     OFFSET greatest(0,(p_data->>'offset')::int)
   ), page AS MATERIALIZED (
    SELECT x.id,x.thread_id,p.activity_at,public.webmail_item_internal(x,who)||
-    CASE WHEN group_inbox THEN jsonb_build_object('conversationRead',p.conversation_read,'conversationSuspicious',EXISTS(
+    CASE WHEN group_inbox THEN jsonb_build_object('conversationRead',p.conversation_read,'threadSize',(
+      SELECT count(*) FROM mail.webmail_items member
+      WHERE member.mailbox=box AND member.thread_id=x.thread_id AND member.deleted_at IS NULL AND member.kind<>'draft'
+     ),'conversationSuspicious',EXISTS(
       SELECT 1 FROM mail.webmail_items warned
       WHERE warned.mailbox=box AND warned.thread_id=x.thread_id AND warned.deleted_at IS NULL
        AND warned.folder IN ('inbox','archive') AND public.webmail_inbox_item(history_boundary,warned)
@@ -164,7 +173,7 @@ BEGIN
    FROM (SELECT * FROM message_page UNION ALL SELECT * FROM conversation_page) p JOIN mail.webmail_items x ON x.mailbox=box AND x.id=p.id
   ), participants AS MATERIALIZED (
    SELECT t.thread_id,public.webmail_thread_participants_internal(box,t.thread_id,who) AS summary
-   FROM (SELECT DISTINCT thread_id FROM page WHERE p_action<>'thread' AND new_folder='inbox') t
+   FROM (SELECT DISTINCT thread_id FROM page WHERE p_action<>'thread' AND new_folder='inbox' AND p_data->'conversations' IS DISTINCT FROM 'false') t
   ), messages AS (
    SELECT coalesce(jsonb_agg(v.item||coalesce(p.summary,'{}'::jsonb) ORDER BY
     CASE WHEN p_action='thread' THEN v.activity_at END ASC,
@@ -344,7 +353,10 @@ BEGIN
  item_id:=(p_data->>'id')::uuid;
  IF p_action='get' THEN
   SELECT * INTO STRICT i FROM mail.webmail_items WHERE mailbox=box AND id=item_id AND deleted_at IS NULL;
-  RETURN public.webmail_item_internal(i,who);
+  RETURN public.webmail_item_internal(i,who) || CASE WHEN p_data->'includeThreadSize'='true' THEN
+   jsonb_build_object('threadSize',(SELECT count(*) FROM mail.webmail_items x
+    WHERE x.mailbox=box AND x.thread_id=i.thread_id AND x.deleted_at IS NULL AND (x.kind<>'draft' OR x.id=i.id)))
+   ELSE '{}'::jsonb END;
  END IF;
  IF p_action NOT IN ('save','send','cancel','discard_draft') OR item_id IS NULL THEN RAISE EXCEPTION 'webmail_invalid_action'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended(box::text||item_id,0));

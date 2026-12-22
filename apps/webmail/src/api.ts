@@ -31,6 +31,7 @@ export type Message = MessageSender & {
   replied?: boolean; conversationRead?: boolean; conversationSuspicious?: boolean;
   spamVerdict?: 'suspicious' | 'spam';
   threadParticipants?: MessageSender[];
+  threadSize?: number; preview?: string; summaryOnly?: boolean;
 };
 export type MailboxAddress = { address: string; primary: boolean; receive: boolean; send: boolean };
 export type AdminData = {

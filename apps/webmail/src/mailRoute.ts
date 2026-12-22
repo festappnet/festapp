@@ -8,6 +8,7 @@ export type MailRoute = MailLocation & {
   filters: Omit<MessageFilterState, 'edition'>;
   message?: string;
   owner?: string;
+  conversation?: boolean;
   query: string;
   scope: 'all' | 'current';
 };
@@ -68,8 +69,9 @@ export function parseMailHash(hash: string, tenant?: number): MailRoute | null {
 export function readMailRoute(userId: string, tenant?: number): MailRoute | null {
   const route = parseMailHash(location.hash, tenant);
   const saved = history.state?.festappMail;
-  if (!route || saved?.userId !== userId || saved.hash !== location.hash || !saved.query ||
-      typeof saved.query !== 'string' || typeof saved.folder !== 'string' || !uuid.test(saved.mailboxId)) return route;
+  if (!route || saved?.userId !== userId || saved.hash !== location.hash) return route;
+  if (route.message && saved.conversation === true) route.conversation = true;
+  if (!saved.query || typeof saved.query !== 'string' || typeof saved.folder !== 'string' || !uuid.test(saved.mailboxId)) return route;
   return { ...route, query: saved.query, scope: saved.scope === 'current' ? 'current' : 'all',
     mailboxId: saved.mailboxId, folder: saved.folder,
     page: Number.isSafeInteger(saved.page) && saved.page >= 0 ? saved.page : 0,
@@ -84,11 +86,11 @@ export function writeMailRoute(route: MailRoute, userId: string, replace: boolea
   for (const key of ['mailbox', 'message', 'thread', 'view', 'action']) url.searchParams.delete(key);
   const entry = {
     userId, hash, query: route.query, scope: route.query ? route.scope : 'all',
-    mailboxId: route.mailboxId, folder: route.folder, page: route.page,
+    mailboxId: route.mailboxId, folder: route.folder, page: route.page, conversation: Boolean(route.message && route.conversation),
   };
   if (url.href === location.href && Object.entries(entry).every(([key, value]) => previous?.[key] === value)) return;
-  const fromList = !replace && route.message && previous?.userId === userId && previous.hash === location.hash &&
-    previous.hash === mailHash({ ...route, message: undefined, owner: undefined });
+  const fromList = route.message && previous?.userId === userId && previous.hash === location.hash &&
+    (replace ? previous.fromList : previous.hash === mailHash({ ...route, message: undefined, owner: undefined }));
   const state = { ...history.state, festappMail: { ...entry, fromList: !!fromList } };
   if (replace) history.replaceState(state, '', url);
   else history.pushState(state, '', url);

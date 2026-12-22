@@ -1104,3 +1104,44 @@ select.language-picker { width: auto; justify-self: end; font-size: 13px; }
   .mailbox-addresses .settings-list li { align-items: flex-start; flex-direction: column; }
   .mailbox-addresses .actions > label { width: 100%; }
 }
+
+.reading-mode, .thread-reading-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.list-heading > .reading-mode { gap: 4px; }
+.list-heading, .thread-heading:has(.reading-mode) { flex-wrap: wrap; }
+.reading-mode button[aria-pressed="true"] { border-color: var(--primary); font-weight: 700; }
+.thread-reading-controls { padding-inline: 24px; margin-block: 4px 8px; }
+.thread-reading-controls:empty, .thread-new-message:empty { display: none; }
+.thread-count { flex: 0 0 auto; }
+.thread-summary-row { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center; }
+.thread-summary-row > .star { min-width: 44px; min-height: 44px; }
+.thread-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  width: 100%;
+  gap: 8px;
+  min-height: 44px;
+  text-align: start;
+}
+.thread-summary[aria-expanded="false"] > svg { rotate: -90deg; }
+.thread-summary-copy, .thread-summary-meta { display: grid; min-width: 0; gap: 2px; }
+.thread-summary-copy > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.thread-summary-preview, .thread-summary-meta { color: var(--muted); font-size: .85em; }
+.thread-summary-meta { text-align: end; max-inline-size: 14ch; }
+.thread-target { border-inline-start: 2px solid var(--primary); }
+.thread-page-control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 16px; }
+.thread-page-control button[aria-disabled="true"] { opacity: .7; }
+.thread-mail > div > .mail-body { margin: 12px 0 0; }
+.thread-mail > div > .spam-verdict { margin-block: 4px 8px; }
+.thread-mail > div > p { font-size: 12px; color: var(--muted); margin-top: 4px; }
+@media (max-width: 700px) {
+  .thread-reading-controls { padding-inline: 16px; }
+  .reading-mode button, .thread-reading-controls > button, .thread-page-control button { min-height: 44px; }
+}
+
+.workspace:has(.thread-page-control) { overflow-anchor: none; }

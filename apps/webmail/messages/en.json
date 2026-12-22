@@ -712,5 +712,20 @@
   "mailExportPrepareDownload": "Prepare download",
   "mailExportDiscard": "Remove export",
   "mailExportAccess": "Mailbox export permission",
-  "mailExportAccessHelp": "A member with this permission can download mail from this mailbox after confirming their identity. Changes take effect immediately."
+  "mailExportAccessHelp": "A member with this permission can download mail from this mailbox after confirming their identity. Changes take effect immediately.",
+  "readingMode": "Inbox view",
+  "conversationMode": "Conversations",
+  "singleMessageMode": "Individual messages",
+  "showConversation": "Show conversation",
+  "backToMessage": "Back to message",
+  "threadMessageCount": "Messages: {count}",
+  "selectedMessage": "Selected message",
+  "loadOlderMessages": "Load older messages",
+  "loadNewerMessages": "Load newer messages",
+  "jumpToNewMessage": "Jump to new message",
+  "threadPageFailed": "Could not load messages. Try again.",
+  "threadRetry": "Try again",
+  "messageUnread": "Unread",
+  "readingModeScope": "This setting applies to your account in this browser.",
+  "threadStar": "{action}, {sender}, {date}"
 }

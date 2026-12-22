@@ -156,3 +156,52 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
   ORDER BY changed_at,id)) ELSE '{}'::jsonb END FROM sample;
 $$;
 REVOKE ALL ON FUNCTION public.webmail_thread_participants_internal(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.webmail_thread_page_internal(
+ p_box uuid,p_thread uuid,p_actor uuid,p_data jsonb)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
+ WITH members AS NOT MATERIALIZED (
+  SELECT x AS item,x.id,x.changed_at,x.seen,x.kind,x.content FROM mail.webmail_items x
+  WHERE x.mailbox=p_box AND x.thread_id=p_thread AND x.deleted_at IS NULL
+   AND (x.kind<>'draft' OR (x.folder='trash' AND x.id=(p_data->>'anchorId')::uuid))
+ ), target AS (
+  SELECT x.id,x.changed_at FROM members x
+  WHERE p_data ? 'anchorId' AND x.id=(p_data->>'anchorId')::uuid
+  UNION ALL
+  (SELECT x.id,x.changed_at FROM members x
+   WHERE NOT (p_data ? 'anchorId' OR p_data ? 'cursor' OR p_data->'latest' IS NOT DISTINCT FROM 'true'::jsonb)
+   ORDER BY coalesce(x.seen,(x.content->>'initialRead')::boolean,x.kind<>'received'),x.changed_at DESC,x.id DESC LIMIT 1)
+ ), page AS MATERIALIZED (
+  (SELECT x.* FROM members x
+   WHERE p_data->>'direction' IS DISTINCT FROM 'newer'
+    AND CASE WHEN p_data ? 'cursor' THEN
+     (x.changed_at,x.id)<((p_data#>>'{cursor,date}')::timestamptz,(p_data#>>'{cursor,id}')::uuid)
+    WHEN EXISTS(SELECT 1 FROM target) THEN (x.changed_at,x.id)<=(SELECT changed_at,id FROM target)
+    ELSE true END
+   ORDER BY x.changed_at DESC,x.id DESC LIMIT 25)
+  UNION ALL
+  (SELECT x.* FROM members x
+   WHERE p_data->>'direction'='newer'
+    AND (x.changed_at,x.id)>((p_data#>>'{cursor,date}')::timestamptz,(p_data#>>'{cursor,id}')::uuid)
+   ORDER BY x.changed_at,x.id LIMIT 25)
+ ), first_item AS (
+  SELECT p.changed_at,p.id FROM page p ORDER BY p.changed_at,p.id LIMIT 1
+ ), last_item AS (
+  SELECT p.changed_at,p.id FROM page p ORDER BY p.changed_at DESC,p.id DESC LIMIT 1
+ )
+ SELECT jsonb_build_object(
+   'rows',coalesce((SELECT jsonb_agg(
+    (public.webmail_item_internal(p.item,p_actor)-ARRAY['text','html','attachments','delivery'])||
+     jsonb_build_object('preview',left(btrim(regexp_replace(
+      coalesce(nullif(p.content->>'text',''),regexp_replace(left(p.content->>'html',2000),'<[^>]*>',' ','g'),''),
+      '[[:space:]]+',' ','g')),240))
+    ORDER BY p.changed_at,p.id) FROM page p),'[]'),
+   'total',(SELECT count(*) FROM members),
+   'targetId',(SELECT id FROM target),
+   'older',(SELECT jsonb_build_object('date',f.changed_at,'id',f.id) FROM first_item f WHERE EXISTS(
+     SELECT 1 FROM members x WHERE (x.changed_at,x.id)<(f.changed_at,f.id))),
+   'newer',(SELECT jsonb_build_object('date',l.changed_at,'id',l.id) FROM last_item l WHERE EXISTS(
+     SELECT 1 FROM members x WHERE (x.changed_at,x.id)>(l.changed_at,l.id))),
+   'latestId',(SELECT x.id FROM members x ORDER BY x.changed_at DESC,x.id DESC LIMIT 1));
+$$;
+REVOKE ALL ON FUNCTION public.webmail_thread_page_internal(uuid,uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
