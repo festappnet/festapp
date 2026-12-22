@@ -3620,7 +3620,7 @@
         {
           "schema": "public",
           "file": "database/functions/abuse/image_projects.sql",
-          "line": 15,
+          "line": 8,
           "arguments": "p_project text,p_occasion bigint DEFAULT NULL,p_unit bigint DEFAULT NULL"
         }
       ]
@@ -20005,7 +20005,7 @@
         {
           "schema": "public",
           "file": "database/functions/abuse/image_projects.sql",
-          "line": 15,
+          "line": 8,
           "arguments": "p_project text,p_occasion bigint DEFAULT NULL,p_unit bigint DEFAULT NULL"
         }
       ]
