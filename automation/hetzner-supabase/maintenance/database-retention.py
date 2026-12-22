@@ -87,6 +87,60 @@ def prune(execute=sql, max_batches=400):
             time.sleep(.05)
         result.append({'database': database, 'relation': relation, 'predicate': predicate, 'removed': total})
         print(json.dumps(result[-1]), flush=True)
+    cleared = int(execute(RUNTIME, """
+        WITH selected AS (
+            SELECT id FROM public.email_messages
+            WHERE message_kind IN ('order_tickets', 'order_confirmation')
+              AND workflow_state = 'accepted'
+              AND accepted_at < statement_timestamp() - interval '14 days'
+              AND post_action_state = 'done'
+              AND NOT feedback_pending
+              AND prepared IS NOT NULL
+            ORDER BY accepted_at, id
+            LIMIT 500 FOR UPDATE SKIP LOCKED
+        ), cleared AS (
+            UPDATE public.email_messages m SET prepared = NULL
+            FROM selected WHERE m.id = selected.id
+            RETURNING 1
+        )
+        SELECT count(*) FROM cleared
+    """))
+    # The worker's 30-day cleanup selects rows that still have a prepared
+    # payload. Apply the same data projection to rows cleared early here.
+    redacted = int(execute(RUNTIME, """
+        WITH candidates AS (
+            SELECT m.id, projection.retained_data
+            FROM public.email_messages m
+            CROSS JOIN LATERAL (
+                SELECT jsonb_build_object('command_id', data->'command_id')
+                || CASE WHEN data->>'systemOrderDelivery' = 'checkout' THEN
+                    jsonb_build_object('systemOrderDelivery', 'checkout')
+                    || CASE WHEN data ? 'fakturoid_pending' THEN
+                        jsonb_build_object('fakturoid_pending', data->'fakturoid_pending')
+                       ELSE '{}'::jsonb END
+                   ELSE '{}'::jsonb END AS retained_data
+            ) projection
+            WHERE message_kind IN ('order_tickets', 'order_confirmation')
+              AND workflow_state = 'accepted'
+              AND accepted_at < statement_timestamp() - interval '14 days'
+              AND created_at < statement_timestamp() - interval '30 days'
+              AND post_action_state = 'done'
+              AND NOT feedback_pending
+              AND prepared IS NULL AND prepared_at IS NOT NULL
+              AND m.data IS DISTINCT FROM projection.retained_data
+            ORDER BY created_at, m.id
+            LIMIT 500 FOR UPDATE OF m SKIP LOCKED
+        ), redacted AS (
+            UPDATE public.email_messages m SET data = candidates.retained_data
+            FROM candidates WHERE m.id = candidates.id
+              AND m.data IS DISTINCT FROM candidates.retained_data
+            RETURNING 1
+        )
+        SELECT count(*) FROM redacted
+    """))
+    result.append({'database': RUNTIME, 'relation': 'public.email_messages',
+                   'prepared_payloads_cleared': cleared, 'expired_inputs_redacted': redacted})
+    print(json.dumps(result[-1]), flush=True)
     # Ordinary VACUUM keeps pages reusable. Disable truncation's stronger lock.
     targets = sorted({(d, r) for d, r, _ in POLICIES} | {
         (RUNTIME, 'public.events'), (RUNTIME, 'public.information'), (RUNTIME, 'public.news'),

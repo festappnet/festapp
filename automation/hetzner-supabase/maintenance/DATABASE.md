@@ -64,9 +64,15 @@ less than 26 hours old and healthy WAL archiving. Policies are:
 | Completed failed `cron.job_run_details` | 90 days |
 | `public.log_app_config` | 90 days |
 | `auth.audit_log_entries` | 365 days |
+| Prepared order confirmation and ticket email contents | 14 days from provider acceptance |
 
 In-flight/unfinished cron rows are untouched. Authentication sessions/tokens,
-emails, orders, tickets, payments and migration mapping data are untouched.
+orders, tickets, payments and migration mapping data are untouched.
+Up to 500 accepted order confirmations and ticket emails have their prepared
+content cleared per run once post-actions are done and no feedback is pending.
+The row, delivery status, timestamps and correlation fields are preserved.
+The 30-day cleanup of stored message inputs also covers rows whose prepared
+content was cleared early.
 Deletion is in 5000-row batches with SKIP LOCKED, a 250ms lock timeout, 15s
 statement timeout and a maximum of 400 batches per policy per invocation.
 Ordinary VACUUM ANALYZE follows on explicit tables; TRUNCATE FALSE avoids the

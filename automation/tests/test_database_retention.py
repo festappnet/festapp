@@ -104,14 +104,40 @@ CREATE TABLE public.log_app_config(id int,created_at timestamptz);
 INSERT INTO public.log_app_config VALUES(1,now()-interval '100 days'),(2,now());
 CREATE TABLE auth.audit_log_entries(id int,created_at timestamptz);
 INSERT INTO auth.audit_log_entries VALUES(1,now()-interval '400 days'),(2,now()-interval '100 days');
+CREATE TABLE public.email_messages(
+    id int, message_kind text, workflow_state text, accepted_at timestamptz,
+    post_action_state text, feedback_pending boolean, prepared jsonb, provider_message_id text,
+    created_at timestamptz DEFAULT now(), prepared_at timestamptz DEFAULT now(), data jsonb DEFAULT '{}'
+);
+INSERT INTO public.email_messages
+    (id,message_kind,workflow_state,accepted_at,post_action_state,feedback_pending,prepared,provider_message_id)
+VALUES
+(1,'order_tickets','accepted',now()-interval '15 days','done',false,'{}','provider-1'),
+(2,'order_confirmation','accepted',now()-interval '15 days','done',false,'{}','provider-2'),
+(3,'order_tickets','accepted',now()-interval '13 days','done',false,'{}','provider-3'),
+(4,'order_tickets','accepted',now()-interval '15 days','pending',false,'{}','provider-4'),
+(5,'order_tickets','accepted',now()-interval '15 days','done',true,'{}','provider-5'),
+(6,'order_tickets','unknown',now()-interval '15 days','done',false,'{}','provider-6'),
+(7,'webmail','accepted',now()-interval '15 days','done',false,'{}','provider-7');
+UPDATE public.email_messages SET created_at=now()-interval '31 days',
+    data='{"command_id":"keep","systemOrderDelivery":"checkout","fakturoid_pending":true,"extra":"remove"}'
+WHERE id=1;
 """, self.database)
-        for relation in ('events','information','news','email_messages','client_commit_components','client_sync_private_scopes'):
+        for relation in ('events','information','news','client_commit_components','client_sync_private_scopes'):
             self.query('CREATE TABLE public.' + relation + '(id int)', self.database)
         self.query('CREATE TABLE auth.refresh_tokens(id int)', self.database)
         def execute(database, statement, **kwargs):
             return self.query(statement, self.database)
         results = retention.prune(execute)
-        self.assertEqual([r['removed'] for r in results], [1, 1, 1, 1])
+        self.assertEqual([r['removed'] for r in results[:-1]], [1, 1, 1, 1])
+        self.assertEqual(results[-1]['prepared_payloads_cleared'], 2)
+        self.assertEqual(results[-1]['expired_inputs_redacted'], 1)
+        self.assertEqual(self.query(
+            "SELECT data->>'command_id', data->>'fakturoid_pending', data ? 'extra' "
+            "FROM public.email_messages WHERE id=1", self.database), 'keep|true|f')
+        self.assertEqual(self.query(
+            "SELECT string_agg(provider_message_id, ',' ORDER BY id) FROM public.email_messages WHERE prepared IS NULL",
+            self.database), 'provider-1,provider-2')
         self.assertEqual(self.query('SELECT string_agg(id::text,\',\' ORDER BY id) FROM cron.job_run_details', self.database), '2,4,5,6')
         self.assertEqual(self.query('SELECT id FROM public.log_app_config', self.database), '2')
         self.assertEqual(self.query('SELECT id FROM auth.audit_log_entries', self.database), '2')
