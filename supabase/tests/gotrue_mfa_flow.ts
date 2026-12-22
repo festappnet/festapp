@@ -229,7 +229,7 @@ const passkeyUserVerification = (await passkeyOptions.json()).options?.userVerif
 ensure(passkeyUserVerification === 'preferred', 'Requalify the passkey user verification policy');
 
 type Ceremony = (
-    operation: 'create' | 'get' | 'client_sign_in', options: unknown, verified?: boolean,
+    operation: 'create' | 'get' | 'client_sign_in', options: unknown, verified?: boolean, device?: 'replacement',
 ) => Promise<any>;
 
 async function withCeremonyBrowser<T>(origin: string, run: (ceremony: Ceremony) => Promise<T>, tenantFixture = false): Promise<T> {
@@ -245,9 +245,10 @@ async function withCeremonyBrowser<T>(origin: string, run: (ceremony: Ceremony) 
         ensure(!item.done, 'Chromium ceremony driver exited early');
         return JSON.parse(item.value);
     }
-    async function ceremony(operation: 'create' | 'get' | 'client_sign_in', options: unknown, verified = true) {
+    async function ceremony(operation: 'create' | 'get' | 'client_sign_in', options: unknown, verified = true,
+        device?: 'replacement') {
         const id = ++sequence;
-        driver.stdin.write(JSON.stringify({ id, operation, options, verified }) + '\n');
+        driver.stdin.write(JSON.stringify({ id, operation, options, verified, device }) + '\n');
         const result = await reply();
         ensure(result.id === id && result.credential,
             `Chromium ${operation} ceremony failed: ${String(result.error ?? 'no response').split('\n')[0]}`);
@@ -1565,7 +1566,7 @@ const assignedPasskeyTenants = env('FESTAPP_MFA_BROWSER_PROOF') === '1' ? await 
 
 
 console.log(JSON.stringify({
-    assignedPasskeyTenants, oldPassword, totp, emailCode: emailCode.verification, passwordReset: passwordReset.verification,
+    assignedPasskeyTenants: assignedPasskeyTenants?.reports, passkeyCutover: assignedPasskeyTenants?.cutover, oldPassword, totp, emailCode: emailCode.verification, passwordReset: passwordReset.verification,
     passkeyUserVerification, webauthn, recoveryCode, afterRemoval, afterRevocation,
     delegatedSessionIndependent: true, refreshRetainsMfaTime: true, expiredStepUpRejected: true,
     recoveryHoldSurvivesLastFactorRemoval: true, supportRecoveryRevocation: true, privateImageGrantRevocation: true,
@@ -1574,6 +1575,114 @@ console.log(JSON.stringify({
     ...(webauthn && { brokeredRecoveryReplacement: true, brokeredWebAuthnRecoveryReplacement: true, supportRecoveryCompletion: true, atomicMfaRegistrationHandoff: true, brokeredTOTPEnrollment: true, brokeredWebAuthnEnrollment: true, brokeredPasskeyRegistration: true, brokeredPasskeySignIn: true, brokeredPasskeyPrimaryProof: true, brokeredFactorRemoval: true, passkeyManagement: true, webClientAgainstPinnedAuth: true, guestCheckoutWithHeldSession: true, paidCustomerLinkWithHeldSession: true, googleWebAuthnWithPinnedAuth: true, accountSettingsAgainstPinnedAuth: true, accountRecoveryAgainstPinnedAuth: true }),
     guardedRestGraphQlAndAppContext: true,
 }));
+
+async function qualifyPasskeyProviderContinuity(fixtures: {
+    id: number; origin: string; historical: { user: string; session: { access_token: string } };
+    replacement: { user: string; session: { access_token: string } };
+}[]) {
+    const { legacy } = JSON.parse(env('FESTAPP_PASSKEY_CUTOVER_TEST')) as {legacy: string};
+    const switchProvider = async (target: 'unified' | 'legacy') => {
+        const response = await requireJson(await fetch(base + '/fixture-auth-cutover/' + target, {
+            method: 'POST', headers: { Authorization: 'Bearer ' + serviceKey },
+        }), 'Isolated Auth process switch');
+        ensure(/^http:\/\/127\.0\.0\.1:[1-9]\d*$/.test(response.gateway), 'Expected an owned Auth broker');
+        return response.gateway as string;
+    };
+    function channel(fixture: typeof fixtures[number], ceremony: Ceremony) {
+        const { id, origin, historical, replacement } = fixture;
+        const rpId = new URL(origin).hostname;
+        const call = (gateway: string, operation: string, body: unknown, bearer?: string) =>
+            fetch(gateway + '/auth/v1/festapp/' + operation, {
+                method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json',
+                    ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}) },
+                body: JSON.stringify(body),
+            });
+        const register = async (gateway: string, account: typeof historical) => {
+            const verifier = randomSecret(), token = account.session.access_token;
+            const start = await requireJson(await call(gateway, 'mfa/registration/start', {
+                clientId: `${id}:web:${origin}`, organization: id, redirectUri: origin + '/google-auth',
+                method: 'passkey', codeChallenge: await hash(verifier), inPlace: true,
+            }, token), 'Cutover registration handoff');
+            const receipt = await requireJson(await call(gateway, 'mfa/registration/claim', {
+                organization: id, method: 'passkey', codeVerifier: verifier, code: new URL(start.callback).searchParams.get('mfa_code'),
+            }, token), 'Cutover registration receipt');
+            const options = await requireJson(await call(gateway, 'passkey/registration/options', {receipt: receipt.id}, token),
+                'Cutover registration options');
+            ensure(options.options.rp.id === rpId, 'Cutover changed the registration RP');
+            const credential = await ceremony('create', options.options, true, account === replacement ? 'replacement' : undefined);
+            await requireJson(await call(gateway, 'passkey/registration/verify', {
+                receipt: receipt.id, challengeId: options.challenge_id, credential,
+            }, token), 'Cutover registration verification');
+            return credential.id as string;
+        };
+        const begin = async (gateway: string, account: typeof historical, credentialId: string) => {
+            const clientId = `${id}:flutter-web:${origin}`, redirectUri = origin + '/app/google-auth';
+            const verifier = randomSecret();
+            const callSignIn = (target: string, operation: string, body: unknown) =>
+                call(target, 'passkey/sign-in/' + operation, body);
+            const challenge = await requireJson(await callSignIn(gateway, 'options', {
+                clientId, organization: id, redirectUri, codeChallenge: await hash(verifier),
+            }), 'Cutover sign-in options');
+            ensure(challenge.options.rpId === rpId, 'Cutover changed the sign-in RP');
+            const assertion = await ceremony('get', challenge.options, true, account === replacement ? 'replacement' : undefined);
+            ensure(assertion.id === credentialId, 'The same authenticator must use the existing key');
+            return async (target: string) => {
+                const verification = { challengeId: challenge.challenge_id, credential: assertion };
+                const verified = await callSignIn(target, 'verify', verification);
+                if (!verified.ok) {
+                    const { code } = await verified.json();
+                    throw new Error(`Cutover passkey verification failed for organization ${id} (${verified.status}, ${code})`);
+                }
+                const { callback } = await verified.json();
+                ensure(!(await callSignIn(target, 'verify', verification)).ok, 'Cutover accepted a repeated challenge');
+                const exchange = { clientId, organization: id, code: new URL(callback).searchParams.get('passkey_code'), codeVerifier: verifier };
+                const response = await requireJson(await callSignIn(target, 'exchange', exchange), 'Cutover passkey exchange');
+                ensure(!(await callSignIn(target, 'exchange', exchange)).ok, 'Cutover accepted a repeated exchange');
+                ensure(response.userId === account.user && response.organization === id &&
+                    await decision(response.session.access_token, false, id) === 'allowed', 'Cutover changed account or assurance');
+                ensure((await rest('user_info?id=eq.' + account.user, response.session.access_token)).ok,
+                    'Cutover session did not keep its application access');
+                return response.session;
+            };
+        };
+        const refresh = async (gateway: string, previous: { refresh_token: string; access_token: string }, account: typeof historical) => {
+            const response = await requireJson(await fetch(gateway + '/auth/v1/token?grant_type=refresh_token', {
+                method: 'POST', headers: { apikey: anonKey, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ refresh_token: previous.refresh_token }),
+            }), 'Cutover refresh');
+            ensure(response.user.id === account.user && await decision(response.access_token, false, id) === 'allowed' &&
+                JSON.parse(decodeClaimSet(response.access_token)).session_id === JSON.parse(decodeClaimSet(previous.access_token)).session_id,
+                'Cutover could not renew the same account session');
+        };
+        return { historical, replacement, register, begin, refresh };
+    }
+    const [tickets, av] = fixtures;
+    return withCeremonyBrowser(tickets.origin, ticketsCeremony => withCeremonyBrowser(av.origin, async avCeremony => {
+        const channels = [channel(tickets, ticketsCeremony), channel(av, avCeremony)];
+        const before = await Promise.all(channels.map(async test => {
+            const credentialId = await test.register(legacy, test.historical);
+            const proof = await test.begin(legacy, test.historical, credentialId);
+            return {credentialId, session: await proof(legacy), inFlight: await test.begin(legacy, test.historical, credentialId)};
+        }));
+        const unified = await switchProvider('unified');
+        const after = await Promise.all(channels.map(async (test, index) => {
+            await before[index].inFlight(unified);
+            await test.refresh(unified, before[index].session, test.historical);
+            await (await test.begin(unified, test.historical, before[index].credentialId))(unified);
+            const credentialId = await test.register(unified, test.replacement);
+            const proof = await test.begin(unified, test.replacement, credentialId);
+            return {credentialId, session: await proof(unified), inFlight: await test.begin(unified, test.replacement, credentialId)};
+        }));
+        const restored = await switchProvider('legacy');
+        await Promise.all(channels.map(async (test, index) => {
+            await after[index].inFlight(restored);
+            await test.refresh(restored, after[index].session, test.replacement);
+            await (await test.begin(restored, test.historical, before[index].credentialId))(restored);
+            await (await test.begin(restored, test.replacement, after[index].credentialId))(restored);
+        }));
+        return {historicalRPs: 2, rollbackRPs: 2, relayedChallenges: 4, renewedSessions: 4};
+    }, true), true);
+}
 
 async function qualifyAssignedPasskeyTenants() {
     const auth = JSON.parse(env('FESTAPP_ASSIGNMENT_TEST_AUTH')) as Record<string, string>;
@@ -1844,7 +1953,22 @@ async function qualifyAssignedPasskeyTenants() {
             rpc: (name, body, jwt = anonKey) => rest('rpc/' + name, jwt, { method: 'POST', body }),
         }), true);
     }
-    return reports;
+    const cutoverFixtures = await Promise.all(tenants.map(async ({id, origin}) => {
+        async function verificationAccount() {
+            const account = await createAccount(id, `cutover-${crypto.randomUUID()}@example.invalid`);
+            const { session } = await signIn(account);
+            return {user: account.user, session};
+        }
+        const historical = await verificationAccount(), replacement = await verificationAccount();
+        if (id === 3) {
+            for (const platform of ['web', 'flutter-web']) {
+                await sql(`SELECT public.set_additional_passkey_pilot_users_v1('${id}:${platform}:${origin}',
+                    ARRAY['${historical.user}'::uuid,'${replacement.user}'::uuid]);`);
+            }
+        }
+        return {id, origin, historical, replacement};
+    }));
+    return { reports, cutover: await qualifyPasskeyProviderContinuity(cutoverFixtures) };
 }
 
 async function qualifyAssignedPasskeyDelegation(

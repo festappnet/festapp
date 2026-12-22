@@ -265,6 +265,7 @@ try {
   }
   const primary = await virtualAuthenticator(true);
   const withoutVerification = await virtualAuthenticator(false);
+  let replacement;
   const copiedFixtureCredentials = new Set();
   process.stdout.write(JSON.stringify({ready: true}) + '\n');
   for await (const line of createInterface({input: process.stdin, crlfDelay: Infinity})) {
@@ -278,7 +279,12 @@ try {
       }
       if (!['create', 'get'].includes(request.operation) || !request.options ||
           typeof request.options !== 'object') throw new Error('Invalid ceremony request');
-      const authenticator = request.verified === false ? withoutVerification : primary;
+      if (request.device === 'replacement') {
+        if (request.verified === false) throw new Error('Replacement fixture requires user verification');
+        replacement ??= await virtualAuthenticator(true);
+      }
+      const authenticator = request.device === 'replacement' ? replacement :
+        request.verified === false ? withoutVerification : primary;
       if (request.verified === false && request.operation === 'create') {
         // Registration must use a clean fixture authenticator so the normal
         // excludeCredentials check does not stop the browser first.

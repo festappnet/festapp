@@ -1,0 +1,249 @@
+diff --git a/internal/api/passkey_authentication.go b/internal/api/passkey_authentication.go
+index e1e0db5..ae91a6c 100644
+--- a/internal/api/passkey_authentication.go
++++ b/internal/api/passkey_authentication.go
+@@ -32,10 +32,13 @@ type PasskeyAuthenticationVerifyParams struct {
+ // PasskeyAuthenticationOptions handles POST /passkeys/authentication/options.
+ // Generates WebAuthn authentication options for discoverable credential login.
+ func (a *API) PasskeyAuthenticationOptions(w http.ResponseWriter, r *http.Request) error {
+-	config := a.config
+ 	db := a.db.WithContext(r.Context())
+ 
+-	webAuthn, err := a.getPasskeyWebAuthn()
++	rpConfig, err := a.passkeyRP(r)
++	if err != nil {
++		return err
++	}
++	webAuthn, err := newPasskeyWebAuthn(rpConfig)
+ 	if err != nil {
+ 		return apierrors.NewInternalServerError("Failed to initialize WebAuthn").WithInternalError(err)
+ 	}
+@@ -46,7 +49,7 @@ func (a *API) PasskeyAuthenticationOptions(w http.ResponseWriter, r *http.Reques
+ 		return apierrors.NewInternalServerError("Failed to generate WebAuthn authentication options").WithInternalError(err)
+ 	}
+ 
+-	expiresAt := time.Now().Add(config.WebAuthn.ChallengeExpiryDuration)
++	expiresAt := time.Now().Add(rpConfig.ChallengeExpiryDuration)
+ 	challenge := models.NewWebAuthnChallenge(
+ 		nil, // no user_id for discoverable flow
+ 		models.WebAuthnChallengeTypeAuthentication,
+@@ -70,6 +73,11 @@ func (a *API) PasskeyAuthenticationOptions(w http.ResponseWriter, r *http.Reques
+ func (a *API) PasskeyAuthenticationVerify(w http.ResponseWriter, r *http.Request) error {
+ 	ctx := r.Context()
+ 	config := a.config
++	rpConfig, err := a.passkeyRP(r)
++	if err != nil {
++		return err
++	}
++
+ 	db := a.db.WithContext(ctx)
+ 
+ 	params := &PasskeyAuthenticationVerifyParams{}
+@@ -111,7 +119,10 @@ func (a *API) PasskeyAuthenticationVerify(w http.ResponseWriter, r *http.Request
+ 		return apierrors.NewBadRequestError(apierrors.ErrorCodeWebAuthnVerificationFailed, "Invalid credential response").WithInternalError(err)
+ 	}
+ 
+-	webAuthn, err := a.getPasskeyWebAuthn()
++	if config.PasskeyBroker.Token != "" && !passkeyChallengeMatchesRP(challenge, rpConfig.RPID) {
++		return apierrors.NewBadRequestError(apierrors.ErrorCodeWebAuthnVerificationFailed, "Challenge relying party does not match broker context")
++	}
++	webAuthn, err := newPasskeyWebAuthn(rpConfig)
+ 	if err != nil {
+ 		return apierrors.NewInternalServerError("Failed to initialize WebAuthn").WithInternalError(err)
+ 	}
+diff --git a/internal/api/passkey_registration.go b/internal/api/passkey_registration.go
+index 94682ad..ad2718d 100644
+--- a/internal/api/passkey_registration.go
++++ b/internal/api/passkey_registration.go
+@@ -78,7 +78,11 @@ func (a *API) PasskeyRegistrationOptions(w http.ResponseWriter, r *http.Request)
+ 		}
+ 	}
+ 
+-	webAuthn, err := a.getPasskeyWebAuthn()
++	rpConfig, err := a.passkeyRP(r)
++	if err != nil {
++		return err
++	}
++	webAuthn, err := newPasskeyWebAuthn(rpConfig)
+ 	if err != nil {
+ 		return apierrors.NewInternalServerError("Failed to initialize WebAuthn").WithInternalError(err)
+ 	}
+@@ -89,7 +93,7 @@ func (a *API) PasskeyRegistrationOptions(w http.ResponseWriter, r *http.Request)
+ 		return apierrors.NewInternalServerError("Failed to generate WebAuthn registration options").WithInternalError(err)
+ 	}
+ 
+-	expiresAt := time.Now().Add(config.WebAuthn.ChallengeExpiryDuration)
++	expiresAt := time.Now().Add(rpConfig.ChallengeExpiryDuration)
+ 	challenge := models.NewWebAuthnChallenge(
+ 		&user.ID,
+ 		models.WebAuthnChallengeTypeRegistration,
+@@ -113,6 +117,11 @@ func (a *API) PasskeyRegistrationOptions(w http.ResponseWriter, r *http.Request)
+ func (a *API) PasskeyRegistrationVerify(w http.ResponseWriter, r *http.Request) error {
+ 	ctx := r.Context()
+ 	config := a.config
++	rpConfig, err := a.passkeyRP(r)
++	if err != nil {
++		return err
++	}
++
+ 	user := getUser(ctx)
+ 	session := getSession(ctx)
+ 	db := a.db.WithContext(ctx)
+@@ -166,7 +175,10 @@ func (a *API) PasskeyRegistrationVerify(w http.ResponseWriter, r *http.Request)
+ 		return apierrors.NewBadRequestError(apierrors.ErrorCodeWebAuthnVerificationFailed, "Invalid credential response").WithInternalError(err)
+ 	}
+ 
+-	webAuthn, err := a.getPasskeyWebAuthn()
++	if config.PasskeyBroker.Token != "" && !passkeyChallengeMatchesRP(challenge, rpConfig.RPID) {
++		return apierrors.NewBadRequestError(apierrors.ErrorCodeWebAuthnVerificationFailed, "Challenge relying party does not match broker context")
++	}
++	webAuthn, err := newPasskeyWebAuthn(rpConfig)
+ 	if err != nil {
+ 		return apierrors.NewInternalServerError("Failed to initialize WebAuthn").WithInternalError(err)
+ 	}
+diff --git a/internal/api/passkey_webauthn.go b/internal/api/passkey_webauthn.go
+index 932ac99..4a7f477 100644
+--- a/internal/api/passkey_webauthn.go
++++ b/internal/api/passkey_webauthn.go
+@@ -1,11 +1,15 @@
+ package api
+ 
+ import (
++	"crypto/sha256"
++	"crypto/subtle"
+ 	"github.com/go-webauthn/webauthn/protocol"
+ 	"github.com/go-webauthn/webauthn/webauthn"
+ 	"github.com/sirupsen/logrus"
+ 	"github.com/supabase/auth/internal/api/apierrors"
++	"github.com/supabase/auth/internal/conf"
+ 	"github.com/supabase/auth/internal/models"
++	"net/http"
+ )
+ 
+ // logCrossOriginWebAuthnCeremony logs a verified WebAuthn ceremony that was called from an
+@@ -40,9 +44,41 @@ func requirePasskeyManagementAAL(user *models.User, session *models.Session) err
+ 	return nil
+ }
+ 
+-// getPasskeyWebAuthn creates a *webauthn.WebAuthn instance from the shared server-side WebAuthn configuration.
+-func (a *API) getPasskeyWebAuthn() (*webauthn.WebAuthn, error) {
+-	rpConfig := a.config.WebAuthn
++// passkeyRP reads the broker's choice only on the four passkey ceremony
++// handlers. Native WebAuthn MFA continues to use the primary configuration.
++func (a *API) passkeyRP(r *http.Request) (*conf.WebAuthnConfiguration, error) {
++	broker := &a.config.PasskeyBroker
++	primary := &a.config.WebAuthn
++	if broker.Token == "" {
++		return primary, nil
++	}
++	tokens := r.Header.Values("X-Festapp-Passkey-Token")
++	rpIDs := r.Header.Values("X-Festapp-Passkey-Rp")
++	denied := apierrors.NewForbiddenError(apierrors.ErrorCodeValidationFailed, "Passkey broker context required")
++	if len(tokens) != 1 || len(rpIDs) != 1 {
++		return nil, denied
++	}
++	expected := sha256.Sum256([]byte(broker.Token))
++	actual := sha256.Sum256([]byte(tokens[0]))
++	if subtle.ConstantTimeCompare(expected[:], actual[:]) != 1 {
++		return nil, denied
++	}
++	switch rpIDs[0] {
++	case primary.RPID:
++		return primary, nil
++	case broker.AlternateRP.RPID:
++		return &broker.AlternateRP, nil
++	default:
++		return nil, denied
++	}
++}
++
++func passkeyChallengeMatchesRP(challenge *models.WebAuthnChallenge, rpID string) bool {
++	return challenge.SessionData != nil && challenge.SessionData.SessionData != nil &&
++		challenge.SessionData.RelyingPartyID == rpID
++}
++
++func newPasskeyWebAuthn(rpConfig *conf.WebAuthnConfiguration) (*webauthn.WebAuthn, error) {
+ 
+ 	return webauthn.New(&webauthn.Config{
+ 		RPDisplayName:         rpConfig.RPDisplayName,
+diff --git a/internal/api/passkey_webauthn_test.go b/internal/api/passkey_webauthn_test.go
+index 0546e1b..7b6e18b 100644
+--- a/internal/api/passkey_webauthn_test.go
++++ b/internal/api/passkey_webauthn_test.go
+@@ -35,7 +35,7 @@ func (ts *PasskeyWebAuthnTestSuite) TestGetPasskeyWebAuthn() {
+ 		RPOrigins:     []string{"https://example.com"},
+ 	}
+ 
+-	wn, err := ts.API.getPasskeyWebAuthn()
++	wn, err := newPasskeyWebAuthn(&ts.API.config.WebAuthn)
+ 	ts.Require().NoError(err)
+ 	ts.Require().NotNil(wn)
+ }
+@@ -47,7 +47,7 @@ func (ts *PasskeyWebAuthnTestSuite) TestGetPasskeyWebAuthnMultipleOrigins() {
+ 		RPOrigins:     []string{"https://example.com", "https://app.example.com"},
+ 	}
+ 
+-	wn, err := ts.API.getPasskeyWebAuthn()
++	wn, err := newPasskeyWebAuthn(&ts.API.config.WebAuthn)
+ 	ts.Require().NoError(err)
+ 	ts.Require().NotNil(wn)
+ }
+diff --git a/internal/conf/configuration.go b/internal/conf/configuration.go
+index b03468c..dd3353a 100644
+--- a/internal/conf/configuration.go
++++ b/internal/conf/configuration.go
+@@ -4,6 +4,7 @@ import (
+ 	"bytes"
+ 	"context"
+ 	"encoding/base64"
++	"encoding/hex"
+ 	"encoding/json"
+ 	"errors"
+ 	"fmt"
+@@ -241,6 +242,26 @@ func (w *WebAuthnConfiguration) Validate() error {
+ 	return nil
+ }
+ 
++// PasskeyBrokerConfiguration is enabled only on the private Festapp Auth service.
++type PasskeyBrokerConfiguration struct {
++	Token       string                `json:"-"`
++	AlternateRP WebAuthnConfiguration `json:"-" split_words:"true"`
++}
++
++func (c *PasskeyBrokerConfiguration) Validate(primary *WebAuthnConfiguration, passkeysEnabled bool) error {
++	if c.Token == "" && c.AlternateRP.RPID == "" && c.AlternateRP.RPDisplayName == "" && len(c.AlternateRP.RPOrigins) == 0 {
++		return nil
++	}
++	token, err := hex.DecodeString(c.Token)
++	if err != nil || len(token) != 32 || !passkeysEnabled || c.AlternateRP.RPID == primary.RPID {
++		return errors.New("conf: invalid passkey broker configuration")
++	}
++	if err := primary.Validate(); err != nil {
++		return err
++	}
++	return c.AlternateRP.Validate()
++}
++
+ type PasskeyConfiguration struct {
+ 	Enabled            bool `json:"enabled" default:"false"`
+ 	MaxPasskeysPerUser int  `json:"max_passkeys_per_user" split_words:"true" default:"10"`
+@@ -516,6 +537,8 @@ type GlobalConfiguration struct {
+ 	CORS            CORSConfiguration        `json:"cors"`
+ 	IndexWorker     IndexWorkerConfiguration `json:"index_worker" split_words:"true"`
+ 
++	PasskeyBroker PasskeyBrokerConfiguration `json:"-" split_words:"true"`
++
+ 	Experimental ExperimentalConfiguration `json:"experimental"`
+ 	Reloading    ReloadingConfiguration    `json:"reloading"`
+ }
+@@ -1405,6 +1428,10 @@ func (c *GlobalConfiguration) Validate() error {
+ 		return err
+ 	}
+ 
++	if err := c.PasskeyBroker.Validate(&c.WebAuthn, c.Passkey.Enabled); err != nil {
++		return err
++	}
++
+ 	if c.Passkey.Enabled || c.MFA.WebAuthn.EnrollEnabled || c.MFA.WebAuthn.VerifyEnabled {
+ 		if err := c.WebAuthn.Validate(); err != nil {
+ 			logrus.WithError(err).Warn("WebAuthn configuration is invalid")
