@@ -386,7 +386,8 @@ const server = createServer(async (request, response) => {
     }
     if (pathname === '/rest/v1/rpc/webmail_export') {
       const { p_action: action, p_data: data } = JSON.parse(await body(request));
-      const manager = contextMailboxes.some((item) => item.id === data.mailboxId && item.manage);
+      const mailboxId = data.mailboxId ?? exportFixture?.pending?.mailboxId;
+      const manager = contextMailboxes.some((item) => item.id === mailboxId && item.manage);
       if (action === 'available') return json(response, manager);
       if (!manager) return json(response, { message: 'webmail_export_denied' }, 403);
       if (action === 'folders') return json(response, ['inbox', 'sent', 'archive', 'spam', 'trash']);
@@ -394,7 +395,7 @@ const server = createServer(async (request, response) => {
       if (action === 'cancel_proof') return json(response, { ok: true });
       if (action === 'list') return json(response, exportFixture.job ? [exportFixture.job] : []);
       if (action === 'begin_create' || action === 'begin_download') {
-        exportFixture.pending = { challenge: crypto.randomUUID(), scope: data.scope ?? exportFixture.job.scope, kind: action };
+        exportFixture.pending = { challenge: crypto.randomUUID(), scope: data.scope ?? exportFixture.job.scope, kind: action, mailboxId };
         return json(response, { ...exportFixture.pending, total: 3, expiresAt: new Date(Date.now() + 300_000).toISOString(),
           accountOrganization: 8, accountId: user.id });
       }
