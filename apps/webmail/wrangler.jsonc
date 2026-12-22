@@ -23,7 +23,8 @@
   "triggers": { "crons": ["7,27,47 * * * *", "* * * * *"] },
   "r2_buckets": [
     { "binding": "MAIL", "bucket_name": "festapp-images-private" },
-    { "binding": "INBOUND_RAW", "bucket_name": "festapp-webmail-inbound-raw" }
+    { "binding": "INBOUND_RAW", "bucket_name": "festapp-webmail-inbound-raw" },
+    { "binding": "EXPORTS", "bucket_name": "festapp-webmail-exports" }
   ],
   "d1_databases": [
     {
@@ -34,7 +35,13 @@
     }
   ],
   "queues": {
-    "producers": [{ "binding": "INBOUND_SIGNAL", "queue": "festapp-webmail-inbound" }],
-    "consumers": [{ "queue": "festapp-webmail-inbound", "max_batch_size": 1, "max_concurrency": 2 }]
+    "producers": [
+      { "binding": "INBOUND_SIGNAL", "queue": "festapp-webmail-inbound" },
+      { "binding": "EXPORT_SIGNAL", "queue": "festapp-webmail-export" }
+    ],
+    "consumers": [
+      { "queue": "festapp-webmail-inbound", "max_batch_size": 1, "max_concurrency": 2 },
+      { "queue": "festapp-webmail-export", "max_batch_size": 1, "max_concurrency": 2 }
+    ]
   }
 }

@@ -1,6 +1,6 @@
 const live = new Set([
   'webmail_resolve_recipient', 'webmail_register_upload', 'webmail_receive',
-  'webmail_reserve_classification', 'webmail_inbound_receipts', 'webmail_purge_batch', 'webmail_purge_ack',
+  'webmail_reserve_classification', 'webmail_inbound_receipts', 'webmail_export_worker', 'webmail_purge_batch', 'webmail_purge_ack',
 ]);
 const archive = new Set([
   'webmail_workspace_target', 'webmail_workspace_receipts', 'webmail_import_workspace',

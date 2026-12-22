@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
+const FROM = Buffer.from("From ");
 const MAX_RECORD = 100 * 1024 * 1024;
 const envelope = /^From \S+ (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[ \t]+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[ \t]+\d{1,2} \d\d:\d\d:\d\d[ \t]+(?:\S+[ \t]+)*\d{4}(?:[ \t][^\r\n]*)?\r?\n?$/;
 
@@ -22,7 +23,9 @@ export async function* readMbox(file: string): AsyncGenerator<Buffer> {
     }
     if (!started && /^\s*$/.test(prefix)) return null;
     if (!started) throw new Error('Missing MBOX envelope');
-    const unescaped = /^>+From /.test(prefix) ? line.subarray(1) : line;
+    let arrows = 0;
+    while (line[arrows] === 62) arrows++;
+    const unescaped = arrows && line.subarray(arrows, arrows + FROM.length).equals(FROM) ? line.subarray(1) : line;
     length += unescaped.length;
     if (length > MAX_RECORD) throw new Error('Message exceeds the import limit');
     parts.push(unescaped);

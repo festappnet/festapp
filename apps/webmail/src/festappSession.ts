@@ -16,7 +16,7 @@ export function exactAppOrigin(value: string) {
   } catch { return null; }
 }
 
-function tokenIdentity(token: string) {
+export function tokenIdentity(token: string) {
   const encoded = token.split('.')[1]?.replaceAll('-', '+').replaceAll('_', '/');
   if (!encoded) return null;
   try {

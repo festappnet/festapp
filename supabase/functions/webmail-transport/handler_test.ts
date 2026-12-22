@@ -31,3 +31,13 @@ Deno.test('only authenticated transport can reserve a classification', async () 
   assertEquals((await webmailTransport(request(action, {}), options)).status, 200);
   assertEquals(calls, 1);
 });
+
+Deno.test('the export worker endpoint accepts only the transport credential and only its worker RPC', async () => {
+  const calls: unknown[] = [];
+  const options = { token, async invoke(name: string, args: object) { calls.push([name, args]); return {}; } };
+  const args = { p_action: 'sweep', p_data: {} };
+  assertEquals((await webmailTransport(request('webmail_export_worker', args, 'incorrect'), options)).status, 401);
+  assertEquals((await webmailTransport(request('webmail_export', args), options)).status, 404);
+  assertEquals((await webmailTransport(request('webmail_export_worker', args), options)).status, 200);
+  assertEquals(calls, [['webmail_export_worker', args]]);
+});

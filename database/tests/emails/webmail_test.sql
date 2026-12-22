@@ -19,7 +19,7 @@ BEGIN
   OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
    WHERE c.relname LIKE 'webmail\_%' AND c.relkind IN ('r','p','S','i') AND n.nspname='public')
   OR (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-      WHERE n.nspname='mail' AND c.relkind='r' AND c.relrowsecurity)<>18
+      WHERE n.nspname='mail' AND c.relkind='r' AND c.relrowsecurity)<>22
   OR EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='mail')
   OR to_regclass('public.email_messages') IS NULL
  THEN RAISE EXCEPTION 'webmail private schema boundary'; END IF;
@@ -766,6 +766,18 @@ BEGIN
    THEN RAISE EXCEPTION 'pending reply shown as sent'; END IF;
   UPDATE public.email_messages SET workflow_state='accepted',accepted_at=now(),lease_until=NULL,lease_token=NULL
    WHERE message_id=stored.message_id;
+  BEGIN
+   UPDATE public.email_messages q SET workflow_state='accepted',accepted_at=now()
+    FROM mail.webmail_deliveries d WHERE d.queue_id=q.message_id AND d.mailbox=box
+     AND d.item=draft AND d.revision=(msg->>'revision')::int AND q.workflow_state='pending';
+   IF NOT EXISTS(SELECT FROM public.webmail_export_selection_internal(box,person,'{"folders":["sent"]}') s
+      WHERE s.item=draft AND s.bcc_from=address)
+    OR NOT EXISTS(SELECT FROM public.webmail_export_selection_internal(box,first_actor,'{"folders":["sent"]}') s
+      WHERE s.item=draft AND s.bcc_from IS NULL)
+   THEN RAISE EXCEPTION 'Sent export must follow delivery and Bcc visibility'; END IF;
+   RAISE SQLSTATE 'P0101';
+  EXCEPTION WHEN SQLSTATE 'P0101' THEN NULL;
+  END;
   INSERT INTO mail.webmail_items(mailbox,id,thread_id,kind,folder,content) VALUES
    (box,gen_random_uuid(),(msg->>'threadId')::uuid,'received','archive','{"from":"PERSON@test.invalid"}'),
    (box,gen_random_uuid(),(msg->>'threadId')::uuid,'received','spam','{"from":"spam@test.invalid"}'),
