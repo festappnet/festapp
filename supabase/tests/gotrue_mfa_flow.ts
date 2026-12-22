@@ -1580,13 +1580,19 @@ async function qualifyPasskeyProviderContinuity(fixtures: {
     id: number; origin: string; historical: { user: string; session: { access_token: string } };
     replacement: { user: string; session: { access_token: string } };
 }[]) {
-    const { legacy } = JSON.parse(env('FESTAPP_PASSKEY_CUTOVER_TEST')) as {legacy: string};
+    const { legacy } = JSON.parse(env('FESTAPP_PASSKEY_CUTOVER_TEST')) as {legacy: Record<number, string>};
     const switchProvider = async (target: 'unified' | 'legacy') => {
         const response = await requireJson(await fetch(base + '/fixture-auth-cutover/' + target, {
             method: 'POST', headers: { Authorization: 'Bearer ' + serviceKey },
         }), 'Isolated Auth process switch');
-        ensure(/^http:\/\/127\.0\.0\.1:[1-9]\d*$/.test(response.gateway), 'Expected an owned Auth broker');
-        return response.gateway as string;
+        const ownedBroker = (gateway: unknown): gateway is string =>
+            typeof gateway === 'string' && /^http:\/\/127\.0\.0\.1:[1-9]\d*$/.test(gateway);
+        if (target === 'unified') {
+            ensure(ownedBroker(response.gateway), 'Expected one owned Auth broker');
+            return {3: response.gateway, 8: response.gateway} as Record<number, string>;
+        }
+        ensure(ownedBroker(response.gateway?.[3]) && ownedBroker(response.gateway?.[8]), 'Expected both owned brokers');
+        return response.gateway as Record<number, string>;
     };
     function channel(fixture: typeof fixtures[number], ceremony: Ceremony) {
         const { id, origin, historical, replacement } = fixture;
@@ -1654,18 +1660,20 @@ async function qualifyPasskeyProviderContinuity(fixtures: {
                 JSON.parse(decodeClaimSet(response.access_token)).session_id === JSON.parse(decodeClaimSet(previous.access_token)).session_id,
                 'Cutover could not renew the same account session');
         };
-        return { historical, replacement, register, begin, refresh };
+        return { id, historical, replacement, register, begin, refresh };
     }
     const [tickets, av] = fixtures;
     return withCeremonyBrowser(tickets.origin, ticketsCeremony => withCeremonyBrowser(av.origin, async avCeremony => {
         const channels = [channel(tickets, ticketsCeremony), channel(av, avCeremony)];
         const before = await Promise.all(channels.map(async test => {
-            const credentialId = await test.register(legacy, test.historical);
-            const proof = await test.begin(legacy, test.historical, credentialId);
-            return {credentialId, session: await proof(legacy), inFlight: await test.begin(legacy, test.historical, credentialId)};
+            const gateway = legacy[test.id];
+            const credentialId = await test.register(gateway, test.historical);
+            const proof = await test.begin(gateway, test.historical, credentialId);
+            return {credentialId, session: await proof(gateway), inFlight: await test.begin(gateway, test.historical, credentialId)};
         }));
-        const unified = await switchProvider('unified');
+        const candidate = await switchProvider('unified');
         const after = await Promise.all(channels.map(async (test, index) => {
+            const unified = candidate[test.id];
             await before[index].inFlight(unified);
             await test.refresh(unified, before[index].session, test.historical);
             await (await test.begin(unified, test.historical, before[index].credentialId))(unified);
@@ -1673,8 +1681,9 @@ async function qualifyPasskeyProviderContinuity(fixtures: {
             const proof = await test.begin(unified, test.replacement, credentialId);
             return {credentialId, session: await proof(unified), inFlight: await test.begin(unified, test.replacement, credentialId)};
         }));
-        const restored = await switchProvider('legacy');
+        const rollback = await switchProvider('legacy');
         await Promise.all(channels.map(async (test, index) => {
+            const restored = rollback[test.id];
             await after[index].inFlight(restored);
             await test.refresh(restored, after[index].session, test.replacement);
             await (await test.begin(restored, test.historical, before[index].credentialId))(restored);

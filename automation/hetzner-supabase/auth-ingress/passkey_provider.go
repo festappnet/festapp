@@ -10,34 +10,22 @@ const avPasskeyOrganization int64 = 8
 const avPasskeyRP = "app.absolventskyvelehrad.cz"
 const primaryPasskeyRP = "vstupenky.online"
 
-func (store *channelStore) avPasskeyOrigin(origin string) bool {
-	return (store.avPasskeyAuth != "" || store.passkeyBrokerToken != "") &&
-		(origin == "https://"+avPasskeyRP || origin == "https://mail.absolventskyvelehrad.cz")
-}
-
 // Callers have already checked the channel policy or the registration receipt.
-// The broker is the sole owner of the verified relying party context.
 func (store *channelStore) passkeyProviderPOST(r *http.Request, organization int64, origin, path string, payload any) (int, []byte) {
-	if store.avPasskeyAuth == "" && store.passkeyBrokerToken == "" {
+	if store.passkeyBrokerToken == "" {
 		return store.providerPOST(r, path, payload)
 	}
 	isAVOrganization := organization == avPasskeyOrganization
-	if isAVOrganization != store.avPasskeyOrigin(origin) {
+	isAVOrigin := origin == "https://"+avPasskeyRP || origin == "https://mail.absolventskyvelehrad.cz"
+	if isAVOrganization != isAVOrigin {
 		return 0, nil
 	}
 
-	expectedRP, upstream, brokerRP := primaryPasskeyRP, store.providerAuth, ""
+	expectedRP := primaryPasskeyRP
 	if isAVOrganization {
 		expectedRP = avPasskeyRP
 	}
-	if store.passkeyBrokerToken != "" {
-		brokerRP = expectedRP
-	} else if isAVOrganization {
-		upstream = store.avPasskeyAuth
-	} else {
-		return store.providerPOST(r, path, payload)
-	}
-	status, body := store.providerRequestAt(r, upstream, http.MethodPost, path, payload, brokerRP)
+	status, body := store.providerRequestWithRP(r, http.MethodPost, path, payload, expectedRP)
 	if status != http.StatusOK || !strings.HasSuffix(path, "/options") {
 		return status, body
 	}
