@@ -783,7 +783,11 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
     }
     before.columnGrants=before.columnGrants.filter(g=>!(g.table_schema==='eshop'&&g.table_name==='bank_sync_health'&&g.column_name==='notified_at'));
     const emailColumnTemplate=before.columnGrants.filter(g=>g.table_schema==='public'&&g.table_name==='email_messages'&&g.column_name==='message_id');
-    for(const column_name of ['notification_dispatch_id','buyer_email_batch_id']) expectedColumns.push(...emailColumnTemplate.map(g=>({...g,column_name})));
+    assert.equal(emailColumnTemplate.length,8);
+    assert.deepEqual([...new Set(emailColumnTemplate.map(g=>g.grantee))].sort(),['postgres','service_role']);
+    for(const column_name of ['notification_dispatch_id','buyer_email_batch_id','admission_pending']) {
+      expectedColumns.push(...emailColumnTemplate.map(g=>({...g,column_name})));
+    }
     const attemptColumnTemplate=before.columnGrants.filter(g=>g.table_schema==='public'&&g.table_name==='email_attempts'&&g.column_name==='attempt_id');
     assert.equal(attemptColumnTemplate.length,8);
     for(const column_name of ['submitted_from','sender_resolution']) expectedColumns.push(...attemptColumnTemplate.map(g=>({...g,column_name})));
