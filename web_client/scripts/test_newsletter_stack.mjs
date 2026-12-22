@@ -229,6 +229,11 @@ try {
   const { page, accessToken } = await openAs(manager);
   const button = name => page.getByRole('button', { name, exact: true });
   await page.getByRole('heading', { name: 'Historie rozesílek' }).waitFor();
+  await page.getByLabel('Účet', { exact: true }).click();
+  const account = page.locator('.account-panel');
+  await account.getByText(manager.email, { exact: true }).waitFor();
+  assert.equal(await account.getByRole('link', { name: 'Otevřít Poštu' }).count(), 0);
+  await page.keyboard.press('Escape');
 
   stage = 'importing consented subscribers through Mail';
   await button('Odběratelé').click();

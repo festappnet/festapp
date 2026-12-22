@@ -1,11 +1,11 @@
 import type { JSONContent } from '@tiptap/react';
-import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
-import { LanguagePicker } from './LanguagePicker';
-import { MailBrand } from './brand';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
+import { AccountMenu } from './AccountMenu';
+import { MailBrandLabel } from './brand';
 import { MailIcon } from './MailIcon';
 import { NewsletterConfirmation } from './NewsletterConfirmation';
 import { MessageFrame } from './MessageFrame';
-import type { MailApi } from './api';
+import type { AccountProfile, Context, LoginOrganization, MailApi } from './api';
 import { m } from './paraglide/messages.js';
 import {
   NewsletterError, newsletterError, newsletterTestAvailabilityText, newsletterCommand, newsletterExclusionMask, newsletterUnits, positiveId,
@@ -19,9 +19,11 @@ import { listenToMailHistory } from './mailRoute';
 import { newsletterHash, parseNewsletterHash, readNewsletterEntry, writeNewsletterEntry, type NewsletterEntry, type NewsletterRoute } from './newsletterRoute';
 
 
-export function NewsletterStudio({ api, userId, organization, signOut, mailAvailable }: {
-  api: MailApi; userId: string; organization: number; signOut: () => void; mailAvailable: boolean;
+export function NewsletterStudio({ api, userId, userEmail, organization, tenant, signOut }: {
+  api: MailApi; userId: string; userEmail?: string; organization: number; tenant?: LoginOrganization;
+  signOut: () => void;
 }) {
+  const [profile, setProfile] = useState<AccountProfile>();
   const [query] = useState(() => new URLSearchParams(location.search));
   const [units, setUnits] = useState<NewsletterUnit[]>();
   const [route, setRoute] = useState<NewsletterRoute>();
@@ -38,6 +40,27 @@ export function NewsletterStudio({ api, userId, organization, signOut, mailAvail
   for (const key of ['festapp', 'theme']) {
     const value = query.get(key);
     if (value) mailQuery.set(key, value);
+  }
+
+  const tenantPrefix = organization + '+';
+  const displayEmail = userEmail?.startsWith(tenantPrefix) && tenant?.prefixEmail !== false
+    ? userEmail.slice(tenantPrefix.length) : userEmail;
+  useEffect(() => {
+    const controller = new AbortController();
+    void api.call<Context>('context', {}, controller.signal).then(({ profile: account }) => {
+      if (!controller.signal.aborted) setProfile(account ?? undefined);
+    }).catch(() => { /* Keep the signed-in address available if the profile cannot be loaded. */ });
+    return () => controller.abort();
+  }, [api, userId]);
+
+  function leaveForLink(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !guard.current || guard.current() === 'clean') return;
+    event.preventDefault();
+    const href = event.currentTarget.href;
+    requestLeave(() => {
+      leavingDocument.current = true;
+      location.assign(href);
+    });
   }
 
   function navigate(next: NewsletterRoute, replace = false) {
@@ -158,18 +181,16 @@ export function NewsletterStudio({ api, userId, organization, signOut, mailAvail
 
   return <div className="newsletter-studio">
     <header className="topbar">
-      <h1><span className="newsletter-app-mark"><MailIcon name="newsletter" /></span>{m.newsletters()}</h1>
-      <LanguagePicker />
-      <button className="quiet" onClick={signOut} disabled={locked}>{m.signOut()}</button>
-      {mailAvailable && <NewsletterAppSwitcher mailHref={'/?' + mailQuery} onMail={(event) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !guard.current || guard.current() === 'clean') return;
-        event.preventDefault();
-        const href = event.currentTarget.href;
-        requestLeave(() => {
-          leavingDocument.current = true;
-          location.assign(href);
-        });
-      }} />}
+      <div className="newsletter-heading">
+        <MailBrandLabel />
+        <h1>{m.newsletters()}</h1>
+      </div>
+      <div className="actions">
+        <AccountMenu profile={{ name: profile?.name, email: profile?.email || displayEmail }}
+          organization={tenant?.name} appOrigin={tenant?.appOrigin}
+          mailHref={tenant?.newsletterOnly ? undefined : '/?' + mailQuery}
+          onNavigate={leaveForLink} signOut={() => requestLeave(signOut)} />
+      </div>
     </header>
     <main>
       {failed ? <p role="alert">{m.operationFailed()} <button onClick={() => location.reload()}>{m.reload()}</button></p>
@@ -186,36 +207,6 @@ export function NewsletterStudio({ api, userId, organization, signOut, mailAvail
     {discard && <NewsletterConfirmation title={m.newsletterDiscard()} description={m.newsletterDiscardDescription()}
       action={m.newsletterDiscardAction()} onDismiss={() => setDiscard(undefined)} onConfirm={discard.proceed} />}
   </div>;
-}
-
-function NewsletterAppSwitcher({ mailHref, onMail }: { mailHref: string; onMail: (event: MouseEvent<HTMLAnchorElement>) => void }) {
-  const menu = useRef<HTMLDetailsElement>(null);
-  const trigger = useRef<HTMLElement>(null);
-  const brand = useContext(MailBrand);
-
-  useEffect(() => {
-    function dismiss(event: PointerEvent) {
-      if (menu.current?.open && event.target instanceof Node && !menu.current.contains(event.target)) menu.current.open = false;
-    }
-    document.addEventListener('pointerdown', dismiss);
-    return () => document.removeEventListener('pointerdown', dismiss);
-  }, []);
-
-  return <details className="newsletter-app-switcher" ref={menu} onKeyDown={(event) => {
-    if (event.key === 'Escape' && menu.current?.open) {
-      event.preventDefault();
-      menu.current.open = false;
-      trigger.current?.focus();
-    }
-  }}>
-    <summary ref={trigger} aria-label={m.newsletterApps()} title={m.newsletterApps()}>
-      <MailIcon name="apps" /><span>{m.newsletterApps()}</span>
-    </summary>
-    <nav aria-label={m.newsletterApps()}>
-      <span className="newsletter-app-option" aria-current="page"><MailIcon name="newsletter" />{m.newsletters()}</span>
-      <a className="newsletter-app-option" href={mailHref} onClick={onMail}><MailIcon name="inbox" />{brand?.name || m.brand()}</a>
-    </nav>
-  </details>;
 }
 
 function emptyCampaign(catalog: Catalog, id: string, form?: number): Campaign {

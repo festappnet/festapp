@@ -2011,6 +2011,12 @@ async function assertNewsletters(browser, signedIn) {
     }
   });
   const start = loopback(server) + '/?organization=8';
+  await page.route('**/mail-api/config', route => route.fulfill({ json: {
+    url: loopback(server), anonKey: 'fixture', organizations: [{
+      id: 8, name: 'Absolventský Velehrad', brandName: 'AV pošta', palette: tenantPalette,
+      mailOrigin: loopback(server), appOrigin: loopback(festappSource), timeZone: 'Europe/Prague',
+    }],
+  } }));
   const unavailable = page.getByText('V této organizaci nemáte přístup k newsletterovým kampaním.');
   const deniedLink = loopback(server) + '/?view=newsletters&organization=8&unit=22';
 
@@ -2032,24 +2038,45 @@ async function assertNewsletters(browser, signedIn) {
   assert.deepEqual(calls, []);
 
   await page.goto(start);
+  const account = page.getByLabel('Účet', { exact: true });
+  const panel = page.locator('.account-panel');
+  const brand = page.locator('.topbar .brand');
+  await brand.getByText('AV pošta', { exact: true }).waitFor();
+  if (guideLogo) await brand.locator('img').evaluate(image => image.decode());
+  await account.click();
+  await panel.getByText(ownUser.email, { exact: true }).waitFor();
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-av-posta-vzor.png') });
+  await page.keyboard.press('Escape');
   await page.getByRole('link', { name: 'Newslettery' }).click();
   await page.getByRole('heading', { name: 'Newslettery', exact: true }).waitFor();
+  await brand.getByText('AV pošta', { exact: true }).waitFor();
+  if (guideLogo) await brand.locator('img').evaluate(image => image.decode());
   assert.equal(await page.title(), 'Festapp Newslettery');
-  const switcher = page.locator('summary[aria-label="Aplikace"]');
-  const mailLink = page.locator('.newsletter-app-switcher').getByRole('link');
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-hlavicka.png') });
+  const mailLink = panel.getByRole('link', { name: 'Otevřít Poštu' });
   assert.equal(await mailLink.count(), 0);
-  await switcher.click();
+  assert.equal(await page.getByRole('combobox', { name: 'Jazyk', exact: true }).count(), 0);
+  await account.click();
+  await panel.getByText(ownUser.name, { exact: true }).waitFor();
+  await panel.getByText(ownUser.email, { exact: true }).waitFor();
+  await panel.getByRole('group', { name: 'Vzhled pošty' }).waitFor();
+  await panel.getByRole('button', { name: 'Odhlásit se' }).waitFor();
+  const language = panel.getByRole('combobox', { name: 'Jazyk', exact: true });
+  await language.selectOption('en');
+  await page.getByRole('heading', { name: 'Newsletters', exact: true }).waitFor();
+  await panel.getByRole('combobox', { name: 'Language', exact: true }).selectOption('cs');
   await mailLink.waitFor();
   assert.equal(new URL(await mailLink.getAttribute('href'), page.url()).href, start);
   await page.getByRole('button', { name: 'Jarní zprávy z Velehradu', exact: true }).waitFor();
-  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-prepinac-aplikaci.png') });
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-ucet.png') });
   await page.setViewportSize({ width: 320, height: 760 });
-  const switcherPanel = await page.getByRole('navigation', { name: 'Aplikace' }).boundingBox();
-  assert.ok(switcherPanel && switcherPanel.x >= 0 && switcherPanel.x + switcherPanel.width <= 320);
+  const accountPanel = await panel.boundingBox();
+  assert.ok(accountPanel && accountPanel.x >= 0 && accountPanel.x + accountPanel.width <= 320);
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-ucet-mobil.png') });
   await page.setViewportSize(desktopViewport);
   await page.keyboard.press('Escape');
   await mailLink.waitFor({ state: 'hidden' });
-  assert.equal(await switcher.evaluate(element => element === document.activeElement), true);
+  assert.equal(await account.evaluate(element => element === document.activeElement), true);
   const button = name => page.getByRole('button', { name, exact: true });
   const historyTitle = page.getByRole('heading', { name: 'Historie rozesílek', exact: true });
   const subscribersTitle = page.getByRole('heading', { name: 'Odběratelé', exact: true });
@@ -2068,6 +2095,11 @@ async function assertNewsletters(browser, signedIn) {
   const discard = page.getByRole('dialog', { name: 'Zahodit neuložené změny newsletteru?' });
   const editorUrl = page.url();
   await subject.fill('Rozpracovaná pozvánka');
+  await account.click();
+  await mailLink.click();
+  await discard.getByRole('button', { name: 'Zrušit' }).click();
+  assert.equal(page.url(), editorUrl);
+  assert.equal(await subject.inputValue(), 'Rozpracovaná pozvánka');
   await button('Historie rozesílek').click();
   if (screenshotDir) {
     await discard.waitFor();
@@ -2323,7 +2355,7 @@ async function assertNewsletters(browser, signedIn) {
   await historyTitle.waitFor();
   await button('Koncept k odstranění').waitFor({ state: 'detached' });
   assert.equal(calls.filter(row => row.action === 'deleteDraft').length, 1);
-  await switcher.click();
+  await account.click();
   await mailLink.click();
   await page.waitForURL(start);
   await page.getByRole('link', { name: 'Newslettery' }).waitFor();
@@ -2337,7 +2369,9 @@ async function assertNewsletters(browser, signedIn) {
   await page.goto(loopback(server));
   await ticketsAccess;
   await historyTitle.waitFor();
-  assert.equal(await switcher.count(), 0);
+  await account.click();
+  await panel.getByText(ownUser.email, { exact: true }).waitFor();
+  assert.equal(await mailLink.count(), 0);
   assert.deepEqual(errors, []);
   await page.close();
 }

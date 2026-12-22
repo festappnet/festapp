@@ -1175,7 +1175,9 @@ function FestappMailSession({ connection, organization }: {
     }
     setUnavailable(true);
   }
-  if (newsletters && user) return <NewsletterStudio key={user.id} api={api} userId={user.id} organization={organization} signOut={signOut} mailAvailable={!newsletterOnly} />;
+  if (newsletters && user) return <NewsletterStudio key={user.id} api={api} userId={user.id} userEmail={user.email}
+    organization={organization} tenant={connection.organizations.find(({ id }) => id === organization)}
+    signOut={signOut} />;
   return <>
     {reconnecting && <SessionStatus message={m.mobileSessionReconnecting()} action={m.reload()} activate={verify} />}
     {!user && !reconnecting && <SessionStatus message={m.verifying()} />}
@@ -1228,7 +1230,8 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
   if (!assurance) return <SessionStatus message={m.verifying()} />;
   if (assurance !== 'allowed') return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1><MailBrandLabel /></h1><p>{m.verificationRequired()}</p><button onClick={signOut}>{m.signOut()}</button></div></main>;
   if (newsletterOrganization) {
-    return <NewsletterStudio key={session.user.id} api={api} userId={session.user.id} organization={newsletterOrganization} signOut={signOut} mailAvailable={!scopedTenant?.newsletterOnly} />;
+    return <NewsletterStudio key={session.user.id} api={api} userId={session.user.id} userEmail={session.user.email}
+      organization={newsletterOrganization} tenant={scopedTenant} signOut={signOut} />;
   }
   return <Desk key={session.user.id} api={api} userId={session.user.id} tenant={connection.tenant?.id}
     configuredOrganizations={connection.organizations} signOut={signOut} />;

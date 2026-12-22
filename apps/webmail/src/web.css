@@ -926,37 +926,17 @@ select.language-picker { width: auto; justify-self: end; font-size: 13px; }
 .newsletter-nav { display: block; padding: 8px 12px; color: var(--ink); text-decoration: none; border-radius: 7px; }
 .newsletter-nav:hover { background: var(--hover); }
 .newsletter-studio { min-height: 100dvh; background: var(--page); }
-.newsletter-studio > .topbar { position: sticky; top: 0; display: flex; min-height: 65px; gap: 12px; }
-.newsletter-studio > .topbar h1 {
-  display: flex; align-items: center; gap: 10px; margin-inline-end: auto; font-size: 18px; font-weight: 750;
+.newsletter-studio > .topbar { position: sticky; top: 0; display: flex; flex-wrap: nowrap; min-height: 65px; }
+.newsletter-heading { display: flex; align-items: center; gap: 14px; min-width: 0; flex: 1; }
+.newsletter-heading .brand { min-width: 0; flex-shrink: 1; }
+.newsletter-heading .brand > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.newsletter-heading h1 {
+  margin: 0; padding-inline-start: 14px; border-inline-start: 1px solid var(--line);
+  font-size: 15px; font-weight: 650;
 }
-.newsletter-app-mark {
-  display: grid; place-items: center; width: 36px; height: 36px; flex: none;
-  border-radius: 9px; background: var(--primary); color: var(--on-primary);
-}
-.newsletter-app-switcher { position: relative; flex: none; }
-.newsletter-app-switcher > summary {
-  display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 5px 8px;
-  list-style: none; cursor: pointer; border: 1px solid var(--control-line); border-radius: 7px; font-size: 13px;
-}
-.newsletter-app-switcher > summary::-webkit-details-marker { display: none; }
-.newsletter-app-switcher > summary:hover, .newsletter-app-switcher[open] > summary { background: var(--hover); }
-.newsletter-app-switcher > summary svg { width: 16px; height: 16px; }
-.newsletter-app-switcher nav {
-  position: absolute; inset-inline-end: 0; top: calc(100% + 8px); display: grid; gap: 3px;
-  min-width: 185px; max-width: min(230px, calc(100vw - 24px)); padding: 5px;
-  background: var(--surface); border: 1px solid var(--control-line); border-radius: 9px; box-shadow: 0 8px 24px var(--shadow);
-}
-.newsletter-app-option {
-  display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 5px 9px;
-  color: var(--ink); text-decoration: none; font-size: 14px; border-radius: 6px; overflow-wrap: anywhere;
-}
-.newsletter-app-option svg { flex: none; }
-.newsletter-app-option[aria-current] { background: var(--selected); font-weight: 650; }
-a.newsletter-app-option:hover { background: var(--hover); }
 .newsletter-studio > main { padding: 0 clamp(12px, 2vw, 24px) 24px 0; max-width: 1620px; margin: auto; }
 .newsletter-studio > main > :not(.newsletter-workspace, dialog) { margin-inline: 16px; }
-.newsletter-studio label:not(.newsletter-check) { display: grid; gap: 5px; font-size: 13px; font-weight: 650; }
+.newsletter-studio > main label:not(.newsletter-check) { display: grid; gap: 5px; font-size: 13px; font-weight: 650; }
 .newsletter-workspace { display: grid; grid-template-columns: clamp(200px, 17vw, 248px) minmax(0, 1fr); align-items: start; gap: 14px; }
 .newsletter-sidebar {
   position: sticky; top: 65px; min-height: calc(100dvh - 65px); max-height: calc(100dvh - 65px); overflow: auto;
@@ -1099,17 +1079,9 @@ a.newsletter-app-option:hover { background: var(--hover); }
   .newsletter-workspace { grid-template-columns: 1fr; gap: 8px; }
   .newsletter-workspace > :not(.newsletter-sidebar) { margin-top: 0; }
   .newsletter-sidebar { position: static; min-height: 0; max-height: 250px; margin-inline: -10px; border-inline-end: 0; border-bottom: 1px solid var(--line); }
-  .newsletter-studio > .topbar { gap: 7px; }
-  .newsletter-studio > .topbar > button.quiet { width: auto; }
-  .newsletter-preview { scroll-margin-top: 114px; }
-  .newsletter-studio > .topbar h1 { font-size: 16px; }
-  .newsletter-app-switcher { margin-inline-start: auto; }
-  .newsletter-app-switcher > summary { display: grid; min-width: 44px; min-height: 44px; place-items: center; }
-  .newsletter-app-option { min-height: 44px; }
-  .newsletter-app-switcher > summary span { display: none; }
-}
-@media (max-width: 420px) {
-  .newsletter-studio > .topbar h1 { flex-basis: 100%; }
+  .newsletter-heading { gap: 10px; }
+  .newsletter-heading h1 { padding-inline-start: 0; border-inline-start: 0; font-size: 16px; }
+  .newsletter-preview { scroll-margin-top: 80px; }
 }
 
 .newsletter-template-choice { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
