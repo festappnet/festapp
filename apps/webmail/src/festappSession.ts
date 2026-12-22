@@ -18,9 +18,9 @@ export function exactAppOrigin(value: string) {
 
 // Password reset belongs to the selected application even when managed
 // passkey recovery is unavailable. Never put the mailbox address in the URL.
-export function recoveryUrl(organizations: LoginOrganization[], organization: number) {
-  const tenant = organizations.find(({ id }) => id === organization);
-  const origin = tenant?.appOrigin && exactAppOrigin(tenant.appOrigin);
+export function recoveryUrl(tenant?: LoginOrganization) {
+  if (!tenant?.mailOrigin || tenant.newsletterOnly) return null;
+  const origin = tenant.appOrigin && exactAppOrigin(tenant.appOrigin);
   return origin ? new URL('/login#recover-access', origin).href : null;
 }
 

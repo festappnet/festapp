@@ -10,7 +10,9 @@ import { GoogleSignIn, clearGoogleCallback, offersGoogle, startGoogle, type Goog
 import { MailBrandLabel } from './brand';
 import { exactAppOrigin, recoveryUrl } from './festappSession';
 
-function RecoverPasskey({ connection, organization }: { connection: Connection; organization: number }) {
+function RecoverPasskey({ connection, organization, lostKey = false }: {
+  connection: Connection; organization: number; lostKey?: boolean;
+}) {
   const [available, setAvailable] = useState<number | null>();
   const tenant = connection.organizations.find(({ id }) => id === organization);
   const origin = tenant?.appOrigin && exactAppOrigin(tenant.appOrigin);
@@ -23,9 +25,9 @@ function RecoverPasskey({ connection, organization }: { connection: Connection; 
         () => { if (live) setAvailable(null); });
     return () => { live = false; };
   }, [connection, organization, origin]);
-  if (!origin || available === null) return <p>{m.passkeyRecoverySupport()}</p>;
+  if (!origin || available === null) return lostKey ? <p>{m.passkeyRecoverySupport()}</p> : null;
   return available === organization
-    ? <a href={new URL('/login#recover-key', origin).href} target="_blank" rel="noopener noreferrer">{m.recoverLostPasskey()}</a>
+    ? <a href={new URL('/login#recover-key', origin).href} target="_blank" rel="noopener noreferrer">{lostKey ? m.recoverLostPasskey() : m.recoverKey()}</a>
     : null;
 }
 
@@ -36,7 +38,9 @@ export function Login({ connection, callback }: { connection: Connection; callba
       callback?.organization ?? (new URLSearchParams(location.search).get('view') === 'newsletters'
         ? positiveId(new URLSearchParams(location.search).get('organization')) : undefined)
     ))?.id ?? connection.organizations[0]?.id ?? 0);
-  const recover = recoveryUrl(connection.organizations, organizationId);
+  const recover = dedicatedOrganization?.id === organizationId
+    ? recoveryUrl(dedicatedOrganization)
+    : null;
   const dialog = useRef<HTMLDialogElement>(null);
   const emailField = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState('');
@@ -176,7 +180,9 @@ export function Login({ connection, callback }: { connection: Connection; callba
             </>}
           {error && <p className="error" role="alert">{error}</p>}
           <button className="primary" disabled={busy}>{googleStep ? m.verify() : m.signIn()}</button>
-          {!googleStep && recover && <a href={recover} target="_blank" rel="noopener noreferrer">{m.recoverKey()}</a>}
+          {!googleStep && (recover
+            ? <a href={recover} target="_blank" rel="noopener noreferrer">{m.recoverKey()}</a>
+            : <RecoverPasskey connection={connection} organization={organizationId} />)}
           {googleStep && <button className="quiet" type="button" onClick={stopGoogle}>{m.backToSignIn()}</button>}
         </> : <p>{m.setupRequired()}</p>}
         <div className="login-language"><LanguagePicker /></div>
@@ -226,7 +232,7 @@ export function PasskeyVerification({ connection, userId, email, signOut }: { co
     finally { setBusy(false); }
   }
   return <main className="login-wrap"><div className="panel login"><LanguagePicker /><MailBrandLabel /><h1>{m.verifyPasskey()}</h1><p>{m.passkeyAccountRequired()}</p>
-    {defaultOrganization && <RecoverPasskey connection={connection} organization={defaultOrganization} />}
+    {defaultOrganization && <RecoverPasskey connection={connection} organization={defaultOrganization} lostKey />}
     <div className="actions"><button className="primary" disabled={busy || !defaultOrganization} onClick={() => void approve()}>{m.passkey()}</button><button onClick={signOut}>{m.signOut()}</button></div>
     {error && <p className="error" role="alert">{error}</p>}
   </div></main>;
