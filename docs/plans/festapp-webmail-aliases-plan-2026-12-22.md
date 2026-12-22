@@ -67,3 +67,14 @@ Regrese ověřuje, že dříve připravený pokus nezíská povolení ani po op�
 - Příjmový Worker a transportní handler nad skutečným lokálním PostgreSQL ověřily přijetí na hlavní adresu a alias téže schránky. Test odpovědi se skrytou obálkovou adresou ověřil, že se nový alias začne přijímat až po publikaci úplného snímku do testovací D1. Testy SES ověřily obálku, alias v doručovaném MIME `From`, návaznost odpovědi a selhání po odnětí práva. Externí SMTP a SES byly nahrazeny testovacími vstupy a adaptéry.
 - Prošly `pnpm run typecheck`, export Expo, sestavení Workeru s `--dry-run`, kontrola inventáře CI a kontrola kanonických vlastníků migrací. Webové a Worker unit testy mají 86 úspěchů. Oba případy vyžadující PostgreSQL prošly ve zvláštním běhu s lokální databází.
 - Playwright prošel v izolovaném Chromium pro scénáře `aliases`, `mobile` a `desktop-and-origins`. Scénář aliasů ověřil přidání, zobrazení bez odesílacího práva, uložení osobní volby, jednorázovou změnu **Od**, automatický výběr aliasu skrytého v obálce, návrat k výchozí adrese při chybějícím důkazu a znovuotevření konceptu s blokovaným odesláním po odebrání práva. Běžel na desktopu i při šířce mobilu.
+
+
+## Správci schránek a limit aliasů
+
+Správce schránky přidává alias v **Nastavení schránky > Aliasy**. Správce organizace může dál použít administraci Pošty. Server u každé schránky povoluje nejvýše pět aliasů a adresu rezervuje jen jednou v kanonickém registru. Požadavky na přidání se řadí spolu se změnami členství, aby dvě souběžné žádosti nepřekročily limit. Přidání aliasu nepřidělí oprávnění k odesílání.
+
+U domény s trvalým příjmem Worker ověří příjemce chybějícího v úplném snímku D1 v kanonickém PostgreSQL. Příjem na nový ověřený alias tedy může začít hned po uložení. Při výpadku PostgreSQL použije Worker snímek pro dříve zachycené trasy. Doručení na adresu, která ve snímku chybí, vyvolá dočasnou SMTP chybu. Podrobný postup je v [příjmovém runbooku](festapp-webmail-outage-recovery-RUNBOOK.md).
+
+Na podkladu `d730dde13` používají aliasy nové směrování jednotlivých částí nastavení, které mezitím přidal export schránky. SQL ověření pokrylo přístup správce schránky bez práva odesílat, zamítnutí běžného člena a cizí organizace, kolizi s hlavní adresou a shodný limit pro správce schránky i organizace. Příjmový a doručovací Worker prošly sedmi testy se skutečným lokálním PostgreSQL. Nový alias přijal zprávu před publikací snímku a po publikaci se opakovaná zpráva neduplikovala. Ověření použilo izolované prostředí bez změn produkčních práv a tras.
+
+Scénáře `aliases`, `desktop-and-origins` a `mobile` prošly v izolovaném Chromium. Ve scénáři aliasů běžný člen nemá část Aliasy a správce bez oprávnění odesílat přidá alias přes nastavení na desktopu i mobilu. Zkouška ověřila také osobní nastavení a obnovení konceptu po odebrání práva.

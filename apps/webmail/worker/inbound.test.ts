@@ -137,10 +137,18 @@ function harness(t: TestContext) {
 
 test('receipt of mail waits for verified R2 and D1, while route publishing fails closed', async t => {
   const h = harness(t);
-  const fetch = t.mock.method(globalThis, 'fetch', () => assert.fail('SMTP intake contacted the backend'));
+  const fetch = t.mock.method(globalThis, 'fetch', (url: URL) => {
+    assert.ok(url.pathname.endsWith('/webmail_resolve_recipient'));
+    return Response.json(null);
+  });
   assert.equal(await h.receive(source('unknown'), 'unknown@absolventskyvelehrad.cz'), 'Unknown or unavailable mailbox');
+  assert.equal(fetch.mock.callCount(), 1);
+  fetch.mock.mockImplementationOnce(async () => new Response(null, { status: 503 }));
+  await assert.rejects(h.receive(source('unknown during outage'), 'unknown@absolventskyvelehrad.cz'), /temporarily_unavailable/);
+  assert.equal(h.raw.objects.size, 0);
   h.db.exec(`INSERT INTO inbound_paused_addresses VALUES('${alias}');`);
   assert.equal(await h.receive(source('paused'), alias), 'Unknown or unavailable mailbox');
+  assert.equal(fetch.mock.callCount(), 2);
   h.db.exec('UPDATE inbound_route_versions SET route_count=4;');
   await assert.rejects(h.receive(source('incomplete'), addressA), /temporarily_unavailable/);
   h.db.exec('UPDATE inbound_route_versions SET route_count=3;');
@@ -239,6 +247,9 @@ test('SMTP to real PostgreSQL survives outage, lost commit response, and paralle
       token: secret,
       async invoke(name, args) {
         if (offline) throw new Error('test PostgreSQL outage');
+        if (name === 'webmail_resolve_recipient') {
+          return psql("SELECT public.webmail_resolve_recipient(:'input');", String(args.p_recipient));
+        }
         if (name === 'webmail_inbound_receipts') {
           return psql("SELECT public.webmail_inbound_receipts(ARRAY(SELECT jsonb_array_elements_text(:'input'::jsonb)));", JSON.stringify(args.p_ids));
         }
@@ -350,7 +361,13 @@ test('SMTP to real PostgreSQL survives outage, lost commit response, and paralle
   await psql(`SELECT to_jsonb(public.webmail_add_address_internal(organization,id,:'input',false,true))
     FROM mail.webmail_boxes WHERE id='${boxA}';`, replyAlias);
   const blindReply = source('Reply to the finance alias', false);
-  assert.equal(await h.receive(blindReply, replyAlias), 'Unknown or unavailable mailbox');
+  assert.equal(await h.receive(blindReply, replyAlias), undefined);
+  const replyDeliveryId = h.signals.at(-1)!;
+  const aliasEnvelope = JSON.parse(h.raw.objects.get(`inbound/v1/${replyDeliveryId}.eml`)!.customMetadata!.envelope);
+  assert.equal(aliasEnvelope.routeSource, 'canonical');
+  assert.equal(aliasEnvelope.routeVersion, 1);
+  await h.queue(replyDeliveryId);
+  assert.equal(h.db.prepare('SELECT state FROM inbound_deliveries WHERE id=?').get(replyDeliveryId)?.state, 'delivered');
   const snapshot = await psql(`SELECT jsonb_agg(jsonb_build_object('address',a.address,'mailbox',a.mailbox))
     FROM mail.webmail_addresses a JOIN mail.webmail_domains d USING(organization,domain)
     JOIN mail.webmail_settings s USING(organization) WHERE a.domain=:'input' AND d.receive AND s.receive;`,
@@ -362,9 +379,8 @@ test('SMTP to real PostgreSQL survives outage, lost commit response, and paralle
   h.db.prepare('UPDATE inbound_route_domains SET active_version=2 WHERE domain=?').run(firstDomain);
   h.db.exec('COMMIT');
   assert.equal(await h.receive(blindReply, replyAlias), undefined);
-  const replyDeliveryId = h.signals.at(-1)!;
+  assert.equal(h.signals.at(-1), replyDeliveryId);
   await h.queue(replyDeliveryId);
-  assert.equal(h.db.prepare('SELECT state FROM inbound_deliveries WHERE id=?').get(replyDeliveryId)?.state, 'delivered');
   assert.equal(await psql(`SELECT count(*) FROM mail.webmail_items WHERE mailbox='${boxA}'
     AND content->>'subject'='Reply to the finance alias' AND NOT (content->'to' ? :'input');`, replyAlias), 1);
   assert.equal(sent.at(-1)?.recipient, replyAlias);

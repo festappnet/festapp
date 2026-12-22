@@ -11,7 +11,9 @@ export type Envelope = {
   sender: string;
   recipient: string;
   mailboxId: string;
+  // The active snapshot observed at intake. A miss can be resolved by PostgreSQL.
   routeVersion: number;
+  routeSource?: 'canonical';
   acceptedAt: number;
   rawHash: string;
   rawSize: number;
@@ -32,6 +34,7 @@ export type Receipt = { id: string; mailboxId: string; deliveryId: string; rawHa
 export type ReceiveResult = { id?: string | null; mailboxId?: string; quotaExceeded?: boolean; blocked?: string };
 
 type Dependencies = {
+  resolveRecipient(recipient: string): Promise<{ mailboxId: string } | null>;
   receipts(ids: string[]): Promise<Receipt[]>;
   deliver(envelope: Envelope, raw: ArrayBuffer, silent: boolean): Promise<ReceiveResult>;
   now?: () => number;
@@ -158,7 +161,11 @@ export function inbound(bindings: InboundBindings, deps: Dependencies) {
       if (!route?.complete || !Number.isSafeInteger(route.version) || route.version <= 0) {
         throw new Error('inbound_routes_unavailable');
       }
-      if (!route.mailbox_id || route.paused) {
+      // A member's new alias can receive mail before the next snapshot is published.
+      // During an outage, a miss is retryable so an unverified address is not accepted.
+      const current = !route.paused && !route.mailbox_id ? await deps.resolveRecipient(recipient) : null;
+      const mailboxId = route.paused ? null : route.mailbox_id ?? current?.mailboxId;
+      if (!mailboxId) {
         // Check for a concurrent first acceptance under the previous version.
         object = await bucket!.head(objectKey);
         if (!object) {
@@ -166,9 +173,10 @@ export function inbound(bindings: InboundBindings, deps: Dependencies) {
           return;
         }
       } else {
-        if (!UUID.test(route.mailbox_id)) throw new Error('inbound_routes_unavailable');
-        const envelope: Envelope = { id, sender, recipient, mailboxId: route.mailbox_id,
-          routeVersion: route.version, acceptedAt: now(), rawHash, rawSize: raw.byteLength };
+        if (!UUID.test(mailboxId)) throw new Error('inbound_routes_unavailable');
+        const envelope: Envelope = { id, sender, recipient, mailboxId,
+          routeVersion: route.version, ...(current ? { routeSource: 'canonical' } : {}),
+          acceptedAt: now(), rawHash, rawSize: raw.byteLength };
         object = await bucket!.put(objectKey, raw, {
           onlyIf: { etagDoesNotMatch: '*' }, sha256: rawHash,
           httpMetadata: { contentType: 'message/rfc822' },

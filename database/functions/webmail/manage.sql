@@ -1,3 +1,9 @@
+CREATE OR REPLACE FUNCTION public.webmail_alias_limit_internal()
+RETURNS integer LANGUAGE sql IMMUTABLE SET search_path=public,extensions AS $$
+ SELECT 5;
+$$;
+REVOKE ALL ON FUNCTION public.webmail_alias_limit_internal() FROM PUBLIC,anon,authenticated,service_role;
+
 -- Both mailbox creation and alias addition use the same normalized registry.
 CREATE OR REPLACE FUNCTION public.webmail_add_address_internal(
  p_organization bigint,p_mailbox uuid,p_address text,p_primary boolean,p_require_receive boolean)
@@ -12,12 +18,41 @@ BEGIN
   AND domain=split_part(normalized,'@',2) AND (NOT p_require_receive OR receive)) THEN
   RAISE invalid_parameter_value USING MESSAGE='webmail_address_domain_unavailable';
  END IF;
+ -- Callers hold the organization's address and membership write lock.
+ IF NOT p_primary AND (SELECT count(*) FROM mail.webmail_addresses WHERE mailbox=p_mailbox AND NOT is_primary)
+  >= public.webmail_alias_limit_internal() THEN
+  RAISE invalid_parameter_value USING MESSAGE='webmail_alias_limit';
+ END IF;
  INSERT INTO mail.webmail_addresses(address,mailbox,organization,is_primary)
  VALUES(normalized,p_mailbox,p_organization,p_primary) ON CONFLICT(address) DO NOTHING;
  IF NOT FOUND THEN RAISE unique_violation USING MESSAGE='webmail_address_taken'; END IF;
  RETURN normalized;
 END $$;
 REVOKE ALL ON FUNCTION public.webmail_add_address_internal(bigint,uuid,text,boolean,boolean)
+ FROM PUBLIC,anon,authenticated,service_role;
+
+-- Derive the organization from the mailbox, then recheck access under the
+-- same lock used by administrators changing addresses and member grants.
+CREATE OR REPLACE FUNCTION public.webmail_add_alias_internal(
+ p_mailbox uuid,p_actor uuid,p_address text,p_organization bigint)
+RETURNS jsonb LANGUAGE plpgsql SET search_path=public,extensions AS $$
+DECLARE org bigint; alias_address text;
+BEGIN
+ SELECT organization INTO org FROM mail.webmail_boxes WHERE id=p_mailbox;
+ IF org IS NULL OR (p_organization IS NOT NULL AND p_organization<>org)
+  OR NOT (public.can_manage_webmail(p_mailbox,p_actor) OR public.can_manage_organization_settings(org) IS TRUE) THEN
+  RAISE insufficient_privilege USING MESSAGE='webmail_access_denied';
+ END IF;
+ PERFORM 1 FROM mail.webmail_settings WHERE organization=org FOR UPDATE;
+ IF NOT (public.can_manage_webmail(p_mailbox,p_actor) OR public.can_manage_organization_settings(org) IS TRUE) THEN
+  RAISE insufficient_privilege USING MESSAGE='webmail_access_denied';
+ END IF;
+ alias_address:=public.webmail_add_address_internal(org,p_mailbox,p_address,false,true);
+ INSERT INTO mail.webmail_audit(organization,actor,action,mailbox,target)
+ VALUES(org,p_actor,'alias_add',p_mailbox,alias_address);
+ RETURN '{"ok":true}';
+END $$;
+REVOKE ALL ON FUNCTION public.webmail_add_alias_internal(uuid,uuid,text,bigint)
  FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION public.webmail_admin_internal(p_action text,p_data jsonb)
@@ -49,7 +84,7 @@ BEGIN
     AND m.period=date_trunc('month',statement_timestamp() AT TIME ZONE 'UTC')::date);
  END IF;
  IF p_action='admin' THEN
-  RETURN jsonb_build_object('domains',coalesce((SELECT jsonb_agg(jsonb_build_object(
+  RETURN jsonb_build_object('aliasLimit',public.webmail_alias_limit_internal(),'domains',coalesce((SELECT jsonb_agg(jsonb_build_object(
    'domain',d.domain,'receive',d.receive,'send',d.send) ORDER BY d.domain)
    FROM mail.webmail_domains d WHERE d.organization=org),'[]'),
    'mailboxes',coalesce((SELECT jsonb_agg(jsonb_build_object('id',b.id,'name',b.name,
@@ -127,20 +162,16 @@ BEGIN
    UPDATE mail.webmail_boxes SET name=p_data->>'name' WHERE id=box;
   END IF;
   result:=jsonb_build_object('id',box);
- ELSIF p_action IN ('alias_add','alias_remove') THEN
+ ELSIF p_action='alias_remove' THEN
   IF NOT EXISTS(SELECT 1 FROM mail.webmail_boxes WHERE id=box AND organization=org)
    THEN RAISE EXCEPTION 'webmail_admin_denied'; END IF;
-  IF p_action='alias_add' THEN
-   alias_address:=public.webmail_add_address_internal(org,box,p_data->>'address',false,true);
-  ELSE
-   alias_address:=lower(btrim(p_data->>'address'));
-   DELETE FROM mail.webmail_addresses WHERE mailbox=box AND address=alias_address AND NOT is_primary;
-   IF NOT FOUND THEN RAISE EXCEPTION 'webmail_alias_missing'; END IF;
-   UPDATE mail.webmail_members SET send_as=array_remove(send_as,alias_address),
-    preferred_sender=CASE WHEN preferred_sender=alias_address THEN NULL ELSE preferred_sender END
-    WHERE mailbox=box AND (alias_address=ANY(send_as) OR preferred_sender=alias_address);
-   PERFORM public.webmail_fence_revoked_senders_internal(org,box,NULL);
-  END IF;
+  alias_address:=lower(btrim(p_data->>'address'));
+  DELETE FROM mail.webmail_addresses WHERE mailbox=box AND address=alias_address AND NOT is_primary;
+  IF NOT FOUND THEN RAISE EXCEPTION 'webmail_alias_missing'; END IF;
+  UPDATE mail.webmail_members SET send_as=array_remove(send_as,alias_address),
+   preferred_sender=CASE WHEN preferred_sender=alias_address THEN NULL ELSE preferred_sender END
+   WHERE mailbox=box AND (alias_address=ANY(send_as) OR preferred_sender=alias_address);
+  PERFORM public.webmail_fence_revoked_senders_internal(org,box,NULL);
  ELSIF p_action='member' THEN
   IF NOT EXISTS(SELECT 1 FROM mail.webmail_boxes WHERE id=box AND organization=org) THEN RAISE EXCEPTION 'webmail_admin_denied'; END IF;
   -- Resolve only the tenant's exact sign-in identity. Delivery aliases and

@@ -4430,7 +4430,8 @@
     },
     {
       "migration": "20261222133000_webmail_threading.sql",
-      "active": true,
+      "sha256": "f3a559aa8a457e868c3686dbc9f0e60d23c67d152b32260a4f4cd58936f1d759",
+      "active": false,
       "checkSources": true,
       "header": "-- Resolve mailbox threads consistently and expose paged reader summaries.",
       "sources": [
@@ -4461,6 +4462,29 @@
         ],
         "webmail/projections.sql": [
           "public.webmail_thread_page_internal(uuid,uuid,uuid,jsonb)"
+        ]
+      }
+    },
+    {
+      "migration": "20261222143000_webmail_member_aliases.sql",
+      "active": true,
+      "header": "-- Allow mailbox managers to add aliases within a shared per-mailbox limit.",
+      "sources": [
+        "webmail/manage.sql",
+        "webmail/projections.sql",
+        "webmail/rpc.sql"
+      ],
+      "selectors": {
+        "webmail/projections.sql": [
+          "webmail_box_internal"
+        ],
+        "webmail/rpc.sql": [
+          "webmail"
+        ]
+      },
+      "privilegeSelectors": {
+        "webmail/rpc.sql": [
+          "public.webmail(text,jsonb)"
         ]
       }
     }

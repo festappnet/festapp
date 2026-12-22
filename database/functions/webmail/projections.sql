@@ -4,6 +4,9 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
   'address',primary_address.address,
   'hasImportedHistory',EXISTS(SELECT 1 FROM mail.webmail_workspace_imports r WHERE r.mailbox=b.id),
   'aliases',ARRAY(SELECT address FROM mail.webmail_addresses WHERE mailbox=b.id AND NOT is_primary ORDER BY address),
+  'aliasLimit',public.webmail_alias_limit_internal(),
+  'aliasDomains',CASE WHEN m.manage THEN ARRAY(SELECT d.domain FROM mail.webmail_domains d
+   WHERE d.organization=b.organization AND d.receive ORDER BY d.domain) END,
   'transportDisabled',transport.disabled,
   'navigationGroup',coalesce(navigation.navigation_group,CASE WHEN transport.disabled THEN 'archive' ELSE 'main' END),
   'sendAs',senders.addresses,
