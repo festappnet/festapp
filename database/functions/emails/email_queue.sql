@@ -324,7 +324,7 @@ REVOKE ALL ON FUNCTION public.recover_email_leases() FROM PUBLIC,anon,authentica
 GRANT EXECUTE ON FUNCTION public.recover_email_leases() TO service_role;
 
 CREATE OR REPLACE FUNCTION public.claim_email() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE v_row public.email_messages; v_cap public.email_capacity; v_attempt uuid; v_token uuid:=extensions.gen_random_uuid(); v_wait integer;
+DECLARE v_row public.email_messages; v_cap public.email_capacity; v_attempt uuid; v_token uuid:=extensions.gen_random_uuid(); v_wait integer; v_retry_at timestamptz;
 BEGIN
  PERFORM public.require_service_role();
  SELECT * INTO v_cap FROM public.email_capacity FOR UPDATE;
@@ -353,11 +353,28 @@ BEGIN
   UPDATE public.email_messages SET workflow_state=CASE WHEN expires_at<=now() THEN 'expired' ELSE 'cancelled' END,last_error=CASE WHEN v_row.message_kind='admin_notification_digest' AND v_row.recipient IS DISTINCT FROM public.get_user_delivery_email(v_row.recipient_user) THEN 'destination_changed' ELSE 'intent_invalid' END WHERE id=v_row.id;
   RETURN jsonb_build_object('skipped',true);
  END IF;
+ IF v_row.admission_pending THEN
+  IF v_row.message_kind<>'order_reminder' OR public.email_admission_class_v1(v_row) IS DISTINCT FROM 'transactional' THEN
+   UPDATE public.email_messages SET workflow_state='cancelled',last_error='intent_invalid' WHERE id=v_row.id;
+   RETURN jsonb_build_object('skipped',true);
+  END IF;
+  BEGIN
+   v_retry_at:=public.admit_transactional_email_rate_internal(v_row,true);
+  EXCEPTION WHEN SQLSTATE 'PT429' THEN
+   UPDATE public.email_messages SET workflow_state='blocked',last_error='admission_policy_change_required' WHERE id=v_row.id;
+   RETURN jsonb_build_object('skipped',true);
+  END;
+  IF v_retry_at IS NOT NULL THEN
+   UPDATE public.email_messages SET target_time=least(expires_at,v_retry_at) WHERE id=v_row.id;
+   RETURN jsonb_build_object('skipped',true);
+  END IF;
+ END IF;
  IF v_row.message_kind='admin_notification_digest' AND v_row.prepared IS NULL THEN
   PERFORM public.abuse_charge_v1(public.abuse_effective_rules_v1('email.notification.prepare',NULL,NULL),
    jsonb_build_object('global','all','recipient',v_row.recipient_user::text));
  END IF;
- UPDATE public.email_messages SET workflow_state='preparing',last_claimed_at=now(),lease_token=v_token,lease_until=now()+interval '90 seconds' WHERE id=v_row.id RETURNING * INTO v_row;
+ UPDATE public.email_messages SET workflow_state='preparing',admission_pending=false,
+  last_claimed_at=now(),lease_token=v_token,lease_until=now()+interval '90 seconds' WHERE id=v_row.id RETURNING * INTO v_row;
  INSERT INTO public.email_attempts(message_id,lease_token,state) VALUES(v_row.message_id,v_token,'preparing') RETURNING attempt_id INTO v_attempt;
  RETURN to_jsonb(v_row)||jsonb_build_object('attempt_id',v_attempt);
 END $$;

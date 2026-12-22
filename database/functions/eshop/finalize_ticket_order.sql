@@ -374,7 +374,8 @@ BEGIN
           ELSIF v_payment_policy->>'mode'='custom' THEN
               deadline:=now+make_interval(secs=>(v_payment_policy->>'durationSeconds')::bigint);
               UPDATE eshop.payment_info SET deadline=checkout.deadline WHERE id=payment_info_id;
-              PERFORM public.queue_payment_reminders_internal(occasion_id,payment_info_id);
+              -- New checkout keeps reminder admission inside its atomic capacity check.
+              PERFORM public.queue_payment_reminders_for_payments_internal(occasion_id,ARRAY[payment_info_id],false);
           END IF;
         END IF;
 
@@ -413,7 +414,7 @@ BEGIN
                     WHERE id = payment_info_id;
 
                     -- One queue boundary resolves form and occasion reminder settings.
-                    PERFORM public.queue_payment_reminders_internal(occasion_id,payment_info_id);
+                    PERFORM public.queue_payment_reminders_for_payments_internal(occasion_id,ARRAY[payment_info_id],false);
                 END IF;
                 -- Note: if deposit_deadline = 'on_site', deposit_deadline stays NULL → means "Na místě"
             END;
