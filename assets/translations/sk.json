@@ -3807,7 +3807,7 @@
     "acceptingWaitlist": "Príjem náhradníkov",
     "kinds": {
       "ticket_resale_payout": "Výplata za ďalší predaj vstupenky",
-      "customer_order_request": "Customer order change request",
+      "customer_order_request": "Žiadosť zákazníka o zmenu objednávky",
       "form_closed": "Formulár uzavretý",
       "form_opened": "Formulár otvorený",
       "occasion_joined": "Noví účastníci akcie",
@@ -3897,6 +3897,12 @@
       "other": "Pred {count} dňami"
     },
     "activityCounts": {
+      "customer_order_request": {
+        "one": "{count} žiadosť zákazníka o zmenu objednávky",
+        "few": "{count} žiadosti zákazníkov o zmenu objednávky",
+        "many": "{count} žiadostí zákazníkov o zmenu objednávky",
+        "other": "{count} žiadostí zákazníkov o zmenu objednávky"
+      },
       "order_created": {
         "one": "{count} nová objednávka",
         "few": "{count} nové objednávky",

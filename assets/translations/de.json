@@ -3529,7 +3529,7 @@
     "acceptingWaitlist": "Aufnahme in die Warteliste",
     "kinds": {
       "ticket_resale_payout": "Auszahlung aus Ticketweiterverkauf",
-      "customer_order_request": "Customer order change request",
+      "customer_order_request": "Kundenanfrage zur Bestelländerung",
       "form_closed": "Formular geschlossen",
       "form_opened": "Formular geöffnet",
       "occasion_joined": "Neue Veranstaltungsteilnehmer",
@@ -3619,6 +3619,12 @@
       "other": "Vor {count} Tagen"
     },
     "activityCounts": {
+      "customer_order_request": {
+        "one": "{count} Kundenanfrage zur Bestelländerung",
+        "few": "{count} Kundenanfragen zur Bestelländerung",
+        "many": "{count} Kundenanfragen zur Bestelländerung",
+        "other": "{count} Kundenanfragen zur Bestelländerung"
+      },
       "order_created": {
         "one": "{count} neue Bestellung",
         "few": "{count} neue Bestellungen",

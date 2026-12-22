@@ -5567,6 +5567,12 @@
       "other": "{count} days ago"
     },
     "activityCounts": {
+      "customer_order_request": {
+        "one": "{count} customer order change request",
+        "few": "{count} customer order change requests",
+        "many": "{count} customer order change requests",
+        "other": "{count} customer order change requests"
+      },
       "order_created": {
         "one": "{count} new order",
         "few": "{count} new orders",
