@@ -1,3 +1,4 @@
+import { AuthService } from '../../services/auth_service.js';
 import { PasskeyService } from '../../services/passkey_service.js';
 import { AppConfig } from '../../app_config.js';
 import { LocalizationService } from '../../services/localization_service.js';
@@ -32,7 +33,7 @@ export async function offersRecovery() {
 export function recoveryForm(action) {
     const confirm = action === 'confirm-key';
     const replace = action === 'replace-key';
-    return `<h2>${text('recoverKey')}</h2>
+    return `<h2>${text(confirm || replace ? 'recoverKey' : 'recoverLostPasskey')}</h2>
         <form id="recover-key-form" method="post">
             ${confirm || replace ? '' : `<p>${text('lostPasskeyReview')}</p>
                 <label for="recovery-email">${CommonStrings.email}</label>
@@ -156,7 +157,7 @@ export async function submitRecovery(event, intent) {
             if (await rpc('confirm_passkey_recovery_v1', { p_token: intent.token }) !== true) throw new Error();
             status.textContent = text('emailConfirmed');
         } else {
-            await rpc('request_passkey_recovery_v1', { p_email: form.elements.email.value.trim() });
+            await AuthService.resetPasswordForEmail(form.elements.email.value.trim(), { lostPasskey: true });
             status.textContent = text('requestSent');
         }
     } catch {

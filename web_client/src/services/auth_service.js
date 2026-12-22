@@ -192,15 +192,13 @@ export class AuthService {
         return responseData;
     }
 
-    static async resetPasswordForEmail(email) {
-        // static Future<dynamic> resetPasswordForEmail(String email) async {
-        //   return await _supabase.functions.invoke("send-reset-password-link", body: {"email": email, "organization": AppConfig.organization});
-        // }
+    static async resetPasswordForEmail(email, { lostPasskey = false } = {}) {
         const { data, error } = await SupabaseService.getClient().functions.invoke('send-reset-password-link', {
             body: { 
-                email: email, 
-                organization: AppConfig.organization 
-            }
+                email,
+                organization: AppConfig.organization,
+                ...(lostPasskey ? { recovery: 'lost_passkey' } : {}),
+            },
         });
 
         if (error) {

@@ -84,6 +84,7 @@ Deno.serve(async (req) => {
   const sourceAddress = trustedHeader
     ? req.headers.get(trustedHeader) ?? "unknown"
     : "unknown";
+  const recoverLostPasskey = reqData.recovery === "lost_passkey";
   let userId: string;
   let storedEmail: string;
   try {
@@ -103,10 +104,21 @@ Deno.serve(async (req) => {
       `account:${organizationId}:${target.quotaEmail}`,
       "reset.account",
     );
-    if (
-      !accountAllowed || typeof target.userId !== "string" ||
-      typeof target.email !== "string"
-    ) return json(origin);
+    if (!accountAllowed || typeof target.email !== "string") {
+      return json(origin);
+    }
+    if (recoverLostPasskey) {
+      const { data: passkeyPath, error: passkeyError } = await supabaseAdmin.rpc(
+        "request_access_passkey_recovery_v1",
+        { p_organization: organizationId, p_email: target.email },
+      );
+      if (passkeyError || typeof passkeyPath !== "boolean") {
+        console.error("Access recovery routing unavailable");
+        return json(origin);
+      }
+      if (passkeyPath) return json(origin);
+    }
+    if (typeof target.userId !== "string") return json(origin);
     userId = target.userId;
     storedEmail = target.email;
   } catch {

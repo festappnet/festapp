@@ -5069,6 +5069,8 @@
     "dashboard": "Abrir el panel de Stripe"
   },
   "AccountSecurity": {
+    "recoverKey": "Recuperar acceso",
+    "requestSent": "Si es posible recuperar el acceso, recibirá por correo un enlace y los pasos que debe seguir.",
     "additionalVerification": "Métodos de verificación adicionales",
     "noMethods": "Esta cuenta no tiene otros métodos de verificación disponibles aquí.",
     "methodsLoadFailed": "No se pudieron cargar los métodos de verificación.",
