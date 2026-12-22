@@ -6,9 +6,11 @@ Festapp Mail consists of a static Expo web app and a Cloudflare Worker that rece
 
 Open **Newsletters** in Festapp Mail, or follow the newsletter shortcut in the
 Festapp event, form or organizer settings. Newsletters have their own workspace
-on the same mail subdomain. Use **Apps** in the header to open Mail. Choose an
-organizer to open its saved campaigns. A verified organizer's manager can use the newsletter workspace
-without a mailbox assignment. The Mail sidebar shows **Newsletters** only to
+on the same mail subdomain. Open **Account** in the header for your profile,
+language, appearance and sign-out. Choose **Open Mail** there to switch back
+when Mail is available. Choose an organizer to open its saved campaigns.
+A verified organizer's manager can use the newsletter workspace without a
+mailbox assignment. The Mail sidebar shows **Newsletters** only to
 users who can manage newsletters for an organizer in the current organization.
 Form audiences also require access to the orders
 in the source event.
