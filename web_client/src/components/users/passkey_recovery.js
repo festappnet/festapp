@@ -10,9 +10,10 @@ export function takeRecoveryIntent() {
     const { location, history } = window;
     if (!/^\/login\/?$/.test(location.pathname)) return null;
     const match = /^#(confirm-key|replace-key)=([a-zA-Z0-9_-]{43})$/.exec(location.hash);
-    if (!match && location.hash !== '#recover-key') return null;
+    if (!match && !['#recover-key', '#recover-access'].includes(location.hash)) return null;
+    const action = location.hash.slice(1);
     history.replaceState(history.state, '', location.pathname);
-    return match ? { action: match[1], token: match[2] } : { action: 'recover-key' };
+    return match ? { action: match[1], token: match[2] } : { action };
 }
 
 async function rpc(name, params = {}) {
@@ -33,7 +34,8 @@ export function recoveryForm(action) {
     const replace = action === 'replace-key';
     return `<h2>${text('recoverKey')}</h2>
         <form id="recover-key-form" method="post">
-            ${confirm || replace ? '' : `<label for="recovery-email">${CommonStrings.email}</label>
+            ${confirm || replace ? '' : `<p>${text('lostPasskeyReview')}</p>
+                <label for="recovery-email">${CommonStrings.email}</label>
                 <input type="email" name="email" id="recovery-email" autocomplete="email" required maxlength="320">`}
             <button type="submit" class="btn-primary">${text(replace ? 'createReplacement' : confirm ? 'confirmKeyEmail' : 'requestKeyEmail')}</button>
             <p role="status"></p>
