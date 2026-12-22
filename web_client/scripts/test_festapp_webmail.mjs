@@ -88,6 +88,8 @@ function projectReplyStatus(mail) {
 let contextMailboxes = [first, second];
 let deliveryDetails;
 const fixtureAlias = 'hoste@example.org';
+let exportFixture;
+const exportId = crypto.randomUUID();
 let unreadOverride;
 function unreadSnapshot() {
   return contextMailboxes.map((box) => ({
@@ -329,12 +331,12 @@ const server = createServer(async (request, response) => {
       if (![token, verifiedToken].some((value) => request.headers.authorization === `Bearer ${value}`)) {
         return json(response, { error: 'invalid' }, 401);
       }
-      return json(response, requiresMfa ? { ...user, factors: [factor] } : user);
+      return json(response, requiresMfa || exportFixture ? { ...user, factors: [factor] } : user);
     }
-    if (requiresMfa && pathname === `/auth/v1/factors/${factor.id}/challenge`) {
+    if ((requiresMfa || exportFixture) && pathname === `/auth/v1/factors/${factor.id}/challenge`) {
       return json(response, { id: challengeId, type: 'totp', expires_at: Math.floor(Date.now() / 1000) + 60 });
     }
-    if (requiresMfa && pathname === `/auth/v1/factors/${factor.id}/verify`) {
+    if ((requiresMfa || exportFixture) && pathname === `/auth/v1/factors/${factor.id}/verify`) {
       const { challenge_id, code } = JSON.parse(await body(request));
       if (challenge_id !== challengeId || code !== '123456') return json(response, { message: 'Invalid code' }, 400);
       return json(response, { access_token: verifiedToken, refresh_token: 'fixture-mfa-refresh', token_type: 'bearer', expires_in: 3600, user });
@@ -364,6 +366,43 @@ const server = createServer(async (request, response) => {
       const attachment = { id, name: url.searchParams.get('name'), size: contents.length, type: inline ? 'image/png' : 'application/pdf', ...(inline ? { cid: `${id}@festapp.net` } : {}) };
       uploads.push({ attachment, contents, target: pathname.split('/').at(-1) });
       return json(response, attachment, 201);
+    }
+    if (pathname === '/rest/v1/rpc/webmail_export') {
+      const { p_action: action, p_data: data } = JSON.parse(await body(request));
+      if (action === 'access_list') return json(response, []);
+      if (action === 'available') return json(response, Boolean(exportFixture && data.mailboxId === second.id));
+      if (!exportFixture) return json(response, [], action === 'list' ? 200 : 403);
+      if (action === 'folders') return json(response, ['inbox', 'sent', 'archive', 'spam', 'trash']);
+      if (action === 'cancel_proof') return json(response, { ok: true });
+      if (action === 'list') return json(response, exportFixture.job ? [exportFixture.job] : []);
+      if (action === 'begin_create' || action === 'begin_download') {
+        exportFixture.pending = { challenge: crypto.randomUUID(), scope: data.scope ?? exportFixture.job.scope, kind: action };
+        return json(response, { ...exportFixture.pending, total: 3, expiresAt: new Date(Date.now() + 300_000).toISOString(),
+          accountOrganization: 8, accountId: user.id });
+      }
+      const pending = exportFixture.pending;
+      if (action === 'bind_totp' && data.challenge === pending?.challenge && data.factorChallenge === challengeId) {
+        pending.bound = true;
+        return json(response, { ok: true });
+      }
+      if (action === 'verify' && data.challenge === pending?.challenge && pending.bound &&
+          request.headers.authorization === `Bearer ${verifiedToken}`) {
+        pending.verified = true;
+        return json(response, { ok: true });
+      }
+      if (action === 'create' && pending?.verified && data.challenge === pending.challenge) {
+        exportFixture.job = { id: exportId, state: 'queued', total: 3, scope: pending.scope,
+          createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString() };
+        return json(response, exportFixture.job);
+      }
+      return json(response, { code: '42501', message: 'webmail_export_proof_required' }, 403);
+    }
+    if (pathname === '/mail-api/exports/' + exportId) {
+      if (!exportFixture?.pending?.verified || exportFixture.pending.kind !== 'begin_download' ||
+          request.headers.authorization !== `Bearer ${verifiedToken}` || url.searchParams.get('mailbox') !== second.id)
+        return json(response, {}, 403);
+      response.writeHead(200, { 'content-type': 'application/zip', 'cache-control': 'no-store' });
+      return response.end(Buffer.from('504b0506000000000000000000000000000000000000', 'hex'));
     }
     if (pathname === '/rest/v1/rpc/webmail') {
       const { p_action: action, p_data: data } = JSON.parse(await body(request));
@@ -640,6 +679,53 @@ try {
     assert.equal(contextMailboxes.find((item) => item.id === second.id).vacation, replyText);
     await showInbox();
     await absenceBanner.waitFor({ state: 'hidden' });
+    if (!absenceDesktop) {
+      exportFixture = {};
+      try {
+        const openExport = async () => {
+          if (!await page.getByRole('button', { name: 'Export zpráv', exact: true }).count()) {
+            await page.getByRole('button', { name: 'Složky', exact: true }).click();
+            await page.getByRole('button', { name: 'Nastavení schránky', exact: true }).click();
+          }
+          await page.getByRole('button', { name: 'Export zpráv', exact: true }).press('Enter');
+          await page.getByRole('heading', { name: 'Export zpráv', exact: true }).waitFor();
+        };
+        await openExport();
+        const section = page.locator('.mail-export');
+        assert.equal(await section.getByRole('checkbox', { name: 'Spam', exact: true }).isChecked(), false);
+        await section.getByRole('checkbox', { name: 'Spam', exact: true }).check();
+        await section.getByLabel('Datum od').fill('2026-12-01');
+        const review = section.getByRole('button', { name: 'Zkontrolovat rozsah exportu' });
+        await review.press('Enter');
+        const title = section.getByRole('heading', { name: 'Potvrďte svou identitu' });
+        await title.waitFor();
+        assert.equal(await title.evaluate(node => node === document.activeElement), true);
+        await section.getByRole('button', { name: 'Zrušit', exact: true }).press('Enter');
+        assert.equal(await section.getByLabel('Datum od').inputValue(), '2026-12-01');
+        assert.equal(await section.getByRole('checkbox', { name: 'Spam', exact: true }).isChecked(), true);
+        await review.press('Enter');
+        await section.getByLabel('Kód z ověřovací aplikace', { exact: true }).fill('123456');
+        await section.getByRole('button', { name: 'Ověřit', exact: true }).press('Enter');
+        await section.getByText('Připravuje se', { exact: true }).waitFor();
+        assert.equal(exportFixture.job.scope.from, '2026-12-01');
+        exportFixture.job.state = 'partial';
+        exportFixture.job.counts = { original: 1, reconstructed: 1, skipped: 1, missingAttachments: 0 };
+        await page.addInitScript(() => { Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }); });
+        await page.reload();
+        await page.getByRole('button', { name: 'Složky', exact: true }).waitFor();
+        await openExport();
+        await section.getByText('Částečný výsledek', { exact: true }).waitFor();
+        await section.getByRole('button', { name: 'Připravit stažení' }).press('Enter');
+        await section.getByLabel('Kód z ověřovací aplikace', { exact: true }).fill('123456');
+        await section.getByRole('button', { name: 'Ověřit', exact: true }).press('Enter');
+        const downloaded = page.waitForEvent('download');
+        await section.getByRole('button', { name: 'Stáhnout ZIP' }).press('Enter');
+        assert.equal((await downloaded).suggestedFilename(), 'festapp-mail.zip');
+        assert.ok(await section.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+        await showInbox();
+        console.log('Mailbox export selection, confirmation and reload passed (mobile fixture)');
+      } finally { exportFixture = undefined; }
+    }
     contextMailboxes = [first, second];
     console.log(`Out-of-office settings and banner passed (${absenceDesktop ? 'desktop' : 'mobile'})`);
     if (viewport.width >= 700) {

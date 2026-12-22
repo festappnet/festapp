@@ -5,6 +5,7 @@ import { addresses, type AdminData, type MailApi, type Mailbox, type LoginOrgani
 import { UserMailboxes } from './UserMailboxes';
 import { MailboxTransportInfo } from './MailboxTransportInfo';
 import { SettingsNav } from './SettingsNav';
+import { exportRpc } from './exportApi';
 import { AppVersion } from './AppVersion';
 import { dialogBackdrop } from './dialogBackdrop';
 
@@ -183,6 +184,8 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
       </form>
       {editing && <MailboxAddresses key={editing.id} mailbox={editing} domains={data.domains} busy={busy} apply={apply}
         refresh={() => { void refresh().catch(reportError); }} />}
+      {editing && editing.members.some(member => member.userId !== userId) && <MailboxExportAccess key={"export-" + editing.id}
+        api={api} organization={organization.id} row={editing} actor={userId} />}
     </section>}
     </section>}
     {peopleOpened && organization.enabled && data && <div hidden={active !== 'people'}>
@@ -263,4 +266,34 @@ function MailboxAddresses({ mailbox, domains, busy, apply, refresh }: {
       </form>
     </dialog>}
   </section>;
+}
+
+function MailboxExportAccess({ api, organization, row, actor }: {
+  api: MailApi; organization: number; row: AdminData['mailboxes'][number]; actor: string;
+}) {
+  const [members, setMembers] = useState<string[]>();
+  const [busy, setBusy] = useState(false);
+  const [error, clearError, report] = useNotice();
+  useEffect(() => {
+    const controller = new AbortController();
+    void exportRpc<string[]>(api, 'access_list', { organization, mailboxId: row.id }, controller.signal)
+      .then(setMembers).catch(reason => { if (!controller.signal.aborted) report(reason); });
+    return () => controller.abort();
+  }, [api, organization, row.id]);
+  return <fieldset disabled={busy || !members}><legend>{m.mailExportAccess()}</legend>
+    <p className="help">{m.mailExportAccessHelp()}</p>
+    {row.members.filter(member => member.userId !== actor).map(member => <label key={member.userId} className="check">
+      <input type="checkbox" checked={members?.includes(member.userId) ?? false} onChange={async event => {
+        const allowed = event.target.checked;
+        setBusy(true);
+        clearError();
+        try {
+          await exportRpc(api, 'access_set', { organization, mailboxId: row.id, userId: member.userId, allowed });
+          setMembers(previous => allowed ? [...(previous ?? []), member.userId] : previous?.filter(id => id !== member.userId));
+        } catch (reason) { report(reason); }
+        finally { setBusy(false); }
+      }} />{member.email ?? member.userId}
+    </label>)}
+    {error && <p role="alert">{error}</p>}
+  </fieldset>;
 }

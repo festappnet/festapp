@@ -48,21 +48,39 @@ export async function passkeyAssertion(options: JsonOptions, signal?: AbortSigna
   };
 }
 
-export async function signInWithPasskey(connection: Connection, organization: number, expectedUser?: string) {
+export async function revokePasskeySession(connection: Connection, accessToken: string) {
+  await fetch(new URL('/auth/v1/logout?scope=local', connection.origin), {
+    method: 'POST', headers: { apikey: connection.publicKey, authorization: `Bearer ${accessToken}` },
+    credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(5_000),
+  }).catch(() => undefined);
+}
+
+export async function requestPasskeySession(connection: Connection, organization: number, expectedUser?: string, signal?: AbortSignal, bind?: (codeChallenge: string) => Promise<unknown>) {
   const config = authChannel(organization);
   const codeVerifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
   const codeChallenge = base64Url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(codeVerifier)));
+  await bind?.(codeChallenge);
+  signal?.throwIfAborted();
   const { challenge_id, options } = await request<{ challenge_id: string; options: JsonOptions }>(connection, 'passkey/sign-in/options', { ...config, codeChallenge });
-  const payload = await passkeyAssertion(options);
+  const payload = await passkeyAssertion(options, signal);
   const { callback } = await request<{ callback: string }>(connection, 'passkey/sign-in/verify', { challengeId: challenge_id, credential: payload });
   const returned = new URL(callback);
   const code = returned.searchParams.get('passkey_code');
   if (!code || !/^[A-Za-z0-9_-]{43}$/.test(code) || [...returned.searchParams].length !== 1) throw new MailError(m.invalidLogin);
   returned.search = '';
   if (returned.href !== config.redirectUri) throw new MailError(m.invalidLogin);
+  signal?.throwIfAborted();
   const result = await request<{ organization: number; userId: string; session: { access_token: string; refresh_token: string } }>(connection,
     'passkey/sign-in/exchange', { clientId: config.clientId, organization: config.organization, code, codeVerifier });
-  if (result.organization !== organization || !result.userId || (expectedUser && result.userId !== expectedUser)) throw new MailError(m.passkeyMismatch);
+  if (result.organization !== organization || !result.userId || (expectedUser && result.userId !== expectedUser)) {
+    await revokePasskeySession(connection, result.session.access_token);
+    throw new MailError(m.passkeyMismatch);
+  }
+  return result;
+}
+
+export async function signInWithPasskey(connection: Connection, organization: number, expectedUser?: string) {
+  const result = await requestPasskeySession(connection, organization, expectedUser);
   const installed = await connection.client.auth.setSession(result.session);
   if (installed.error || installed.data.user?.id !== result.userId) {
     await connection.client.auth.signOut({ scope: 'local' });

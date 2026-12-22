@@ -3785,6 +3785,14 @@
       "signature": "public.get_webmail_render_context(uuid,uuid)",
       "source": "database/functions/webmail/delivery.sql"
     },
+    "44979950fa4f66723d31120a917f728b248bdd32c4012f10a6e2dd282e990b3a": {
+      "signature": "public.webmail_export(text,jsonb)",
+      "source": "database/functions/webmail/export.sql"
+    },
+    "88d27033687ecd68f062eafcb2cd261932c3eac116cb774dea7f9ce400beed52": {
+      "signature": "public.webmail_export_worker(text,jsonb)",
+      "source": "database/functions/webmail/export_worker.sql"
+    },
     "e7408548f0f85ca2dd2ba51da6f4c4ccf621dbf43c0d83f51e03e410780de2a1": {
       "signature": "public.webmail(text,jsonb)",
       "source": "database/functions/webmail/rpc.sql"

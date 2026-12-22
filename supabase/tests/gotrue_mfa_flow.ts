@@ -88,7 +88,59 @@ async function codeFor(secret: string) {
 const code = () => codeFor(factor.data!.totp.secret);
 const browserChallenge=await browser.auth.mfa.challenge({factorId:factor.data.id});ensure(!browserChallenge.error&&browserChallenge.data,'Browser MFA challenge failed');
 const verified=await browser.auth.mfa.verify({factorId:factor.data.id,challengeId:browserChallenge.data.id,code:await code()});ensure(!verified.error,'Browser MFA verification failed');
-const original=(await browser.auth.getSession()).data.session;ensure(original,'Original browser session missing');
+let original=(await browser.auth.getSession()).data.session;ensure(original,'Original browser session missing');
+async function exportFixture(id: number, actor: string) {
+    const mailboxId = crypto.randomUUID();
+    await sql(`
+        INSERT INTO mail.webmail_settings(organization,enabled,receive) VALUES(${id},true,true)
+            ON CONFLICT(organization) DO UPDATE SET enabled=true;
+        INSERT INTO mail.webmail_boxes(id,organization,name) VALUES('${mailboxId}',${id},'Program');
+        INSERT INTO mail.webmail_members(mailbox,actor,export_grant) VALUES('${mailboxId}','${actor}',gen_random_uuid());
+    `);
+    return (action: string, data: object, jwt: string) => rest('rpc/webmail_export', jwt, {
+        method: 'POST', body: { p_action: action, p_data: { mailboxId, organization: id, ...data } },
+    });
+}
+{
+    const rpc = await exportFixture(organization, userId);
+    const raw = original.access_token;
+    const preview = await requireJson(await rpc('begin_create', { scope: {} }, raw), 'Export preview');
+    const proof = { challenge: preview.challenge };
+    await expectDenied(await rpc('create', proof, raw), 'webmail_export_proof_required');
+    await expectDenied(await rpc('verify', proof, raw), 'webmail_export_proof_required');
+    const pending = await browser.auth.mfa.challenge({ factorId: enrolledFactorId });
+    ensure(!pending.error && pending.data, 'Export TOTP challenge failed');
+    await requireJson(await rpc('bind_totp', { ...proof, factorChallenge: pending.data.id }, raw), 'Bound export TOTP challenge');
+    const renewed = await browser.auth.mfa.verify({ factorId: enrolledFactorId, challengeId: pending.data.id, code: await code() });
+    ensure(!renewed.error && renewed.data, 'Export TOTP verify failed');
+    const jwt = renewed.data.access_token;
+    ensure(JSON.parse(decodeClaimSet(jwt)).session_id === JSON.parse(decodeClaimSet(raw)).session_id, 'Export MFA changed the mailbox session');
+    await requireJson(await rpc('verify', proof, jwt), 'Export proof from real GoTrue TOTP');
+    const job = await requireJson(await rpc('create', proof, jwt), 'Create mailbox export');
+    ensure(job.state === 'queued', 'Export creation did not enter the queue');
+    await expectDenied(await rpc('verify', proof, jwt), 'webmail_export_proof_required');
+    await expectDenied(await rpc('authorize', { exportId: job.id }, jwt), 'webmail_export_denied');
+    const testLease = crypto.randomUUID();
+    await sql(`UPDATE mail.webmail_exports SET state='ready',lease='${testLease}',
+        object_key='test-archive',expires_at=now()+interval '24 hours' WHERE id='${job.id}';`);
+    const scope = { exportId: job.id };
+    ensure((await requireJson(await rpc('authorize', scope, jwt), 'Fresh download authorization')).lease === testLease,
+        'Only the requested ready export can be authorized');
+    await sql(`UPDATE mail.webmail_export_proofs SET verified_until=now()-interval '1 second'
+        WHERE id='${preview.challenge}';`);
+    await expectDenied(await rpc('authorize', scope, jwt), 'webmail_export_proof_required');
+    const download = await requireJson(await rpc('begin_download', scope, jwt), 'Download step-up');
+    const second = await browser.auth.mfa.challenge({ factorId: enrolledFactorId });
+    ensure(!second.error && second.data, 'Download TOTP challenge failed');
+    await requireJson(await rpc('bind_totp', { challenge: download.challenge, factorChallenge: second.data.id }, jwt), 'Bound download TOTP');
+    const completed = await browser.auth.mfa.verify({ factorId: enrolledFactorId, challengeId: second.data.id, code: await code() });
+    ensure(!completed.error && completed.data, 'Download TOTP verify failed');
+    await requireJson(await rpc('verify', { challenge: download.challenge }, completed.data.access_token), 'Fresh download identity');
+    ensure((await requireJson(await rpc('authorize', scope, completed.data.access_token), 'Download after reauthentication')).lease === testLease,
+        'A new factor challenge restores download in the original session');
+    original=(await browser.auth.getSession()).data.session;
+    ensure(original,'Original mailbox session missing after TOTP');
+}
 const previousJwt = login.data.session.access_token;
 const userRequest = (jwt: string) => createClient(base, anonKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
@@ -1122,6 +1174,16 @@ async function qualifyRegistrationHandoff(clientId: string, origin: string) {
         }
         const settingsLogin = await signInWithBrokeredPasskey();
         const settingsJwt = settingsLogin.session.access_token;
+        const exportRpc = await exportFixture(organization, user.data.user.id);
+        const exportPreview = await requireJson(await exportRpc('begin_create', { scope: {} }, settingsJwt), 'Passkey export preview');
+        const exportProof = { challenge: exportPreview.challenge };
+        await expectDenied(await exportRpc('verify', exportProof, settingsJwt), 'webmail_export_proof_required');
+        await requireJson(await exportRpc('bind_passkey', { ...exportProof, codeChallenge: startFields.codeChallenge }, settingsJwt), 'Bind passkey export scope');
+        const exportLogin = await signInWithBrokeredPasskey();
+        await requireJson(await exportRpc('verify', exportProof, exportLogin.session.access_token), 'Export proof from real brokered WebAuthn');
+        await expectDenied(await exportRpc('create', exportProof, exportLogin.session.access_token), 'webmail_export_proof_required');
+        const exportJob = await requireJson(await exportRpc('create', exportProof, settingsJwt), 'Create export in original passkey session');
+        ensure(exportJob.state === 'queued', 'Passkey export creation did not enter the queue');
         const passkeySetting = (jwt: string, required?: boolean, owner = user.data.user.id) => rest(
             `rpc/${required === undefined ? 'get' : 'set'}_account_passkey_required_v1`, jwt,
             { method: 'POST', body: required === undefined ? {} : { p_required: required, p_user: owner } },
@@ -1573,7 +1635,8 @@ console.log(JSON.stringify({
     atomicGoogleHandoff: true, exactMfaChannelPolicy: true,
     ...(Deno.env.get('FESTAPP_LOCAL_GMAIL_ALIAS_PROOF') === '1' && { googleAliasPasswordAndTotp: true }),
     ...(webauthn && { brokeredRecoveryReplacement: true, brokeredWebAuthnRecoveryReplacement: true, supportRecoveryCompletion: true, atomicMfaRegistrationHandoff: true, brokeredTOTPEnrollment: true, brokeredWebAuthnEnrollment: true, brokeredPasskeyRegistration: true, brokeredPasskeySignIn: true, brokeredPasskeyPrimaryProof: true, brokeredFactorRemoval: true, passkeyManagement: true, webClientAgainstPinnedAuth: true, guestCheckoutWithHeldSession: true, paidCustomerLinkWithHeldSession: true, googleWebAuthnWithPinnedAuth: true, accountSettingsAgainstPinnedAuth: true, accountRecoveryAgainstPinnedAuth: true }),
-    guardedRestGraphQlAndAppContext: true,
+    guardedRestGraphQlAndAppContext: true, webmailExportTotp: true,
+    ...(webauthn && { webmailExportPasskey: true }),
 }));
 
 async function qualifyPasskeyProviderContinuity(fixtures: {

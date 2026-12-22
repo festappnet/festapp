@@ -1,9 +1,11 @@
 import { absenceDraft, absenceFields } from './absence';
 import { AbsenceSettings } from './AbsencePanel';
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
-import { defaultSender, type MailApi, type Mailbox, type ReplySenderMode, type Rule } from './api';
+import { defaultSender, type Connection, type MailApi, type Mailbox, type ReplySenderMode, type Rule } from './api';
+import { MailboxExport } from './MailboxExport';
+import { exportRpc } from './exportApi';
 import { SettingsNav } from './SettingsNav';
 import { AppVersion } from './AppVersion';
 import { SignatureSettings, type SignatureDraft } from './SignatureSettings';
@@ -11,8 +13,8 @@ import { signatureMarkup } from './markup';
 import { SIGNATURE_HTML_BYTES } from './signature';
 import type { MailImageSettings, RemoteImagePreference } from './mailImagePreferences';
 
-export function MailboxSettings({ api, mailbox, change, imageSettings, openAbsence }: {
-  openAbsence?: boolean; api: MailApi; mailbox: Mailbox; change: () => Promise<void>; imageSettings: MailImageSettings;
+export function MailboxSettings({ api, connection, mailbox, change, imageSettings, openAbsence }: {
+  openAbsence?: boolean; connection: Connection; api: MailApi; mailbox: Mailbox; change: () => Promise<void>; imageSettings: MailImageSettings;
 }) {
   const imagePreferenceLabel = useId();
   const [signature, setSignature] = useState<SignatureDraft>(() => ({
@@ -37,15 +39,25 @@ export function MailboxSettings({ api, mailbox, change, imageSettings, openAbsen
   const [rules, setRules] = useState<Rule[]>(mailbox.rules ?? []);
   const [status, setStatus, reportStatus] = useNotice();
   const [busy, setBusy] = useState(false);
-  const [selectedScope, setScope] = useState<'personal' | 'shared' | 'absence'>(openAbsence ? 'absence' : 'personal');
-  const scope = mailbox.manage ? selectedScope : 'personal';
+  type Section = 'personal' | 'shared' | 'absence' | 'export';
+  const [selectedScope, setScope] = useState<Section>(openAbsence ? 'absence' : 'personal');
+  const [exportAllowed, setExportAllowed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void exportRpc<boolean>(api, 'available', { organization: mailbox.organization, mailboxId: mailbox.id }, controller.signal)
+      .then(allowed => { if (!controller.signal.aborted) setExportAllowed(allowed); })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [api, mailbox.organization, mailbox.id]);
+  const scope = (selectedScope === 'export' ? exportAllowed : mailbox.manage) ? selectedScope : 'personal';
   const [dirty, setDirty] = useState({ personal: false, shared: false, absence: false });
   function markDirty() {
     setStatus();
-    setDirty((previous) => ({ ...previous, [scope]: true }));
+    if (scope !== 'export') setDirty((previous) => ({ ...previous, [scope]: true }));
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (scope === 'export') return;
     setBusy(true);
     setStatus();
     try {
@@ -83,10 +95,17 @@ export function MailboxSettings({ api, mailbox, change, imageSettings, openAbsen
     } catch (reason) { reportStatus(reason); }
     finally { setBusy(false); }
   }
+  const sections: [Section, string][] = [['personal', m.personalMailboxSettings()]];
+  if (mailbox.manage) sections.push(['shared', m.sharedMailboxSettings()], ['absence', m.absenceTitle()]);
+  if (exportAllowed) sections.push(['export', m.mailExportTitle()]);
+  const navigation = <SettingsNav title={m.mailboxSettings()} context={mailbox.address}
+    sections={sections} value={scope} disabled={busy} select={(next) => { setScope(next); setStatus(); }} />;
+  if (scope === 'export') return <div className="panel settings mailbox-settings">
+    {navigation}<MailboxExport api={api} connection={connection} mailbox={mailbox} />
+  </div>;
+
   return <form className="panel settings mailbox-settings" aria-label={m.mailboxSettings()} onSubmit={submit} onChange={markDirty}>
-    <SettingsNav title={m.mailboxSettings()} context={mailbox.address}
-      sections={mailbox.manage ? [['personal', m.personalMailboxSettings()], ['shared', m.sharedMailboxSettings()], ['absence', m.absenceTitle()]] : []}
-      value={scope} disabled={busy} select={(next) => { setScope(next); setStatus(); }} />
+    {navigation}
     {scope === 'absence' ? <AbsenceSettings mailbox={mailbox} draft={absence} change={setAbsence} />
       : scope === 'personal' ? <section className="settings-content" aria-label={m.personalMailboxSettings()}>
       <p className="help">{m.myMailboxHelp()}</p>

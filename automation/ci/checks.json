@@ -133,6 +133,9 @@
             "automation/project.conf",
             "supabase/functions/webmail-transport/**",
             "supabase/functions/_shared/webmailPreviewText.ts",
+            "supabase/functions/_shared/webmailMime.ts",
+            "supabase/functions/_shared/webmailDelivery.ts",
+            "supabase/functions/_shared/emailAttachmentEncoding.ts",
             "web_client/scripts/test_festapp_webmail.mjs",
             "web/organizers-media/layout-scout.jpg",
             "web_client/package.json",
@@ -2137,6 +2140,7 @@
         "test/fixtures/**",
         "database/tests/buyer_email/**",
         "database/tests/emails/webmail_test.sql",
+        "database/tests/emails/webmail_export_test.sql",
         "database/tests/emails/webmail_unread_digest_test.sql",
         "supabase/functions/_shared/webmailDigest_test.ts"
       ],
@@ -2456,6 +2460,7 @@
         "database/tests/buyer_email/capacity_test.sql",
         "database/tests/buyer_email/payment_test.sql",
         "database/tests/emails/webmail_test.sql",
+        "database/tests/emails/webmail_export_test.sql",
         "database/tests/emails/webmail_unread_digest_test.sql"
       ]
     },
@@ -2641,6 +2646,7 @@
       "database/tests/emails/banner_wrapper_layout_test.sql",
       "database/tests/emails/canonical_email_queue_test.sql",
       "database/tests/emails/webmail_test.sql",
+      "database/tests/emails/webmail_export_test.sql",
       "database/tests/emails/webmail_unread_digest_test.sql",
       "database/tests/emails/delivered_tickets_resolve_confirmation_test.sql",
       "database/tests/emails/email_authoring_payment_accounts_test.sql",
@@ -3239,6 +3245,7 @@
     "database/tests/emails/banner_wrapper_layout_test.sql",
     "database/tests/emails/canonical_email_queue_test.sql",
     "database/tests/emails/webmail_test.sql",
+    "database/tests/emails/webmail_export_test.sql",
     "database/tests/emails/webmail_unread_digest_test.sql",
     "database/tests/emails/delivered_tickets_resolve_confirmation_test.sql",
     "database/tests/emails/email_authoring_payment_accounts_test.sql",

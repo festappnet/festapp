@@ -4409,6 +4409,22 @@
           "public.webmail_send_addresses_internal(uuid,uuid,boolean)"
         ]
       }
+    },
+    {
+      "migration": "20261222130000_webmail_export.sql",
+      "active": true,
+      "header": "-- Add private, reauthenticated mailbox exports.",
+      "sources": [
+        "webmail/export_schema.sql",
+        "webmail/export.sql",
+        "user_permissions/account_passkey_sign_in.sql",
+        "webmail/export_worker.sql"
+      ],
+      "selectors": {
+        "user_permissions/account_passkey_sign_in.sql": [
+          "exchange_passkey_sign_in_v1"
+        ]
+      }
     }
   ]
 }

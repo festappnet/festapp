@@ -28,6 +28,7 @@
     "expo-constants": "~57.0.17",
     "expo-linking": "~57.0.9",
     "expo-router": "~57.0.19",
+    "fflate": "0.8.4",
     "pdfjs-dist": "6.5.438",
     "postal-mime": "^2.7.2",
     "react": "19.2.3",

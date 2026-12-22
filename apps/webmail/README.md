@@ -234,3 +234,33 @@ The `--apply` and `--check` modes read `WEBMAIL_IMPORT_URL` and `WEBMAIL_IMPORT_
 For newly received and imported messages, the internal record stores up to the last 100 IDs from `References`. If that header is missing, the parser accepts exactly one standalone ID in `In-Reply-To` as a fallback. When sending a reply, the queue validates ID syntax, preserves the order of ancestor IDs, and adds the parent's known `Message-ID` to the end of `References` and to `In-Reply-To`. Bcc recipients remain only in the SMTP envelope.
 
 Migration `20261214123900` does not reprocess stored EML files. Previously received and imported messages therefore provide only their own stored ID. Copies of messages sent through SES may have different IDs. Without a verified full `Message-ID` for the specific copy, the queue leaves the provider ID as supplied. The recipient's mail client may place the reply in a separate thread in these cases.
+
+## Mailbox exports
+
+Open **Mailbox settings → Export messages** after an organization administrator
+grants export permission to your mailbox membership. The user guides cover the
+[English workflow](public/mail-export-en.html) and the [Czech workflow](public/mail-export-cs.html).
+The authenticator-code option uses the direct Mail browser session. A session
+opened through the Festapp bridge uses a passkey when its browser supports it.
+Administrators manage exports for other existing mailbox members under **Mailboxes
+and aliases → Edit mailbox → Mailbox export permission**. Revoking the grant
+invalidates outstanding exports, including after a later regrant.
+
+The ZIP uses mboxrd. Each record starts with an envelope separator. Extraction
+removes one leading `>` from lines matching `^>+From ` and retains exactly
+`sourceBytes` octets from the manifest to remove archive-only newlines. The
+manifest's `position` is one-based within its MBOX. Received and imported messages
+carry the original MIME. Sent reconstructions have MIME generated from the saved
+message, so they omit unavailable transport headers. If permanent deletion races
+with a build, the worker can retry with the affected messages omitted. If a
+ready archive contains a message that is later deleted, the archive is invalidated.
+
+Install the additive export migration before updating `webmail-transport`. A
+future Worker rollout requires the private `festapp-webmail-exports` R2 bucket
+and the `festapp-webmail-export` queue. Keep public access off and install a
+lifecycle rule to abort unfinished multipart uploads and expire orphan
+`mail-exports/v1/` objects after two days. The Worker sweeps the PostgreSQL
+expiry and cleanup ledger every minute. That ledger removes completed files
+on expiry and handles known interrupted uploads. The lifecycle handles an
+interruption before a multipart identifier can be recorded. Roll out the UI
+last and retain the Worker cleanup route during client rollback.
