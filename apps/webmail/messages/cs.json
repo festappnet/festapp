@@ -712,5 +712,20 @@
   "mailExportPrepareDownload": "Připravit stažení",
   "mailExportDiscard": "Odstranit export",
   "mailExportAccess": "Oprávnění k exportu schránky",
-  "mailExportAccessHelp": "Člen s tímto oprávněním může po novém ověření totožnosti stáhnout poštu ze schránky. Změny se ukládají ihned."
+  "mailExportAccessHelp": "Člen s tímto oprávněním může po novém ověření totožnosti stáhnout poštu ze schránky. Změny se ukládají ihned.",
+  "readingMode": "Zobrazení doručené pošty",
+  "conversationMode": "Konverzace",
+  "singleMessageMode": "Jednotlivé zprávy",
+  "showConversation": "Zobrazit konverzaci",
+  "backToMessage": "Zpět na zprávu",
+  "threadMessageCount": "Počet zpráv: {count}",
+  "selectedMessage": "Vybraná zpráva",
+  "loadOlderMessages": "Načíst starší zprávy",
+  "loadNewerMessages": "Načíst novější zprávy",
+  "jumpToNewMessage": "Přejít na novou zprávu",
+  "threadPageFailed": "Zprávy se nepodařilo načíst. Zkuste to znovu.",
+  "threadRetry": "Zkusit znovu",
+  "messageUnread": "Nepřečteno",
+  "readingModeScope": "Volba platí pro váš účet v tomto prohlížeči.",
+  "threadStar": "{action}, {sender}, {date}"
 }

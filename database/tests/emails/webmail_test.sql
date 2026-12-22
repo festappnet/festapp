@@ -43,6 +43,8 @@ BEGIN
     has_function_privilege('anon','public.webmail_inbound_receipts(text[])','EXECUTE') OR
     has_table_privilege('service_role','mail.webmail_inbound_receipts','SELECT') OR
     has_function_privilege('authenticated','public.webmail_thread_participants_internal(uuid,uuid,uuid)','EXECUTE') OR
+    has_function_privilege('authenticated','public.webmail_thread_page_internal(uuid,uuid,uuid,jsonb)','EXECUTE') OR
+    has_function_privilege('service_role','public.webmail_header_parent_internal(uuid,jsonb)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_purge_batch(integer)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_recipient_suggestions_internal(uuid,bigint,text)','EXECUTE') OR
     has_function_privilege('authenticated','public.webmail_directory_internal(bigint,text,integer,integer,uuid,boolean)','EXECUTE') OR
@@ -792,7 +794,7 @@ BEGIN
   DECLARE
    original_id uuid:=(msg->>'replyToId')::uuid;
    thread_id uuid:=(msg->>'threadId')::uuid;
-   other_id uuid; changed_id uuid; reply_id uuid; snapshot jsonb;
+   other_id uuid; changed_id uuid; reply_id uuid; other_ses_reply uuid; snapshot jsonb;
    inbox jsonb:=params||'{"folder":"inbox","conversations":true,"limit":1}';
    -- Isolate thread ordering from unrelated inbox fixtures.
    receive jsonb:=inbound||'{"autoReplyAllowed":false,"references":[],"inReplyTo":null}';
@@ -821,6 +823,8 @@ BEGIN
     'references',jsonb_build_array('<same@example.invalid>'),
     'rawKey','mail/'||box||'/incoming/'||repeat('2',64)||'/'||gen_random_uuid()||'/original.eml'))->>'id')::uuid;
    UPDATE mail.webmail_items SET changed_at=now()+interval '1 minute' WHERE mailbox=box AND id=reply_id;
+   IF public.webmail('get',params||jsonb_build_object('id',reply_id))->>'replyToId' IS DISTINCT FROM draft::text
+    THEN RAISE EXCEPTION 'SES reply did not store the mapped parent'; END IF;
    snapshot:=public.webmail('list_snapshot',inbox);
    IF NOT snapshot @> jsonb_build_object('total',2,'rows',jsonb_build_array(
     jsonb_build_object('id',reply_id,'replied',false,'conversationRead',false,'date',now()+interval '1 minute')))
@@ -836,6 +840,15 @@ BEGIN
     'rawKey','mail/'||box||'/incoming/'||repeat('3',64)||'/'||gen_random_uuid()||'/original.eml'))->>'id')::uuid;
    IF public.webmail('get',params||jsonb_build_object('id',changed_id))->>'threadId' IS DISTINCT FROM changed_id::text
     THEN RAISE EXCEPTION 'changed subject merged into old thread'; END IF;
+   UPDATE public.email_messages q SET workflow_state='accepted',accepted_at=now(),provider_message_id='other-ses-recipient'
+    FROM mail.webmail_deliveries d WHERE q.message_id=d.queue_id AND d.mailbox=box AND d.item=draft
+     AND d.revision=(msg->>'revision')::int AND q.workflow_state='pending';
+   other_ses_reply:=(public.webmail_receive(receive||jsonb_build_object('digest',repeat('4',64),
+    'from','another-attendee@example.invalid','subject','AW: Reply','inReplyTo','<other-ses-recipient@amazonses.com>',
+    'rawKey','mail/'||box||'/incoming/'||repeat('4',64)||'/'||gen_random_uuid()||'/original.eml'))->>'id')::uuid;
+   IF NOT public.webmail('get',params||jsonb_build_object('id',other_ses_reply)) @>
+    jsonb_build_object('threadId',thread_id,'replyToId',draft)
+    THEN RAISE EXCEPTION 'second SES recipient did not resolve to the same outgoing revision'; END IF;
   END;
   RAISE SQLSTATE 'Z0001';
  EXCEPTION WHEN SQLSTATE 'Z0001' THEN NULL; END;
@@ -855,7 +868,7 @@ BEGIN
     OR public.webmail_workspace_target(org+1,address) IS NOT NULL
     OR public.webmail_workspace_target(org,address)->>'mailboxId' IS DISTINCT FROM box::text
  THEN RAISE EXCEPTION 'workspace target isolation'; END IF;
- archive_data:=params||jsonb_build_object('recipient',address,'sourceKey','gmail:one','sourceThread','topic',
+ archive_data:=params||jsonb_build_object('recipient',address,'sourceKey','gmail:one','sourceThread','topic','sourceAccount',repeat('a',64),
   'singleParent',true,'inReplyTo','<prior@example.invalid>',
   'digest',repeat('c',64),'rawSize',335,'rawSha256',repeat('d',64),'subject','Reply','from','user@test.invalid',
   'to',jsonb_build_array('legacy-recipient@test.invalid'),'bcc',jsonb_build_array('private@test.invalid'),
@@ -1173,6 +1186,102 @@ BEGIN
   ) IS DISTINCT FROM absence_case.expected_reply
   THEN RAISE EXCEPTION 'automatic reply window failed in %',absence_case.label; END IF;
  END LOOP;
+ -- Exercise both real ingest paths with unrelated messages that share a subject.
+ DECLARE
+  sample record; attrs jsonb; received jsonb; digest_key text;
+  samples uuid[]:='{}'; root_item uuid; expected_parent uuid; expected_thread uuid;
+  page_info jsonb; cursor jsonb; all_ids uuid[]:='{}'; expected_ids uuid[];
+  subject_name text:='Příjezd v pátek'; thread_args jsonb;
+ BEGIN
+  PERFORM public.webmail('configure',params||'{"enabled":true,"receive":true}');
+  FOR sample IN SELECT * FROM (VALUES
+   (1,'live','anna','first',NULL,NULL,'Příjezd v pátek',NULL,NULL,0),
+   (2,'archive','pavel','parallel',NULL,NULL,'Příjezd v pátek',NULL,NULL,0),
+   (3,'archive','tomas','second','first',ARRAY['parallel'],'Re: Příjezd v pátek',NULL,NULL,1),
+   (4,'live','klara','third','missing',ARRAY['parallel','first','second'],'SV: Re: Příjezd v pátek',NULL,NULL,3),
+   (5,'live','tomas','changed','second',ARRAY['first'],'Jiný termín příjezdu',NULL,NULL,0),
+   (6,'archive','klara','changed-import','second',ARRAY['first'],'Jiný termín příjezdu',NULL,NULL,0),
+   (7,'archive','jana','original-copy',NULL,NULL,'Příjezd v pátek',NULL,NULL,0),
+   (8,'live','jana','original-copy',NULL,NULL,'Příjezd v pátek',NULL,NULL,0),
+   (9,'live','klara','ambiguous','original-copy',ARRAY['first'],'Příjezd v pátek',NULL,NULL,0),
+   (10,'archive','klara','ambiguous-import','original-copy',ARRAY['first'],'Příjezd v pátek',NULL,NULL,0),
+   (11,'live','tomas','forward',NULL,NULL,'Fwd: Příjezd v pátek',NULL,NULL,0),
+   (12,'live','tomas','early','late',NULL,'Příjezd v pátek',NULL,NULL,0),
+   (13,'live','anna','late',NULL,NULL,'Příjezd v pátek',NULL,NULL,0),
+   (14,'archive','anna','gmail-root',NULL,NULL,'Příjezd v pátek','provider-thread','a',0),
+   (15,'archive','tomas','gmail-reply','gmail-root',NULL,'Příjezd v pátek','provider-thread','a',14),
+   (16,'archive','pavel','gmail-parallel',NULL,NULL,'Příjezd v pátek','provider-thread','b',0),
+   (17,'archive','jana','gmail-other-subject',NULL,NULL,'Jiný předmět ve zdrojovém vlákně','provider-thread','a',0),
+   (18,'archive','jana','unscoped',NULL,NULL,'Příjezd v pátek','provider-thread',NULL,0)
+  ) AS t(n,channel,sender,identity,parent,refs,subject,source_thread,source_account,parent_index)
+  LOOP
+   digest_key:=repeat(md5('threading-fixture-'||sample.n),2);
+   attrs:=params||jsonb_build_object('recipient',address,'from',sample.sender||'@fixture.invalid',
+    'digest',digest_key,'rawSize',120,'rawKey','mail/'||box||'/incoming/'||digest_key||'/'||gen_random_uuid()||'/original.eml',
+    'messageId','<'||sample.identity||'@fixture.invalid>','inReplyTo','<'||sample.parent||'@fixture.invalid>',
+    'references',to_jsonb(ARRAY(SELECT '<'||r||'@fixture.invalid>' FROM unnest(sample.refs) r)),
+    'subject',sample.subject,'autoReplyAllowed',false,'attachments','[]'::jsonb);
+   IF sample.channel='archive' THEN
+    received:=public.webmail_import_workspace(attrs||jsonb_build_object('sourceKey','verified-'||sample.n,
+     'sourceThread',sample.source_thread,'sourceAccount',repeat(sample.source_account,64),'rawSha256',digest_key,
+     'folder','inbox','gmailLabels','[]'::jsonb,'read',false,'date','2026-12-22 12:00:00+00'::timestamptz));
+   ELSE
+    received:=public.webmail_receive(attrs);
+   END IF;
+   root_item:=(received->>'id')::uuid;
+   samples:=array_append(samples,root_item);
+   expected_parent:=samples[sample.parent_index];
+   expected_thread:=CASE WHEN sample.n=17 THEN samples[14]
+    WHEN expected_parent IS NULL THEN root_item
+    ELSE (SELECT thread_id FROM mail.webmail_items WHERE mailbox=box AND id=expected_parent) END;
+   IF NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE mailbox=box AND id=root_item AND thread_id=expected_thread
+    AND reply_to_id IS NOT DISTINCT FROM expected_parent)
+   THEN RAISE EXCEPTION 'thread membership or parent for % (%)',sample.identity,sample.channel; END IF;
+  END LOOP;
+  IF NOT EXISTS(SELECT 1 FROM mail.webmail_items WHERE mailbox=box AND id=samples[12] AND thread_id=id AND reply_to_id IS NULL)
+   THEN RAISE EXCEPTION 'late parent silently changed existing membership'; END IF;
+  IF (SELECT count(*) FROM jsonb_array_elements(public.webmail('list_snapshot',params||
+    jsonb_build_object('folder','inbox','conversations',true,'query',subject_name))->'rows') row
+    WHERE (row->>'threadId')::uuid IN (samples[1],samples[2]))<>2
+   THEN RAISE EXCEPTION 'independent same subject inbox conversations disappeared'; END IF;
+  IF (SELECT count(*) FROM jsonb_array_elements(public.webmail('list_snapshot',params||
+    jsonb_build_object('folder','inbox','conversations',false,'query',subject_name))->'rows') row
+    WHERE (row->>'threadId')::uuid IN (samples[1],samples[2]))<>4
+   THEN RAISE EXCEPTION 'messages mode grouped separate rows'; END IF;
+
+  UPDATE mail.webmail_items SET changed_at='2026-12-22T11:00:00.123456Z'
+   WHERE mailbox=box AND id=ANY(ARRAY[samples[1],samples[3],samples[4]]);
+  INSERT INTO mail.webmail_items(mailbox,id,thread_id,kind,folder,changed_at,content,seen)
+   SELECT box,gen_random_uuid(),samples[1],'received','inbox','2026-12-22T11:00:00.123456Z',
+    jsonb_build_object('subject',subject_name,'text','Obsah dlouhého vlákna','html','<p>Obsah dlouhého vlákna</p>'),true
+   FROM generate_series(1,203);
+  INSERT INTO mail.webmail_items(mailbox,id,thread_id,kind,folder,content) VALUES
+   (box,gen_random_uuid(),samples[1],'draft','drafts','{}');
+  thread_args:=params||jsonb_build_object('threadId',samples[1],'page',true);
+  page_info:=public.webmail('thread',thread_args||jsonb_build_object('anchorId',samples[3]));
+  IF (page_info->>'total')::integer<>206 OR page_info->>'targetId'<>samples[3]::text
+   OR page_info#>>'{rows,-1,id}'<>samples[3]::text
+   OR EXISTS(SELECT 1 FROM jsonb_array_elements(page_info->'rows') row WHERE row ?| ARRAY['text','html','attachments'])
+   THEN RAISE EXCEPTION 'anchored conversation summary exposed body, lost target or counted draft'; END IF;
+  page_info:=public.webmail('thread',thread_args);
+  IF (page_info->>'targetId')::uuid<>greatest(samples[1],samples[3],samples[4])
+   THEN RAISE EXCEPTION 'default target is not the latest unread message'; END IF;
+  page_info:=public.webmail('thread',thread_args||'{"latest":true}');
+  LOOP
+   all_ids:=ARRAY(SELECT (row->>'id')::uuid FROM jsonb_array_elements(page_info->'rows') row)||all_ids;
+   cursor:=page_info->'older';
+   EXIT WHEN cursor='null'::jsonb;
+   page_info:=public.webmail('thread',thread_args||jsonb_build_object('cursor',cursor,'direction','older'));
+  END LOOP;
+  SELECT array_agg(id ORDER BY changed_at,id) INTO expected_ids FROM mail.webmail_items
+   WHERE mailbox=box AND thread_id=samples[1] AND kind<>'draft';
+  IF all_ids IS DISTINCT FROM expected_ids OR cardinality(all_ids)<>206
+   THEN RAISE EXCEPTION 'thread cursor skipped, repeated or reordered tied messages'; END IF;
+  page_info:=public.webmail('thread',thread_args||jsonb_build_object('anchorId',all_ids[1]));
+  page_info:=public.webmail('thread',thread_args||jsonb_build_object('cursor',page_info->'newer','direction','newer'));
+  IF ARRAY(SELECT (row->>'id')::uuid FROM jsonb_array_elements(page_info->'rows') row) IS DISTINCT FROM all_ids[2:26]
+   THEN RAISE EXCEPTION 'newer cursor did not continue from the exact anchor'; END IF;
+ END;
  PERFORM public.webmail('member',params||jsonb_build_object('userId',person,'remove',true));
  IF public.webmail_intent_valid_internal(stored) OR public.get_webmail_render_context(stored.message_id,attempt) IS NOT NULL
   THEN RAISE EXCEPTION 'revoked send allowed'; END IF;

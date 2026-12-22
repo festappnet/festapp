@@ -81,6 +81,23 @@ let unavailableDraftRead = '';
 let copyBarrier;
 let threadBarrier;
 let submittedReplies = [];
+let readingFixture;
+let refuseOlderPage = false;
+
+function readingProjection(data) {
+  const members = readingFixture.filter((row) => row.threadId === data.threadId).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const target = data.anchorId ? members.find((row) => row.id === data.anchorId)
+    : !data.latest && !data.cursor ? members.filter((row) => !row.read).at(-1) ?? members.at(-1) : null;
+  const anchor = target ? members.indexOf(target) : members.findIndex((row) => row.id === data.cursor?.id);
+  const end = data.direction === 'newer' ? Math.min(members.length, anchor + 26)
+    : data.cursor ? anchor : target ? anchor + 1 : members.length;
+  const start = data.direction === 'newer' ? anchor + 1 : Math.max(0, end - 25);
+  const cursor = ({ date, id }) => ({ date, id });
+  return { rows: members.slice(start, end).map(({ html, text, attachments, ...row }) => ({ ...row, preview: text })),
+    total: members.length, targetId: target?.id, latestId: members.at(-1)?.id,
+    older: start > 0 ? cursor(members[start]) : null, newer: end < members.length ? cursor(members[end - 1]) : null };
+}
+
 function projectReplyStatus(mail) {
   const reply = submittedReplies.find((item) => item.replyToId === mail.id && item.status === 'sent');
   return reply ? { ...mail, replied: true } : mail;
@@ -476,7 +493,7 @@ const server = createServer(async (request, response) => {
         if (pendingSearch) await pendingSearch.promise;
         assert.equal(data.organization, 8);
         const visibleDrafts = [...drafts.values()].filter((row) => row.folder === 'drafts');
-        const candidates = [openedMail, otherSearchResult, ...visibleDrafts].filter((row) =>
+        const candidates = (readingFixture ?? [openedMail, otherSearchResult, ...visibleDrafts]).filter((row) =>
           row.subject.toLowerCase().includes(data.query.toLowerCase()) &&
           (!data.mailboxId || row.mailboxId === data.mailboxId) &&
           contextMailboxes.some((item) => item.id === row.mailboxId));
@@ -487,6 +504,20 @@ const server = createServer(async (request, response) => {
         return json(response, { inboxUnread: unreadSnapshot() });
       }
       if (action === 'list' || action === 'list_snapshot') {
+        if (readingFixture && data.mailboxId === second.id) {
+          const rows = readingFixture.filter((item) => item.folder === data.folder).sort((a, b) => b.date.localeCompare(a.date));
+          const seen = new Set();
+          const visible = rows.filter((row) => {
+            if (!data.conversations) return true;
+            if (seen.has(row.threadId)) return false;
+            seen.add(row.threadId);
+            return true;
+          }).map((row) => data.conversations ? { ...row, threadSize: readingFixture.filter((item) => item.threadId === row.threadId).length,
+            conversationRead: rows.filter((item) => item.threadId === row.threadId).every((item) => item.read) } : row);
+          const offset = data.offset ?? 0;
+          return json(response, { rows: visible.slice(offset, offset + data.limit), total: visible.length, inboxUnread: unreadSnapshot() });
+        }
+
         if (data.mailboxId === second.id) await pendingFolderReads?.get(data.folder)?.promise;
         const rows = ['drafts', 'trash'].includes(data.folder)
           ? [...drafts.values()].filter((item) => item.mailboxId === data.mailboxId && item.folder === data.folder)
@@ -504,12 +535,23 @@ const server = createServer(async (request, response) => {
         const pageRows = rows.slice(offset, offset + (data.limit ?? 200));
         return json(response, action === 'list' ? pageRows : { rows: pageRows, total: rows.length, inboxUnread });
       }
+      if (action === 'thread' && readingFixture && data.mailboxId === second.id && data.page) {
+        if (data.direction === 'older' && refuseOlderPage) {
+          refuseOlderPage = false;
+          return json(response, { message: 'Temporary read failure' }, 503);
+        }
+        return json(response, readingProjection(data));
+      }
       if (action === 'thread' && data.mailboxId === second.id && data.threadId === incoming.threadId) {
         if (threadBarrier) await threadBarrier;
         return json(response, [projectReplyStatus(openedMail), discardedReply,
           ...newMail.filter((mail) => mail.threadId === data.threadId), ...submittedReplies]);
       }
       if (action === 'get') {
+        const fixture = readingFixture?.find((row) => row.mailboxId === data.mailboxId && row.id === data.id);
+        if (fixture) return json(response, { ...fixture,
+          threadSize: readingFixture.filter((row) => row.threadId === fixture.threadId).length });
+
         if (data.id === incoming.id) await pendingMessageRead?.promise;
         if (data.id === unavailableDraftRead) return json(response, { message: 'Temporary read failure' }, 503);
         const item = data.id === otherSearchResult.id && data.mailboxId === first.id ? otherSearchResult
@@ -543,7 +585,10 @@ const server = createServer(async (request, response) => {
           if (draft && draft.mailboxId === data.mailboxId && draft.folder === 'trash' && data.folder === 'inbox') {
             drafts.set(id, { ...draft, folder: 'drafts', revision: draft.revision + 1 });
           }
-          if (typeof data.read === 'boolean') newMail = newMail.map((item) => item.id === id ? { ...item, read: data.read } : item);
+          if (typeof data.read === 'boolean') {
+            newMail = newMail.map((item) => item.id === id ? { ...item, read: data.read } : item);
+            if (readingFixture) readingFixture = readingFixture.map((item) => item.id === id ? { ...item, read: data.read } : item);
+          }
         }
         return json(response, { ok: true });
       }
@@ -558,8 +603,9 @@ const server = createServer(async (request, response) => {
       if (action === 'send') {
         const draft = drafts.get(data.id);
         if (!draft || draft.mailboxId !== data.mailboxId || draft.revision !== data.revision) return json(response, { error: 'invalid_draft' }, 409);
-        sends.push({ ...draft, sentByViewer: true, sendAt: data.sendAt });
-        const queued = { ...draft, author: ownUser.name, sentByViewer: true, folder: 'outbox', status: data.sendAt ? 'scheduled' : 'queued' };
+        const date = new Date().toISOString();
+        sends.push({ ...draft, date, sentByViewer: true, sendAt: data.sendAt });
+        const queued = { ...draft, date, author: ownUser.name, sentByViewer: true, folder: 'outbox', status: data.sendAt ? 'scheduled' : 'queued' };
         drafts.set(data.id, queued);
         return json(response, queued);
       }
@@ -612,6 +658,17 @@ try {
     };
     await selectedMailbox.getByText('99+', { exact: true }).waitFor();
     if (viewport === desktopViewport && scenario !== 'aliases') await assertNewsletters(browser, page);
+    if (scenario !== 'aliases') {
+      const readingPage = await browser.newPage({ viewport, colorScheme: 'light', isMobile: viewport.width < 500,
+        hasTouch: viewport.width < 500, storageState: await page.context().storageState() });
+      try {
+        await readingPage.clock.install();
+        await assertThreadReading(readingPage, viewport.width >= 700);
+      } finally {
+        readingFixture = undefined;
+        await readingPage.context().close();
+      }
+    }
     await switcher.press('ArrowDown');
     const firstOption = page.getByRole('menuitemradio', { name: /Registrace/ });
     assert.equal(await firstOption.getAttribute('aria-checked'), 'true');
@@ -1201,10 +1258,12 @@ try {
     await page.clock.runFor(16_000);
     await page.locator('.thread-mail').nth(1).waitFor();
     const received = page.locator('.thread-mail iframe').last().contentFrame().getByText('Doplněné informace.', { exact: true });
+    assert.equal(await received.count(), 0);
+    await page.locator('.thread-mail').nth(1).locator('.thread-summary').press('Enter');
     await received.waitFor();
     await page.getByRole('button', { name: 'Zpět na zprávy' }).click();
     await arrivingRow.waitFor({ state: 'hidden' });
-    assert.equal(newMail[0].read, false);
+    assert.equal(newMail[0].read, true);
     openedMail = { ...openedMail, read: true, readByViewer: false };
     const markConversationRead = page.waitForResponse((response) => {
       if (!response.ok() || !response.url().endsWith('/rpc/webmail')) return false;
@@ -1214,7 +1273,7 @@ try {
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
     const readConversation = (await markConversationRead).request().postDataJSON().p_data;
     assert.equal(readConversation.mailboxId, second.id);
-    assert.deepEqual(readConversation.ids, [incoming.id, liveReply.id]);
+    assert.deepEqual(readConversation.ids, [incoming.id]);
     assert.equal(openedMail.readByViewer, true);
     assert.equal(newMail[0].read, true);
     await page.getByRole('button', { name: 'Zpět na zprávy' }).click();
@@ -2067,6 +2126,112 @@ async function assertAliases(page, desktop) {
   drafts.clear();
   openedMail = incoming;
   console.log(`Alias management, personal senders and draft recovery passed (${desktop ? 'desktop' : 'mobile'})`);
+}
+
+async function assertThreadReading(page, desktop) {
+  const threadId = crypto.randomUUID();
+  const subject = 'Příjezd v pátek';
+  const create = (index, fromName, props = {}) => ({ ...incoming, threadId, id: crypto.randomUUID(),
+    to: [second.address], fromName, from: 'produkce@example.org', subject, text: `Zpráva od ${fromName}.`, html: '', attachments: [], labels: [],
+    read: true, date: new Date(Date.UTC(2026, 11, 22, 8, index)).toISOString(), ...props });
+  const firstMessage = create(0, 'Anna Veselá');
+  const secondMessage = create(204, 'Tomáš Beran', { read: false });
+  const thirdMessage = create(207, 'Klára Dvořáková', { read: false });
+  const scheduled = create(205, 'Produkce festivalu', { folder: 'outbox', status: 'scheduled' });
+  const failed = create(206, 'Dobrovolníci', { folder: 'outbox', status: 'failed' });
+  const unrelated = create(208, 'Pavel Novotný', { threadId: crypto.randomUUID(), read: false });
+  const changedSubject = 'Jiný termín příjezdu a podrobnosti ke zvukové zkoušce, ubytování a pátečnímu programu';
+  const changed = create(209, 'Jana Nováková', { threadId: crypto.randomUUID(), subject: changedSubject });
+  readingFixture = [firstMessage, secondMessage, thirdMessage, scheduled, failed, unrelated, changed,
+    ...Array.from({ length: 203 }, (_, index) => create(index + 1, 'Anna Veselá', { folder: 'archive' }))];
+  if (!desktop) await page.setViewportSize({ width: 320, height: 760 });
+
+  await page.goto(`${loopback(server)}/#mail/8/${second.id}/inbox`);
+  const row = (id) => page.locator(`button.message-open[data-message-id="${id}"]`);
+  const article = (id) => page.locator(`article.thread-mail[data-message-id="${id}"]`);
+  const mode = (name) => page.getByRole('button', { name, exact: true });
+  const back = mode('Zpět na zprávy');
+  await mode('Konverzace').waitFor();
+  await row(thirdMessage.id).waitFor();
+  await row(unrelated.id).waitFor();
+  assert.equal(await row(thirdMessage.id).getByLabel('Počet zpráv: 208').count(), 1);
+  assert.equal(await row(firstMessage.id).count(), 0);
+  await row(changed.id).waitFor();
+  await row(thirdMessage.id).press('Enter');
+  const target = article(thirdMessage.id);
+  await target.locator('.mail-body').waitFor();
+  assert.equal(await page.locator('iframe.mail-body').count(), 1);
+  assert.equal(await article(secondMessage.id).getByText('Nepřečteno', { exact: true }).count(), 1);
+
+  const scheduledSummary = article(scheduled.id).locator('.thread-summary');
+  await scheduledSummary.press('Enter');
+  await article(scheduled.id).getByText('Naplánováno', { exact: true }).waitFor();
+  await article(failed.id).locator('.thread-summary').press('Enter');
+  await article(failed.id).locator('.message-delivery-status').waitFor();
+
+  const older = mode('Načíst starší zprávy');
+  refuseOlderPage = true;
+  await older.press('Enter');
+  await page.getByRole('alert').getByText('Zprávy se nepodařilo načíst. Zkuste to znovu.').waitFor();
+  const olderResponse = page.waitForResponse((response) =>
+    response.ok() && response.url().endsWith('/rpc/webmail') && response.request().postDataJSON().p_data?.direction === 'older');
+  await older.press('Enter');
+  await olderResponse;
+  await page.waitForFunction(() => document.querySelectorAll('article.thread-mail').length === 50);
+  assert.ok(await older.evaluate((button) => button === document.activeElement));
+  assert.equal(await scheduledSummary.getAttribute('aria-expanded'), 'true');
+
+  const newReply = create(210, 'Eliška Horáková', { read: false });
+  readingFixture = [...readingFixture, newReply];
+  await page.clock.runFor(16_000);
+  const jump = page.getByRole('button', { name: /Přejít na novou zprávu/ });
+  await jump.waitFor();
+  assert.equal(await article(newReply.id).count(), 0);
+  assert.equal(await target.locator('.thread-summary').getAttribute('aria-expanded'), 'true');
+  await jump.press('Enter');
+  await article(newReply.id).locator('.mail-body').waitFor();
+
+  await mode('Jednotlivé zprávy').click();
+  assert.equal(await page.locator('article.thread-mail').count(), 1);
+  await article(newReply.id).locator('.mail-body').waitFor();
+  await back.click();
+  await row(newReply.id).waitFor();
+  await row(firstMessage.id).waitFor();
+  await row(firstMessage.id).press('Enter');
+  await article(firstMessage.id).locator('.mail-body').waitFor();
+  assert.equal(await page.locator('article.thread-mail').count(), 1);
+  assert.equal(readingFixture.find((item) => item.id === secondMessage.id).read, false);
+  await mode('Zobrazit konverzaci').click();
+  await mode('Načíst novější zprávy').waitFor();
+  assert.equal(await article(firstMessage.id).locator('iframe').count(), 1);
+  await mode('Načíst novější zprávy').press('Enter');
+  await page.waitForFunction(() => document.querySelectorAll('article.thread-mail').length === 26);
+  await mode('Zpět na zprávu').click();
+  await back.click();
+  await row(firstMessage.id).waitFor();
+  assert.ok(await row(firstMessage.id).evaluate((button) => button === document.activeElement));
+  await page.reload();
+  await page.getByRole('button', { name: 'Jednotlivé zprávy', pressed: true }).waitFor();
+  const deepLink = new URL(page.url());
+  deepLink.hash = `mail/8/${second.id}/inbox?message=${firstMessage.id}`;
+  await page.goto(deepLink.href);
+  await article(firstMessage.id).locator('.mail-body').waitFor();
+  assert.equal(await page.locator('article.thread-mail').count(), 1);
+  await back.click();
+  await row(changed.id).press('Enter');
+  await page.getByRole('heading', { name: changedSubject }).waitFor();
+  const longEnglishSubject = 'Rehearsal and transportation arrangements for Friday evening with the production and volunteer teams';
+  await back.click();
+  readingFixture = readingFixture.map((item) => item.id === changed.id ? { ...item, subject: longEnglishSubject } : item);
+  if (!desktop) await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.runFor(16_000);
+  await row(changed.id).getByText(longEnglishSubject).waitFor();
+  await row(changed.id).press('Enter');
+  await page.getByRole('heading', { name: longEnglishSubject }).waitFor();
+  await page.locator('html').evaluate((html) => { html.style.zoom = '125%'; });
+  assert.equal(await page.locator('.workspace').evaluate((pane) => pane.scrollWidth <= pane.clientWidth + 1), true);
+  await page.locator('html').evaluate((html) => { html.style.zoom = ''; });
+  console.log(`Thread reading, exact target, 208 messages, retry and refresh passed (${desktop ? 'desktop' : '320/390 px'})`);
 }
 
 async function assertNewsletters(browser, signedIn) {
