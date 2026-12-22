@@ -387,14 +387,16 @@ const server = createServer(async (request, response) => {
     }
     if (pathname === '/rest/v1/rpc/webmail_export') {
       const { p_action: action, p_data: data } = JSON.parse(await body(request));
-      if (action === 'access_list') return json(response, []);
-      if (action === 'available') return json(response, Boolean(exportFixture && data.mailboxId === second.id));
-      if (!exportFixture) return json(response, [], action === 'list' ? 200 : 403);
+      const mailboxId = data.mailboxId ?? exportFixture?.pending?.mailboxId;
+      const manager = contextMailboxes.some((item) => item.id === mailboxId && item.manage);
+      if (action === 'available') return json(response, manager);
+      if (!manager) return json(response, { message: 'webmail_export_denied' }, 403);
       if (action === 'folders') return json(response, ['inbox', 'sent', 'archive', 'spam', 'trash']);
+      if (!exportFixture) return json(response, [], action === 'list' ? 200 : 403);
       if (action === 'cancel_proof') return json(response, { ok: true });
       if (action === 'list') return json(response, exportFixture.job ? [exportFixture.job] : []);
       if (action === 'begin_create' || action === 'begin_download') {
-        exportFixture.pending = { challenge: crypto.randomUUID(), scope: data.scope ?? exportFixture.job.scope, kind: action };
+        exportFixture.pending = { challenge: crypto.randomUUID(), scope: data.scope ?? exportFixture.job.scope, kind: action, mailboxId };
         return json(response, { ...exportFixture.pending, total: 3, expiresAt: new Date(Date.now() + 300_000).toISOString(),
           accountOrganization: 8, accountId: user.id });
       }
@@ -2030,9 +2032,16 @@ async function assertAliases(page, desktop) {
   };
   const editor = page.locator('.draft-window:visible');
   const from = () => editor.getByRole('combobox', { name: 'Od', exact: true });
-  await page.goto(`${loopback(server)}/#mail/8/${second.id}/inbox?view=settings&section=export`);
+  const exportUrl = `${loopback(server)}/#mail/8/${second.id}/inbox?view=settings&section=export`;
+  const projected = () => contextMailboxes.find((item) => item.id === second.id);
+  const replace = (fields) => { contextMailboxes = [first, { ...projected(), ...fields }]; };
+  replace({ manage: false });
+  await page.goto(exportUrl);
   await page.getByRole('heading', { name: 'Export zpráv', exact: true }).waitFor();
-  await page.getByText('Pro export požádejte správce organizace o oprávnění ke konkrétní schránce.', { exact: false }).waitFor();
+  await page.getByText('Zprávy mohou exportovat správci této schránky.', { exact: false }).waitFor();
+  replace({ manage: true });
+  await page.reload();
+  await page.getByRole('button', { name: 'Zkontrolovat rozsah exportu', exact: true }).waitFor();
   await navigate('Správa pošty');
   const admin = page.locator('.admin-settings');
   await admin.getByRole('button', { name: 'Upravit schránku Přednášky' }).click();
@@ -2052,8 +2061,6 @@ async function assertAliases(page, desktop) {
   assert.equal(await settings.getByRole('combobox', { name: 'Výchozí adresa odesílatele' }).count(), 0);
 
   // The SQL suite exercises granting rights via the real Access RPC.
-  const projected = () => contextMailboxes.find((item) => item.id === second.id);
-  const replace = (fields) => { contextMailboxes = [first, { ...projected(), ...fields }]; };
   organizationAdmin = false;
   replace({ sendAs: [], manage: false, aliasLimit: 5, aliasDomains: null });
   await page.goto(`${loopback(server)}/#mail/8/${second.id}/inbox`);

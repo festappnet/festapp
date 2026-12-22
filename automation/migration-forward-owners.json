@@ -4414,7 +4414,9 @@
     },
     {
       "migration": "20261222130000_webmail_export.sql",
-      "active": true,
+      "sha256": "d8f2c5c96e4e2d84dd7626f35ac65725cfeea80d2b29c6d376840b7a92c703e9",
+      "active": false,
+      "checkSources": true,
       "header": "-- Add private, reauthenticated mailbox exports.",
       "sources": [
         "webmail/export_schema.sql",
@@ -4467,7 +4469,9 @@
     },
     {
       "migration": "20261222143000_webmail_member_aliases.sql",
-      "active": true,
+      "sha256": "f7c79bd065900f70f97ed191d04101ec72bd14387ad6b79b84f48f7a02671f9b",
+      "active": false,
+      "checkSources": true,
       "header": "-- Allow mailbox managers to add aliases within a shared per-mailbox limit.",
       "sources": [
         "webmail/manage.sql",
@@ -4485,6 +4489,40 @@
       "privilegeSelectors": {
         "webmail/rpc.sql": [
           "public.webmail(text,jsonb)"
+        ]
+      }
+    },
+    {
+      "migration": "20261222144500_webmail_export_managers.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Assign mailbox export generations to mailbox managers.\nLOCK TABLE mail.webmail_members IN SHARE ROW EXCLUSIVE MODE;\nUPDATE mail.webmail_members\n SET export_grant=CASE WHEN manage THEN coalesce(export_grant,gen_random_uuid()) END\n WHERE (manage AND export_grant IS NULL) OR (NOT manage AND export_grant IS NOT NULL);\nDROP FUNCTION public.can_manage_webmail_export_access(bigint,uuid);",
+      "sources": [
+        "webmail/export_schema.sql",
+        "webmail/export.sql",
+        "webmail/manage.sql",
+        "webmail/user_access.sql"
+      ],
+      "selectors": {
+        "webmail/export_schema.sql": [
+          "webmail_export_grant_internal"
+        ],
+        "webmail/export.sql": [
+          "webmail_export"
+        ],
+        "webmail/manage.sql": [
+          "webmail_admin_internal"
+        ],
+        "webmail/user_access.sql": [
+          "webmail_set_user_mailboxes_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "webmail/export_schema.sql": [
+          "public.webmail_export_grant_internal(bigint,uuid,uuid)"
+        ],
+        "webmail/export.sql": [
+          "public.webmail_export(text,jsonb)"
         ]
       }
     }
