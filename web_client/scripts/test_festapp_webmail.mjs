@@ -2883,6 +2883,22 @@ async function assertWebmailOrigins(browser) {
   requiresMfa = false;
   await direct.close();
 
+  const newsletters = await browser.newPage({ colorScheme: 'light' });
+  await newsletters.route('**/mail-api/config', route => route.fulfill({ json: {
+    url: loopback(server), anonKey: 'fixture', organizations: [{
+      id: 3, name: 'vstupenky.online', mailOrigin: loopback(server),
+      appOrigin: loopback(festappSource), newsletterOnly: true,
+    }],
+  } }));
+  await newsletters.route('**/rest/v1/rpc/passkey_recovery_origin_v1', route => {
+    assert.equal(route.request().postDataJSON().p_organization, 3);
+    return route.fulfill({ json: loopback(festappSource) });
+  });
+  await newsletters.goto(loopback(server));
+  const newsletterRecovery = newsletters.getByRole('link', { name: 'Obnovit přístup', exact: true });
+  assert.equal(await newsletterRecovery.getAttribute('href'), loopback(festappSource) + '/login#recover-key');
+  await newsletters.close();
+
   const enrollment = await browser.newPage({ colorScheme: 'light' });
   let enrollmentChecks = 0;
   let protectedRequests = 0;
