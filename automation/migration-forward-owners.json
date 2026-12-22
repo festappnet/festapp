@@ -4528,7 +4528,7 @@
     },
     {
       "migration": "20261222150000_order_challenge_delivery.sql",
-      "active": true,
+      "sha256": "759294a9115a4112400c3618a7fc675a72d7145e6c43b0f89ba17066e2608691",
       "checkSources": true,
       "header": "-- Record scoped challenge attempts and project delivery from the existing email queue.",
       "sources": [
@@ -4588,6 +4588,20 @@
       "privilegeSelectors": {
         "emails/email_reporting.sql": [
           "public.email_reporting_state_at_internal(public.email_messages,text)"
+        ]
+      }
+    },
+    {
+      "migration": "20261222151000_limit_claim_expiry_sweep.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Preserve ordinary claim results while expiring short-lived links before a blocked provider permit.",
+      "sources": [
+        "emails/delivery_projection.sql"
+      ],
+      "selectors": {
+        "emails/delivery_projection.sql": [
+          "expire_waiting_email_batch_internal"
         ]
       }
     }

@@ -63,10 +63,13 @@ BEGIN
    message_kind='waitlist_offer' OR public.is_customer_change_email_internal(m) critical
   FROM public.email_messages m
   WHERE expires_at IS NOT NULL AND workflow_state IN ('pending','retry_wait','blocked','preparing')
-   AND (expires_at<=statement_timestamp() OR (p_capacity_until IS NULL AND isfinite(target_time) AND target_time>=expires_at)
-    OR (workflow_state IN ('pending','retry_wait') AND p_capacity_until>=expires_at
-     AND (message_kind='waitlist_offer' OR public.is_customer_change_email_internal(m))))
-   AND (p_capacity_until IS NULL OR expires_at<=greatest(statement_timestamp(),p_capacity_until))
+   -- During claim, only preempt short-lived links. Ordinary messages retain
+   -- the single-row claim result, including a skipped expired reminder.
+   AND CASE WHEN p_capacity_until IS NULL THEN
+     expires_at<=statement_timestamp() OR (isfinite(target_time) AND target_time>=expires_at)
+    ELSE workflow_state IN ('pending','retry_wait')
+     AND expires_at<=greatest(statement_timestamp(),p_capacity_until)
+     AND (message_kind='waitlist_offer' OR public.is_customer_change_email_internal(m)) END
   ORDER BY expires_at,id LIMIT p_limit FOR UPDATE SKIP LOCKED LOOP
   PERFORM public.expire_unsent_email_internal(expiring.id,
    greatest(CASE WHEN isfinite(expiring.target_time) THEN expiring.target_time END,
