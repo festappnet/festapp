@@ -94,6 +94,7 @@ DECLARE
   v_level integer;
   v_count integer;
   v_blocked integer;
+  v_visible_blocked integer;
   v_now timestamptz;
 BEGIN
   IF p_preview IS NULL OR (p_access_level IS NOT NULL AND p_access_level NOT IN ('manager','editor','reader')) THEN
@@ -129,14 +130,21 @@ BEGIN
 
   v_level := CASE coalesce(p_access_level,v_current)
     WHEN 'manager' THEN 1 WHEN 'editor' THEN 2 ELSE 3 END;
+  -- Keep the displayed count consistent with the user list.
   SELECT count(*) INTO v_count FROM public.passkey_policy_unit_roles_internal(p_organization,p_unit) s
-    WHERE s.access_level <= v_level;
+    WHERE s.access_level <= v_level AND NOT EXISTS (
+      SELECT 1 FROM public.organization_users r
+      WHERE r.organization=p_organization AND r."user"=s.user_id AND r.is_hidden
+    );
   IF p_access_level IS NOT NULL THEN
     -- A dynamic policy must also allow enrollment for managers appointed later.
     IF public.get_passkey_enrollment_origin_internal(p_organization,NULL) IS NULL THEN
       RETURN jsonb_build_object('outcome','passkey_enrollment_channel_unavailable');
     END IF;
-    SELECT count(*) INTO v_blocked
+    SELECT count(*), count(*) FILTER (WHERE NOT EXISTS (
+      SELECT 1 FROM public.organization_users r
+      WHERE r.organization=p_organization AND r."user"=s.user_id AND r.is_hidden
+    )) INTO v_blocked,v_visible_blocked
     FROM public.passkey_policy_unit_roles_internal(p_organization,p_unit) s
     WHERE s.access_level <= v_level AND (public.passkey_assignment_error_internal(p_organization,s.user_id,s.email,true) IS NOT NULL
       OR (NOT public.has_usable_account_password_internal(s.user_id) AND NOT EXISTS (
@@ -144,7 +152,7 @@ BEGIN
           AND public.passkey_credential_is_active_internal(s.user_id,c.id)
       )));
     IF v_blocked > 0 THEN
-      RETURN jsonb_build_object('outcome','passkey_initial_proof_unavailable','blockedCount',v_blocked);
+      RETURN jsonb_build_object('outcome','passkey_initial_proof_unavailable','blockedCount',v_visible_blocked);
     END IF;
   END IF;
   IF p_preview THEN
