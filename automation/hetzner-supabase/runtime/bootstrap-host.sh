@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly DOCKER_VERSION=29.7.2
-readonly COMPOSE_VERSION=5.5.0
+readonly DOCKER_VERSION=29.10.2
+readonly COMPOSE_VERSION=5.8.1
 readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 [[ "$(id -u)" == "0" ]] || { echo "bootstrap-host must run as root" >&2; exit 1; }

@@ -10,7 +10,7 @@ x-runtime-images:
 
 services:
   caddy:
-    image: caddy:2.11.4@sha256:1172d4213087d3fc30bafc7ff2c2896180eb0c41ff7f75f315568fb36cabdcba
+    image: caddy:2.11.9@sha256:9ee998103a2bc0d4392bbe9738b4069da1562d6920b3cd8088cfd098a8270120
     container_name: festapp-caddy
     restart: unless-stopped
     network_mode: host
@@ -109,7 +109,7 @@ services:
     image: supabase/realtime:v2.148.3@sha256:b9595f81031fb95b78a6d34d365e31c2e946c8e9abc204c9f8efa9c97de506ca
     logging: *logging
   meta:
-    image: supabase/postgres-meta:v0.100.0@sha256:e3e00f3d8315884717b9751cbf47888a0359c640097d96abff987de37a0edf81
+    image: supabase/postgres-meta:v1.1.1@sha256:75869762c5603482a2ee89708093eb58071b2552670ebe16af7ee18490b8a891
     logging: *logging
   functions:
     mem_limit: 2147483648
