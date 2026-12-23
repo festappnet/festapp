@@ -1581,6 +1581,13 @@
     "removePlace": "Usuń przypisanie miejsca"
   },
   "Administration": {
+    "platformAdministrators": "Administratorzy platformy",
+    "platformAdministratorHidden": "Ukryty administrator",
+    "platformAdministratorsLoadError": "Nie udało się wczytać listy administratorów.",
+    "platformAdministratorsEmpty": "Ta platforma nie ma administratorów.",
+    "platformAdministratorSelect": "Wybierz administratora z listy.",
+    "platformAdministratorUnavailable": "Ten administrator jest niedostępny.",
+    "platformAdministratorUnnamed": "Konto bez nazwy",
     "buyerEmailTitle": "Wysyłka zbiorcza do klientów i zapisanych osób",
     "buyerEmailActive": "Aktywna w tym portalu.",
     "buyerEmailInactive": "Nieaktywna. Poproś administratora platformy Festapp o aktywację.",

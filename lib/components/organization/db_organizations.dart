@@ -1,3 +1,4 @@
+import 'package:fstapp/components/organization/organization_administrator.dart';
 import 'package:fstapp/components/organization/organization_gmail_merge_group.dart';
 import 'package:fstapp/components/organization/organization_model.dart';
 import 'package:fstapp/services/app_logger.dart';
@@ -100,13 +101,19 @@ class DbOrganizations {
     }
   }
 
-  static Future<int?> getMyAdminOrganizationId() async {
-    try {
-      return await _supabase.rpc('get_my_admin_organization_id');
-    } catch (e) {
-      AppLogger.error("Failed to fetch my admin organization id: $e");
-      return null;
-    }
+  static Future<List<OrganizationAdministrator>> listAdministrators(
+    int organizationId,
+  ) async {
+    final rows = await _supabase.rpc<List<dynamic>>(
+      'list_organization_admins',
+      params: {'p_organization': organizationId},
+    );
+    return rows
+        .map(
+          (row) =>
+              OrganizationAdministrator.fromJson(row as Map<String, dynamic>),
+        )
+        .toList();
   }
 
   static Future<OrganizationModel?> getOrganizationAdmin(int id) async {

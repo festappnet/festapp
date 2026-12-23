@@ -1484,6 +1484,13 @@
     "removePlace": "Прибрати призначення місця"
   },
   "Administration": {
+    "platformAdministrators": "Адміністратори платформи",
+    "platformAdministratorHidden": "Прихований адміністратор",
+    "platformAdministratorsLoadError": "Не вдалося завантажити список адміністраторів.",
+    "platformAdministratorsEmpty": "На цій платформі немає адміністраторів.",
+    "platformAdministratorSelect": "Виберіть адміністратора зі списку.",
+    "platformAdministratorUnavailable": "Цей адміністратор недоступний.",
+    "platformAdministratorUnnamed": "Обліковий запис без імені",
     "buyerEmailTitle": "Масова розсилка покупцям і зареєстрованим учасникам",
     "buyerEmailActive": "Активна для цього порталу.",
     "buyerEmailInactive": "Неактивна. Зверніться до адміністратора платформи Festapp для активації.",

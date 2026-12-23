@@ -1752,6 +1752,13 @@
     "cardTooltipUnassigned": "Počet nepřiřazených míst: {count}"
   },
   "Administration": {
+    "platformAdministrators": "Správci platformy",
+    "platformAdministratorHidden": "Skrytý správce",
+    "platformAdministratorsLoadError": "Seznam správců se nepodařilo načíst.",
+    "platformAdministratorsEmpty": "Platforma nemá žádné správce.",
+    "platformAdministratorSelect": "Vyberte správce ze seznamu.",
+    "platformAdministratorUnavailable": "Tento správce není k dispozici.",
+    "platformAdministratorUnnamed": "Účet bez jména",
     "addOrganizationFavorite": "Přidat mezi oblíbené",
     "removeOrganizationFavorite": "Odebrat z oblíbených",
     "webAnalytics": "Webová analytika",

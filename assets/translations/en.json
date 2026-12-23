@@ -1751,6 +1751,13 @@
     "cardTooltipUnassigned": "{count} unassigned spot(s)"
   },
   "Administration": {
+    "platformAdministrators": "Platform administrators",
+    "platformAdministratorHidden": "Hidden administrator",
+    "platformAdministratorsLoadError": "Could not load administrators.",
+    "platformAdministratorsEmpty": "This platform has no administrators.",
+    "platformAdministratorSelect": "Select an administrator from the list.",
+    "platformAdministratorUnavailable": "This administrator is unavailable.",
+    "platformAdministratorUnnamed": "Unnamed account",
     "addOrganizationFavorite": "Add to favorites",
     "removeOrganizationFavorite": "Remove from favorites",
     "webAnalytics": "Web analytics",
