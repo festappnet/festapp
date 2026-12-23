@@ -3715,6 +3715,11 @@
       "authenticated": true,
       "service_role": false
     },
+    "public.list_organization_admins(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
     "public.list_discount_codes(bigint)": {
       "anon": false,
       "authenticated": true,
@@ -4543,6 +4548,7 @@
   "application_client_truncate": false,
   "application_definer_search_path_required": true,
   "reviewed_definer_sources": [
+    "database/functions/organization/list_organization_admins.sql",
     "database/functions/cancellation_settlement/fakturoid.sql",
     "database/functions/newsletter/navigation.sql",
     "database/functions/organizer_email/order_delivery.sql",

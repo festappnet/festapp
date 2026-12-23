@@ -507,6 +507,10 @@
     "ffee32988b916feb2144ff71f42089ce4808d00233ccb0b8fbcf108de8bc2140"
   ],
   "declared": {
+    "851d1943b9a119adc9b7fd882979be44f747ee6d9cfcdbf4eff19533c055d07f": {
+      "signature": "public.list_organization_admins(bigint)",
+      "source": "database/functions/organization/list_organization_admins.sql"
+    },
     "3e2784618560f857360fd1c17860904ef291831e8ab812ce97ecf3b526889b3c": {
       "signature": "public.rename_cancellation_policy(bigint,uuid,text)",
       "source": "database/functions/cancellation_settlement/profile_name.sql"
