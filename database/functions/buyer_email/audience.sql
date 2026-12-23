@@ -1,6 +1,12 @@
 CREATE OR REPLACE FUNCTION public.buyer_email_order_eligible_internal(o eshop.orders,p_at timestamptz)
 RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$
- SELECT o.state IN ('ordered','paid','sent')
+ -- Registration events address the active order list. Ticket sales retain
+ -- their admission, dispute and refund checks.
+ SELECT CASE WHEN EXISTS (
+  SELECT 1 FROM public.occasions oc WHERE oc.id=o.occasion
+    AND NOT public.uses_ticket_terminology_internal(oc.features)
+ ) THEN o.state IN ('created','ordered','paid','sent')
+ ELSE o.state IN ('ordered','paid','sent')
  AND EXISTS (
   SELECT 1 FROM eshop.order_product_ticket x
   LEFT JOIN eshop.tickets t ON t.id=x.ticket
@@ -19,22 +25,34 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$
          p.deposit_amount,p.deposit_deadline,p.deadline)>p_at,p.payment_method='cash')
    END
   UNION ALL SELECT 1 WHERE o.payment_info IS NULL AND o.price=0 AND o.state IN ('paid','sent')
- );
+ ) END;
 $$;
 REVOKE ALL ON FUNCTION public.buyer_email_order_eligible_internal(eshop.orders,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
 
+CREATE OR REPLACE FUNCTION public.buyer_email_waitlist_eligible_internal(o eshop.orders)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$
+ SELECT CASE WHEN o.state='waitlisted' AND EXISTS (
+  SELECT 1 FROM public.occasions oc WHERE oc.id=o.occasion
+    AND NOT public.uses_ticket_terminology_internal(oc.features)
+ ) THEN (public.get_waitlist_summary_internal(o.id)->>'isActive')::boolean ELSE false END;
+$$;
+REVOKE ALL ON FUNCTION public.buyer_email_waitlist_eligible_internal(eshop.orders) FROM PUBLIC,anon,authenticated,service_role;
+
 -- A single statement reads one snapshot. Both the exact selected spelling and
 -- all source rows are part of the digest, independently of recipient count.
-CREATE OR REPLACE FUNCTION public.buyer_email_audience_internal(p_occasion bigint)
+CREATE OR REPLACE FUNCTION public.buyer_email_scoped_audience_internal(p_occasion bigint,p_include_waitlist boolean)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  WITH candidates AS MATERIALIZED (
-  SELECT o FROM eshop.orders o WHERE o.occasion=p_occasion AND o.state IN ('ordered','paid','sent')
+  SELECT o FROM eshop.orders o WHERE o.occasion=p_occasion AND (
+   o.state IN ('ordered','paid','sent') OR (o.state='created'
+    AND NOT public.uses_ticket_terminology_internal((SELECT features FROM public.occasions WHERE id=p_occasion)))
+   OR (p_include_waitlist AND o.state='waitlisted' AND public.buyer_email_waitlist_eligible_internal(o)))
   ORDER BY o.id LIMIT 5001
  ), contacts AS MATERIALIZED (
   SELECT (c.o).id, CASE WHEN public.email_address_is_valid(btrim((c.o).data->>'email'))
     THEN btrim((c.o).data->>'email') END address
   FROM candidates c WHERE (SELECT count(*)<=5000 FROM candidates)
-   AND public.buyer_email_order_eligible_internal(c.o,statement_timestamp())
+   AND ((c.o).state='waitlisted' OR public.buyer_email_order_eligible_internal(c.o,statement_timestamp()))
  ), addresses AS MATERIALIZED (
   SELECT public.abuse_recipient_key_v1(address) key,(array_agg(address ORDER BY id))[1] address,
    array_agg(id ORDER BY id) orders, jsonb_agg(jsonb_build_array(id,address) ORDER BY id) facts
@@ -52,6 +70,12 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
   'audience',coalesce(jsonb_agg(jsonb_build_object('key',key,'address',address,'orders',orders,'facts',facts) ORDER BY key)
     FILTER(WHERE NOT suppressed),'[]'))
  FROM grouped;
+$$;
+REVOKE ALL ON FUNCTION public.buyer_email_scoped_audience_internal(bigint,boolean) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.buyer_email_audience_internal(p_occasion bigint)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
+ SELECT public.buyer_email_scoped_audience_internal(p_occasion,false);
 $$;
 REVOKE ALL ON FUNCTION public.buyer_email_audience_internal(bigint) FROM PUBLIC,anon,authenticated,service_role;
 

@@ -4859,6 +4859,38 @@
           "get_email_confirmation_status"
         ]
       }
+    },
+    {
+      "migration": "20261223113000_active_registration_email.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Include unpaid active registrations and bind optional waitlist recipients to the preview.",
+      "sources": [
+        "buyer_email/registration_scope.sql",
+        "buyer_email/audience.sql",
+        "buyer_email/commands.sql",
+        "buyer_email/delivery.sql"
+      ],
+      "selectors": {
+        "buyer_email/audience.sql": [
+          "buyer_email_order_eligible_internal",
+          "buyer_email_waitlist_eligible_internal",
+          "buyer_email_scoped_audience_internal",
+          "buyer_email_audience_internal"
+        ],
+        "buyer_email/commands.sql": [
+          "buyer_email_command"
+        ],
+        "buyer_email/delivery.sql": [
+          "buyer_email_intent_valid_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "buyer_email/audience.sql": [
+          "public.buyer_email_waitlist_eligible_internal(eshop.orders)",
+          "public.buyer_email_scoped_audience_internal(bigint,boolean)"
+        ]
+      }
     }
   ]
 }

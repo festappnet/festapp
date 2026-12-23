@@ -162,7 +162,12 @@
     "roomCheckFailed": "Die Verfügbarkeit der Unterkunft konnte nicht geprüft werden. Versuchen Sie es erneut."
   },
   "BuyerEmail": {
-    "marketingNewsletterHint": "Verwenden Sie Newsletter für Werbung. Nachrichten an Käufer sind für Informationen zu ihrer Bestellung oder Veranstaltung bestimmt.",
+    "registrationAudience": "Alle aktiven Anmeldungen sind enthalten, auch unbezahlte. Die Empfänger können Sie in der Vorschau ändern.",
+    "includeWaitlist": "Personen auf der Warteliste einschließen",
+    "newMessage": "Neue Nachricht",
+    "noRecipients": "Für diesen Versand sind keine Adressen verfügbar.",
+    "editMessage": "Nachricht bearbeiten",
+    "marketingNewsletterHint": "Jede Adresse erhält nur eine Nachricht. Nutzen Sie für Werbung den Newsletter.",
     "newsletterSettings": "Newsletter-Einstellungen öffnen",
     "open": "Käufer anschreiben",
     "openRegistrants": "Angemeldete anschreiben",

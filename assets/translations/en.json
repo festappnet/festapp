@@ -131,7 +131,12 @@
     "waitlistRetry": "We could not confirm your waitlist registration. Try again."
   },
   "BuyerEmail": {
-    "marketingNewsletterHint": "Use newsletters for marketing. Use buyer messages for information about the recipient’s order or event.",
+    "registrationAudience": "All active registrations are included, even unpaid ones. You can edit recipients in the preview.",
+    "includeWaitlist": "Include people on the waitlist",
+    "newMessage": "New message",
+    "noRecipients": "No addresses are available for this mailing.",
+    "editMessage": "Edit message",
+    "marketingNewsletterHint": "Each address receives one message. Use newsletters for marketing.",
     "newsletterSettings": "Open newsletter settings",
     "open": "Email buyers",
     "openRegistrants": "Email registrants",

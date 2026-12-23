@@ -164,7 +164,12 @@
     "roomCheckFailed": "Nie udało się sprawdzić dostępności zakwaterowania. Spróbuj ponownie."
   },
   "BuyerEmail": {
-    "marketingNewsletterHint": "Do wiadomości marketingowych użyj newslettera. Wiadomości do kupujących służą do przekazywania informacji o zamówieniu lub wydarzeniu.",
+    "registrationAudience": "Wybrano wszystkie aktywne zgłoszenia, także nieopłacone. Odbiorców można zmienić w podglądzie.",
+    "includeWaitlist": "Uwzględnij osoby z listy rezerwowej",
+    "newMessage": "Nowa wiadomość",
+    "noRecipients": "Brak dostępnych adresów dla tej wysyłki.",
+    "editMessage": "Edytuj wiadomość",
+    "marketingNewsletterHint": "Każdy adres otrzyma tylko jedną wiadomość. Do reklam służy newsletter.",
     "newsletterSettings": "Otwórz ustawienia newslettera",
     "open": "Napisz do kupujących",
     "openRegistrants": "Napisz do zapisanych",

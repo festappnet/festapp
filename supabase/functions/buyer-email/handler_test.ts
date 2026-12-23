@@ -176,6 +176,20 @@ Deno.test("buyer Edge takes identity from validated JWT and never accepts a reci
     (await response.json()).preview.html,
     "Zpráva pořadatele akce",
   );
+  assertEquals(
+    (await handler(request({ ...base, includeWaitlist: "true" }))).status,
+    400,
+  );
+  assertEquals(
+    (await handler(request({ ...base, includeWaitlist: true }))).status,
+    200,
+  );
+  assertEquals(received, {
+    p_actor: "verified-actor",
+    p_occasion: 7,
+    p_action: "preview",
+    p_input: { contentHash: "fixture-hash", includeWaitlist: true },
+  });
   const withoutHeading = await handler(
     request({ ...base, draft: { ...draft, bodyFormat: "template" } }),
   );
