@@ -152,7 +152,7 @@ class Update:
     def sql(self, query, database=DATABASE, readonly=True):
         statement = f"BEGIN READ ONLY; {query}; COMMIT;" if readonly else query
         argv = ["docker", "exec", "-i", "supabase-db", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
-                "-U", "postgres", "-d", database]
+                "-U", "supabase_admin", "-d", database]
         return self.run(argv, capture=True, data=statement + "\n")
 
     def info(self, container):
