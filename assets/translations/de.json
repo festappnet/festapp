@@ -1577,6 +1577,13 @@
     "removePlace": "Ortszuweisung entfernen"
   },
   "Administration": {
+    "platformAdministrators": "Plattformadministratoren",
+    "platformAdministratorHidden": "Ausgeblendeter Administrator",
+    "platformAdministratorsLoadError": "Die Administratoren konnten nicht geladen werden.",
+    "platformAdministratorsEmpty": "Diese Plattform hat keine Administratoren.",
+    "platformAdministratorSelect": "Wählen Sie einen Administrator aus der Liste aus.",
+    "platformAdministratorUnavailable": "Dieser Administrator ist nicht verfügbar.",
+    "platformAdministratorUnnamed": "Konto ohne Namen",
     "buyerEmailTitle": "Rundmails an Käufer und Angemeldete",
     "buyerEmailActive": "Für dieses Portal aktiv.",
     "buyerEmailInactive": "Inaktiv. Wenden Sie sich für die Aktivierung an die Festapp-Plattformverwaltung.",

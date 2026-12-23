@@ -1668,6 +1668,13 @@
     "cardTooltipUnassigned": "Plazas sin asignar: {count}"
   },
   "Administration": {
+    "platformAdministrators": "Administradores de la plataforma",
+    "platformAdministratorHidden": "Administrador oculto",
+    "platformAdministratorsLoadError": "No se pudo cargar la lista de administradores.",
+    "platformAdministratorsEmpty": "Esta plataforma no tiene administradores.",
+    "platformAdministratorSelect": "Seleccione un administrador de la lista.",
+    "platformAdministratorUnavailable": "Este administrador no está disponible.",
+    "platformAdministratorUnnamed": "Cuenta sin nombre",
     "buyerEmailTitle": "Correos masivos a compradores e inscritos",
     "buyerEmailActive": "Activo para este portal.",
     "buyerEmailInactive": "Inactivo. Solicite la activación a un administrador de la plataforma Festapp.",

@@ -167,6 +167,18 @@ void main() {
     expect(
         RouterService.isAdministrationReturnPath('//other.test/event-a/admin'),
         isFalse);
+    expect(
+        RouterService.isAdministrationReturnPath(
+            '/organizationEdit/3?tab=administrators&administrator=example'),
+        isTrue);
+    expect(
+        RouterService.isAdministrationReturnPath(
+            '/organizationEdit?tab=administrators'),
+        isTrue);
+    expect(
+        RouterService.isAdministrationReturnPath(
+            '//other.test/organizationEdit/3?tab=administrators'),
+        isFalse);
     expect(RouterService.isAdministrationReturnPath('/login'), isFalse);
   });
 }

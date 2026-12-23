@@ -1804,6 +1804,13 @@
     "removePlace": "Odobrať priradenie miesta"
   },
   "Administration": {
+    "platformAdministrators": "Správcovia platformy",
+    "platformAdministratorHidden": "Skrytý správca",
+    "platformAdministratorsLoadError": "Zoznam správcov sa nepodarilo načítať.",
+    "platformAdministratorsEmpty": "Platforma nemá žiadnych správcov.",
+    "platformAdministratorSelect": "Vyberte správcu zo zoznamu.",
+    "platformAdministratorUnavailable": "Tento správca nie je k dispozícii.",
+    "platformAdministratorUnnamed": "Účet bez mena",
     "addOrganizationFavorite": "Pridať medzi obľúbené",
     "removeOrganizationFavorite": "Odstrániť z obľúbených",
     "webAnalytics": "Webová analytika",
