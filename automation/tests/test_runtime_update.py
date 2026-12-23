@@ -281,4 +281,169 @@ class RuntimeUpdateTest(unittest.TestCase):
         self.assertEqual(json.loads((self.fake.state/'state.json').read_text())['phase'],'rolled_back')
 
 
+class HostSecurityUpdateTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import sys
+
+        def load(name, filename):
+            module_spec = importlib.util.spec_from_file_location(name, RUNTIME / filename)
+            module = importlib.util.module_from_spec(module_spec)
+            module_spec.loader.exec_module(module)
+            return module
+
+        cls.packages = load("host_package_transaction", "host_package_transaction.py")
+        with patch.dict(sys.modules, {"host_package_transaction": cls.packages}):
+            cls.update = load("apply_host_security_update", "apply-host-security-update.py")
+
+    def test_package_simulation_rejects_removal_extra_dependency_and_wrong_pin(self):
+        pins = {"docker-ce": "5:29.10.2"}
+        self.packages.validate_simulation("Inst docker-ce [5:29.7.2] (5:29.10.2 local [arm64])", pins)
+        for line in ("Remv openssh-server [1]",
+                     "Inst unrelated (1 local [arm64])",
+                     "Inst docker-ce (5:29.10.1 local [arm64])"):
+            with self.subTest(line=line), self.assertRaises(RuntimeError):
+                self.packages.validate_simulation(line, pins)
+
+    def test_package_install_leaves_only_the_verified_policy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            policy = Path(directory) / "policy"
+            pins = {name: "1" for name in self.packages.PACKAGE_NAMES}
+            commands = []
+
+            def run(args, capture=False, timeout=30):
+                commands.append(args)
+                if args[0] == "systemctl":
+                    return "inactive"
+                if args[0] == "dpkg-query":
+                    return "\n".join(f"{name}\t{version}" for name, version in pins.items())
+                if "--simulate" in args:
+                    return ""
+                self.assertIn("--no-download", args)
+                self.assertEqual(policy.read_bytes(), self.packages.policy_bytes("fixture"))
+                return ""
+
+            self.packages.install_offline(run, Path(directory), pins, "fixture", policy)
+            self.assertFalse(policy.exists())
+            self.assertTrue(commands)
+
+            policy.write_text("existing policy")
+            with self.assertRaisesRegex(RuntimeError, "Another installation policy"):
+                self.packages.install_offline(run, Path(directory), pins, "fixture", policy)
+            self.assertEqual(policy.read_text(), "existing policy")
+
+    def test_overlay_patch_changes_only_the_selected_service_definitions(self):
+        old = {"services": {"caddy": {"image": "caddy:old"}, "meta": {"image": "meta:old"},
+                            "db": {"image": "postgres:sealed"}}}
+        desired = {"caddy": "caddy:new", "meta": "meta:new"}
+        overlay = ("services:\n  caddy:\n    image: caddy:old\n"
+                   "  meta:\n    image: meta:old\n  db:\n    image: postgres:sealed\n")
+        result = self.update.replace_images(overlay, old, desired)
+        self.assertIn("image: postgres:sealed", result)
+        self.assertIn("image: meta:new", result)
+        changed = copy.deepcopy(old)
+        changed["services"]["caddy"]["image"] = "caddy:new"
+        changed["services"]["meta"]["image"] = "meta:new"
+        self.update.verify_model(old, copy.deepcopy(changed), desired)
+        changed["services"]["db"]["image"] = "postgres:other"
+        with self.assertRaisesRegex(RuntimeError, "changes more"):
+            self.update.verify_model(old, changed, desired)
+
+    def test_candidate_failure_keeps_admission_fenced_until_explicit_return(self):
+        class Fixture(self.update.Update):
+            def __init__(self, folder):
+                self.folder = folder
+                self.state_path = folder / "state.json"
+                self.caddyfile = folder / "caddy"
+                self.overlay = folder / "overlay"
+                self.caddyfile.write_text("original caddy")
+                self.overlay.write_text("original overlay")
+                self.args = SimpleNamespace(spec=folder / "spec.json", source_sha="a" * 40,
+                                            run_id="fixture", window_end=time.time() + 120)
+                self.args.spec.write_text("{}")
+                self.spec = {"return_reserve_seconds": 30, "package_sha256": {"before": {}}}
+                self.calls = []
+
+            def preflight(self):
+                return {}, "candidate overlay", {"after": {}}
+
+            def run(self, args, capture=False, timeout=30, data=None):
+                return "active"
+
+            def info(self, container):
+                return {"Id": container, "Image": "test-image", "Mounts": []}
+
+            def sql(self, query, database="fixture", readonly=True):
+                return "[]" if "cron.job" in query else "f"
+
+            def pause(self):
+                self.calls.append("paused")
+
+            def stop_clients(self):
+                self.calls.append("fenced")
+
+            def stop_daemons(self):
+                self.calls.append("stopped")
+
+            def boot(self, overlay, return_to_original):
+                self.calls.append(overlay)
+                if not return_to_original:
+                    raise RuntimeError("injected candidate failure")
+
+            def reopen(self):
+                self.calls.append("opened")
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Fixture(Path(directory))
+            with (patch.object(self.update, "boot_id", return_value="boot"),
+                  patch.object(self.update, "maintenance_config", return_value="fenced"),
+                  patch.object(self.update, "package_pins", return_value={}),
+                  patch.object(self.update, "install_offline") as install):
+                with self.assertRaisesRegex(RuntimeError, "injected candidate failure"):
+                    target.apply()
+                self.assertEqual(target.calls, ["paused", "fenced", "stopped", "candidate overlay"])
+                self.assertEqual(json.loads(target.state_path.read_text())["phase"], "starting_candidate")
+                target.return_to_original()
+                self.assertEqual(target.calls[-3:], ["stopped", "original overlay", "opened"])
+                self.assertEqual(install.call_count, 2)
+                self.assertEqual(json.loads(target.state_path.read_text())["phase"], "returned")
+
+    def test_fence_covers_every_public_site_and_keeps_studio_loopback_only(self):
+        names = [
+            "{$FESTAPP_SUPABASE_SITE_ADDRESSES}", "api.vstupenky.online",
+            "http://{$FESTAPP_SUPABASE_ADMIN_HOSTNAME:supabase.festapp.net}:8999",
+            "mcp.vstupenky.online", "mcp.festapp.net",
+        ]
+        lines = ["{", "}", "(shared) {", "    header -Server", "}"]
+        for name in names:
+            lines.append(name + " {")
+            if name.startswith("http://"):
+                lines.append("    bind 127.0.0.1")
+            lines.extend(("    reverse_proxy 127.0.0.1:8000", "}"))
+        config = "\n".join(lines)
+        result = self.update.maintenance_config(config)
+        self.assertEqual(result.count('respond "Backend maintenance" 503'), 5)
+        self.assertEqual(result.count("bind 127.0.0.1"), 1)
+        self.assertNotIn("reverse_proxy", result)
+        with self.assertRaisesRegex(RuntimeError, "Unexpected Caddy site"):
+            self.update.maintenance_config(config + "\nunknown.invalid {\n}\n")
+        with self.assertRaisesRegex(RuntimeError, "listener binding"):
+            self.update.maintenance_config(config.replace("bind 127.0.0.1", "bind 0.0.0.0"))
+
+    def test_return_is_rejected_after_admission_may_have_opened(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            target = self.update.Update.__new__(self.update.Update)
+            target.state_path = folder / "state.json"
+            target.args = SimpleNamespace(spec=folder / "spec.json", source_sha="a" * 40)
+            target.args.spec.write_text("{}")
+            target.state_path.write_text(json.dumps({
+                "source_sha": target.args.source_sha, "boot_id": "boot",
+                "spec_sha256": self.update.digest(target.args.spec), "phase": "opening",
+            }))
+            with patch.object(self.update, "boot_id", return_value="boot"):
+                with self.assertRaisesRegex(RuntimeError, "Admission may already be open"):
+                    target.return_to_original()
+
+
 if __name__=='__main__':unittest.main()
