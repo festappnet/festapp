@@ -357,7 +357,6 @@ class HostSecurityUpdateTests(unittest.TestCase):
                 self.caddyfile = folder / "caddy"
                 self.overlay = folder / "overlay"
                 self.caddyfile.write_text("original caddy")
-                self.maintenance = lambda text: "fenced " + text
                 self.overlay.write_text("original overlay")
                 self.args = SimpleNamespace(spec=folder / "spec.json", source_sha="a" * 40,
                                             run_id="fixture", window_end=time.time() + 120)
@@ -397,6 +396,7 @@ class HostSecurityUpdateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             target = Fixture(Path(directory))
             with (patch.object(self.update, "boot_id", return_value="boot"),
+                  patch.object(self.update, "maintenance_config", return_value="fenced"),
                   patch.object(self.update, "package_pins", return_value={}),
                   patch.object(self.update, "install_offline") as install):
                 with self.assertRaisesRegex(RuntimeError, "injected candidate failure"):
@@ -407,6 +407,28 @@ class HostSecurityUpdateTests(unittest.TestCase):
                 self.assertEqual(target.calls[-3:], ["stopped", "original overlay", "opened"])
                 self.assertEqual(install.call_count, 2)
                 self.assertEqual(json.loads(target.state_path.read_text())["phase"], "returned")
+
+    def test_fence_covers_every_public_site_and_keeps_studio_loopback_only(self):
+        names = [
+            "{$FESTAPP_SUPABASE_SITE_ADDRESSES}", "api.vstupenky.online",
+            "http://{$FESTAPP_SUPABASE_ADMIN_HOSTNAME:supabase.festapp.net}:8999",
+            "mcp.vstupenky.online", "mcp.festapp.net",
+        ]
+        lines = ["{", "}", "(shared) {", "    header -Server", "}"]
+        for name in names:
+            lines.append(name + " {")
+            if name.startswith("http://"):
+                lines.append("    bind 127.0.0.1")
+            lines.extend(("    reverse_proxy 127.0.0.1:8000", "}"))
+        config = "\n".join(lines)
+        result = self.update.maintenance_config(config)
+        self.assertEqual(result.count('respond "Backend maintenance" 503'), 5)
+        self.assertEqual(result.count("bind 127.0.0.1"), 1)
+        self.assertNotIn("reverse_proxy", result)
+        with self.assertRaisesRegex(RuntimeError, "Unexpected Caddy site"):
+            self.update.maintenance_config(config + "\nunknown.invalid {\n}\n")
+        with self.assertRaisesRegex(RuntimeError, "listener binding"):
+            self.update.maintenance_config(config.replace("bind 127.0.0.1", "bind 0.0.0.0"))
 
     def test_return_is_rejected_after_admission_may_have_opened(self):
         with tempfile.TemporaryDirectory() as directory:

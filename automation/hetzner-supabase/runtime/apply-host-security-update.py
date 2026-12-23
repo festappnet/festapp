@@ -79,6 +79,43 @@ def replace_images(overlay, original, images):
     return overlay
 
 
+def maintenance_config(source):
+    """Fence all observed public sites and keep the administrator listener local."""
+    sites = {
+        "{$FESTAPP_SUPABASE_SITE_ADDRESSES}",
+        "api.vstupenky.online",
+        "http://{$FESTAPP_SUPABASE_ADMIN_HOSTNAME:supabase.festapp.net}:8999",
+        "mcp.vstupenky.online",
+        "mcp.festapp.net",
+    }
+    block = re.compile(r"(?m)^(?P<site>[^\s#{][^\n]*|\{\$FESTAPP_SUPABASE_SITE_ADDRESSES\}) \{\n"
+                       r"(?P<body>(?:[^\n]*\n)*?)^\}\s*$")
+    seen = set()
+
+    def render(match):
+        site = match["site"]
+        if site.startswith("(") and site.endswith(")"):
+            return match[0]
+        require(site in sites and site not in seen, "Unexpected Caddy site layout.")
+        seen.add(site)
+        body = match["body"]
+        binds = re.findall(r"(?m)^\s*bind (.+)$", body)
+        admin = site.startswith("http://")
+        require(binds == (["127.0.0.1"] if admin else []), "Unexpected Caddy listener binding.")
+        require(not re.search(r"(?m)^\s*(?:tls|protocols)\s", body),
+                "Caddy site-specific transport requires separate review.")
+        lines = [site + " {"]
+        if admin:
+            lines.append("\tbind 127.0.0.1")
+        lines.extend(('\theader Retry-After "60"', '\theader Cache-Control "no-store"',
+                      '\trespond "Backend maintenance" 503', '}'))
+        return "\n".join(lines)
+
+    fenced = block.sub(render, source)
+    require(seen == sites, "The complete live Caddy site set must be fenced.")
+    return fenced
+
+
 def verify_model(original, candidate, images):
     for service, image in images.items():
         require(candidate["services"][service]["image"] == image, "Wrong rendered candidate image.")
@@ -97,7 +134,6 @@ class Update:
         self.overlay = ROOT / "docker-compose.festapp.yml"
         self.caddyfile = ROOT / "caddy/Caddyfile"
         self.helpers = load_neighbor("restart-production-functions")
-        self.maintenance = load_neighbor("apply-runtime-update").maintenance
         files, self.env = self.helpers.compose_inputs((ROOT / ".env").read_text(), self.env)
         self.compose = ["docker", "compose", "--project-directory", str(ROOT),
                         "--env-file", str(ROOT / ".env")]
@@ -162,7 +198,10 @@ class Update:
         container_stat = self.run(["docker", "exec", "festapp-caddy", "stat", "-Lc", "%d:%i",
                                    "/etc/caddy/Caddyfile"], True)
         require(container_stat == f"{stat.st_dev}:{stat.st_ino}", "Caddy bind is stale.")
-        self.maintenance(self.caddyfile.read_text())
+        require(digest(self.caddyfile) == self.spec["caddy_sha256"], "Installed Caddyfile changed.")
+        fenced = maintenance_config(self.caddyfile.read_text())
+        self.run(["docker", "exec", "-i", "festapp-caddy", "caddy", "validate",
+                  "--config", "/dev/stdin", "--adapter", "caddyfile"], data=fenced)
         old = self.render()
         require("realtime" not in old["services"], "Retired Realtime is enabled.")
         self.helpers.validate_configuration(old, self.info("supabase-edge-functions"))
@@ -220,7 +259,7 @@ class Update:
 
     def stop_clients(self):
         started = time.time()
-        self.caddy(self.maintenance((self.folder / "caddy.original").read_text()))
+        self.caddy(maintenance_config((self.folder / "caddy.original").read_text()))
         self.check_caddy_fence()
         self.drain_and_archive(started)
 
@@ -392,7 +431,7 @@ class Update:
             self.checkpoint("return_stopping_engine")
             # A prior failure can leave Caddy's on-disk input partially written.
             # The next controlled start must still be fenced.
-            self.caddyfile.write_text(self.maintenance((self.folder / "caddy.original").read_text()))
+            self.caddyfile.write_text(maintenance_config((self.folder / "caddy.original").read_text()))
             self.stop_daemons()
             self.checkpoint("returning_packages")
             pins = package_pins(ARCHIVES, self.spec["package_sha256"]["before"])

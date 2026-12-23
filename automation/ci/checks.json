@@ -92,19 +92,6 @@
       "inputGroups": [
         {
           "steps": [
-            "deploy-contract"
-          ],
-          "inputs": [
-            "automation/hetzner-supabase/runtime/apply-host-security-update.py",
-            "automation/hetzner-supabase/runtime/apply-runtime-update.py",
-            "automation/hetzner-supabase/runtime/host_package_transaction.py",
-            "automation/hetzner-supabase/runtime/pins.json",
-            "automation/hetzner-supabase/runtime/restart-production-functions.py",
-            "automation/tests/test_runtime_update.py"
-          ]
-        },
-        {
-          "steps": [
             "webmail-browser-stack"
           ],
           "inputs": [
@@ -179,6 +166,12 @@
             "automation/lib/**",
             "automation/release/platform_updates/**",
             "automation/tests/deploy*",
+            "automation/hetzner-supabase/runtime/apply-host-security-update.py",
+            "automation/hetzner-supabase/runtime/host_package_transaction.py",
+            "automation/hetzner-supabase/runtime/apply-runtime-update.py",
+            "automation/hetzner-supabase/runtime/restart-production-functions.py",
+            "automation/hetzner-supabase/runtime/pins.json",
+            "automation/tests/test_runtime_update.py",
             "packages/festapp_contracts/**",
             "workers/form-measurement/**",
             "automation/deploy_measurement_runtimes.sh",
