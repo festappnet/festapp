@@ -494,6 +494,13 @@
         "test/components/bank_accounts/order_bank_sync_warning_test.dart"
       ]
     },
+    "test/components/organization/organization_admin_sections_test.dart": {
+      "kind": "widget",
+      "reason": "Verifies administrator deep links and draft retention with a real AutoRoute router and Flutter widget state.",
+      "sources": [
+        "test/components/organization/organization_admin_sections_test.dart"
+      ]
+    },
     "test/components/organization/authorization_projection_test.dart": {
       "kind": "environment",
       "reason": "Root Supabase identity and scoped capability revocation require separate process isolation.",
