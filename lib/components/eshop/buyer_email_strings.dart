@@ -11,6 +11,14 @@ class BuyerEmailStrings {
   static String get open => FeatureService.usesTicketTerminology()
       ? _text('open')
       : _text('openRegistrants');
+  static String? get registrationAudience =>
+      FeatureService.usesTicketTerminology()
+      ? null
+      : _text('registrationAudience');
+  static String get includeWaitlist => _text('includeWaitlist');
+  static String get newMessage => _text('newMessage');
+  static String get editMessage => _text('editMessage');
+  static String get noRecipients => _text('noRecipients');
   static String get unavailable => _text('unavailable');
   static String get verificationRequired => _text('verificationRequired');
   static String get subject => _text('subject');

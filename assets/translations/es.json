@@ -6613,7 +6613,13 @@
     "noMatchingRecipients": "No hay destinatarios que coincidan.",
     "excluded": "Excluidos: {}",
     "recipients": "Destinatarios: {}",
-    "marketingNewsletterHint": "Usa el boletín para mensajes de marketing. Usa los mensajes a compradores para informarles sobre su pedido o evento.",
+    "openRegistrants": "Escribir a los inscritos",
+    "registrationAudience": "Se incluyen todas las inscripciones activas, incluso las pendientes de pago. Puedes cambiar los destinatarios en la vista previa.",
+    "includeWaitlist": "Incluir a las personas en lista de espera",
+    "newMessage": "Nuevo mensaje",
+    "noRecipients": "No hay direcciones disponibles para este envío.",
+    "editMessage": "Editar mensaje",
+    "marketingNewsletterHint": "Cada dirección recibe un solo mensaje. Para publicidad, usa el boletín.",
     "newsletterSettings": "Abrir los ajustes del boletín"
   },
   "NewsletterContacts": {

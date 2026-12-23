@@ -132,7 +132,12 @@
     "waitlistRetry": "Přihlášení na čekací listinu se nepodařilo potvrdit. Zkuste to znovu."
   },
   "BuyerEmail": {
-    "marketingNewsletterHint": "Pro marketingové zprávy použijte newsletter. Zprávu objednavatelům používejte pro informace k jejich objednávce nebo akci.",
+    "registrationAudience": "Zprávu dostanou všichni aktivní přihlášení včetně těch, kteří ještě nezaplatili. Výběr můžete upravit v náhledu.",
+    "includeWaitlist": "Přidat i náhradníky",
+    "newMessage": "Nová zpráva",
+    "noRecipients": "Pro tuto rozesílku není k dispozici žádná adresa.",
+    "editMessage": "Upravit zprávu",
+    "marketingNewsletterHint": "Každá adresa dostane zprávu jen jednou. Pro marketingové zprávy použijte newsletter.",
     "newsletterSettings": "Otevřít nastavení newsletteru",
     "open": "Napsat zákazníkům",
     "openRegistrants": "Napsat přihlášeným",

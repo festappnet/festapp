@@ -163,7 +163,12 @@
     "roomCheckFailed": "Dostupnosť ubytovania sa nepodarilo overiť. Skúste to znova."
   },
   "BuyerEmail": {
-    "marketingNewsletterHint": "Na marketingové správy používajte newsletter. Správy objednávateľom používajte na informácie o ich objednávke alebo podujatí.",
+    "registrationAudience": "Správu dostanú všetci aktívni prihlásení vrátane tých, ktorí ešte nezaplatili. Výber môžete upraviť v náhľade.",
+    "includeWaitlist": "Pridať aj náhradníkov",
+    "newMessage": "Nová správa",
+    "noRecipients": "Pre túto rozosielku nie je k dispozícii žiadna adresa.",
+    "editMessage": "Upraviť správu",
+    "marketingNewsletterHint": "Na každú adresu pošleme správu iba raz. Na reklamu použite newsletter.",
     "newsletterSettings": "Otvoriť nastavenia newslettera",
     "open": "Napísať kupujúcim",
     "openRegistrants": "Napísať prihláseným",
