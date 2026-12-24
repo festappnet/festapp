@@ -10,6 +10,8 @@ DECLARE
   v_result jsonb;
   v_occasion bigint;
   v_enabled boolean := false;
+  v_legacy_occasion bigint;
+  v_legacy_context jsonb;
 BEGIN
   v_result := public.get_app_config_v218(data_in);
   v_occasion := (v_result#>>'{occasion,id}')::bigint;
@@ -30,6 +32,38 @@ BEGIN
      AND public.can_read_unit_occasion_catalog((data_in->>'unit_id')::bigint) THEN
     v_result := v_result || jsonb_build_object('unit_dashboard',
       public.get_unit_occasion_dashboard_internal((data_in->>'unit_id')::bigint));
+  END IF;
+  -- Some published native apps open the organizer catalogue in their home
+  -- tab. That unit-only refresh replaced the already loaded app occasion.
+  -- Opt in for the affected tenant and release and keep all unit capabilities,
+  -- dashboard and identity data from the original response.
+  IF v_occasion IS NULL AND (v_result->>'code')::integer = 200
+     AND data_in->>'unit_id' IS NOT NULL
+     AND nullif(data_in->>'link','') IS NULL
+     AND nullif(data_in->>'form_link','') IS NULL
+     AND data_in#>>'{platform,platform}' IN ('droid','ios') THEN
+    SELECT o.id INTO v_legacy_occasion
+    FROM public.organizations org
+    JOIN public.occasions o ON o.organization = org.id
+      AND o.id = coalesce(org.data->>'REPRESENTATIVE_OCCASION',
+                          org.data->>'DEFAULT_OCCASION')::bigint
+    WHERE org.id = (data_in->>'organization')::bigint
+      AND org.data->>'NATIVE_UNIT_LANDING_LEGACY_VERSION' =
+        (data_in#>>'{platform,version}') || '+' || (data_in#>>'{platform,buildNumber}')
+      AND o.unit = (data_in->>'unit_id')::bigint
+      AND o.is_open AND NOT public.is_demo_occasion(o.id)
+      -- A unit-only refresh must not create an occasion membership.
+      AND (auth.uid() IS NULL OR EXISTS (
+        SELECT 1 FROM public.occasion_users member
+        WHERE member.occasion = o.id AND member."user" = auth.uid()
+      ));
+    IF v_legacy_occasion IS NOT NULL THEN
+      v_legacy_context := public.get_app_config_v218(data_in - 'unit_id');
+      IF (v_legacy_context->>'code')::integer = 200
+         AND (v_legacy_context#>>'{occasion,id}')::bigint = v_legacy_occasion THEN
+        v_result := jsonb_set(v_result, '{occasion}', v_legacy_context->'occasion');
+      END IF;
+    END IF;
   END IF;
   RETURN v_result || jsonb_build_object('client_sync_v1', v_enabled);
 END;

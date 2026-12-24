@@ -333,4 +333,61 @@ BEGIN
     PERFORM assert_eq((result->'code')::int, 403, 'Security: IS_APP_SUPPORTED=true enforces strict permissions');
 END $$;
 
+-- An affected published app keeps its public map context when its unit tab
+-- starts in the background. Other versions keep the unit-only contract.
+DO $$
+DECLARE
+    org_id bigint := current_setting('test.gac_org_id')::bigint;
+    unit_id bigint := current_setting('test.gac_unit1_id')::bigint;
+    representative_id bigint := current_setting('test.gac_occ_rep_id')::bigint;
+    random_user uuid := get_user_id('gac_randomuser');
+    payload jsonb := jsonb_build_object(
+        'organization', org_id, 'unit_id', unit_id,
+        'platform', jsonb_build_object('platform', 'droid',
+                                       'version', '0.20.658', 'buildNumber', '1213')
+    );
+    ordinary jsonb;
+    compatible jsonb;
+BEGIN
+    PERFORM set_config('request.jwt.claim.sub', '', true);
+    ordinary := public.get_app_config_v219(payload);
+
+    UPDATE public.organizations
+    SET data = jsonb_set(data, '{NATIVE_UNIT_LANDING_LEGACY_VERSION}', '"0.20.658+1213"')
+    WHERE id = org_id;
+
+    compatible := public.get_app_config_v219(payload);
+    PERFORM assert_eq((compatible#>>'{occasion,id}')::bigint, representative_id,
+                      'Legacy unit refresh retains the public app occasion');
+    PERFORM assert_eq((compatible-'occasion')::text, (ordinary-'occasion')::text,
+                      'Legacy unit refresh preserves the unit response and capabilities');
+
+    PERFORM assert_true(public.get_app_config_v219(
+        jsonb_set(payload, '{platform,buildNumber}', '"1414"'))#>>'{occasion,id}' IS NULL,
+        'Other builds retain the unit-only response');
+    PERFORM assert_true(public.get_app_config_v219(
+        jsonb_set(payload, '{platform,platform}', '"web"'))#>>'{occasion,id}' IS NULL,
+        'Web keeps the unit-only response');
+    PERFORM assert_true(public.get_app_config_v219(
+        jsonb_set(payload, '{unit_id}', to_jsonb(current_setting('test.gac_unit2_id')::bigint)))
+        #>>'{occasion,id}' IS NULL, 'The bridge only applies to the app occasion unit');
+
+    PERFORM set_config('request.jwt.claim.sub', random_user::text, true);
+    PERFORM assert_true(public.get_app_config_v219(payload)#>>'{occasion,id}' IS NULL,
+        'The unit-only request does not acquire a new occasion context for a nonmember');
+    PERFORM assert_true(NOT EXISTS (
+        SELECT 1 FROM public.occasion_users
+        WHERE occasion = representative_id AND "user" = random_user
+    ), 'Legacy compatibility does not create occasion memberships');
+
+    INSERT INTO public.occasion_users (occasion, "user") VALUES (representative_id, random_user);
+    compatible := public.get_app_config_v219(payload);
+    PERFORM assert_eq((compatible#>>'{occasion,id}')::bigint, representative_id,
+                      'A signed-in app member retains the public app occasion');
+
+    UPDATE public.occasions SET is_open = false WHERE id = representative_id;
+    PERFORM assert_true(public.get_app_config_v219(payload)#>>'{occasion,id}' IS NULL,
+        'The bridge never appends a private app occasion');
+END $$;
+
 ROLLBACK;
