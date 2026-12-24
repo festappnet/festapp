@@ -22,7 +22,35 @@ BEGIN
   IF c.quota_at IS NULL OR c.quota_at<now()-interval '15 minutes' THEN v_alerts:=array_append(v_alerts,'quota_stale'); END IF;
   IF v_oldest<now()-interval '5 minutes' THEN v_alerts:=array_append(v_alerts,'email_backlog'); END IF;
   IF c.provider_outage_streak>0 OR c.wake_error IS NOT NULL OR c.circuit_until>now() THEN v_alerts:=array_append(v_alerts,'email_provider_failed'); END IF;
-  IF EXISTS(SELECT 1 FROM public.email_messages WHERE created_at>=v_since AND (workflow_state IN ('dead','unknown') OR provider_failure IS NOT NULL OR last_error='post_action_failed')) THEN v_alerts:=array_append(v_alerts,'email_delivery_failed'); END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.email_messages failed
+    WHERE failed.created_at >= v_since
+      AND (failed.workflow_state IN ('dead','unknown') OR failed.provider_failure IS NOT NULL OR failed.last_error='post_action_failed')
+      -- A confirmed resend of the same newsletter test closes this diagnostic.
+      -- Keep the failed message and attempt in the delivery journal.
+      AND NOT (
+        failed.workflow_state='dead' AND failed.message_kind='newsletter'
+        AND failed.last_error IS NOT DISTINCT FROM 'provider_access_denied' AND failed.provider_failure IS NULL
+        AND EXISTS (
+          SELECT 1
+          FROM public.newsletter_recipients original
+          JOIN public.newsletter_runs original_run ON original_run.id=original.run_id
+          JOIN public.newsletter_recipients replacement ON replacement.campaign_id=original.campaign_id
+            AND replacement.email_digest=original.email_digest AND replacement.test
+          JOIN public.newsletter_runs replacement_run ON replacement_run.id=replacement.run_id
+          JOIN public.email_messages delivered ON delivered.message_id=replacement.message_id
+          JOIN public.email_attempts rejected ON rejected.message_id=failed.message_id
+            AND rejected.state='not_accepted' AND rejected.error_code='provider_access_denied'
+          WHERE original.message_id=failed.message_id AND original.test
+            AND replacement_run.sender_id IS NOT DISTINCT FROM original_run.sender_id
+            AND replacement_run.render_context->>'from'=original_run.render_context->>'from'
+            AND delivered.organization=failed.organization AND delivered.message_kind='newsletter'
+            AND delivered.workflow_state='accepted' AND delivered.provider_failure IS NULL
+            AND delivered.last_error IS DISTINCT FROM 'post_action_failed'
+            AND delivered.created_at>failed.created_at AND delivered.delivered_at>rejected.finished_at
+        )
+      )
+  ) THEN v_alerts:=array_append(v_alerts,'email_delivery_failed'); END IF;
   IF EXISTS(SELECT 1 FROM public.email_messages m WHERE accepted_at>=v_since AND accepted_at<now()-interval '30 minutes' AND NOT EXISTS(SELECT 1 FROM public.email_delivery_events e WHERE e.message_id=m.message_id)) THEN v_alerts:=array_append(v_alerts,'email_feedback_overdue'); END IF;
   IF EXISTS(SELECT 1 FROM public.first_login_notification_settings WHERE enabled AND activated_at<now()-interval '3 minutes' AND (last_poll_at IS NULL OR last_poll_at<now()-interval '3 minutes')) THEN v_alerts:=array_append(v_alerts,'first_login_poll_stale'); END IF;
   abuse:=public.abuse_health_internal_v1();
