@@ -210,9 +210,9 @@ void main() {
       );
       await save;
       expect(original.canEdit, isFalse);
-      expect(original.bundle!.id, isNull);
-      expect(replacement.bundle!.id, isNull);
-      expect(replacement.bundle!.activities!.first.title, 'Noční služba');
+      expect(original.selectedDraftId, isNull);
+      expect(replacement.selectedDraftId, isNull);
+      expect(replacement.activities.first.title, 'Noční služba');
     },
   );
 
@@ -545,11 +545,18 @@ void main() {
       await drag.moveBy(const Offset(45, 0));
       await tester.pump();
       expect(activity.assignments, hasLength(1));
+      final preview = tester.widget<TimelineRow>(
+          find.byKey(ValueKey('preview-copy-${shift.id}')));
+      expect(preview.isPreview, isTrue);
+      final previewStart = preview.itemStart;
+      final previewEnd = preview.itemEnd;
       await drag.up();
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
       expect(activity.assignments, hasLength(2));
       expect(activity.assignments!.last.id, isNot(shift.id));
+      expect(activity.assignments!.last.startTime, previewStart);
+      expect(activity.assignments!.last.endTime, previewEnd);
       expect(
         activity.assignments!.last.endTime!.difference(
           activity.assignments!.last.startTime!,

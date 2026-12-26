@@ -97,7 +97,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   ActivityModel? _hoveredActivityForPreview;
   ActivityInterval? _dropPreview;
   ActivityAssignmentModel? _copyDragSource;
-  ActivityAssignmentModel? _copyDragPreview;
+  ActivityInterval? _copyDragPreview;
   OverlayEntry? _detailOverlayEntry;
   ActivityAssignmentModel? _selectedAssignmentForDetail;
   String _globalTimelineFilter = '';
@@ -347,10 +347,10 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     DateTime? earliest, latest;
     _initialTimelineFocus = null;
 
-    void include(DateTime? start, DateTime? end, {bool canFocus = true}) {
+    void include(DateTime? start, DateTime? end) {
       if (start == null) return;
       final focus = _initialTimelineFocus;
-      if (canFocus && (focus == null || start.isBefore(focus))) {
+      if (focus == null || start.isBefore(focus)) {
         _initialTimelineFocus = start;
       }
       if (end == null) return;
@@ -365,8 +365,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     }
     for (final activity in _session.activities) {
       for (final shift in activity.assignments ?? const <ActivityAssignmentModel>[]) {
-        include(shift.startTime, shift.endTime,
-            canFocus: shift.data?['isDragPreview'] != true);
+        include(shift.startTime, shift.endTime);
       }
     }
 
@@ -1583,7 +1582,6 @@ class _ActivitiesContentState extends State<ActivitiesContent>
             userInfo: previewUser.id,
             startTime: previewRange.start,
             endTime: previewRange.end,
-            data: {'isDragPreview': true},
           )
         : null;
     var renderedRows = rows;
@@ -1601,7 +1599,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
     Widget buildRow(BuildContext context, int index) {
       final row = renderedRows[index];
-      return _buildUserRow(a, row.first.user!, row, timelineWidth);
+      return _buildUserRow(a, row.first.user!, row, timelineWidth,
+          dropPreview: row.first.userInfo == previewUser?.id ? preview : null);
     }
 
     final usesVirtualRows = !isHidden && renderedRows.length > 32;
@@ -1892,27 +1891,19 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
 
   Widget _buildUserRow(ActivityModel activity, ActivityUserInfoModel userInfo,
-      List<ActivityAssignmentModel> assignments, double timelineWidth) {
-    if (assignments.isEmpty &&
-        (_copyDragPreview == null ||
-            _copyDragPreview?.userInfo != userInfo.id ||
-            _copyDragSource?.activityId != activity.id)) {
-      return const SizedBox.shrink();
-    }
+      List<ActivityAssignmentModel> assignments, double timelineWidth,
+      {ActivityAssignmentModel? dropPreview}) {
+    final copySource = _copyDragSource;
+    final copyPreview =
+        copySource?.activityId == activity.id && copySource?.userInfo == userInfo.id
+            ? _copyDragPreview
+            : null;
     final isHidden = activity.isHidden == true;
     final isDark = ActivityConstants.isDarkMode(context);
-    final isHostingPreview =
-        assignments.any((u) => u.data?['isDragPreview'] == true);
     final color = ActivityConstants.darkUserColors[
         userInfo.hashCode % ActivityConstants.darkUserColors.length];
     final avatarTextColor = Colors.white;
-    final List<ActivityAssignmentModel> assignmentsToRender =
-        assignments.toList();
-    if (_copyDragPreview != null &&
-        _copyDragPreview?.userInfo == userInfo.id &&
-        _copyDragSource?.activityId == activity.id) {
-      assignmentsToRender.add(_copyDragPreview!);
-    }
+    final shifts = copyPreview == null ? assignments : [...assignments, copySource!];
 
     // Keep block layout independent of horizontal pan updates.
     final Widget timelineContent = SizedBox(
@@ -1926,8 +1917,11 @@ class _ActivitiesContentState extends State<ActivitiesContent>
             isDarkMode: isDark,
           ),
           child: Stack(
-            children: assignmentsToRender.map((u) {
-              final bool isPreview = u.data?['isDragPreview'] == true;
+            children: shifts.indexed.map((entry) {
+              final (index, u) = entry;
+              final isCopyPreview = index == assignments.length;
+              final isPreview = isCopyPreview || identical(u, dropPreview);
+              final preview = isCopyPreview ? copyPreview : null;
               Color itemBarColor = isPreview ? color.withOpacity(0.6) : color;
               if (isHidden) {
                 itemBarColor =
@@ -1937,12 +1931,13 @@ class _ActivitiesContentState extends State<ActivitiesContent>
               final isDraggable = _canEdit && !isPreview && !isHidden;
               final gestureEpoch = _gestureEpoch;
               Widget timelineRowWidget = TimelineRow(
-                key: ValueKey(u.id),
+                key: ValueKey(isCopyPreview ? 'preview-copy-${u.id}' : u.id),
                 geometry: _geometry,
                 pan: _viewport.offset,
                 gestureEpoch: gestureEpoch,
-                itemStart: u.startTime!,
-                itemEnd: u.endTime!,
+                itemStart: preview?.start ?? u.startTime!,
+                itemEnd: preview?.end ?? u.endTime!,
+                isPreview: isPreview,
                 barColor: itemBarColor,
                 onTapBar: isPreview || isHidden
                     ? null
@@ -1986,17 +1981,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     _activeGestureRow.value = (activityId: activity.id, userId: userInfo.id!);
                     setState(() {
                       _copyDragSource = u;
-                      _copyDragPreview = ActivityAssignmentModel(
-                        id: 'preview-copy-${u.id}',
-                        activityId: u.activityId,
-                        userInfo: u.userInfo,
-                        user: u.user,
-                        startTime: u.startTime,
-                        endTime: u.endTime,
-                        places: List.from(u.places),
-                        events: List.from(u.events),
-                        data: {'isDragPreview': true},
-                      );
+                      _copyDragPreview = (start: u.startTime!, end: u.endTime!);
                     });
                   },
                   onHorizontalDragUpdate: (details) {
@@ -2013,20 +1998,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                         details.globalPosition.dx - _viewport.offset.value - _copyStartX);
                     final clampedRange = _geometry.project(ActivityGesture.move,
                         (start: u.startTime!, end: u.endTime!), delta);
-                    if (_copyDragPreview?.startTime != clampedRange.start ||
-                        _copyDragPreview?.endTime != clampedRange.end) {
-                      setState(() {
-                        _copyDragPreview = ActivityAssignmentModel(
-                            id: _copyDragPreview!.id,
-                            activityId: _copyDragPreview!.activityId,
-                            userInfo: _copyDragPreview!.userInfo,
-                            user: _copyDragPreview!.user,
-                            startTime: clampedRange.start,
-                            endTime: clampedRange.end,
-                            places: _copyDragPreview!.places,
-                            events: _copyDragPreview!.events,
-                            data: _copyDragPreview!.data);
-                      });
+                    if (_copyDragPreview != clampedRange) {
+                      setState(() => _copyDragPreview = clampedRange);
                     }
                   },
                   onHorizontalDragEnd: (details) {
@@ -2040,7 +2013,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     _copyDragSource = null;
                     _copyDragPreview = null;
                     _session.edit((plan) => plan.copy(activity.id, u.id,
-                        start: preview.startTime, end: preview.endTime));
+                        start: preview.start, end: preview.end));
                   },
                   onHorizontalDragCancel: () {
                     if (_copyDragSource == u) {
@@ -2065,7 +2038,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         key: ValueKey('activity-${activity.id}-user-${userInfo.id}'),
         height: ActivityConstants.kTimelineRowHeight,
         decoration: BoxDecoration(
-            color: isHostingPreview && !isHidden
+            color: dropPreview != null && !isHidden
                 ? color.withOpacity(0.1)
                 : Colors.transparent,
             border: Border(
