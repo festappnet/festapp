@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:fstapp/services/storage_helper.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import '../../support/fixtures/client_command_response_fixture.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/components/activities/activity_commands.dart';
 import 'package:fstapp/components/activities/activity_model.dart';
@@ -87,6 +91,45 @@ void main() {
     expect(calls.last['p_command_id'], calls.first['p_command_id']);
     expect(calls.last['p_expected_version'], 2);
   });
+  test('durable volunteer publication recovers the original selected draft after reload', () async {
+    final directory = await Directory.systemTemp.createTemp('volunteer-intent-');
+    final original = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _IntentDocuments(directory.path);
+    addTearDown(() async {
+      await StorageHelper.closeDatabase('default.db');
+      PathProviderPlatform.instance = original;
+      await directory.delete(recursive: true);
+    });
+    final requests = <Map<String, dynamic>>[];
+    final rpc = (String name, Map<String, dynamic> parameters) async {
+      requests.add(parameters);
+      if (requests.length == 1) throw TimeoutException('response lost after commit');
+      return commandResponseFixture(parameters['p_command_id'] as String,
+        data: {'version': 8, 'historyId': 12, 'draftId': 82, 'draftConsumed': false});
+    };
+    SupabaseActivityCommands client(String account) =>
+        SupabaseActivityCommands.withTransport(ClientCommandTransport(rpc,
+            principalBinding: 'test-backend:$account', maxAttempts: 1));
+    await expectLater(client('organizer').publish(
+      occasionId: 7, expectedVersion: 7, activities: [],
+      history: {'activities': [], '_consume_autosave': {'id': 81}},
+      parentHistoryId: 11,
+    ), throwsA(isA<TimeoutException>()));
+    await StorageHelper.closeDatabase('default.db');
+    final reopened = client('organizer');
+    expect(await client('other-account').pending(7), isNull);
+    expect(await reopened.pending(8), isNull);
+    final pending = await reopened.pending(7);
+    expect(pending, isNotNull);
+    expect(requests, hasLength(1));
+    final result = await reopened.resume(pending!);
+    expect(requests.last, requests.first);
+    expect(result.historyId, 12);
+    expect(result.draftId, 82);
+    expect(result.draftConsumed, isFalse);
+    expect(await reopened.pending(7), isNull);
+  });
+
   test(
       'UTC history and undo preserve instants across DST; restored graph keeps current session clocks',
       () {
@@ -122,4 +165,13 @@ void main() {
     expect(restored.id, 10);
     expect(restored.activityAssignments!.single.startTime!.toUtc(), instant);
   });
+}
+
+
+class _IntentDocuments extends PathProviderPlatform {
+  _IntentDocuments(this.path);
+  final String path;
+
+  @override
+  Future<String?> getApplicationDocumentsPath() async => path;
 }

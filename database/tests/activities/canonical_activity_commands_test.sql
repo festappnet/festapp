@@ -66,3 +66,64 @@ DO $$ DECLARE o bigint; denied boolean; history jsonb; graph jsonb; x uuid:=gen_
  denied:=false;BEGIN PERFORM public.activity_history_graph_internal_v1(o,history);EXCEPTION WHEN invalid_parameter_value THEN denied:=true;END;
  PERFORM assert_true(denied,'inconsistent nested legacy graph rejected');
 END $$;
+
+DO $$
+DECLARE
+ editor uuid; removed uuid; added uuid; org bigint; un bigint; oc bigint;
+ visible_id uuid:=gen_random_uuid(); hidden_id uuid:=gen_random_uuid();
+ shift_id uuid:=gen_random_uuid(); hidden_shift_id uuid:=gen_random_uuid();
+ place_id bigint; event_id bigint; plan jsonb; receipt jsonb; personal jsonb;
+BEGIN
+ PERFORM public.create_user_for_test('poradatel-dobrovolniku','poradatel-dobrovolniku@example.invalid');
+ PERFORM public.create_user_for_test('jiri-simek','jiri-simek@example.invalid');
+ PERFORM public.create_user_for_test('tereza-novotna','tereza-novotna@example.invalid');
+ editor:=public.get_user_id('poradatel-dobrovolniku');
+ removed:=public.get_user_id('jiri-simek');
+ added:=public.get_user_id('tereza-novotna');
+ INSERT INTO public.organizations(title) VALUES('Spolek Na Návsi') RETURNING id INTO org;
+ UPDATE public.user_info SET organization=org WHERE id IN (editor,removed,added);
+ INSERT INTO public.units(title,organization) VALUES('Tým slavností',org) RETURNING id INTO un;
+ INSERT INTO public.occasions(title,organization,unit,link,start_time,end_time,data,is_open)
+ VALUES('Podzimní slavnosti',org,un,gen_random_uuid()::text,'2026-10-24 12:00Z','2026-10-26 20:00Z','{"timezone":"Europe/Prague"}',true)
+ RETURNING id INTO oc;
+ INSERT INTO public.occasion_users(occasion,"user",is_editor,is_editor_view,is_approved,data)
+ VALUES(oc,editor,true,true,true,'{}'),(oc,removed,false,false,true,'{"is_volunteer":true}'),(oc,added,false,false,true,'{"is_volunteer":true}');
+ INSERT INTO public.places(title,occasion,is_hidden) VALUES('Nádvoří',oc,false) RETURNING id INTO place_id;
+ INSERT INTO public.events(title,occasion,place,start_time,end_time,is_hidden)
+ VALUES('Půlnoční koncert',oc,place_id,'2026-10-24 22:00Z','2026-10-24 23:00Z',false) RETURNING id INTO event_id;
+ plan:=jsonb_build_array(
+  jsonb_build_object('id',visible_id,'title','Noční služba','description','<p>Na nádvoří</p>','is_hidden',false,'order',0,
+   'assignments',jsonb_build_array(jsonb_build_object('id',shift_id,'user',removed,
+    'start_time','2026-10-24T21:50:00Z','end_time','2026-10-25T02:10:00Z',
+    'linked_place_ids',jsonb_build_array(place_id),'linked_event_ids',jsonb_build_array(event_id)))),
+  jsonb_build_object('id',hidden_id,'title','Příprava zázemí','is_hidden',true,'order',1,
+   'assignments',jsonb_build_array(jsonb_build_object('id',hidden_shift_id,'user',added,
+    'start_time','2026-10-25T10:00:00Z','end_time','2026-10-25T11:00:00Z',
+    'linked_place_ids','[]'::jsonb,'linked_event_ids','[]'::jsonb))));
+ plan:=public.normalize_activity_graph_internal_v1(oc,plan,true);
+ PERFORM set_config('request.jwt.claim.sub',editor::text,true);
+ receipt:=public.publish_activities_client_sync_v1(oc,gen_random_uuid(),0,plan,public.activity_graph_history_internal_v1(plan),NULL);
+ ASSERT receipt->>'status'='applied';
+ PERFORM set_config('request.jwt.claim.sub',removed::text,true);
+ personal:=public.get_my_events_and_activities(oc,true)->'data';
+ ASSERT personal->'activities' @> jsonb_build_array(jsonb_build_object('id',visible_id));
+ ASSERT personal->'events' @> jsonb_build_array(jsonb_build_object('id',event_id));
+ PERFORM set_config('request.jwt.claim.sub',added::text,true);
+ personal:=public.get_my_events_and_activities(oc,true)->'data';
+ ASSERT personal->'activities'='[]'::jsonb,'hidden activity is absent from personal programme before the change';
+ PERFORM set_config('request.jwt.claim.sub',editor::text,true);
+ SELECT jsonb_agg(CASE WHEN a->>'id'=visible_id::text
+    THEN jsonb_set(a,'{assignments,0,user}',to_jsonb(added)) ELSE a END)
+ INTO plan FROM jsonb_array_elements(plan) a;
+ receipt:=public.publish_activities_client_sync_v1(oc,gen_random_uuid(),1,plan,public.activity_graph_history_internal_v1(plan),(receipt#>>'{data,historyId}')::bigint);
+ ASSERT receipt->>'status'='applied';
+ PERFORM set_config('request.jwt.claim.sub',removed::text,true);
+ personal:=public.get_my_events_and_activities(oc,true)->'data';
+ ASSERT personal->'activities'='[]'::jsonb AND personal->'activity_assignments'='[]'::jsonb;
+ PERFORM set_config('request.jwt.claim.sub',added::text,true);
+ personal:=public.get_my_events_and_activities(oc,true)->'data';
+ ASSERT jsonb_array_length(personal->'activities')=1 AND personal->'activities' @> jsonb_build_array(jsonb_build_object('id',visible_id));
+ ASSERT personal->'activity_assignments' @> jsonb_build_array(jsonb_build_object('id',shift_id));
+ ASSERT personal->'assignment_places' @> jsonb_build_array(jsonb_build_object('assignment_id',shift_id,'place_id',place_id));
+ ASSERT personal->'assignment_events' @> jsonb_build_array(jsonb_build_object('assignment_id',shift_id,'event_id',event_id));
+END $$;

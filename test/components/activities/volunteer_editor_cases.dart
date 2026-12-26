@@ -1,0 +1,554 @@
+import 'dart:async';
+
+import 'package:festapp_core/time.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fstapp/components/activities/activities_component_strings.dart';
+import 'package:fstapp/components/activities/activities_content.dart';
+import 'package:fstapp/components/activities/activity_commands.dart';
+import 'package:fstapp/components/activities/activity_data_helper.dart';
+import 'package:fstapp/components/activities/activity_editor_session.dart';
+import 'package:fstapp/components/activities/activity_model.dart';
+import 'package:fstapp/components/activities/activity_projection.dart';
+import 'package:fstapp/components/activities/activity_timeline_geometry.dart';
+import 'package:fstapp/components/activities/db_activities.dart';
+import 'package:fstapp/components/activities/timeline_painter.dart';
+import 'package:fstapp/components/activities/timeline_row.dart';
+import 'package:fstapp/widgets/dependency_material_bridge.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:timezone/timezone.dart' as tz;
+
+import '../../support/fixtures/widget_environment_fixture.dart';
+import '../../support/fixtures/localization_log_fixture.dart';
+
+void main() {
+  WidgetEnvironmentFixture.register();
+  late WidgetEnvironmentFixture environment;
+  setUpAll(() async {
+    OccasionTimeContext.initializeTimeZones();
+    environment = WidgetEnvironmentFixture(
+      locale: const Locale('cs'),
+      translations: const {
+        'ActivitiesComponentStrings': {
+          'buttonPublish': 'Publikovat',
+          'hintSearchUsers': 'Hledat dobrovolníky...',
+          'hintSearchPlaces': 'Hledat místa...',
+          'hintSearchEvents': 'Hledat události...',
+          'hintGlobalFilter': 'Hledat v aktivitách...',
+          'tooltipAddNewActivity': 'Přidat aktivitu',
+          'tooltipZoomIn': 'Přiblížit',
+          'tooltipZoomOut': 'Oddálit',
+        },
+      },
+    );
+  });
+
+  setUp(() {
+    final logs = LocalizationLogFixture.install(expectedMissingCatalog: true);
+    addTearDown(logs.dispose);
+  });
+
+  test('late autosave confirms its own revision and undo back to published persists', () async {
+    final server = _Server();
+    final editor = server.editor();
+    addTearDown(editor.dispose);
+    await editor.open();
+    editor.edit((plan) => plan.rename('night', 'Výdej čaje'));
+    final started = Completer<void>();
+    final receipt = Completer<PublishActivitiesResult>();
+    server.onSave = (_) {
+      started.complete();
+      return receipt.future;
+    };
+    final first = editor.saveNow();
+    await started.future;
+    editor.edit((plan) => plan.rename('night', 'Výdej snídaně'));
+    receipt.complete(const PublishActivitiesResult(
+        status: 'applied', version: 3, historyId: null, draftId: 31));
+    await first;
+    expect(editor.bundle!.id, 31);
+    expect(editor.bundle!.activities!.first.title, 'Výdej snídaně');
+    expect(editor.isSaved, isFalse);
+    server.onSave = null;
+    await editor.saveNow();
+    expect(server.savedTitles, ['Výdej čaje', 'Výdej snídaně']);
+    expect(editor.isSaved, isTrue);
+    editor.undo();
+    editor.undo();
+    expect(editor.bundle!.activities!.first.title, 'Noční služba');
+    expect(editor.bundle!.aggregateVersion, 3);
+    expect(editor.bundle!.parentHistoryId, 20);
+    expect(editor.bundle!.id, 42);
+    await editor.saveNow();
+    expect(server.savedTitles.last, 'Noční služba');
+    expect(editor.isSaved, isTrue);
+  });
+
+  test('publication drains autosave, cancels cleanly and reads after a confirmed write', () async {
+    final server = _Server();
+    final editor = server.editor();
+    addTearDown(editor.dispose);
+    await editor.open();
+    editor.edit((plan) => plan.rename('night', 'Výdej čaje'));
+    await editor.publish(() async => false);
+    expect(editor.canEdit, isTrue);
+    expect(server.publications, 0);
+    final started = Completer<void>();
+    final saved = Completer<PublishActivitiesResult>();
+    server.onSave = (_) {
+      started.complete();
+      return saved.future;
+    };
+    final saving = editor.saveNow();
+    await started.future;
+    editor.edit((plan) => plan.rename('night', 'Výdej snídaně'));
+    final publishing = editor.publish(() async => true);
+    expect(editor.canEdit, isFalse);
+    expect(editor.edit((plan) => plan.removeActivities({'night'})), isFalse);
+    await editor.publish(() async => true);
+    expect(server.publications, 0);
+    server.failRead = true;
+    saved.complete(const PublishActivitiesResult(
+      status: 'applied', version: 3, historyId: null, draftId: 99,
+    ));
+    await saving;
+    await publishing;
+    expect(server.publications, 1);
+    expect(server.consumedSelections, [99]);
+    expect(server.publishedTitle, 'Výdej snídaně');
+    expect(editor.bundle!.aggregateVersion, 4);
+    expect(editor.needsRead, isTrue);
+    expect(editor.canEdit, isFalse);
+    server.failRead = false;
+    await editor.retry();
+    expect(editor.needsRead, isFalse);
+    expect(editor.canEdit, isTrue);
+    expect(server.publications, 1);
+  });
+
+  test('stale draft choice and conflict rebase keep another tab draft unselected', () async {
+    final server = _Server()..draftId = 50;
+    var prompts = 0;
+    final editor = server.editor(choose: (reason) async {
+      if (prompts++ == 0) {
+        expect(reason, ActivityConflictReason.staleDraft);
+        return null;
+      }
+      expect(reason, ActivityConflictReason.publishedChanged);
+      return ActivityConflictChoice.useDraft;
+    });
+    addTearDown(editor.dispose);
+    await editor.open();
+    expect(editor.bundle!.id, isNull);
+    editor.edit((plan) => plan.rename('night', 'Nová směna'));
+    server.version = 4;
+    await editor.publish(() async => true);
+    expect(editor.bundle!.aggregateVersion, 4);
+    expect(editor.bundle!.id, isNull);
+    expect(editor.bundle!.activities!.first.title, 'Nová směna');
+    server.draftId = null;
+    await editor.publish(() async => true);
+    expect(server.consumedSelections, [null, null]);
+  });
+
+  test('actor change ignores a delayed save and leaves the new editor independent', () async {
+    final server = _Server();
+    final original = server.editor();
+    addTearDown(original.dispose);
+    await original.open();
+    original.edit((plan) => plan.rename('night', 'Výdej čaje'));
+    final started = Completer<void>();
+    final receipt = Completer<PublishActivitiesResult>();
+    server.onSave = (_) {
+      started.complete();
+      return receipt.future;
+    };
+    final save = original.saveNow();
+    await started.future;
+    server.actor = 'new-account';
+    final replacement = server.editor();
+    addTearDown(replacement.dispose);
+    await replacement.open();
+    receipt.complete(const PublishActivitiesResult(
+      status: 'applied', version: 3, historyId: null, draftId: 14,
+    ));
+    await save;
+    expect(original.canEdit, isFalse);
+    expect(original.bundle!.id, isNull);
+    expect(replacement.bundle!.id, isNull);
+    expect(replacement.bundle!.activities!.first.title, 'Noční služba');
+  });
+
+  test('plan commands preserve shift identity, filtered ordering, links and totals', () async {
+    final editor = _Server().editor();
+    addTearDown(editor.dispose);
+    await editor.open();
+    final plan = editor.bundle!;
+    final night = plan.activities!.first;
+    final shift = night.assignments!.first;
+    final originalStart = shift.startTime!;
+    final originalEnd = shift.endTime!;
+    expect(ActivityProjection(plan.activities!, 'nadvorí').visibleActivities, [night]);
+    expect(editor.edit((p) => p.changeLink('night', shift.id, plan.places!.single, add: false)), isTrue);
+    expect(ActivityProjection(plan.activities!, 'nádvoří').visibleActivities, isEmpty);
+    editor.undo();
+    expect(ActivityProjection(plan.activities!, 'nadvorí').visibleActivities.single.id, 'night');
+    editor.edit((p) => p.reorder('morning', 'night', after: false));
+    expect(plan.activities!.map((a) => a.id), ['morning', 'night', 'hidden']);
+    editor.edit((p) => p.describe('night', '<p>Sraz u brány</p><img src="https://example.invalid/sraz.png">'));
+    editor.edit((p) => p.toggleVisibility('hidden'));
+    editor.edit((p) => p.retime('night', shift.id,
+        originalStart.add(const Duration(minutes: 5)), originalEnd));
+    editor.edit((p) => p.copyToUser(plan.users!.last, [shift]));
+    final current = plan.activities![1].assignments!;
+    expect(current.first.id, shift.id);
+    expect(current.last.id, isNot(shift.id));
+    expect(current.last.places.single.title, 'Nádvoří');
+    expect(current.last.events.single.title, 'Půlnoční koncert');
+    expect(ActivityProjection(plan.activities!, 'tereza').hours[plan.users!.last.id],
+        originalEnd.difference(originalStart) - const Duration(minutes: 5));
+    editor.edit((p) => p.removeAssignments([current.last]));
+    editor.edit((p) => p.removeUser('night', plan.users!.first.id));
+    expect(plan.activities![1].assignments, isEmpty);
+    editor.undo();
+    expect(plan.activities![1].assignments!.single.id, shift.id);
+    editor.edit((p) => p.removeActivities({'night', 'hidden', 'morning'}));
+    expect(plan.toJsonEditor()['activity_assignments'], isEmpty);
+    expect(DbActivities.buildUpdatePayload(plan), isEmpty);
+  });
+
+  test('geometry uses occasion midnight, both repeated hours, and the animated pan', () {
+    final prague = OccasionTimeContext.named('Europe/Prague');
+    for (final (month, day, hours) in [(3, 29, 23), (10, 25, 25)]) {
+      final start = tz.TZDateTime(prague.location, 2026, month, day);
+      final end = tz.TZDateTime(prague.location, 2026, month, day + 1);
+      final geometry = ActivityTimelineGeometry(start, end, 0.2);
+      final band = geometry.days(prague).single;
+      expect(band.right - band.left, hours * 3600 * geometry.pixelsPerSecond);
+      final repeated = geometry.ticks.where((t) => t.time.hour == 2).toList();
+      expect(repeated, hasLength(hours == 23 ? 0 : 2));
+      if (repeated.isNotEmpty) {
+        expect(repeated.last.time.difference(repeated.first.time), const Duration(hours: 1));
+      }
+      final viewport = ActivityTimelineViewport();
+      addTearDown(viewport.dispose);
+      viewport.offset.value = -140;
+      final center = geometry.timeAt(460);
+      viewport.zoom(1.25, 800, geometry);
+      final zoomed = ActivityTimelineGeometry(start, end, viewport.scale);
+      expect(zoomed.timeAt(320 - viewport.offset.value), center);
+    }
+    final start = tz.TZDateTime(prague.location, 2026, 10, 24);
+    final end = start.add(const Duration(hours: 5, minutes: 1));
+    for (final (scale, snap) in [(0.49, 15), (0.50, 5)]) {
+      final geometry = ActivityTimelineGeometry(start, end, scale);
+      expect(geometry.snapStep, Duration(minutes: snap));
+      final span = geometry.place(end, const Duration(minutes: 35));
+      expect(span.end, end);
+      expect(span.end.difference(span.start), const Duration(minutes: 35));
+    }
+  });
+
+  testWidgetsWithEnvironment(() => environment,
+      'keyboard edits are blocked while a publication receipt is delayed', (tester) async {
+    final server = _Server();
+    final publishing = Completer<void>();
+    server.publishDelay = publishing.future;
+    final editor = await _pumpEditor(tester, environment, server);
+    final add = find.byTooltip(ActivitiesComponentStrings.tooltipAddNewActivity);
+    final publish = find.text(ActivitiesComponentStrings.buttonPublish);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(editor.bundle!.activities, hasLength(4));
+    await tester.tap(publish);
+    await tester.pump();
+    expect(server.publications, 1);
+    expect(editor.canEdit, isFalse);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    expect(editor.bundle!.activities, hasLength(4));
+    expect(editor.history.canUndo, isTrue);
+    publishing.complete();
+    await tester.pumpAndSettle();
+    expect(editor.bundle!.aggregateVersion, 4);
+    expect(editor.bundle!.activities, hasLength(4));
+    expect(editor.history.canUndo, isFalse);
+  });
+
+  testWidgetsWithEnvironment(() => environment,
+      'fine zoom move and both resize handles commit the visible preview', (tester) async {
+    final editor = await _pumpEditor(tester, environment, _Server());
+    final zoom = find.byTooltip(ActivitiesComponentStrings.tooltipZoomIn);
+    for (var i = 0; i < 6; i++) {
+      await tester.tap(zoom);
+      await tester.pumpAndSettle();
+    }
+    final painter = tester.widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((widget) => widget.painter).whereType<TimelinePainter>().single;
+    expect(painter.geometry.snapStep, const Duration(minutes: 5));
+
+    final row = find.byKey(const ValueKey('night-shift'));
+    final bar = find.descendant(of: row, matching: find.byKey(const ValueKey('assignment-bar')));
+    final left = painter.geometry.xAt(editor.bundle!.activities!.first.assignments!.single.startTime!);
+    // Put the first shift where both handles are inside the editable viewport.
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    final point = Offset(600, tester.getCenter(row).dy);
+    await mouse.addPointer(location: point);
+    await tester.sendEventToBinding(PointerScrollEvent(
+      position: point, scrollDelta: Offset(left - 100 + painter.pan.value, 0),
+    ));
+    await tester.pumpAndSettle();
+    await mouse.removePointer();
+
+    for (final mode in [ActivityGesture.move, ActivityGesture.resizeStart, ActivityGesture.resizeEnd]) {
+      final initial = tester.getRect(bar);
+      final start = switch (mode) {
+        ActivityGesture.move => initial.center,
+        ActivityGesture.resizeStart => Offset(initial.left + 3, initial.center.dy),
+        ActivityGesture.resizeEnd => Offset(initial.right - 3, initial.center.dy),
+      };
+      final gesture = await tester.startGesture(start, kind: PointerDeviceKind.mouse);
+      await gesture.moveBy(const Offset(19, 0));
+      await gesture.moveBy(const Offset(23, 0));
+      await tester.pump();
+      final preview = tester.getRect(bar);
+      expect(preview, isNot(initial));
+      if (mode == ActivityGesture.move) expect(preview.width, closeTo(initial.width, 0.001));
+      if (mode == ActivityGesture.resizeStart) expect(preview.right, closeTo(initial.right, 0.001));
+      if (mode == ActivityGesture.resizeEnd) expect(preview.left, closeTo(initial.left, 0.001));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      final confirmed = tester.getRect(bar);
+      expect(confirmed.left, closeTo(preview.left, 0.001));
+      expect(confirmed.right, closeTo(preview.right, 0.001));
+    }
+    final beforeCancel = tester.getRect(bar);
+    final cancelled = await tester.startGesture(beforeCancel.center, kind: PointerDeviceKind.mouse);
+    await cancelled.moveBy(const Offset(60, 0));
+    await tester.pump();
+    await cancelled.cancel();
+    await tester.pumpAndSettle();
+    expect(tester.getRect(bar), beforeCancel);
+  });
+
+  testWidgetsWithEnvironment(() => environment,
+      'a dropped volunteer and copied shift share the plan and undo through fullscreen', (tester) async {
+    final server = _Server();
+    final editor = await _pumpEditor(tester, environment, server);
+    final morning = find.byKey(const ValueKey('morning'));
+    final volunteer = find.text('Tereza Novotná').first;
+    final target = tester.getRect(morning);
+    final dropPoint = Offset(target.left + 400, target.center.dy);
+    final drop = await tester.startGesture(tester.getCenter(volunteer), kind: PointerDeviceKind.mouse);
+    await drop.moveBy(const Offset(15, 15));
+    await drop.moveTo(dropPoint);
+    await tester.pump();
+    expect(editor.bundle!.activities!.last.assignments, isEmpty);
+    await drop.up();
+    await tester.pumpAndSettle();
+    final activity = editor.bundle!.activities!.last;
+    expect(activity.assignments!.single.userInfo, 'tereza');
+    final shift = activity.assignments!.single;
+    final bar = find.descendant(of: find.byKey(ValueKey(shift.id)),
+        matching: find.byKey(const ValueKey('assignment-bar')));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    final drag = await tester.startGesture(tester.getCenter(bar), kind: PointerDeviceKind.mouse);
+    await drag.moveBy(const Offset(18, 0));
+    await drag.moveBy(const Offset(45, 0));
+    await tester.pump();
+    expect(activity.assignments, hasLength(1));
+    await drag.up();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(activity.assignments, hasLength(2));
+    expect(activity.assignments!.last.id, isNot(shift.id));
+    expect(activity.assignments!.last.endTime!.difference(activity.assignments!.last.startTime!),
+        shift.endTime!.difference(shift.startTime!));
+    await tester.tap(find.byTooltip(ActivitiesComponentStrings.tooltipEnterFullscreen));
+    await tester.pumpAndSettle();
+    expect(find.text('Tereza Novotná'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip(ActivitiesComponentStrings.tooltipUndo));
+    await tester.pumpAndSettle();
+    expect(editor.bundle!.activities!.last.assignments!.single.id, shift.id);
+    await tester.tap(find.byTooltip(ActivitiesComponentStrings.tooltipRedo));
+    await tester.pumpAndSettle();
+    expect(editor.bundle!.activities!.last.assignments, hasLength(2));
+  });
+
+  testWidgetsWithEnvironment(() => environment,
+      'three panels and the timeline filter search Czech data without diacritics', (tester) async {
+    await _pumpEditor(tester, environment, _Server(extraUsers: 24));
+    final fields = <String, (String, String)>{
+      ActivitiesComponentStrings.hintSearchUsers: ('jiri', 'Jiří Šimek'),
+      ActivitiesComponentStrings.hintSearchPlaces: ('nadvorí', 'Nádvoří'),
+      ActivitiesComponentStrings.hintSearchEvents: ('pulnocni', 'Půlnoční koncert'),
+      ActivitiesComponentStrings.hintGlobalFilter: ('nocni', 'Noční služba'),
+    };
+    for (final entry in fields.entries) {
+      final field = find.byWidgetPredicate(
+          (widget) => widget is TextField && widget.decoration?.hintText == entry.key);
+      await tester.enterText(field, entry.value.$1);
+      await tester.pumpAndSettle();
+      expect(find.text(entry.value.$2), findsWidgets);
+    }
+    expect(find.text('Úklid po snídani'), findsNothing);
+    expect(find.text('Příprava zázemí'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+Future<VolunteerEditorSession> _pumpEditor(WidgetTester tester,
+    WidgetEnvironmentFixture environment, _Server server) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(1440, 900);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.view.resetPhysicalSize);
+  late VolunteerEditorSession editor;
+  final oldZone = tz.local;
+  tz.setLocalLocation(tz.getLocation('Europe/Prague'));
+  addTearDown(() => tz.setLocalLocation(oldZone));
+  await environment.pumpWidget(tester, MaterialApp(
+    builder: DependencyMaterialBridge.builder,
+    home: Scaffold(body: ActivitiesContent(occasionId: 7,
+      createSession: (_, choose, onPublished, onWriteFailed) => editor = server.editor(choose: choose),
+    )),
+  ));
+  await tester.pumpAndSettle();
+  return editor;
+}
+
+class _Server implements ActivityCommands {
+  _Server({this.extraUsers = 0});
+
+  final int extraUsers;
+  String actor = 'organizer';
+  int version = 3;
+  int? draftId;
+  int publishes = 0;
+  int publications = 0;
+  bool failRead = false;
+  Future<void>? publishDelay;
+  Future<PublishActivitiesResult> Function(Map<String, dynamic>)? onSave;
+  final savedTitles = <String>[];
+  final consumedSelections = <int?>[];
+  List<Map<String, dynamic>>? _published;
+  Map<String, dynamic>? _publishedHistory;
+  String get publishedTitle => _published!.first['title'] as String;
+
+  VolunteerEditorSession editor({ActivityConflictPrompt? choose}) =>
+      VolunteerEditorSession(
+        occasionId: 7,
+        currentActor: () => actor,
+        read: _read,
+        commands: this,
+        pending: (_) async => null,
+        resume: (_) async => throw StateError('No pending receipt'),
+        prepareHtml: (html) async => html,
+        chooseConflict: choose ?? (_) async => null,
+        onPublished: () {},
+        onWriteFailed: () {},
+        autosaveDelay: const Duration(minutes: 1),
+      );
+
+  Future<ActivityEditorSession> _read(int occasion) async {
+    if (failRead) throw StateError('Read unavailable');
+    final time = OccasionTimeContext.named('Europe/Prague');
+    final place = ActivityPlaceModel(id: 1, title: 'Nádvoří');
+    DateTime at(int day, int hour) => tz.TZDateTime(time.location, 2026, 10, day, hour);
+    final event = ActivityEventModel(id: 2, title: 'Půlnoční koncert',
+        startTime: at(25, 0), endTime: at(25, 1), place: place);
+    final jiri = ActivityUserInfoModel(id: 'jiri', name: 'Jiří', surname: 'Šimek');
+    final tereza = ActivityUserInfoModel(id: 'tereza', name: 'Tereza', surname: 'Novotná');
+    final others = [
+      for (var i = 0; i < extraUsers; i++)
+        ActivityUserInfoModel(id: 'roman-$i', name: 'Roman', surname: 'Dvořák $i'),
+    ];
+    final live = EditDataBundle(
+      aggregateVersion: version,
+      parentHistoryId: 20 + publishes,
+      users: [jiri, ...others, tereza],
+      places: [place],
+      events: [event],
+      activities: [
+        ActivityModel(id: 'night', title: 'Noční služba', order: 0, isHidden: false,
+          assignments: [
+            ActivityAssignmentModel(id: 'night-shift', activityId: 'night',
+              user: jiri, userInfo: jiri.id, places: [place], events: [event],
+              startTime: at(24, 23), endTime: at(25, 1)),
+            for (final user in others)
+              ActivityAssignmentModel(id: user.id, activityId: 'night', user: user,
+                  userInfo: user.id, startTime: at(25, 10), endTime: at(25, 12)),
+          ]),
+        ActivityModel(id: 'hidden', title: 'Příprava zázemí', order: 1,
+            isHidden: true, assignments: []),
+        ActivityModel(id: 'morning', title: 'Úklid po snídani', order: 2,
+            isHidden: false, assignments: []),
+      ],
+    );
+    if (_publishedHistory case final published?) {
+      final restored = EditDataBundle.fromJson(published)
+        ..users = live.users
+        ..events = live.events
+        ..places = live.places;
+      ActivityDataHelper.linkAssignmentsToActivities(restored);
+      live.activities = restored.activities;
+    }
+    final draft = draftId == null ? null : EditDataBundle(
+        id: draftId, parentHistoryId: 19, activities: [
+          ActivityModel(id: 'other', title: 'Koncept druhé záložky', isHidden: false)
+        ]);
+    return ActivityEditorSession(live,
+        AutosaveInfo(autosavedBundle: draft, latestPublishId: live.parentHistoryId));
+  }
+
+  @override
+  Future<PublishActivitiesResult> discardDraft(
+      {required int occasionId, required int? expectedDraftId}) async {
+    if (draftId != expectedDraftId) {
+      return PublishActivitiesResult(status: 'conflict', version: version, historyId: null);
+    }
+    draftId = null;
+    return PublishActivitiesResult(status: 'applied', version: version, historyId: null);
+  }
+
+  @override
+  Future<PublishActivitiesResult> publish({
+    required int occasionId, required int expectedVersion,
+    required List<Map<String, dynamic>> activities,
+    required Map<String, dynamic> history, required int? parentHistoryId,
+  }) async {
+    publications++;
+    consumedSelections.add((history['_consume_autosave'] as Map)['id'] as int?);
+    await publishDelay;
+    if (expectedVersion != version) {
+      return PublishActivitiesResult(status: 'conflict', version: version, historyId: null);
+    }
+    final fromHistory = EditDataBundle.fromJson(history);
+    fromHistory.places = [ActivityPlaceModel(id: 1, title: 'Nádvoří')];
+    final time = OccasionTimeContext.named('Europe/Prague');
+    fromHistory.events = [ActivityEventModel(id: 2,
+        startTime: time.now(), endTime: time.now())];
+    ActivityDataHelper.linkAssignmentsToActivities(fromHistory);
+    expect(DbActivities.buildUpdatePayload(fromHistory), activities);
+    _published = activities;
+    _publishedHistory = history;
+    publishes++;
+    version++;
+    return PublishActivitiesResult(status: 'applied', version: version, historyId: 20 + publishes);
+  }
+
+  @override
+  Future<PublishActivitiesResult> saveDraft({
+    required int occasionId, required int expectedVersion,
+    required Map<String, dynamic> history, required int? parentHistoryId,
+  }) async {
+    savedTitles.add(((history['activities'] as List).first as Map)['title'] as String);
+    if (onSave case final save?) return save(history);
+    return PublishActivitiesResult(status: 'applied', version: version, historyId: null, draftId: 42);
+  }
+}
