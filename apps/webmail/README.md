@@ -21,6 +21,8 @@ direct message links also open the exact message. Choose **Show conversation**
 to read its context and **Back to message** to return to the message you
 opened. Your Inbox view is saved for your account in this browser.
 
+Use the trash icon to close an empty new message immediately. Mail asks you to confirm if you added recipients, a subject, a message body or an attachment.
+
 After you select **Send**, the notification shows **Sending…**. It changes
 to **Message sent.** once the sending service accepts the message for all
 recipients. Delivery to their inboxes may take longer. **Schedule send**
