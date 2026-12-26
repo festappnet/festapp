@@ -136,6 +136,16 @@
     "waitlistRetry": "Registráciu na čakaciu listinu sa nepodarilo potvrdiť. Skúste to znova."
   },
   "Inventory": {
+    "tabTitle": "Kapacitné skupiny",
+    "featureTitle": "Pobyt (kapacitné skupiny)",
+    "featureDescription": "Spravujte ubytovanie, stravu a všeobecné kapacity podujatia.",
+    "featureModeTitle": "Spôsob správy",
+    "featureModeStay": "Pobyt (tabuľková správa)",
+    "featureModeStayHelp": "Priraďujte ubytovanie a stravu účastníkom v jednej tabuľke.",
+    "featureModeCapacityGroups": "Kapacitné skupiny",
+    "featureModeCapacityGroupsHelp": "Spravujte ubytovanie, stravu aj všeobecné kapacity (napríklad denné bloky programu) ako kapacitné skupiny.",
+    "featureAllowAccommodation": "Ubytovanie",
+    "featureAllowFood": "Strava",
     "roomSetup": "Príprava pravidiel izieb",
     "roomFormSexPerGuest": "Pohlavie každého účastníka",
     "roomSetupFormFieldRequired": "Každý formulár s ubytovaním podľa pravidiel izieb musí mať v údajoch účastníka práve jedno viditeľné pole Pohlavie.",

@@ -1,5 +1,3 @@
-import 'package:fstapp/components/features/feature_service.dart';
-import 'package:fstapp/data_services/rights_service.dart';
 import 'package:fstapp/components/occasion/occasion_model.dart';
 
 import 'inventory_context_stock.dart';
@@ -15,16 +13,6 @@ class InventoryPoolsListBundle {
       {required this.occasion,
       required this.pools,
       required this.contextStocks});
-
-  List<InventoryPoolModel> get visiblePools {
-    if (occasion.id == RightsService.currentOccasionId() &&
-        FeatureService.getServicesFeature()?.isCapacityGroupsMode == true) {
-      return pools
-          .where((pool) => pool.type == InventoryPoolType.other)
-          .toList();
-    }
-    return pools;
-  }
 
   factory InventoryPoolsListBundle.fromJson(Map<String, dynamic> json) {
     final pools = (json['pools'] as List)
