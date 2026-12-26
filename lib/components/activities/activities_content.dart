@@ -62,7 +62,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   StreamSubscription<AuthState>? _authSubscription;
   EditDataBundle? get _bundle => _session.bundle;
   int? _visiblePlanGeneration;
-  DateTime? _timelineStart, _timelineEnd;
+  DateTime? _timelineStart, _timelineEnd, _initialTimelineFocus;
   bool get _isPublishing => _session.phase == ActivityEditorPhase.publishing;
   bool get _canEdit => _session.canEdit;
   final _viewport = ActivityTimelineViewport();
@@ -341,58 +341,45 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
 
   void _performInitialTimelineScroll() {
-    if (_currentViewportWidth <= 0 || !mounted) return;
-    DateTime? earliestTimeToShow;
-    List<DateTime> allPossibleStartTimes = [];
-    if (_bundle?.events?.isNotEmpty ?? false) {
-      allPossibleStartTimes.addAll(_bundle!.events!.map((e) => e.startTime));
-    }
-    (_bundle?.activities ?? const <ActivityModel>[])
-        .expand((activity) => activity.assignments ?? const <ActivityAssignmentModel>[]).forEach((assignment) {
-      if (assignment.startTime != null &&
-          assignment.data?['isDragPreview'] != true) {
-        allPossibleStartTimes.add(assignment.startTime!);
-      }
-    });
-    if (allPossibleStartTimes.isNotEmpty) {
-      allPossibleStartTimes.sort((a, b) => a.compareTo(b));
-      earliestTimeToShow = allPossibleStartTimes.first;
-    }
-    if (earliestTimeToShow != null &&
-        _timelineStart != null &&
-        _timelineEnd != null) {
-      _shiftTimelineToDateTime(earliestTimeToShow);
-    }
+    final focus = _initialTimelineFocus;
+    if (focus != null) _shiftTimelineToDateTime(focus);
   }
 
   void _computeTimelineBounds() {
-    final allStarts = <DateTime>[], allEnds = <DateTime>[];
-    if (_bundle!.events != null) {
-      for (var e in _bundle!.events!) {
-        allStarts.add(e.startTime);
-        allEnds.add(e.endTime);
+    DateTime? earliest, latest;
+    _initialTimelineFocus = null;
+
+    void include(DateTime? start, DateTime? end, {bool canFocus = true}) {
+      if (start == null) return;
+      final focus = _initialTimelineFocus;
+      if (canFocus && (focus == null || start.isBefore(focus))) {
+        _initialTimelineFocus = start;
+      }
+      if (end == null) return;
+      final lower = earliest;
+      if (lower == null || start.isBefore(lower)) earliest = start;
+      final upper = latest;
+      if (upper == null || end.isAfter(upper)) latest = end;
+    }
+
+    for (final event in _allEvents) {
+      include(event.startTime, event.endTime);
+    }
+    for (final activity in _bundle?.activities ?? const <ActivityModel>[]) {
+      for (final shift in activity.assignments ?? const <ActivityAssignmentModel>[]) {
+        include(shift.startTime, shift.endTime,
+            canFocus: shift.data?['isDragPreview'] != true);
       }
     }
-    if (_bundle!.activities != null) {
-      for (var activity in _bundle!.activities!) {
-        for (var au in activity.assignments ?? []) {
-          if (au.startTime != null && au.endTime != null) {
-            allStarts.add(au.startTime!);
-            allEnds.add(au.endTime!);
-          }
-        }
-      }
-    }
-    if (allStarts.isNotEmpty && allEnds.isNotEmpty) {
-      allStarts.sort();
-      allEnds.sort();
-      DateTime earliestActivityDate = allStarts.first;
-      DateTime latestActivityDate = allEnds.last;
+
+    final start = earliest;
+    final end = latest;
+    if (start != null && end != null) {
       final zone = TimeHelper.eventTime.location;
-      _timelineStart = tz.TZDateTime(zone, earliestActivityDate.year,
-          earliestActivityDate.month, earliestActivityDate.day - kTimelinePaddingDaysBefore);
-      _timelineEnd = tz.TZDateTime(zone, latestActivityDate.year,
-          latestActivityDate.month, latestActivityDate.day + kTimelinePaddingDaysAfter + 1)
+      _timelineStart = tz.TZDateTime(
+          zone, start.year, start.month, start.day - kTimelinePaddingDaysBefore);
+      _timelineEnd = tz.TZDateTime(
+          zone, end.year, end.month, end.day + kTimelinePaddingDaysAfter + 1)
           .subtract(const Duration(microseconds: 1));
     } else {
       final now = TimeHelper.now();

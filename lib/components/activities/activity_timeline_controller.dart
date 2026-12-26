@@ -47,6 +47,5 @@ class ActivityTimelineController {
     required this.isDark,
   });
 
-  Color get hintColor => isDark ? Colors.white54 : Colors.black54;
   Color get textColor => isDark ? Colors.white : Colors.black87;
 }

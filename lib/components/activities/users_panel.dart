@@ -1,3 +1,4 @@
+import 'activity_catalog_panel.dart';
 import 'activity_projection.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
 import 'package:collection/collection.dart';
@@ -5,7 +6,6 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/components/activities/activity_model.dart';
 import 'package:fstapp/services/toast_helper.dart';
-import 'package:fstapp/services/utilities_all.dart';
 import 'activities_component_strings.dart';
 import 'activity_timeline_controller.dart';
 import 'constants.dart';
@@ -49,188 +49,156 @@ class UsersPanel extends StatelessWidget {
     final projection = controller.readProjection();
     final filtered = filterActivityCatalog(
         controller.allUsers, controller.userFilter, (user) => user.toFullNameString());
-    final hintColor = controller.hintColor;
     final textColor = controller.textColor;
 
-    return Container(
-      padding: const EdgeInsets.all(2),
-      color: controller.isDark ? Colors.grey[850] : Colors.grey[100],
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 2),
-            child: TextField(
-              style: TextStyle(fontSize: 12, color: textColor),
-              decoration: InputDecoration(
-                hintText: ActivitiesComponentStrings.hintSearchUsers,
-                hintStyle: TextStyle(color: hintColor, fontSize: 12),
-                isDense: true,
-                alignLabelWithHint: true,
-                prefixIcon: Padding(
-                  padding: const EdgeInsets.only(left: 8, right: 4),
-                  child: Icon(Icons.search, size: 14, color: hintColor),
-                ),
-                prefixIconConstraints:
-                    const BoxConstraints(minWidth: 24, minHeight: 24),
-                contentPadding: const EdgeInsets.symmetric(vertical: 6),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide.none,
-                ),
-                filled: true,
-                fillColor: Colors.transparent,
-              ),
-              onChanged: controller.onUserFilterChanged,
-            ),
-          ),
-          Expanded(
-            child: GridView.builder(
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 60,
-                mainAxisExtent: 64,
-                mainAxisSpacing: 2,
-                crossAxisSpacing: 2,
-              ),
-              itemCount: filtered.length,
-              itemBuilder: (context, index) {
-                final u = filtered[index];
-                final initials = u.getInitials();
-                final color = ActivityConstants.darkUserColors[
-                    u.hashCode % ActivityConstants.darkUserColors.length];
-                final avatarTextColor = Colors.white;
-                final assignedHours =
-                    projection.hours[u.id] ?? Duration.zero;
-                final bool hasAssignments = assignedHours.inMinutes > 0;
-                final String hoursText = hasAssignments
-                    ? '${assignedHours.inHours}h ${assignedHours.inMinutes.remainder(60)}m'
-                    : '';
+    return ActivityCatalogPanel(
+      hint: ActivitiesComponentStrings.hintSearchUsers,
+      isDark: controller.isDark,
+      onSearch: controller.onUserFilterChanged,
+      child: GridView.builder(
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 60,
+          mainAxisExtent: 64,
+          mainAxisSpacing: 2,
+          crossAxisSpacing: 2,
+        ),
+        itemCount: filtered.length,
+        itemBuilder: (context, index) {
+          final u = filtered[index];
+          final initials = u.getInitials();
+          final color = ActivityConstants.darkUserColors[
+              u.hashCode % ActivityConstants.darkUserColors.length];
+          final avatarTextColor = Colors.white;
+          final assignedHours =
+              projection.hours[u.id] ?? Duration.zero;
+          final bool hasAssignments = assignedHours.inMinutes > 0;
+          final String hoursText = hasAssignments
+              ? '${assignedHours.inHours}h ${assignedHours.inMinutes.remainder(60)}m'
+              : '';
 
-                return Draggable<ActivityUserInfoModel>(
-                  data: u,
-                  onDragStarted: () {
-                    controller.hideAssignmentDetailOverlay();
-                    controller.onUserDragStarted(u);
-                  },
-                  onDragEnd: (_) => controller.onUserDragEnd(),
-                  feedback: Material(
-                    color: Colors.transparent,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
+          return Draggable<ActivityUserInfoModel>(
+            data: u,
+            onDragStarted: () {
+              controller.hideAssignmentDetailOverlay();
+              controller.onUserDragStarted(u);
+            },
+            onDragEnd: (_) => controller.onUserDragEnd(),
+            feedback: Material(
+              color: Colors.transparent,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: color.withOpacity(0.8),
+                      border: Border.all(color: color, width: 1.5),
+                    ),
+                    child: Center(
+                      child: Text(
+                        initials,
+                        style: TextStyle(
+                          color: avatarTextColor,
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    u.toFullNameString(),
+                    style: TextStyle(
+                        color: textColor,
+                        fontSize: 12,
+                        decoration: TextDecoration.none),
+                  ),
+                ],
+              ),
+            ),
+            child: GestureDetector(
+              onTap: () => _showUserAssignmentsDialog(context, u),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Stack(
+                      clipBehavior: Clip.none,
                       children: [
                         Container(
-                          width: 36,
-                          height: 36,
+                          width: 28,
+                          height: 28,
+                          margin: const EdgeInsets.only(top: 2),
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: color.withOpacity(0.8),
-                            border: Border.all(color: color, width: 1.5),
+                            color: color,
+                            border: Border.all(
+                                color: color.withOpacity(0.5),
+                                width: 1.0),
                           ),
                           child: Center(
                             child: Text(
                               initials,
                               style: TextStyle(
                                 color: avatarTextColor,
-                                fontSize: 14,
+                                fontSize: 11,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
                           ),
                         ),
-                        const SizedBox(height: 3),
-                        Text(
-                          u.toFullNameString(),
-                          style: TextStyle(
-                              color: textColor,
-                              fontSize: 12,
-                              decoration: TextDecoration.none),
-                        ),
-                      ],
-                    ),
-                  ),
-                  child: GestureDetector(
-                    onTap: () => _showUserAssignmentsDialog(context, u),
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 6.0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Container(
-                                width: 28,
-                                height: 28,
-                                margin: const EdgeInsets.only(top: 2),
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: color,
-                                  border: Border.all(
-                                      color: color.withOpacity(0.5),
-                                      width: 1.0),
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    initials,
-                                    style: TextStyle(
-                                      color: avatarTextColor,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
+                        if (hasAssignments)
+                          Positioned(
+                            top: -6,
+                            left: 8,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 4, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: controller.isDark
+                                    ? Colors.orange[800]
+                                    : Colors.orange[100],
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                hoursText,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: controller.isDark
+                                      ? Colors.white
+                                      : Colors.black87,
                                 ),
                               ),
-                              if (hasAssignments)
-                                Positioned(
-                                  top: -6,
-                                  left: 8,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 4, vertical: 1),
-                                    decoration: BoxDecoration(
-                                      color: controller.isDark
-                                          ? Colors.orange[800]
-                                          : Colors.orange[100],
-                                      borderRadius: BorderRadius.circular(5),
-                                    ),
-                                    child: Text(
-                                      hoursText,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: controller.isDark
-                                            ? Colors.white
-                                            : Colors.black87,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.only(
-                                top: 2, left: 1, right: 1),
-                            child: Text(
-                              u.toFullNameString(),
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: textColor.withOpacity(0.8),
-                                height: 1.1,
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              softWrap: true,
-                              textAlign: TextAlign.center,
                             ),
                           ),
-                        ],
+                      ],
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(
+                          top: 2, left: 1, right: 1),
+                      child: Text(
+                        u.toFullNameString(),
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: textColor.withOpacity(0.8),
+                          height: 1.1,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        softWrap: true,
+                        textAlign: TextAlign.center,
                       ),
                     ),
-                  ),
-                );
-              },
+                  ],
+                ),
+              ),
             ),
-          )
-        ],
+          );
+        },
       ),
     );
   }
@@ -568,43 +536,15 @@ class _UserSearchDialog extends StatefulWidget {
 }
 
 class _UserSearchDialogState extends State<_UserSearchDialog> {
-  late List<ActivityUserInfoModel> _filteredUsers;
-  final _searchController = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-    _filteredUsers = List.from(widget.allUsers);
-    _searchController.addListener(_filterUsers);
-  }
-
-  @override
-  void dispose() {
-    _searchController.removeListener(_filterUsers);
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  void _filterUsers() {
-    final query = _searchController.text;
-    if (query.isEmpty) {
-      setState(() {
-        _filteredUsers = List.from(widget.allUsers);
-      });
-    } else {
-      final normalizedQuery = Utilities.removeDiacritics(query.toLowerCase());
-      setState(() {
-        _filteredUsers = widget.allUsers.where((user) {
-          final normalizedName =
-              Utilities.removeDiacritics(user.toFullNameString().toLowerCase());
-          return normalizedName.contains(normalizedQuery);
-        }).toList();
-      });
-    }
-  }
+  String _query = '';
 
   @override
   Widget build(BuildContext context) {
+    final filteredUsers = filterActivityCatalog(
+      widget.allUsers,
+      _query,
+      (user) => user.toFullNameString(),
+    );
     return AppAlertDialog(
       title: Text(ActivitiesComponentStrings.dialogTitleSelectTargetUser),
       content: SizedBox(
@@ -613,7 +553,7 @@ class _UserSearchDialogState extends State<_UserSearchDialog> {
         child: Column(
           children: [
             TextField(
-              controller: _searchController,
+              onChanged: (value) => setState(() => _query = value),
               autofocus: true,
               decoration: InputDecoration(
                 hintText: ActivitiesComponentStrings.hintSearchUsers,
@@ -622,9 +562,9 @@ class _UserSearchDialogState extends State<_UserSearchDialog> {
             ),
             Expanded(
               child: ListView.builder(
-                itemCount: _filteredUsers.length,
+                itemCount: filteredUsers.length,
                 itemBuilder: (context, index) {
-                  final user = _filteredUsers[index];
+                  final user = filteredUsers[index];
                   return ListTile(
                     title: Text(user.toFullNameString()),
                     onTap: () => Navigator.of(context).pop(user),
