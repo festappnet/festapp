@@ -39,15 +39,22 @@ if (new Set(allowlist).size !== allowlist.length || !allowlist.every(domain => d
   console.error('Use unique exact lowercase sender domains in the Webmail spam allowlist.');
   process.exit(1);
 }
+const structuredLinks = (config.vars.WEBMAIL_SPAM_LINK_EVIDENCE_DOMAINS ?? '').split(',').map(domain => domain.trim()).filter(Boolean);
+if (new Set(structuredLinks).size !== structuredLinks.length || !structuredLinks.every(domain => dnsName.test(domain))) {
+  console.error('Use unique exact lowercase recipient domains for structured spam link evidence.');
+  process.exit(1);
+}
 if (domains.length) {
   const producer = config.queues?.producers?.find(queue => queue.binding === 'INBOUND_SIGNAL');
   const raw = config.r2_buckets?.find(bucket => bucket.binding === 'INBOUND_RAW');
   const mail = config.r2_buckets?.find(bucket => bucket.binding === 'MAIL');
   if (!raw?.bucket_name || !mail?.bucket_name || raw.bucket_name === mail.bucket_name ||
       !config.d1_databases?.some(database => database.binding === 'INBOUND_DB' && database.database_id) ||
-      !producer?.queue || !config.queues?.consumers?.some(queue => queue.queue === producer.queue) ||
+      raw.bucket_name !== config.vars.WEBMAIL_INBOUND_RAW_BUCKET ||
+      producer?.queue !== 'festapp-webmail-inbound' || !config.queues?.consumers?.some(queue => queue.queue === producer.queue) ||
+      !config.queues?.consumers?.some(queue => queue.queue === 'festapp-webmail-inbound-recovery') ||
       !config.triggers?.crons?.includes('* * * * *') || !config.triggers?.crons?.includes('7,27,47 * * * *')) {
-    console.error('Durable inbound email needs its private R2 bucket, D1, Queue and both scheduled jobs.');
+    console.error('Durable inbound email needs its private R2 bucket, D1, delivery and recovery queues and both scheduled jobs.');
     process.exit(1);
   }
 }

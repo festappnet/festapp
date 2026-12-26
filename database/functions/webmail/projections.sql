@@ -103,9 +103,19 @@ $$;
 REVOKE ALL ON FUNCTION public.webmail_delivery_internal(uuid,uuid,integer,timestamptz,text)
  FROM PUBLIC,anon,authenticated,service_role;
 
+-- Sent copies belong to the shared mailbox. Imported Gmail Sent is stored
+-- using received-message storage semantics and keeps its source label.
+CREATE OR REPLACE FUNCTION public.webmail_sent_copy_internal(i mail.webmail_items)
+RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path=public,extensions AS $$
+ SELECT i.kind='outgoing' OR coalesce(i.content->'archivedSource'='true' AND
+  (i.folder='sent' OR i.content->'gmailLabels' ? 'Sent'),false);
+$$;
+REVOKE ALL ON FUNCTION public.webmail_sent_copy_internal(mail.webmail_items) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION public.webmail_item_internal(i mail.webmail_items,p_actor uuid)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
- SELECT (i.content-'rfcReferences')||jsonb_build_object('id',i.id,'mailboxId',i.mailbox,'threadId',i.thread_id,
+ SELECT (i.content-ARRAY['rfcReferences','bcc'])||jsonb_build_object(
+  'bcc',CASE WHEN access.show_bcc THEN coalesce(i.content->'bcc','[]') ELSE '[]'::jsonb END,'id',i.id,'mailboxId',i.mailbox,'threadId',i.thread_id,
   'fromName',i.from_name,
   'sentByViewer',i.kind='outgoing' AND coalesce(i.author=p_actor,false) AND i.content->'automatic' IS DISTINCT FROM 'true'::jsonb,
   'author',CASE WHEN i.author IS NOT NULL THEN (
@@ -124,8 +134,12 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
     AND q.bounced_at IS NULL AND q.complained_at IS NULL),
   'starred',coalesce(f.starred,(i.content->>'initialStarred')::boolean,false),
   'date',i.changed_at,'revision',i.revision,'replyToId',i.reply_to_id,'sendAt',i.send_at,
-  'status',CASE WHEN i.kind='outgoing' THEN s.status WHEN i.content->'archivedSource'='true' THEN 'imported' ELSE i.kind END,'delivery',s.recipients)
+  'status',CASE WHEN i.kind='outgoing' THEN s.status WHEN i.content->'archivedSource'='true' THEN 'imported' ELSE i.kind END,'delivery',CASE WHEN access.show_bcc THEN s.recipients ELSE coalesce((
+   SELECT jsonb_object_agg(d.key,d.value) FROM jsonb_each(s.recipients) d
+   WHERE EXISTS (SELECT FROM jsonb_array_elements_text(coalesce(i.content->'to','[]')||coalesce(i.content->'cc','[]')) a
+    WHERE lower(btrim(a.value))=d.key)),'{}'::jsonb) END)
  FROM public.webmail_delivery_internal(i.mailbox,i.id,i.revision,i.send_at,i.folder) s
+ CROSS JOIN LATERAL (SELECT public.webmail_sent_copy_internal(i) OR coalesce(i.kind='draft' AND i.author=p_actor,false) AS show_bcc) access
  LEFT JOIN mail.webmail_flags f ON f.mailbox=i.mailbox AND f.item=i.id AND f.actor=p_actor;
 $$;
 REVOKE ALL ON FUNCTION public.webmail_box_internal(mail.webmail_boxes,uuid),

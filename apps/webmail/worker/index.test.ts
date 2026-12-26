@@ -295,6 +295,33 @@ test('only an authenticated allowlisted From domain skips the reservation and mo
   assert.deepEqual(steps, ['allowlisted', ...Array.from({ length: 5 }, () => ['reserve', 'infer', 'error']).flat()]);
 });
 
+test('structured link evidence is limited to the configured recipient domain', async t => {
+  const submitted: string[] = [];
+  const env = {
+    SUPABASE_URL: 'https://link-evidence.example.org', WEBMAIL_TRANSPORT_TOKEN: 'test-secret',
+    WEBMAIL_SPAM_LINK_EVIDENCE_DOMAINS: 'example.org',
+    MAIL: { async put() {} },
+    AI: { async run(_model: string, input: unknown) {
+      submitted.push(JSON.stringify(input));
+      throw new Error('test model unavailable');
+    } },
+  } as unknown as Parameters<typeof worker.email>[1];
+  t.mock.method(globalThis, 'fetch', async (url: URL) => {
+    if (url.pathname.endsWith('resolve_recipient')) return Response.json({ mailboxId: box });
+    if (url.pathname.endsWith('reserve_classification')) return Response.json({ allowed: true });
+    return Response.json({ id: item, mailboxId: box });
+  });
+  const raw = example.replace('\r\n\r\nText', '\r\n\r\nhttps://portal.example/login?token=TEST_ONLY');
+  for (const to of ['hello@example.org', 'hello@sub.example.org']) {
+    const message = { from: 'sender@example.com', to, raw: new Response(raw).body, rawSize: raw.length };
+    await worker.email(message as unknown as ForwardableEmailMessage, env);
+  }
+  assert.equal(submitted.length, 2);
+  assert.match(submitted[0], /linkSignals/);
+  assert.doesNotMatch(submitted[0], /TEST_ONLY/);
+  assert.match(submitted[1], /TEST_ONLY/);
+});
+
 test('verified paid registration contact skips AI and reuses a positive mailbox cache entry', async t => {
   const decisions: Array<[string | undefined, string | null]> = [];
   const deliveries: boolean[] = [];

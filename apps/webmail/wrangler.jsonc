@@ -11,8 +11,10 @@
   "ai": { "binding": "AI" },
   "vars": {
     "SUPABASE_URL": "https://api.festapp.net",
+    "WEBMAIL_INBOUND_RAW_BUCKET": "festapp-webmail-inbound-raw",
     "WEBMAIL_DURABLE_INBOUND_DOMAINS": "absolventskyvelehrad.cz",
-    "WEBMAIL_SPAM_ALLOWLIST_DOMAINS": "absolventskyvelehrad.cz,festapp.net"
+    "WEBMAIL_SPAM_ALLOWLIST_DOMAINS": "absolventskyvelehrad.cz,festapp.net",
+    "WEBMAIL_SPAM_LINK_EVIDENCE_DOMAINS": "absolventskyvelehrad.cz"
   },
   "assets": {
     "binding": "ASSETS",
@@ -41,6 +43,7 @@
     ],
     "consumers": [
       { "queue": "festapp-webmail-inbound", "max_batch_size": 1, "max_concurrency": 2 },
+      { "queue": "festapp-webmail-inbound-recovery", "max_batch_size": 1, "max_concurrency": 2, "max_retries": 8, "retry_delay": 30 },
       { "queue": "festapp-webmail-export", "max_batch_size": 1, "max_concurrency": 2 }
     ]
   }

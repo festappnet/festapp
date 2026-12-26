@@ -25,3 +25,10 @@ později. Po volbě **Naplánovat odeslání** Pošta potvrdí naplánování zv
 
 Při vyčerpání limitu odesílání zůstane zpráva v konceptu. Pošta uvede důvod
 a čas dalšího pokusu, pokud jej lze určit.
+
+V **Odeslané poště** vidí skryté příjemce každý, kdo má přístup ke schránce.
+Při doručení e-mailu se seznam skrytých příjemců ostatním příjemcům nezobrazí.
+
+Pokud vaše organizace používá automatickou klasifikaci spamu, Pošta může
+vyhodnotit domény a další znaky odkazů ve zprávě. Kvůli klasifikaci tyto
+odkazy neotevírá.

@@ -27,7 +27,7 @@ DECLARE
  inbox_item uuid:=gen_random_uuid(); spam_item uuid:=gen_random_uuid(); draft_item uuid:=gen_random_uuid(); archived uuid:=gen_random_uuid();
  id uuid; lease uuid; challenge uuid; second_proof uuid; data jsonb; receipt jsonb; job jsonb;
  rows jsonb; proof_key text:=repeat('a',43); now_time timestamptz;
- counts jsonb:='{"selected":2,"original":1,"reconstructed":0,"skipped":1,"missingAttachments":0}';
+ counts jsonb:='{"selected":2,"original":1,"reconstructed":0,"skipped":1,"missingAttachments":0,"originalHeadersChecked":true}';
 BEGIN
  IF has_table_privilege('authenticated','mail.webmail_exports','SELECT')
    OR has_table_privilege('service_role','mail.webmail_export_proofs','UPDATE')
@@ -128,6 +128,12 @@ BEGIN
  data:=data||jsonb_build_object('exportId',id);
  PERFORM pg_temp.export_actor(actor,primary_id);
  PERFORM assert_eq(public.webmail_export('authorize',data)->>'lease',lease::text,'The fresh creation proof is attached to this export and session');
+ BEGIN
+  UPDATE mail.webmail_exports e SET counts=e.counts-'originalHeadersChecked' WHERE e.id=(data->>'exportId')::uuid;
+  PERFORM pg_temp.export_denied('authorize',data,'webmail_export_denied');
+  RAISE SQLSTATE 'P0101';
+ EXCEPTION WHEN SQLSTATE 'P0101' THEN NULL;
+ END;
  PERFORM pg_temp.export_actor(actor,other_session);
  PERFORM pg_temp.export_denied('authorize',data,'webmail_export_proof_required');
  PERFORM pg_temp.export_actor(actor,primary_id);

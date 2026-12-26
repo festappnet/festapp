@@ -816,8 +816,37 @@ BEGIN
    IF NOT EXISTS(SELECT FROM public.webmail_export_selection_internal(box,person,'{"folders":["sent"]}') s
       WHERE s.item=draft AND s.bcc_from=address)
     OR NOT EXISTS(SELECT FROM public.webmail_export_selection_internal(box,first_actor,'{"folders":["sent"]}') s
-      WHERE s.item=draft AND s.bcc_from IS NULL)
+      WHERE s.item=draft AND s.bcc_from=address)
    THEN RAISE EXCEPTION 'Sent export must follow delivery and Bcc visibility'; END IF;
+   selection:=public.webmail('get',params||jsonb_build_object('id',draft));
+   IF selection->'bcc' IS DISTINCT FROM '["hidden@test.invalid"]'::jsonb
+    OR NOT (selection->'delivery' ? 'hidden@test.invalid') THEN
+    RAISE EXCEPTION 'authorized Sent reader lost Bcc delivery details';
+   END IF;
+   PERFORM set_config('request.jwt.claim.sub',first_actor::text,true);
+   PERFORM set_config('request.jwt.claims',first_claims::text,true);
+   selection:=public.webmail('get',params||jsonb_build_object('id',draft));
+   IF selection->'bcc' IS DISTINCT FROM '["hidden@test.invalid"]'::jsonb
+    OR NOT (selection->'delivery' ? 'hidden@test.invalid')
+    OR NOT (selection->'delivery' ? 'one@test.invalid')
+    OR public.webmail('list_snapshot',params||'{"folder":"sent","query":"hidden@test.invalid"}')->'rows' IS DISTINCT FROM '[]'::jsonb
+    THEN RAISE EXCEPTION 'shared Sent reader lost Bcc details'; END IF;
+   DELETE FROM mail.webmail_members WHERE mailbox=box AND actor=first_actor;
+   IF public.get_email_delivery_page(NULL,p_kind=>'webmail',p_organization=>org) IS DISTINCT FROM '[]'::jsonb
+    THEN RAISE EXCEPTION 'organization report exposed personal mailbox deliveries'; END IF;
+   BEGIN
+    PERFORM public.get_email_delivery_detail(stored.message_id);
+    RAISE EXCEPTION 'organization report exposed personal mailbox delivery detail';
+   EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'email_read_denied' THEN RAISE; END IF;
+   END;
+   PERFORM set_config('request.jwt.claim.sub',person::text,true);
+   PERFORM set_config('request.jwt.claims',claims::text,true);
+   UPDATE mail.webmail_members SET send_as='{}' WHERE mailbox=box AND actor=person;
+   selection:=public.webmail('get',params||jsonb_build_object('id',draft));
+   IF selection->'bcc' IS DISTINCT FROM '["hidden@test.invalid"]'::jsonb
+    OR NOT (selection->'delivery' ? 'hidden@test.invalid')
+    THEN RAISE EXCEPTION 'shared Sent reader lost Bcc when sending grant was removed'; END IF;
    RAISE SQLSTATE 'P0101';
   EXCEPTION WHEN SQLSTATE 'P0101' THEN NULL;
   END;
@@ -940,14 +969,25 @@ BEGIN
  archived:=public.webmail('get',archived);
  IF NOT archived @> '{"fromName":"Pavel Novák","sentByViewer":false}'::jsonb
   THEN RAISE EXCEPTION 'historical Sent attributed to current viewer'; END IF;
- IF public.webmail('attachment_scope',params||jsonb_build_object('messageId',archived->>'id','raw',true))->>'key'
-   IS DISTINCT FROM archive_data->>'rawKey' THEN RAISE EXCEPTION 'archive original'; END IF;
+ IF NOT public.webmail('attachment_scope',params||jsonb_build_object('messageId',archived->>'id','raw',true))
+  @> jsonb_build_object('key',archive_data->>'rawKey','allowRawBcc',true)
+  THEN RAISE EXCEPTION 'historical Sent original unavailable'; END IF;
+ BEGIN
+  UPDATE mail.webmail_items i SET folder='inbox',content=i.content-'gmailLabels'
+   WHERE i.mailbox=box AND i.id=(archived->>'id')::uuid;
+  IF public.webmail('get',archived)->'bcc' IS DISTINCT FROM '[]'::jsonb THEN
+   RAISE EXCEPTION 'incoming copy exposed hidden recipients'; END IF;
+  PERFORM public.webmail('attachment_scope',params||jsonb_build_object('messageId',archived->>'id','raw',true));
+  RAISE EXCEPTION 'incoming original with hidden recipients available';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM<>'webmail_original_denied' THEN RAISE; END IF;
+ END;
  BEGIN
   PERFORM public.webmail('attachment_scope',params||jsonb_build_object('messageId',draft,'raw',true));
   RAISE EXCEPTION 'outgoing original exposed';
  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_original_missing' THEN RAISE; END IF; END;
  IF archived->>'status' IS DISTINCT FROM 'imported' OR archived->>'read' IS DISTINCT FROM 'true' OR archived->>'starred'<>'true'
-   OR archived#>>'{bcc,0}' IS DISTINCT FROM 'private@test.invalid' OR archived->'labels'<>'["Sent","Saved"]'
+   OR archived->'bcc' IS DISTINCT FROM '["private@test.invalid"]'::jsonb OR archived->'labels'<>'["Sent","Saved"]'
    OR (archived->>'date')::timestamptz<>'2018-03-04T10:00:00Z'::timestamptz
    OR jsonb_array_length(public.webmail('thread',archived))<>2
    OR public.webmail('save',public.webmail('get',next_item)||jsonb_build_object('from',address))->>'conflict' IS DISTINCT FROM 'true'

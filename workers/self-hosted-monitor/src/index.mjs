@@ -62,16 +62,23 @@ export async function probeEmailHealth(env, fetchImpl = fetch) {
 
 async function probeInbound(env, now) {
   try {
+    const deadline = now.getTime() - 300_000;
     const state = await env.WEBMAIL_INBOUND_DB.prepare(`SELECT
       EXISTS(SELECT 1 FROM inbound_route_domains d
         JOIN inbound_route_versions v ON v.domain=d.domain AND v.version=d.active_version
         WHERE d.domain=? AND v.route_count=(SELECT count(*) FROM inbound_routes WHERE version=v.version)) AS routed,
       EXISTS(SELECT 1 FROM inbound_deliveries WHERE state='blocked') AS blocked,
-      EXISTS(SELECT 1 FROM inbound_deliveries WHERE state='pending' AND accepted_at<=?) AS overdue`)
-      .bind(env.WEBMAIL_INBOUND_DOMAIN, now.getTime() - 300_000).first();
+      EXISTS(SELECT 1 FROM inbound_deliveries WHERE state='pending' AND accepted_at<=?) AS overdue,
+      coalesce(scan_progress_at,0)<=? AS scan_stalled,
+      EXISTS(SELECT 1 FROM inbound_deliveries WHERE event_seen_at IS NULL
+        AND accepted_at>=events_enabled_at AND accepted_at<=?) AS event_overdue
+      FROM inbound_control WHERE singleton=1`)
+      .bind(env.WEBMAIL_INBOUND_DOMAIN, deadline, deadline, deadline).first();
     if (state?.routed !== 1) return 'inbound_routes_unavailable';
     if (state.blocked) return 'inbound_delivery_blocked';
     if (state.overdue) return 'inbound_delivery_overdue';
+    if (state.scan_stalled) return 'inbound_scan_stalled';
+    if (state.event_overdue) return 'inbound_event_overdue';
     return null;
   } catch {
     return 'inbound_ledger_unavailable';

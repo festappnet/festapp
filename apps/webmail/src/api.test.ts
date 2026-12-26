@@ -33,14 +33,11 @@ test('reply all uses Reply-To and never reuses the source Bcc or own aliases', (
   assert.deepEqual(sent.bcc, []);
 });
 
-test('reader only shows blind copies for sent mail from an authorized address', () => {
-  const mailbox = { sendAs: ['team@local.org'] } as Mailbox;
-  const message = { from: 'TEAM@local.org', folder: 'sent', status: 'imported', bcc: ['private@test.org'] } as Message;
-  assert.deepEqual(visibleBcc(mailbox, message), message.bcc);
-  assert.deepEqual(visibleBcc(mailbox, { ...message, folder: 'inbox' }), []);
-  assert.deepEqual(visibleBcc(mailbox, { ...message, status: 'received' }), []);
-  assert.deepEqual(visibleBcc(mailbox, { ...message, from: 'external@test.org' }), []);
-  assert.deepEqual(visibleBcc({ ...mailbox, sendAs: [] }, message), []);
+test('reader shows the blind copies returned for a shared Sent message', () => {
+  const message = { from: 'external@test.org', folder: 'sent', status: 'imported', bcc: ['private@test.org'] } as Message;
+  assert.deepEqual(visibleBcc(message), message.bcc);
+  assert.deepEqual(visibleBcc({ ...message, folder: 'inbox' }), []);
+  assert.deepEqual(visibleBcc({ ...message, status: 'received' }), []);
 });
 
 test('new mail and replies insert the organization signature above the quote', () => {

@@ -1292,12 +1292,12 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_email_banner_state_internal(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='beb3c335a1f1979a596b39671776f7b4'),'current SQL source parity: public.get_email_banner_state_internal(jsonb)');
 -- supabase/migrations/20261223001000_checkout_limit_and_waitlist_receipts.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_email_confirmation_status(text)') AND md5(btrim(prosrc,E' \n\r\t'))='aba8944629214f49a50488e0f9b03dc3'),'current SQL source parity: public.get_email_confirmation_status(text)');
--- supabase/migrations/20261222150000_order_challenge_delivery.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_email_delivery_detail(uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='5edf74131b24e4631a561e291d5917b2'),'current SQL source parity: public.get_email_delivery_detail(uuid)');
+-- supabase/migrations/20261226100000_webmail_recipient_privacy.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_email_delivery_detail(uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='d9bbd02d82ccae91aee4349d486a18ad'),'current SQL source parity: public.get_email_delivery_detail(uuid)');
 -- supabase/migrations/20261214125000_webmail_unread_digest.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_email_delivery_overview(bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='a8c59dc6b15cb24e8ecaa8e480c2e158'),'current SQL source parity: public.get_email_delivery_overview(bigint,bigint)');
--- supabase/migrations/20261222150000_order_challenge_delivery.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_email_delivery_page(bigint,bigint,integer,bigint,text,text,bigint,uuid,timestamp with time zone,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='8bc1ba460da70ab7a9284d14f8550786'),'current SQL source parity: public.get_email_delivery_page(bigint,bigint,integer,bigint,text,text,bigint,uuid,timestamp with time zone,boolean)');
+-- supabase/migrations/20261226100000_webmail_recipient_privacy.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_email_delivery_page(bigint,bigint,integer,bigint,text,text,bigint,uuid,timestamp with time zone,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='4806cc3c307ebbcc69980b0fe10dba40'),'current SQL source parity: public.get_email_delivery_page(bigint,bigint,integer,bigint,text,text,bigint,uuid,timestamp with time zone,boolean)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_email_occasion_context(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='2eae56cd6b2cf00f598d1d7ab9cb67dc'),'current SQL source parity: public.get_email_occasion_context(bigint)');
 -- supabase/baseline/20261201150000_schema.sql

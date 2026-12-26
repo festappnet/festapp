@@ -41,3 +41,12 @@ Deno.test('the export worker endpoint accepts only the transport credential and 
   assertEquals((await webmailTransport(request('webmail_export_worker', args), options)).status, 200);
   assertEquals(calls, [['webmail_export_worker', args]]);
 });
+
+Deno.test('inbound validation is distinguishable from backend faults without leaking exception text', async () => {
+  for (const [message, status] of [['webmail_invalid_delivery', 422], ['private database detail', 503]] as const) {
+    const options = { token, invoke() { throw new Error(message); } };
+    const result = await webmailTransport(request('webmail_receive', {}), options);
+    assertEquals(result.status, status);
+    assertEquals((await result.text()).includes(message), false);
+  }
+});

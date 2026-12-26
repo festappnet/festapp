@@ -4891,6 +4891,61 @@
           "public.buyer_email_scoped_audience_internal(bigint,boolean)"
         ]
       }
+    },
+    {
+      "migration": "20261226100000_webmail_recipient_privacy.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Enforce recipient privacy on server projections and record the full-body identity transition.",
+      "sources": [
+        "webmail/projections.sql",
+        "webmail/rpc.sql",
+        "webmail/export_schema.sql",
+        "webmail/export_worker.sql",
+        "emails/email_reporting.sql",
+        "webmail/transport.sql",
+        "webmail/classification.sql"
+      ],
+      "selectors": {
+        "webmail/projections.sql": [
+          "webmail_sent_copy_internal",
+          "webmail_item_internal"
+        ],
+        "webmail/rpc.sql": [
+          "webmail"
+        ],
+        "webmail/export_schema.sql": [
+          "webmail_export_selection_internal",
+          "webmail_export_content_valid_internal"
+        ],
+        "webmail/export_worker.sql": [
+          "webmail_export_worker"
+        ],
+        "emails/email_reporting.sql": [
+          "get_email_delivery_page",
+          "get_email_delivery_detail"
+        ],
+        "webmail/transport.sql": [
+          "webmail_receive"
+        ],
+        "webmail/classification.sql": [
+          "webmail_settle_classification_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "webmail/projections.sql": [
+          "public.webmail_sent_copy_internal(mail.webmail_items)"
+        ]
+      }
+    },
+    {
+      "migration": "20261226120000_webmail_inbound_inventory.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Reconcile durable inbound receipts and private mail storage without modifying either.",
+      "sources": [
+        "webmail/inbound_inventory.sql"
+      ]
     }
   ]
 }
