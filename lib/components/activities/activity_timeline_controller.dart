@@ -7,8 +7,8 @@ class ActivityTimelineController {
   final List<ActivityPlaceModel> allPlaces;
   final List<ActivityEventModel> allEvents;
   final List<ActivityModel> allActivities;
-  final Map<ActivityModel, List<ActivityAssignmentModel>> activityAssignments;
   final Map<String, Duration> userAssignedHours;
+  final Map<String, List<ActivityAssignmentModel>> assignmentsByUser;
   final String userFilter;
   final String placeFilter;
   final String eventFilter;
@@ -18,10 +18,10 @@ class ActivityTimelineController {
   final void Function(ActivityUserInfoModel) onUserDragStarted;
   final VoidCallback onUserDragEnd;
   final VoidCallback hideAssignmentDetailOverlay;
-  final void Function(ActivityUserInfoModel targetUser,
+  final bool Function(ActivityUserInfoModel targetUser,
       List<ActivityAssignmentModel> assignmentsToCopy) onCopyAssignments;
-  final void Function(List<ActivityAssignmentModel>) onDeleteAssignments;
-  final void Function(ActivityAssignmentModel, dynamic)
+  final bool Function(List<ActivityAssignmentModel>) onDeleteAssignments;
+  final bool Function(ActivityAssignmentModel, Object)
       onRemoveLinkFromAssignment;
 
   final bool isDark;
@@ -31,8 +31,8 @@ class ActivityTimelineController {
     required this.allPlaces,
     required this.allEvents,
     required this.allActivities,
-    required this.activityAssignments,
     required this.userAssignedHours,
+    required this.assignmentsByUser,
     required this.userFilter,
     required this.placeFilter,
     required this.eventFilter,

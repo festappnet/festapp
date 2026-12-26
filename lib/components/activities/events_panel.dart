@@ -1,7 +1,7 @@
+import 'activity_projection.dart';
 // events_panel.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/components/activities/activity_model.dart';
-import 'package:fstapp/services/utilities_all.dart';
 import 'package:intl/intl.dart';
 import 'activities_component_strings.dart';
 import 'activity_timeline_controller.dart';
@@ -16,12 +16,8 @@ class EventsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final normalizedFilter =
-        Utilities.removeDiacritics(controller.eventFilter.toLowerCase());
-    final filtered = controller.allEvents
-        .where((e) => Utilities.removeDiacritics((e.title ?? "").toLowerCase())
-            .contains(normalizedFilter))
-        .toList()
+    final filtered = filterActivityCatalog(
+        controller.allEvents, controller.eventFilter, (event) => event.title)
       ..sort((a, b) => a.startTime.compareTo(b.startTime));
     final hintColor = controller.hintColor;
     final textColor = controller.textColor;

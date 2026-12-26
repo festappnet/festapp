@@ -1,7 +1,7 @@
+import 'activity_projection.dart';
 // places_panel.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/components/activities/activity_model.dart';
-import 'package:fstapp/services/utilities_all.dart';
 import 'activities_component_strings.dart';
 import 'activity_timeline_controller.dart';
 
@@ -15,12 +15,8 @@ class PlacesPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final normalizedFilter =
-        Utilities.removeDiacritics(controller.placeFilter.toLowerCase());
-    final filtered = controller.allPlaces
-        .where((p) => Utilities.removeDiacritics((p.title ?? "").toLowerCase())
-            .contains(normalizedFilter))
-        .toList();
+    final filtered = filterActivityCatalog(
+        controller.allPlaces, controller.placeFilter, (place) => place.title);
     final hintColor = controller.hintColor;
     final textColor = controller.textColor;
     final chipBgColor =
