@@ -79,6 +79,10 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
   double _gesturePanOffsetStart = 0.0;
   double _gestureDragStartX = 0.0;
+  double _copyStartX = 0;
+  int _gestureEpoch = 0;
+  bool _barGestureActive = false;
+  final _timelineFocus = FocusNode();
   double _scrollbarGestureDragStartX = 0.0;
   double _scrollbarGesturePanOffsetStartValue = 0.0;
   late List<ActivityUserInfoModel> _allUsers;
@@ -219,17 +223,16 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     final bundle = _bundle;
     if (bundle != null) {
       final firstRead = _lastBundle == null;
-      if (!identical(_lastActivities, bundle.activities)) {
+      final replacedPlan = !identical(_lastActivities, bundle.activities);
+      if (replacedPlan || !_canEdit) {
         _hideAssignmentDetailOverlay();
+        _clearTimelineGesture();
+      }
+      if (replacedPlan) {
         _selectedActivities.clear();
-        _copyDragSource = null;
-        _copyDragPreview = null;
-        _currentlyDraggedUser = null;
-        _hoveredActivityForPreview = null;
-        _dropPreview = null;
         _lastActivities = bundle.activities;
       }
-      if (!identical(_lastBundle, bundle) || _timelineStart == null) {
+      if (!identical(_lastBundle, bundle) || replacedPlan || _timelineStart == null) {
         _lastBundle = bundle;
         _allUsers = bundle.users ?? [];
         _allPlaces = bundle.places ?? [];
@@ -239,10 +242,16 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       if (_projectionRevision != _session.revision) {
         _updateFilteredActivities();
       }
-      if (firstRead) {
+      if (firstRead || replacedPlan) {
         final session = _session;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && identical(session, _session)) _performInitialTimelineScroll();
+          if (!mounted || !identical(session, _session)) return;
+          if (firstRead) {
+            _performInitialTimelineScroll();
+          } else {
+            _viewport.offset.value = ActivityTimelineViewport.clampOffset(
+                _viewport.offset.value, _currentViewportWidth, _geometry.width);
+          }
         });
       }
     }
@@ -258,6 +267,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     _mainController.dispose();
     _topController.dispose();
     _globalFilterController.dispose();
+    _timelineFocus.dispose();
     _viewport.dispose();
     _animationController.dispose();
     HardwareKeyboard.instance.removeHandler(_handleGlobalModifierKey);
@@ -309,6 +319,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         content: Text(switch (reason) {
           ActivityConflictReason.staleDraft => ActivitiesComponentStrings.staleAutosaveConflictMessage,
           ActivityConflictReason.remainingDraft => ActivitiesComponentStrings.remainingDraftMessage,
+          ActivityConflictReason.expiredWrite => ActivitiesComponentStrings.expiredWriteMessage,
           ActivityConflictReason.publishedChanged => ActivitiesComponentStrings.conflictMessageDefault,
         }),
         actions: [
@@ -326,12 +337,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
 
   void _performInitialTimelineScroll() {
-    if (_currentViewportWidth <= 0 && mounted) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _performInitialTimelineScroll();
-      });
-      return;
-    }
+    if (_currentViewportWidth <= 0 || !mounted) return;
     DateTime? earliestTimeToShow;
     List<DateTime> allPossibleStartTimes = [];
     if (_bundle?.events?.isNotEmpty ?? false) {
@@ -591,8 +597,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                       if (!session.canEdit) return;
                       Navigator.of(ctx).pop();
                       await session.restoreHistory(() =>
-                          DbActivities.getActivityHistoryVersion(
-                              session.occasionId, item.id));
+                          DbActivities.getActivityHistoryVersion(item.id));
                     },
                   ),
                 );
@@ -844,10 +849,16 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   void _updateFilteredActivities() {
     _projection = ActivityProjection(_bundle?.activities ?? const [], _globalTimelineFilter);
     _projectionRevision = _session.revision;
+    _selectedActivities.retainAll(_filteredActivities.map((a) => a.id));
   }
 
   KeyEventResult _handleKeyEvent(KeyEvent event) {
     if (event is KeyDownEvent) {
+      if (FocusManager.instance.primaryFocus?.context
+              ?.findAncestorWidgetOfExactType<EditableText>() != null &&
+          event.logicalKey != LogicalKeyboardKey.escape) {
+        return KeyEventResult.ignored;
+      }
       final isControl = HardwareKeyboard.instance.isControlPressed;
       final isMeta = HardwareKeyboard.instance.isMetaPressed;
       final isShift = HardwareKeyboard.instance.isShiftPressed;
@@ -870,18 +881,34 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         _deleteSelectedActivities();
         return KeyEventResult.handled;
       } else if (event.logicalKey == LogicalKeyboardKey.escape) {
+        if (_barGestureActive || _copyDragSource != null ||
+            _currentlyDraggedUser != null) {
+          setState(_clearTimelineGesture);
+          return KeyEventResult.handled;
+        }
         if (_detailOverlayEntry != null) {
           _hideAssignmentDetailOverlay();
           return KeyEventResult.handled;
         } else if (_isTimelineFullscreen) {
-          setState(() {
-            _isTimelineFullscreen = false;
-          });
+          setState(() => _isTimelineFullscreen = false);
+          return KeyEventResult.handled;
+        } else if (_selectedActivities.isNotEmpty) {
+          setState(_selectedActivities.clear);
           return KeyEventResult.handled;
         }
       }
     }
     return KeyEventResult.ignored;
+  }
+
+  void _clearTimelineGesture() {
+    _gestureEpoch++;
+    _barGestureActive = false;
+    _copyDragSource = null;
+    _copyDragPreview = null;
+    _currentlyDraggedUser = null;
+    _hoveredActivityForPreview = null;
+    _dropPreview = null;
   }
 
   void _handleUserDragStarted(ActivityUserInfoModel user) {
@@ -985,6 +1012,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     }
     return SafeArea(
       child: Focus(
+        focusNode: _timelineFocus,
         autofocus: true,
         onKeyEvent: (_, KeyEvent event) => _handleKeyEvent(event),
         child: MultiSplitViewTheme(
@@ -1005,21 +1033,17 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   Widget _buildTimelineArea() {
     final isDark = ActivityConstants.isDarkMode(context);
     return LayoutBuilder(builder: (ctx, constraints) {
-      if (_currentViewportWidth != constraints.maxWidth &&
-          constraints.maxWidth > 0) {
-        Future.microtask(() {
-          if (mounted) {
-            final oldWidth = _currentViewportWidth;
-            _currentViewportWidth = constraints.maxWidth;
-            if (oldWidth == 0 &&
-                _viewport.offset.value == ActivityConstants.kInitialPanOffset) {
-              _performInitialTimelineScroll();
-            }
-          }
+      final vpWidth = constraints.maxWidth;
+      if (vpWidth <= 0) return const SizedBox.shrink();
+      if (_currentViewportWidth != vpWidth) {
+        _currentViewportWidth = vpWidth;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _timelineStart == null) return;
+          _animationController.stop();
+          _viewport.offset.value = ActivityTimelineViewport.clampOffset(
+              _viewport.offset.value, _currentViewportWidth, _geometry.width);
         });
       }
-      final vpWidth = _currentViewportWidth;
-      if (vpWidth <= 0) return const SizedBox.shrink();
       final geometry = _geometry;
       final timelineWidth = geometry.width;
       final visibleWidth = ActivityTimelineViewport.contentWidth(vpWidth);
@@ -1162,9 +1186,6 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                             ? () => _session.publish(() => confirmHtmlUploadRetry(
                                   context,
                                   _htmlSave.media,
-                                  html: _bundle!.activities!
-                                      .map((activity) => activity.description ?? '')
-                                      .join(),
                                 ))
                             : null,
                       ),
@@ -1534,7 +1555,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       padding: const EdgeInsets.symmetric(vertical: 0),
       child: DragTarget<ActivityUserInfoModel>(
         onWillAcceptWithDetails: (details) {
-          if (!_canEdit || a.isHidden == true) return false;
+          if (!_canEdit || a.isHidden == true || _currentlyDraggedUser == null) return false;
           _animationController.stop();
           _hideAssignmentDetailOverlay();
           setState(() {
@@ -1682,7 +1703,14 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                               },
                             ),
                             Expanded(
-                                child: Padding(
+                                child: InkWell(
+                                  onTap: _canEdit ? () {
+                                    _timelineFocus.requestFocus();
+                                    setState(() {
+                                      if (!_selectedActivities.add(a.id)) _selectedActivities.remove(a.id);
+                                    });
+                                  } : null,
+                                  child: Padding(
                                     padding: const EdgeInsets.only(left: 1.0),
                                     child: Text(
                                         a.title ??
@@ -1691,8 +1719,9 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                                         style: TextStyle(
                                             fontSize: 11,
                                             fontWeight: FontWeight.bold,
+                                            decoration: _selectedActivities.contains(a.id) ? TextDecoration.underline : null,
                                             color: activityHeaderTextColor),
-                                        overflow: TextOverflow.ellipsis))),
+                                        overflow: TextOverflow.ellipsis)))),
                             PopupMenuButton<String>(
                               icon: Icon(Icons.more_vert,
                                   size: 15,
@@ -1838,10 +1867,13 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     (isDark ? Colors.grey.shade600 : Colors.grey.shade500)
                         .withOpacity(isPreview ? 0.5 : 0.7);
               }
-              final bool isDraggable = !isPreview && !activity.isHidden!;
+              final isDraggable = _canEdit && !isPreview && activity.isHidden != true;
+              final gestureEpoch = _gestureEpoch;
               Widget timelineRowWidget = TimelineRow(
                 key: ValueKey(u.id),
                 geometry: _geometry,
+                pan: _viewport.offset,
+                gestureEpoch: gestureEpoch,
                 itemStart: u.startTime!,
                 itemEnd: u.endTime!,
                 barColor: itemBarColor,
@@ -1850,13 +1882,17 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     : (details) =>
                         _showAssignmentDetailOverlay(u, details.globalPosition),
                 onDragStart: () {
+                  _barGestureActive = true;
+                  _timelineFocus.requestFocus();
                   _animationController.stop();
                   _hideAssignmentDetailOverlay();
                 },
+                onDragCancel: () => _barGestureActive = false,
                 onDragEnd: isPreview || activity.isHidden!
                     ? (ns, ne) {}
                     : (finalStart, finalEnd) {
-                        if (!_canEdit) return;
+                        _barGestureActive = false;
+                        if (!_canEdit || gestureEpoch != _gestureEpoch) return;
                         _session.edit((plan) =>
                             plan.retime(activity.id, u.id, finalStart, finalEnd));
                       },
@@ -1871,18 +1907,19 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                 assignment: u,
                 isDarkMode: isDark,
               );
-              if (isDraggable) {
+              if (!isPreview && activity.isHidden != true) {
                 return GestureDetector(
+                  key: ValueKey('copy-${u.id}'),
                   onHorizontalDragStart: (details) {
-                    if (!_isModifierKeyPressedForScroll) {
-                      return;
-                    }
+                    if (!_canEdit || !_isModifierKeyPressedForScroll) return;
+                    _timelineFocus.requestFocus();
                     _hideAssignmentDetailOverlay();
                     _animationController.stop();
-                    _gestureDragStartX = details.globalPosition.dx;
+                    _copyStartX = details.globalPosition.dx - _viewport.offset.value;
                     setState(() {
                       _copyDragSource = u;
                       _copyDragPreview = ActivityAssignmentModel(
+                        id: 'preview-copy-${u.id}',
                         activityId: u.activityId,
                         userInfo: u.userInfo,
                         user: u.user,
@@ -1904,13 +1941,14 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                       return;
                     }
                     final delta = _geometry.deltaForPixels(
-                        details.globalPosition.dx - _gestureDragStartX);
+                        details.globalPosition.dx - _viewport.offset.value - _copyStartX);
                     final clampedRange = _geometry.project(ActivityGesture.move,
                         (start: u.startTime!, end: u.endTime!), delta);
                     if (_copyDragPreview?.startTime != clampedRange.start ||
                         _copyDragPreview?.endTime != clampedRange.end) {
                       setState(() {
                         _copyDragPreview = ActivityAssignmentModel(
+                            id: _copyDragPreview!.id,
                             activityId: _copyDragPreview!.activityId,
                             userInfo: _copyDragPreview!.userInfo,
                             user: _copyDragPreview!.user,
@@ -1954,6 +1992,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     // --- OPTIMIZATION END ---
 
     return Container(
+        key: ValueKey('activity-${activity.id}-user-${userInfo.id}'),
         height: 26,
         decoration: BoxDecoration(
             color: isHostingPreview && !activity.isHidden!

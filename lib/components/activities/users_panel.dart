@@ -86,7 +86,7 @@ class UsersPanel extends StatelessWidget {
             child: GridView.builder(
               gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                 maxCrossAxisExtent: 60,
-                mainAxisExtent: 60,
+                mainAxisExtent: 64,
                 mainAxisSpacing: 2,
                 crossAxisSpacing: 2,
               ),

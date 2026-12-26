@@ -180,6 +180,9 @@ class ActivitiesComponentStrings {
   static String get remainingDraftMessage =>
       'ActivitiesComponentStrings.remainingDraftMessage'.tr();
 
+  static String get expiredWriteMessage =>
+      'ActivitiesComponentStrings.expiredWriteMessage'.tr();
+
   // Toast Messages
   static String get toastFailedToLoad =>
       'ActivitiesComponentStrings.toastFailedToLoad'.tr();
@@ -198,14 +201,4 @@ class ActivitiesComponentStrings {
     return abbreviations;
   }
 
-  /// Returns a list of localized month abbreviations for the given locale.
-  static List<String> getMonthAbbreviations(String locale) {
-    final List<String> abbreviations = [];
-    for (int i = 1; i <= 12; i++) {
-      // Use a fixed year to avoid leap year issues
-      final date = DateTime(2000, i, 1);
-      abbreviations.add(DateFormat('MMM', locale).format(date));
-    }
-    return abbreviations;
-  }
 }

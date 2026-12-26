@@ -432,6 +432,7 @@
     }
   },
   "ActivitiesComponentStrings": {
+    "expiredWriteMessage": "The confirmation has expired. You can load the current published plan or continue with any edits in this tab.",
     "remainingDraftMessage": "Another draft is stored on the server. Would you like to continue editing it or discard it and open the published plan? Closing this dialog keeps the draft on the server.",
     "toastWriteFailed": "Changes could not be saved. Please try again.",
     "buttonCancel": "Cancel",

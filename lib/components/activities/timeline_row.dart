@@ -11,6 +11,9 @@ class TimelineRow extends StatefulWidget {
   // MODIFIED: Changed back to accept TapUpDetails
   final void Function(TapUpDetails details)? onTapBar;
   final VoidCallback? onDragStart;
+  final VoidCallback? onDragCancel;
+  final ValueNotifier<double> pan;
+  final int gestureEpoch;
   final Color? barColor;
   final bool draggable;
   final void Function(dynamic droppedItemData)? onPlaceOrEventDropped;
@@ -26,6 +29,9 @@ class TimelineRow extends StatefulWidget {
     required this.onDragEnd,
     this.onTapBar,
     this.onDragStart,
+    this.onDragCancel,
+    required this.pan,
+    required this.gestureEpoch,
     this.barColor,
     this.draggable = true,
     this.onPlaceOrEventDropped,
@@ -41,7 +47,7 @@ class TimelineRow extends StatefulWidget {
 class _TimelineRowState extends State<TimelineRow> {
   late double _leftPct, _widthPct;
   late DateTime _dragItemStartInternal, _dragItemEndInternal;
-  double _dragGlobalStartX = 0.0;
+  double _dragStartX = 0;
   ActivityInterval? _gestureOriginal;
   bool _isPlaceOrEventDragOver = false;
 
@@ -66,7 +72,8 @@ class _TimelineRowState extends State<TimelineRow> {
   @override
   void didUpdateWidget(covariant TimelineRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.itemStart != widget.itemStart ||
+    if (oldWidget.gestureEpoch != widget.gestureEpoch ||
+        oldWidget.itemStart != widget.itemStart ||
         oldWidget.itemEnd != widget.itemEnd ||
         oldWidget.geometry != widget.geometry || !widget.draggable) {
       _resetPreview();
@@ -91,14 +98,14 @@ class _TimelineRowState extends State<TimelineRow> {
   void _startGesture(DragStartDetails details) {
     if (!widget.draggable) return;
     widget.onDragStart?.call();
-    _dragGlobalStartX = details.globalPosition.dx;
+    _dragStartX = details.globalPosition.dx - widget.pan.value;
     _gestureOriginal = (start: widget.itemStart, end: widget.itemEnd);
   }
 
   void _updateGesture(DragUpdateDetails details, ActivityGesture gesture) {
     final original = _gestureOriginal;
     if (!widget.draggable || original == null) return;
-    final delta = widget.geometry.deltaForPixels(details.globalPosition.dx - _dragGlobalStartX);
+    final delta = widget.geometry.deltaForPixels(details.globalPosition.dx - widget.pan.value - _dragStartX);
     setState(() => _showInterval(widget.geometry.project(gesture, original, delta)));
   }
 
@@ -108,7 +115,10 @@ class _TimelineRowState extends State<TimelineRow> {
     widget.onDragEnd(_dragItemStartInternal, _dragItemEndInternal);
   }
 
-  void _cancelGesture() => setState(_resetPreview);
+  void _cancelGesture() {
+    widget.onDragCancel?.call();
+    setState(_resetPreview);
+  }
 
   String _formatTime(DateTime dt) {
     return "${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}";
@@ -142,8 +152,25 @@ class _TimelineRowState extends State<TimelineRow> {
       }
 
       List<Widget> barChildren = [];
+      final borderWidth = _isPlaceOrEventDragOver
+          ? 1.8
+          : (widget.draggable || isPreviewItem ? 1.0 : 0.5);
       double availableWidthForContent =
-          currentItemWidthPx - (2 * _barHorizontalPadding);
+          currentItemWidthPx - 2 * (_barHorizontalPadding + borderWidth);
+      double textWidth(String value, TextStyle style) {
+        final painter = TextPainter(
+          text: TextSpan(
+            text: value,
+            style: DefaultTextStyle.of(context).style.merge(style),
+          ),
+          textScaler: MediaQuery.textScalerOf(context),
+          textDirection: Directionality.of(context),
+          maxLines: 1,
+        )..layout();
+        final width = painter.width;
+        painter.dispose();
+        return width;
+      }
 
       // 1. Avatar
       var userInfo = widget.assignment?.user;
@@ -195,11 +222,7 @@ class _TimelineRowState extends State<TimelineRow> {
       // 2. Time Text
       final String timeText =
           "${_formatTime(_dragItemStartInternal)} - ${_formatTime(_dragItemEndInternal)}";
-      final timeTextPainter = TextPainter(
-        text: TextSpan(text: timeText, style: timeTextStyle),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      double timeTextMeasuredWidth = timeTextPainter.width;
+      final timeTextMeasuredWidth = textWidth(timeText, timeTextStyle);
       bool timeTextAdded = false;
       bool timeTextExpanded = false;
 
@@ -236,12 +259,8 @@ class _TimelineRowState extends State<TimelineRow> {
           if (placeCount > 0) {
             iconsRequiredWidth += _iconSize;
             if (placeCount > 1) {
-              final pCountPainter = TextPainter(
-                  text: TextSpan(text: '$placeCount', style: countTextStyle),
-                  textDirection: TextDirection.ltr)
-                ..layout();
-              iconsRequiredWidth += (_iconTextPadding +
-                  pCountPainter.width); // Padding after icon
+              iconsRequiredWidth += _iconTextPadding +
+                  textWidth('$placeCount', countTextStyle);
             }
           }
           if (placeCount > 0 && eventCount > 0)
@@ -251,12 +270,8 @@ class _TimelineRowState extends State<TimelineRow> {
           if (eventCount > 0) {
             iconsRequiredWidth += _iconSize;
             if (eventCount > 1) {
-              final eCountPainter = TextPainter(
-                  text: TextSpan(text: '$eventCount', style: countTextStyle),
-                  textDirection: TextDirection.ltr)
-                ..layout();
-              iconsRequiredWidth += (_iconTextPadding +
-                  eCountPainter.width); // Padding after icon
+              iconsRequiredWidth += _iconTextPadding +
+                  textWidth('$eventCount', countTextStyle);
             }
           }
         }
@@ -352,9 +367,7 @@ class _TimelineRowState extends State<TimelineRow> {
                 ? Colors.greenAccent.shade400
                 : (widget.barColor ?? Theme.of(context).primaryColor)
                     .withOpacity(widget.isDarkMode ? 0.9 : 1.0),
-            width: _isPlaceOrEventDragOver
-                ? 1.8
-                : (widget.draggable || isPreviewItem ? 1.0 : 0.5),
+            width: borderWidth,
           ),
           boxShadow: (widget.draggable || isPreviewItem)
               ? [

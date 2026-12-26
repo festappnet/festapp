@@ -364,6 +364,7 @@
     }
   },
   "ActivitiesComponentStrings": {
+    "expiredWriteMessage": "La confirmación ha caducado. Puede cargar el plan publicado actual o seguir con los cambios de esta pestaña.",
     "remainingDraftMessage": "Hay otro borrador en el servidor. ¿Quiere seguir editándolo o descartarlo y abrir el plan publicado? Si cierra el diálogo, el borrador se mantendrá en el servidor.",
     "toastWriteFailed": "No se pudieron guardar los cambios. Inténtelo de nuevo.",
     "buttonCancel": "Cancelar",
