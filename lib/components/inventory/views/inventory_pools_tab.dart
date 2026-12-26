@@ -58,15 +58,14 @@ class _InventoryPoolsTabState extends State<InventoryPoolsTab> {
       if (!mounted || _previousOccasionLink != occasionLink) return;
       _bundle = newBundle;
 
-      if (newBundle.pools.length == 1 &&
-          newBundle.pools.single.id != null &&
+      final pools = newBundle.visiblePools;
+      if (pools.length == 1 &&
+          pools.single.id != null &&
           context.routeData.queryParams.get('list')?.toString().toLowerCase() !=
               'true') {
         context.router.markUrlStateForReplace();
         await context.router.replaceAll([
-          InventoryPoolDetailRoute(
-            poolId: newBundle.pools.single.id.toString(),
-          ).copyWith(
+          InventoryPoolDetailRoute(poolId: pools.single.id.toString()).copyWith(
             queryParams: context.router.root.urlState.uri.queryParametersAll,
           ),
         ]);
@@ -110,6 +109,7 @@ class _InventoryPoolsTabState extends State<InventoryPoolsTab> {
     if (_bundle == null) {
       return Center(child: Text(InventoryStrings.tabNoData));
     }
+    final pools = _bundle!.visiblePools;
     return RefreshIndicator(
       onRefresh: () => loadData(_previousOccasionLink!),
       child: CustomScrollView(
@@ -125,7 +125,7 @@ class _InventoryPoolsTabState extends State<InventoryPoolsTab> {
                 crossAxisSpacing: 16,
               ),
               delegate: SliverChildBuilderDelegate((context, index) {
-                final group = _bundle!.pools[index];
+                final group = pools[index];
                 final groupContexts = _bundle!.contextStocks
                     .where((stock) => stock.context.inventoryPoolId == group.id)
                     .toList();
@@ -134,7 +134,7 @@ class _InventoryPoolsTabState extends State<InventoryPoolsTab> {
                   contexts: groupContexts,
                   onTap: () => _handleCardTap(group),
                 );
-              }, childCount: _bundle!.pools.length),
+              }, childCount: pools.length),
             ),
           ),
           const SliverToBoxAdapter(child: SizedBox(height: 40)),

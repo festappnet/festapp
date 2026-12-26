@@ -1527,6 +1527,7 @@ try {
       await submitted.getByText('Odesílá se', { exact: true }).waitFor({ timeout: 3000 });
       assert.equal(await submitted.getByRole('button', { name: 'Vrátit do konceptů' }).count(), 0);
       assert.equal(await submitted.locator('.reader-sender strong').textContent(), 'Já');
+      assert.equal(await submitted.locator('.own-message-mark').getAttribute('aria-label'), 'Moje zpráva');
       assert.equal(await submitted.locator('.message-author').count(), 0);
       assert.equal(await page.getByText('Odpovězeno', { exact: true }).count(), 0);
       await submitted.locator('iframe').contentFrame().getByText('V sobotu se uvidíme.', { exact: true }).waitFor();
@@ -2342,8 +2343,8 @@ async function assertThreadReading(page, desktop) {
   const thirdMessage = create(207, 'Klára Dvořáková', { read: false, direction: 'incoming',
     to: [firstRecipient, secondRecipient], cc: [copyRecipient, firstRecipient.toUpperCase()],
     html: '<p>Aktuální odpověď.</p><blockquote>Samostatný úryvek.</blockquote><blockquote type="cite">Předchozí odpověď.</blockquote>' });
-  const scheduled = create(205, 'Produkce festivalu', { folder: 'outbox', status: 'scheduled' });
-  const failed = create(206, 'Dobrovolníci', { folder: 'outbox', status: 'failed' });
+  const scheduled = create(205, 'Produkce festivalu', { folder: 'outbox', status: 'scheduled', direction: 'outgoing', sentByViewer: true });
+  const failed = create(206, 'Dobrovolníci', { folder: 'outbox', status: 'failed', direction: 'outgoing' });
   const unrelated = create(208, 'Pavel Novotný', { threadId: crypto.randomUUID(), read: false });
   const changedSubject = 'Jiný termín příjezdu a podrobnosti ke zvukové zkoušce, ubytování a pátečnímu programu';
   const changed = create(209, 'Jana Nováková', { threadId: crypto.randomUUID(), subject: changedSubject });
@@ -2382,6 +2383,10 @@ async function assertThreadReading(page, desktop) {
   assert.match(await target.locator('.thread-summary').getAttribute('aria-label'), /^Sbalit zprávu/);
   assert.match(await target.locator('.thread-summary').innerText(), /Klára Dvořáková/);
   assert.equal(await target.getByRole('img', { name: 'Přijatá zpráva' }).count(), 1);
+  assert.equal(await target.locator('.own-message-mark').count(), 0);
+  const ownMark = article(scheduled.id).locator('.own-message-mark');
+  assert.ok(await ownMark.evaluate(mark => mark.getBoundingClientRect().width >= 20));
+  assert.equal(await article(failed.id).locator('.own-message-mark').count(), 0);
   const details = target.getByRole('button', { name: 'Podrobnosti zprávy', exact: true });
   assert.match(await details.innerText(), /a 2 další/);
   assert.equal(await details.getByText(secondRecipient, { exact: true }).count(), 0);
@@ -2407,6 +2412,8 @@ async function assertThreadReading(page, desktop) {
     assert.equal(layout.header, layout.body, `${colorScheme}: header and body share the reading surface`);
     assert.equal(layout.summary, layout.body, `${colorScheme}: the summary remains flat on hover`);
     assert.ok(layout.aligned && layout.fits, `${colorScheme}: the header fits and aligns with the message`);
+    const markContrast = await measureContrast(page, [['outline', '.own-message-mark', '.thread', 'borderTopColor']]);
+    assert.ok(markContrast.outline >= 3, `${colorScheme}: the own-message outline stays distinguishable`);
   }
   await page.emulateMedia({ colorScheme: 'light' });
   await details.press('Enter');
@@ -2439,8 +2446,15 @@ async function assertThreadReading(page, desktop) {
   assert.equal(await article(secondMessage.id).getByText('Nepřečteno', { exact: true }).count(), 1);
 
   const scheduledSummary = article(scheduled.id).locator('.thread-summary');
-  await scheduledSummary.press('Enter');
+  const collapsedOwnLeft = await ownMark.evaluate(mark => mark.getBoundingClientRect().left);
+  await scheduledSummary.locator(':scope > svg').click();
   await article(scheduled.id).getByText('Naplánováno', { exact: true }).waitFor();
+  const openOwnBox = await ownMark.boundingBox();
+  const chevronBox = await scheduledSummary.locator(':scope > svg').boundingBox();
+  assert.ok(openOwnBox && openOwnBox.width >= 20);
+  assert.ok(Math.abs(openOwnBox.x - collapsedOwnLeft) <= 1, 'own-message marker stays on the same axis when expanded');
+  assert.ok(chevronBox && Math.abs(chevronBox.y + chevronBox.height / 2 - openOwnBox.y - openOwnBox.height / 2) <= 2,
+    'chevron and own-message marker share the sender line');
   await article(failed.id).locator('.thread-summary').press('Enter');
   await article(failed.id).locator('.message-delivery-status').waitFor();
 
