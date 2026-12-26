@@ -142,8 +142,13 @@ class AdministrationTabs {
           if (FeatureService.isFeatureEnabled(FeatureConstants.userGroups))
             groups,
           if (FeatureService.isFeatureEnabled(FeatureConstants.game)) game,
-          if (FeatureService.isFeatureEnabled(FeatureConstants.services))
-            service,
+          if (FeatureService.isFeatureEnabled(FeatureConstants.services)) ...[
+            if (FeatureService.getServicesFeature()?.isCapacityGroupsMode !=
+                true)
+              service
+            else if (RightsService.canSeeReservations())
+              inventoryPools,
+          ],
           if (FeatureService.isFeatureEnabled(FeatureConstants.volunteers))
             volunteers,
           emailTemplates,

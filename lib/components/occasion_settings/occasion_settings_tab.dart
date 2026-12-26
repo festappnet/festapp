@@ -292,7 +292,27 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
     if (mounted) setState(() => _isSaving = saving);
   }
 
-  Future<bool> _saveFeatureToggle(Feature feature, bool enabled) async {
+  Future<bool> _saveFeatureToggle(Feature feature, bool enabled) =>
+      _saveFeature(
+        feature,
+        enabled,
+        _featureDraft.togglePatch(feature.code, enabled),
+      );
+
+  Future<bool> _saveFeatureSettings(Feature feature, bool enabled) async {
+    if (_isSaving || !RightsService.canEditOccasion()) return false;
+    if (!_featuresController.prepareSave(feature.code, enabled: enabled)) {
+      return false;
+    }
+    final patch = _featureDraft.change(feature, enabled: enabled);
+    return patch == null || await _saveFeature(feature, enabled, patch);
+  }
+
+  Future<bool> _saveFeature(
+    Feature feature,
+    bool enabled,
+    Map<String, dynamic> patch,
+  ) async {
     final current = occasion;
     if (_isSaving ||
         current == null ||
@@ -305,7 +325,6 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
 
     _setSaving(true);
     try {
-      final patch = _featureDraft.togglePatch(feature.code, enabled);
       final version = await widget.io.saveFeature(
         current.id!,
         current.aggregateVersion,
@@ -315,7 +334,7 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
       setState(() {
         current.aggregateVersion = version;
         feature.isEnabled = enabled;
-        _featureDraft.acceptToggle(feature.code, enabled);
+        _featureDraft.acceptPatch(feature.code, patch);
         _settingsSaveRevision++;
       });
       ToastHelper.Show(
@@ -952,6 +971,7 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
                   settingsSaveRevision: _settingsSaveRevision,
                   isSaving: _isSaving,
                   onSaveToggle: _saveFeatureToggle,
+                  onSaveFeature: _saveFeatureSettings,
                   onSaveTicket: (draft) async {
                     if (_isSaving)
                       throw StateError(CommonStrings.unexpectedError);

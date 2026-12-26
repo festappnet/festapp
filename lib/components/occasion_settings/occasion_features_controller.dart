@@ -39,6 +39,20 @@ class OccasionFeaturesController {
     }
   }
 
+  bool prepareSave(String code, {required bool enabled}) {
+    final form = _forms[code]?.$2.currentState;
+    if (form == null) return false;
+    final invalid = enabled
+        ? form.validateGranularly()
+        : const <FormFieldState<dynamic>>{};
+    if (invalid.isNotEmpty) {
+      reveal(code, target: invalid.first.context);
+      return false;
+    }
+    form.save();
+    return true;
+  }
+
   List<OccasionFeatureErrors> validateGranularly() {
     final errors = <OccasionFeatureErrors>[];
     for (final entry in _forms.entries) {
