@@ -40,6 +40,7 @@ class VolunteerEditorSession extends ChangeNotifier {
     required this.chooseConflict,
     required this.onPublished,
     required this.onWriteFailed,
+    this.onPublishRejected,
     this.readyToAutosave,
     this.autosaveDelay = ActivityConstants.autosaveInterval,
   }) : actor = currentActor();
@@ -55,6 +56,7 @@ class VolunteerEditorSession extends ChangeNotifier {
   final ActivityConflictPrompt chooseConflict;
   final VoidCallback onPublished;
   final VoidCallback onWriteFailed;
+  final void Function(String)? onPublishRejected;
   final Duration autosaveDelay;
   final bool Function()? readyToAutosave;
 
@@ -389,6 +391,8 @@ class VolunteerEditorSession extends ChangeNotifier {
         await _publicationConfirmed(result);
       } else if (result.conflicted) {
         await _resolveConflict();
+      } else if (result.rejectionReason != null && onPublishRejected != null) {
+        onPublishRejected!(result.rejectionReason!);
       } else {
         onWriteFailed();
       }

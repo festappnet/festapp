@@ -1,0 +1,331 @@
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/services.dart';
+import 'package:fstapp/app_config.dart';
+import 'package:fstapp/services/time_helper.dart';
+import 'package:fstapp/widgets/app_dialog.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:uuid/uuid.dart';
+
+import 'activity_model.dart';
+import 'activity_table.dart';
+
+class VolunteerSignupAdmin extends StatefulWidget {
+  const VolunteerSignupAdmin({
+    super.key,
+    required this.occasionId,
+    required this.publicationId,
+    required this.activities,
+    required this.places,
+    required this.onEdit,
+    required this.query,
+  });
+
+  final String query;
+  final int occasionId;
+  final int? publicationId;
+  final List<ActivityModel> activities;
+  final List<ActivityPlaceModel> places;
+  final ValueChanged<ActivityModel>? onEdit;
+
+  @override
+  State<VolunteerSignupAdmin> createState() => _VolunteerSignupAdminState();
+}
+
+class _VolunteerSignupAdminState extends State<VolunteerSignupAdmin> {
+  late Future<Map> settings = load();
+  bool busy = false;
+  Map<String, dynamic>? pendingCancellation;
+  SupabaseClient get client => Supabase.instance.client;
+
+  Future<Map> load() async =>
+      (await client.rpc(
+        'get_volunteer_signup_admin',
+        params: {'p_occasion': widget.occasionId},
+      )) as Map? ??
+      const {};
+
+  @override
+  void didUpdateWidget(VolunteerSignupAdmin oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.publicationId != oldWidget.publicationId) settings = load();
+  }
+
+  void refresh() => setState(() => settings = load());
+
+  Future<void> update(bool open, int? target) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      final result = await client.rpc(
+        'set_volunteer_signup_settings',
+        params: {
+          'p_occasion': widget.occasionId,
+          'p_open': open,
+          'p_target': target,
+        },
+      ) as Map;
+      if (mounted) setState(() => settings = Future.value(result));
+    } catch (error) {
+      if (mounted)
+        showMessage(
+          error is PostgrestException &&
+                  error.message == 'publish_volunteer_offers_first'
+              ? 'publishFirst'
+              : 'loadFailed',
+        );
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  void showMessage(String key) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('VolunteerSignup.$key'.tr())));
+  }
+
+  Future<void> editGoal(Map data) async {
+    var text = data['target']?.toString() ?? '';
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => AppAlertDialog(
+        title: Text('VolunteerSignup.goal'.tr()),
+        content: TextFormField(
+          initialValue: text,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            labelText: 'VolunteerSignup.goalOptional'.tr(),
+          ),
+          onChanged: (value) => text = value,
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(context, text.trim()),
+            child: Text('VolunteerSignup.save'.tr()),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || result == null || widget.onEdit == null) return;
+    final target = int.tryParse(result);
+    if (result.isNotEmpty && (target == null || target < 1 || target > 1000)) {
+      showMessage('invalidGoal');
+      return;
+    }
+    await update(data['open'] == true, target);
+  }
+
+  Future<void> cancel(Map data, String shift, Map person) async {
+    if (busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AppAlertDialog(
+        title: Text('VolunteerSignup.cancel'.tr()),
+        content: Text(person['name'] as String),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text('VolunteerSignup.cancel'.tr()),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true || widget.onEdit == null) return;
+    final pending = pendingCancellation;
+    if (pending != null && pending['p_registration'] != person['id']) {
+      showMessage('retryCancellation');
+      return;
+    }
+    final params = pendingCancellation ??= {
+      'p_organization': AppConfig.organization,
+      'p_link': data['link'],
+      'p_shift': shift,
+      'p_registration': person['id'],
+      'p_join': false,
+      'p_command_id': const Uuid().v4(),
+    };
+    setState(() => busy = true);
+    try {
+      final response =
+          await client.rpc('change_volunteer_signup', params: params) as Map;
+      pendingCancellation = null;
+      if (mounted) {
+        if (response['code'] != 200) showMessage('loadFailed');
+        refresh();
+      }
+    } catch (_) {
+      if (mounted) showMessage('retryCancellation');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  void showPoints(int target, List volunteers) {
+    showDialog<void>(
+      context: context,
+      builder: (context) {
+        var belowGoal = false;
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            final visible = volunteers
+                .cast<Map>()
+                .where(
+                  (volunteer) =>
+                      !belowGoal || (volunteer['points'] as num) < target,
+                )
+                .toList();
+            return AppAlertDialog(
+              title: Text('VolunteerSignup.pointsOverview'.tr()),
+              content: SizedBox(
+                width: 420,
+                height: MediaQuery.sizeOf(context).height * .5,
+                child: Column(
+                  children: [
+                    FilterChip(
+                      label: Text('VolunteerSignup.belowGoal'.tr()),
+                      selected: belowGoal,
+                      onSelected: (value) =>
+                          setDialogState(() => belowGoal = value),
+                    ),
+                    Expanded(
+                      child: ListView.builder(
+                        itemCount: visible.length,
+                        itemBuilder: (_, index) {
+                          final volunteer = visible[index];
+                          final points = volunteer['points'] as num;
+                          return ListTile(
+                            title: Text(volunteer['name'] as String),
+                            subtitle: Text(
+                              'VolunteerSignup.progress'.tr(
+                                namedArgs: {
+                                  'points': '$points',
+                                  'target': '$target',
+                                },
+                              ),
+                            ),
+                            trailing: Text(
+                              'VolunteerSignup.${points >= target ? 'goalMet' : 'belowGoal'}'
+                                  .tr(),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Map>(
+    future: settings,
+    builder: (context, snapshot) {
+      final data = snapshot.data ?? const {};
+      final open = data['open'] == true;
+      final enabled = widget.onEdit != null && !busy;
+      final link = data['link'] as String?;
+      final publishedAt = DateTime.tryParse(
+        data['publishedAt'] as String? ?? '',
+      );
+      final url = link == null
+          ? null
+          : Uri.parse(AppConfig.webLink)
+                .replace(pathSegments: ['shifts', link]);
+      final roster = {
+        for (final item in data['shifts'] as List? ?? const [])
+          (item as Map)['id'] as String: (item['participants'] as List)
+              .cast<Map>(),
+      };
+      return Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text('VolunteerSignup.${open ? 'open' : 'closed'}'.tr()),
+                if (publishedAt != null)
+                  Text(
+                    'VolunteerSignup.lastPublication'.tr(
+                      namedArgs: {
+                        'date': DateFormat.yMMMd(context.locale.toString())
+                            .add_Hm()
+                            .format(publishedAt.toOccasionTime()),
+                      },
+                    ),
+                  ),
+                IconButton(
+                  tooltip: 'VolunteerSignup.refresh'.tr(),
+                  onPressed: busy ? null : refresh,
+                  icon: const Icon(Icons.refresh),
+                ),
+                if (link != null) ...[
+                  OutlinedButton(
+                    onPressed: enabled
+                        ? () => update(!open, (data['target'] as num?)?.toInt())
+                        : null,
+                    child: Text(
+                      'VolunteerSignup.${open ? 'close' : 'enable'}'.tr(),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: enabled ? () => editGoal(data) : null,
+                    child: Text('VolunteerSignup.goal'.tr()),
+                  ),
+                  if (data['target'] case final num target)
+                    TextButton(
+                      onPressed: () => showPoints(
+                        target.toInt(),
+                        data['volunteers'] as List? ?? const [],
+                      ),
+                      child: Text('VolunteerSignup.pointsOverview'.tr()),
+                    ),
+                ],
+                if (url != null && widget.publicationId != null)
+                  TextButton(
+                    onPressed: () => launchUrl(
+                      url.replace(queryParameters: {'preview': '1'}),
+                    ),
+                    child: Text('VolunteerSignup.preview'.tr()),
+                  ),
+                if (url != null && open) ...[
+                  TextButton(
+                    onPressed: () async {
+                      await Clipboard.setData(
+                        ClipboardData(text: url.toString()),
+                      );
+                      if (mounted) showMessage('copied');
+                    },
+                    child: Text('VolunteerSignup.copyLink'.tr()),
+                  ),
+                ],
+                if (snapshot.hasError) Text('VolunteerSignup.loadFailed'.tr()),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ActivityTable(
+              query: widget.query,
+              activities: widget.activities,
+              places: widget.places,
+              onEdit: widget.onEdit,
+              participants: roster,
+              onCancel: enabled
+                  ? (shift, person) => cancel(data, shift, person)
+                  : null,
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}

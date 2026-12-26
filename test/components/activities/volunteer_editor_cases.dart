@@ -32,6 +32,11 @@ void main() {
     environment = WidgetEnvironmentFixture(
       locale: const Locale('cs'),
       translations: const {
+        'VolunteerSignup': {
+          'timeline': 'Časová osa', 'table': 'Tabulka', 'noShifts': 'Žádné směny',
+          'all': 'Vše', 'day': 'Den', 'type': 'Typ práce', 'edit': 'Upravit aktivitu',
+          'noActivities': 'Žádné aktivity',
+        },
         'ActivitiesComponentStrings': {
           'buttonPublish': 'Publikovat',
           'menuDelete': 'Smazat',
@@ -687,6 +692,29 @@ void main() {
       expect(dialog, findsOneWidget);
       expect(checks, findsNWidgets(2));
       expect(editor.activities.first.assignments!.single.id, 'night-shift');
+    },
+  );
+
+  testWidgetsWithEnvironment(
+    () => environment,
+    'table and timeline share untimed activities and undo',
+    (tester) async {
+      final editor = await _pumpEditor(tester, environment, _Server());
+      await tester.tap(find.text('Tabulka'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('activity-table-morning')), findsOneWidget);
+      await tester.tap(find.byTooltip(ActivitiesComponentStrings.tooltipAddNewActivity));
+      await tester.pumpAndSettle();
+      final activity = editor.activities.last;
+      expect(find.byKey(ValueKey('activity-table-${activity.id}')), findsOneWidget);
+      final revision = editor.revision;
+      await tester.tap(find.text('Časová osa'));
+      await tester.pumpAndSettle();
+      expect(editor.revision, revision);
+      expect(find.byKey(ValueKey(activity.id)), findsOneWidget);
+      await tester.tap(find.byTooltip(ActivitiesComponentStrings.tooltipUndo));
+      await tester.pumpAndSettle();
+      expect(editor.activities.any((item) => item.id == activity.id), isFalse);
     },
   );
 

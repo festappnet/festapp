@@ -23,6 +23,7 @@ class PublishActivitiesResult {
     this.draftId,
     this.latestPublishId,
     this.draftConsumed = false,
+    this.rejectionReason,
     this.acknowledgeExpired,
   });
 
@@ -32,6 +33,7 @@ class PublishActivitiesResult {
   final int? draftId;
   final int? latestPublishId;
   final bool draftConsumed;
+  final String? rejectionReason;
   final Future<void> Function()? acknowledgeExpired;
   bool get confirmed => status == 'applied' || status == 'unchanged';
   bool get conflicted => status == 'conflict';
@@ -170,6 +172,7 @@ class SupabaseActivityCommands implements ActivityCommands {
       draftId: (data['draftId'] as num?)?.toInt(),
       latestPublishId: (data['latestPublishId'] as num?)?.toInt(),
       draftConsumed: data['draftConsumed'] == true,
+      rejectionReason: data['reason'] as String?,
     );
   }
 }

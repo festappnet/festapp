@@ -20,6 +20,9 @@ import 'package:timezone/timezone.dart' as tz;
 import 'activities_component_strings.dart';
 import 'activity_editor_session.dart';
 import 'activity_projection.dart';
+import 'activity_table.dart';
+import 'volunteer_signup_editor.dart';
+import 'volunteer_signup_admin.dart';
 import 'activity_visible_rows.dart';
 import 'activity_timeline_controller.dart';
 import 'constants.dart';
@@ -106,6 +109,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   List<ActivityModel> get _filteredActivities => _projection.visibleActivities;
   int _projectionRevision = -1;
   bool _isTimelineFullscreen = false;
+  bool _showActivityTable = false;
   double _currentViewportWidth = 0;
   static const int kTimelinePaddingDaysBefore = 1;
   static const int kTimelinePaddingDaysAfter = 1;
@@ -184,6 +188,16 @@ class _ActivitiesContentState extends State<ActivitiesContent>
           readyToAutosave: () => !htmlSave.media.hasUnknownUploads,
           onPublished: published,
           onWriteFailed: writeFailed,
+          onPublishRejected: (reason) {
+            if (!mounted) return;
+            final message = switch (reason) {
+              'occupied_volunteer_offer' => 'VolunteerSignup.occupiedEdit'.tr(),
+              'volunteer_shift_overlap' => 'VolunteerSignup.overlap'.tr(),
+              'invalid_volunteer_offer' => 'VolunteerSignup.invalidOffer'.tr(),
+              _ => ActivitiesComponentStrings.toastWriteFailed,
+            };
+            ToastHelper.Show(context, message, severity: ToastSeverity.NotOk);
+          },
         );
     _session.addListener(_sessionChanged);
     final session = _session;
@@ -437,6 +451,20 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     if (_session.edit((plan) => plan.removeActivities(_selectedActivities))) {
       _selectedActivities.clear();
     }
+  }
+
+  Future<void> _showSignupEditor(ActivityModel activity) async {
+    final session = _session;
+    final generation = session.planGeneration;
+    final revision = session.revision;
+    final result = await showDialog<ActivitySignupEdit>(
+      context: context,
+      builder: (_) => VolunteerSignupEditor(activity: activity, places: _allPlaces),
+    );
+    if (!mounted || result == null || !identical(session, _session) ||
+        session.planGeneration != generation || session.revision != revision) return;
+    session.edit((plan) => plan.configureSignup(
+        activity.id, result.title, result.type, result.signup));
   }
 
   Future<void> _showRenameDialog(ActivityModel a) async {
@@ -989,7 +1017,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       isDark: isDarkTheme,
     );
     Widget mainContent;
-    if (_isTimelineFullscreen) {
+    if (_isTimelineFullscreen || _showActivityTable) {
       mainContent = Column(
         children: [
           Expanded(child: _buildTimelineArea()),
@@ -1138,7 +1166,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                   if (!_isTimelineFullscreen) const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                        ActivitiesComponentStrings.titleActivitiesTimeline,
+                        _showActivityTable ? 'VolunteerSignup.tableTitle'.tr() : ActivitiesComponentStrings.titleActivitiesTimeline,
                         style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w500,
@@ -1217,6 +1245,28 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                 ],
               ),
             ),
+            if (!_isTimelineFullscreen)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: SegmentedButton<bool>(
+                    segments: [
+                      ButtonSegment(value: false, label: Text('VolunteerSignup.timeline'.tr())),
+                      ButtonSegment(value: true, label: Text('VolunteerSignup.table'.tr())),
+                    ],
+                    selected: {_showActivityTable},
+                    onSelectionChanged: (value) {
+                      _hideAssignmentDetailOverlay();
+                      _animationController.stop();
+                      setState(() {
+                        _clearTimelineGesture();
+                        _showActivityTable = value.single;
+                      });
+                    },
+                  ),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               child: Row(children: [
@@ -1331,7 +1381,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     iconSize: 20,
                     padding: EdgeInsets.zero,
                     constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                    onPressed: () => _zoom(ActivityConstants.kScaleFactor, vpWidth),
+                    onPressed: _showActivityTable ? null : () => _zoom(ActivityConstants.kScaleFactor, vpWidth),
                     color: isDark ? Colors.white70 : Colors.black54),
                 IconButton(
                     icon: const Icon(Icons.zoom_out),
@@ -1340,10 +1390,29 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     iconSize: 20,
                     padding: EdgeInsets.zero,
                     constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                    onPressed: () => _zoom(1 / ActivityConstants.kScaleFactor, vpWidth),
+                    onPressed: _showActivityTable ? null : () => _zoom(1 / ActivityConstants.kScaleFactor, vpWidth),
                     color: isDark ? Colors.white70 : Colors.black54),
               ]),
             ),
+            if (_showActivityTable)
+              Expanded(
+                child: widget.createSession != null
+                    ? ActivityTable(
+                        activities: _session.activities, places: _allPlaces,
+                        query: _globalTimelineFilter,
+                        onEdit: _canEdit ? _showSignupEditor : null,
+                      )
+                    : VolunteerSignupAdmin(
+                        key: ValueKey(widget.occasionId),
+                        occasionId: widget.occasionId,
+                        publicationId: _session.latestPublishId,
+                        activities: _session.activities,
+                        query: _globalTimelineFilter,
+                        places: _allPlaces,
+                        onEdit: _canEdit ? _showSignupEditor : null,
+                      ),
+              )
+            else ...[
             SizedBox(
               height: ActivityConstants.kTotalTimelineRulerHeightConstant,
               child: Row(children: [
@@ -1535,6 +1604,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                   },
                 ),
               ),
+            ],
           ]),
         ),
       );

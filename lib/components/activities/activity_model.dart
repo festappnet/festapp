@@ -5,13 +5,15 @@ import 'package:uuid/uuid.dart';
 class ActivityPlaceModel {
   final int? id;
   final String? title;
+  final bool isHidden;
 
-  ActivityPlaceModel({this.id, this.title});
+  ActivityPlaceModel({this.id, this.title, this.isHidden = false});
 
   factory ActivityPlaceModel.fromJson(Map<String, dynamic> json) {
     return ActivityPlaceModel(
       id: json[Tb.places.id] as int?,
       title: json[Tb.places.title] as String?,
+      isHidden: json[Tb.places.is_hidden] == true,
     );
   }
 
