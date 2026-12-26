@@ -2336,7 +2336,11 @@ async function assertThreadReading(page, desktop) {
     read: true, date: new Date(Date.UTC(2026, 11, 22, 8, index)).toISOString(), ...props });
   const firstMessage = create(0, 'Anna Veselá', { attachments: [incoming.attachments[0]] });
   const secondMessage = create(204, 'Tomáš Beran', { read: false });
+  const firstRecipient = 'produkcni-koordinace-pro-patecni-program@example.org';
+  const secondRecipient = 'program@example.org';
+  const copyRecipient = 'organizace@example.org';
   const thirdMessage = create(207, 'Klára Dvořáková', { read: false, direction: 'incoming',
+    to: [firstRecipient, secondRecipient], cc: [copyRecipient, firstRecipient.toUpperCase()],
     html: '<p>Aktuální odpověď.</p><blockquote>Samostatný úryvek.</blockquote><blockquote type="cite">Předchozí odpověď.</blockquote>' });
   const scheduled = create(205, 'Produkce festivalu', { folder: 'outbox', status: 'scheduled' });
   const failed = create(206, 'Dobrovolníci', { folder: 'outbox', status: 'failed' });
@@ -2378,6 +2382,43 @@ async function assertThreadReading(page, desktop) {
   assert.match(await target.locator('.thread-summary').getAttribute('aria-label'), /^Sbalit zprávu/);
   assert.match(await target.locator('.thread-summary').innerText(), /Klára Dvořáková/);
   assert.equal(await target.getByRole('img', { name: 'Přijatá zpráva' }).count(), 1);
+  const details = target.getByRole('button', { name: 'Podrobnosti zprávy', exact: true });
+  assert.match(await details.innerText(), /a 2 další/);
+  assert.equal(await details.getByText(secondRecipient, { exact: true }).count(), 0);
+  const summary = target.locator('.thread-summary');
+  if (desktop) await summary.hover();
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    await page.waitForFunction(mode => getComputedStyle(document.documentElement).colorScheme === 'light dark'
+      ? matchMedia(`(prefers-color-scheme: ${mode})`).matches
+      : getComputedStyle(document.documentElement).colorScheme === mode, colorScheme);
+    const layout = await target.evaluate((entry) => {
+      const { left, right } = entry.getBoundingClientRect();
+      const selector = (value) => entry.querySelector(value);
+      const background = (value) => getComputedStyle(selector(value)).backgroundColor;
+      const edge = (value, side) => selector(value).getBoundingClientRect()[side];
+      return {
+        header: background('.mail-meta'), body: background('.thread-content'), summary: background('.thread-summary'),
+        aligned: Math.abs(edge('.reader-sender strong', 'left') - edge('.mail-body', 'left')) <= 1,
+        fits: edge('.reader-context', 'right') <= right + 1 && edge('.thread-summary > svg', 'left') >= left - 1
+          && edge('.reader-recipient-count', 'right') <= edge('.reader-recipients', 'right'),
+      };
+    });
+    assert.equal(layout.header, layout.body, `${colorScheme}: header and body share the reading surface`);
+    assert.equal(layout.summary, layout.body, `${colorScheme}: the summary remains flat on hover`);
+    assert.ok(layout.aligned && layout.fits, `${colorScheme}: the header fits and aligns with the message`);
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await details.press('Enter');
+  const messageDetails = target.locator('.reader-details').first();
+  assert.ok((await messageDetails.innerText()).includes(secondRecipient));
+  assert.ok((await messageDetails.innerText()).includes(copyRecipient));
+  assert.equal(await target.locator('.mail-meta').evaluate(header => getComputedStyle(header).backgroundColor),
+    await target.locator('.thread-content').evaluate(content => getComputedStyle(content).backgroundColor));
+  assert.ok(await details.evaluate(button => button.matches(':focus-visible') && getComputedStyle(button).outlineStyle !== 'none'));
+  await details.press('Escape');
+  assert.ok(await messageDetails.isHidden());
+  assert.ok(await details.evaluate(button => button === document.activeElement));
   const body = target.locator('.mail-body').contentFrame();
   await body.getByText('Samostatný úryvek.', { exact: true }).waitFor();
   assert.equal(await body.getByText('Předchozí odpověď.', { exact: true }).count(), 0);

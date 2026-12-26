@@ -406,7 +406,7 @@ Deno.serve({ onError }, async (req: Request) => {
       const userReq = new Request(req)
       userReq.headers.delete('sb-api-key')
       EdgeRuntime.applySupabaseTag(req, userReq)
-      return handleWorkerResponse(await monitorEdgeRequest(service_name, userReq, (request) => worker.fetch(request), envVarsObj, (work) => EdgeRuntime.waitUntil(work))) /* festapp-monitoring-v1 */
+      return handleWorkerResponse(await worker.fetch(userReq))
     } catch (e) {
       // Retirement rejects before dispatch, so user code has not run yet.
       if (e instanceof Deno.errors.WorkerAlreadyRetired && retryReq) {
@@ -421,5 +421,6 @@ Deno.serve({ onError }, async (req: Request) => {
     }
   }
 
-  return await callWorker(req)
+  // Report the result after retries, once per incoming request.
+  return await monitorEdgeRequest(service_name, req, callWorker, envVarsObj, (work) => EdgeRuntime.waitUntil(work)) /* festapp-monitoring-v2 */
 })

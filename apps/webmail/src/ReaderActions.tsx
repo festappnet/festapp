@@ -203,7 +203,8 @@ export function MessageHeader({ api, mail, mailbox, timestamp, shortDate, reply,
   const detailsTrigger = useRef<HTMLButtonElement>(null);
   const incoming = isIncoming(mail);
   const sender = senderLabel(mail);
-  const recipients = mail.to.length ? mail.to : mail.cc;
+  const firstRecipient = mail.to[0] ?? mail.cc[0];
+  const recipientCount = new Set([...mail.to, ...mail.cc].map(address => address.toLowerCase())).size;
   const direction = mail.direction === 'outgoing' ? m.messageOutgoing() : incoming ? m.messageIncoming() : undefined;
   const canDownload = ['received', 'imported'].includes(mail.status ?? '');
   const canSend = mail.status !== 'draft' && mailbox.sendAs.length > 0 && !mailbox.transportDisabled;
@@ -211,7 +212,7 @@ export function MessageHeader({ api, mail, mailbox, timestamp, shortDate, reply,
     [m.from(), [mail.from]], [m.to(), mail.to], [m.cc(), mail.cc], [m.bcc(), visibleBcc(mail)],
     [m.replyAddress(), mail.replyTo ?? []], [m.messageDate(), [timestamp]],
   ];
-  const senderName = <span className="reader-sender">{direction && <span className="mail-direction" role="img" aria-label={direction} title={direction}>
+  const senderName = <span className="reader-sender">{direction && <span className={open ? 'mail-sr-only' : 'mail-direction'} role="img" aria-label={direction} title={direction}>
     <MailIcon name={mail.direction === 'outgoing' ? 'send' : 'inbox'} />
   </span>}<strong title={senderDetails(mail)} dir="auto">{sender}</strong></span>;
   function closeActions() {
@@ -241,7 +242,8 @@ export function MessageHeader({ api, mail, mailbox, timestamp, shortDate, reply,
       {open && !mail.summaryOnly && <button type="button" className="reader-recipients" ref={detailsTrigger}
         aria-expanded={expanded} aria-controls={detailsId} aria-label={m.messageDetails()} title={m.messageDetails()}
         onClick={() => setExpanded(!expanded)}>
-        <span>{recipients.length ? <>{mail.to.length ? m.to() : m.cc()} <bdi>{recipients.join(', ')}</bdi></> : m.messageDetails()}</span>
+        <span className="reader-recipient-preview">{firstRecipient ? <>{mail.to.length ? m.to() : m.cc()} <bdi>{firstRecipient}</bdi></> : m.messageDetails()}</span>
+        {recipientCount > 1 && <span className="reader-recipient-count">{m.readerMoreRecipients({ count: recipientCount - 1 })}</span>}
         <MailIcon name="chevron" />
       </button>}
     </div>

@@ -373,6 +373,7 @@
   "senderParticipant": "Účastník",
   "senderVolunteer": "Dobrovolník",
   "messageDetails": "Podrobnosti zprávy",
+  "readerMoreRecipients": "{count, plural, one {a # další} few {a # další} other {a # dalších}}",
   "replyAddress": "Odpovědět na",
   "messageActionsFor": "Akce pro zprávu od {sender}",
   "archive": "Archivovat",
