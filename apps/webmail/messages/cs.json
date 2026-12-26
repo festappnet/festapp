@@ -761,6 +761,7 @@
   "readingModeScope": "Volba platí pro váš účet v tomto prohlížeči.",
   "messageIncoming": "Přijatá zpráva",
   "messageOutgoing": "Odeslaná zpráva",
+  "messageOwn": "Moje zpráva",
   "showQuotedHistory": "Zobrazit citovanou historii",
   "hideQuotedHistory": "Skrýt citovanou historii",
   "threadAttachments": "Přílohy konverzace",

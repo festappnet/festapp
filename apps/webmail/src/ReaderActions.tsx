@@ -205,16 +205,22 @@ export function MessageHeader({ api, mail, mailbox, timestamp, shortDate, reply,
   const sender = senderLabel(mail);
   const firstRecipient = mail.to[0] ?? mail.cc[0];
   const recipientCount = new Set([...mail.to, ...mail.cc].map(address => address.toLowerCase())).size;
-  const direction = mail.direction === 'outgoing' ? m.messageOutgoing() : incoming ? m.messageIncoming() : undefined;
+  const own = mail.sentByViewer === true;
+  const outgoing = own || mail.direction === 'outgoing';
+  const direction = own ? m.messageOwn() : outgoing ? m.messageOutgoing() : incoming ? m.messageIncoming() : undefined;
   const canDownload = ['received', 'imported'].includes(mail.status ?? '');
   const canSend = mail.status !== 'draft' && mailbox.sendAs.length > 0 && !mailbox.transportDisabled;
   const fields: [string, string[]][] = [
     [m.from(), [mail.from]], [m.to(), mail.to], [m.cc(), mail.cc], [m.bcc(), visibleBcc(mail)],
     [m.replyAddress(), mail.replyTo ?? []], [m.messageDate(), [timestamp]],
   ];
-  const senderName = <span className="reader-sender">{direction && <span className={open ? 'mail-sr-only' : 'mail-direction'} role="img" aria-label={direction} title={direction}>
-    <MailIcon name={mail.direction === 'outgoing' ? 'send' : 'inbox'} />
-  </span>}<strong title={senderDetails(mail)} dir="auto">{sender}</strong></span>;
+  const directionMark = direction && <span className={own ? 'mail-direction own-message-mark' : open ? 'mail-sr-only' : 'mail-direction'}
+    role="img" aria-label={direction} title={direction}>
+    <MailIcon name={outgoing ? 'send' : 'inbox'} />
+  </span>;
+  const senderName = <span className="reader-sender">
+    {!own && directionMark}<strong title={senderDetails(mail)} dir="auto">{sender}</strong>{own && directionMark}
+  </span>;
   function closeActions() {
     setShowActions(false);
     actionsTrigger.current?.focus();
