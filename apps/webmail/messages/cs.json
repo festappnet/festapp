@@ -42,6 +42,8 @@
   "fitImage": "Přizpůsobit",
   "searchingMessages": "Hledám zprávy…",
   "previewLoading": "Načítám náhled přílohy…",
+  "previousAttachment": "Předchozí příloha",
+  "nextAttachment": "Další příloha",
   "previewUnavailable": "Náhled přílohy se nepodařilo zobrazit.",
   "previewUnsupported": "Tento formát v prohlížeči otevřít nejde. Soubor si můžete stáhnout.",
   "previewTooLarge": "Příloha je pro náhled příliš velká. Soubor si můžete stáhnout.",

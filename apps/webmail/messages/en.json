@@ -42,6 +42,8 @@
   "fitImage": "Fit to window",
   "searchingMessages": "Searching messages…",
   "previewLoading": "Loading attachment preview…",
+  "previousAttachment": "Previous attachment",
+  "nextAttachment": "Next attachment",
   "previewUnavailable": "The attachment preview could not be displayed.",
   "previewUnsupported": "This format cannot be previewed in the browser. You can download the file.",
   "previewTooLarge": "The attachment is too large to preview. You can download the file.",

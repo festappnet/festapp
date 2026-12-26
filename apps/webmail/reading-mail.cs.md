@@ -22,6 +22,8 @@ tlačítkem se třemi tečkami **Zobrazit citovanou historii** pod textem.
 Volba **Přílohy konverzace** vedle názvu vlákna zpřístupní soubory i ze
 starších zpráv. U každé skupiny je uveden odesílatel a datum zprávy.
 
+Otevřete přílohu a mezi soubory téže zprávy přecházejte šipkami v náhledu
+nebo klávesami ← a →. Tlačítko **Stáhnout** stáhne právě zobrazený soubor.
 
 Pro čtení jednotlivých e-mailů otevřete **Nastavení schránky** a v části
 **Moje nastavení** zvolte **Jednotlivé zprávy** u volby

@@ -84,9 +84,13 @@ function AttachmentThumbnail({ api, mail, file }: { api: MailApi; mail: Attachme
   </span>;
 }
 
-function AttachmentPreview({ api, mail, file, close, download }: {
-  api: MailApi; mail: AttachmentSource; file: Attachment; close: () => void; download: () => void;
+function AttachmentPreview({ api, mail, index, select, close, download }: {
+  api: MailApi; mail: AttachmentSource & Pick<Message, 'attachments'>; index: number;
+  select: (id: string) => void; close: () => void; download: () => void;
 }) {
+  const file = mail.attachments[index];
+  const previous = mail.attachments[index - 1];
+  const next = mail.attachments[index + 1];
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const scrollRoot = useRef<HTMLDivElement>(null);
@@ -96,6 +100,16 @@ function AttachmentPreview({ api, mail, file, close, download }: {
   const [actualSize, setActualSize] = useState(false);
   const [preview, setPreview] = useState<Preview>();
   const [error, setError] = useState<(() => string)>();
+  const [previewId, setPreviewId] = useState(file.id);
+
+  if (previewId !== file.id) {
+    setPreviewId(file.id);
+    setImageSize(undefined);
+    setCanZoom(false);
+    setActualSize(false);
+    setPreview(undefined);
+    setError(undefined);
+  }
 
   useLayoutEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
@@ -147,15 +161,33 @@ function AttachmentPreview({ api, mail, file, close, download }: {
     return () => observer.disconnect();
   }, [imageSize, isImage]);
 
-  return <dialog {...dialogBackdrop} ref={dialog} className={`attachment-dialog${isImage ? ' image-dialog' : ''}${isPdf ? ' pdf-dialog' : ''}`} aria-labelledby="attachment-preview-title" onCancel={(event) => { event.preventDefault(); close(); }}>
-    <header className="panel-heading"><h2 id="attachment-preview-title" title={file.name}>{file.name}</h2><div className="actions">
+  return <dialog {...dialogBackdrop} ref={dialog} className={`attachment-dialog${isImage ? ' image-dialog' : ''}${isPdf ? ' pdf-dialog' : ''}`}
+    aria-labelledby="attachment-preview-title" onCancel={(event) => { event.preventDefault(); close(); }}
+    onKeyDown={(event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      if (!previous && !next) return;
+      event.preventDefault();
+      const target = event.key === 'ArrowLeft' ? previous : next;
+      if (target) {
+        closeButton.current?.focus();
+        select(target.id);
+      }
+    }}>
+    <header className="panel-heading"><h2 id="attachment-preview-title" title={file.name} aria-live="polite">{file.name}</h2><div className="actions">
+      {mail.attachments.length > 1 && <div className="attachment-navigation">
+        <button type="button" aria-label={m.previousAttachment()} aria-keyshortcuts="ArrowLeft"
+          title={m.previousAttachment()} aria-disabled={!previous} onClick={() => previous && select(previous.id)}>←</button>
+        <button type="button" aria-label={m.nextAttachment()} aria-keyshortcuts="ArrowRight"
+          title={m.nextAttachment()} aria-disabled={!next} onClick={() => next && select(next.id)}>→</button>
+      </div>}
       {isImage && canZoom && <button type="button" onClick={() => setActualSize(!actualSize)}>
         {actualSize ? m.fitImage() : '100 %'}
       </button>}
       <button type="button" onClick={download}>{m.downloadAttachment()}</button>
       <button type="button" className="quiet" ref={closeButton} onClick={close}>{m.close()}</button>
     </div></header>
-    <div ref={scrollRoot} className="attachment-preview-body" tabIndex={isPdf ? 0 : undefined}
+    <div key={file.id} ref={scrollRoot} className="attachment-preview-body" tabIndex={isPdf ? 0 : undefined}
       role={isPdf ? "region" : undefined} aria-label={isPdf ? m.previewPdfDocument() : undefined}>
       {error ? <p role="status">{error()}</p> : !preview ? <p role="status">{m.previewLoading()}</p> :
         preview.kind === 'image' ? <div ref={imageArea} className={actualSize ? 'image-area actual-size' : 'image-area'}
@@ -172,10 +204,12 @@ function AttachmentPreview({ api, mail, file, close, download }: {
 }
 
 export function MessageAttachments({ api, mail, download }: { api: MailApi; mail: AttachmentSource & Pick<Message, 'attachments'>; download: (file: Attachment) => void }) {
-  const [active, show] = useState<Attachment | null>(null);
+  const [activeId, show] = useState<string | null>(null);
+  const activeIndex = mail.attachments.findIndex((file) => file.id === activeId);
+  const active = mail.attachments[activeIndex];
   return <section className="message-attachments" aria-label={m.attachments()}>
     <ul>{mail.attachments.map((file) => <li key={file.id}>
-      <button type="button" className="attachment-open" onClick={() => show(file)}>
+      <button type="button" className="attachment-open" onClick={() => show(file.id)}>
         <AttachmentThumbnail api={api} mail={mail} file={file} />
         <span className="attachment-details"><strong title={file.name}>{file.name}</strong><small>{Math.ceil(file.size / 1024)} kB</small></span>
       </button>
@@ -186,7 +220,7 @@ export function MessageAttachments({ api, mail, download }: { api: MailApi; mail
         </svg>
       </button>
     </li>)}</ul>
-    {active && <AttachmentPreview key={active.id} api={api} mail={mail} file={active} close={() => show(null)} download={() => download(active)} />}
+    {active && <AttachmentPreview api={api} mail={mail} index={activeIndex} select={show} close={() => show(null)} download={() => download(active)} />}
   </section>;
 }
 

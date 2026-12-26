@@ -420,6 +420,9 @@ textarea { min-height: 80px; resize: vertical; }
 .attachment-dialog .panel-heading { min-width: 0; padding: 10px 16px; gap: 8px; flex-wrap: wrap; background: var(--surface); }
 .attachment-dialog .panel-heading h2 { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .attachment-dialog button { min-height: 44px; }
+.attachment-navigation { display: flex; gap: 4px; }
+.attachment-navigation button { min-width: 44px; padding-inline: 8px; }
+.attachment-navigation button[aria-disabled="true"] { opacity: .58; cursor: default; }
 .attachment-preview-body { min-width: 0; min-height: 0; padding: 16px; overflow: auto; overscroll-behavior: contain; }
 .image-dialog, .pdf-dialog { height: 100dvh; }
 .image-dialog .attachment-preview-body { overflow: hidden; }
