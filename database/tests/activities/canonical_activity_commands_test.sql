@@ -48,6 +48,18 @@ BEGIN
  r:=public.publish_activities_client_sync_v1(o,gen_random_uuid(),1,'[]',public.activity_graph_history_internal_v1('[]'),hid);
  PERFORM assert_eq(r->>'status','applied','empty publish deletes live graph');
  PERFORM assert_eq((SELECT count(*) FROM public.activities WHERE occasion=o),0::bigint,'empty graph persisted');
+ -- Match a real organizer plan size while exercising the write RPC and its history parser.
+ SELECT jsonb_set(history,'{activity_assignments}',jsonb_agg(
+   jsonb_build_object('id',gen_random_uuid(),'activity_id',activity,'user',actor,
+     'start_time','2026-10-25T02:30:00+02:00','end_time','2026-10-25T02:30:00+01:00')
+ )) INTO history FROM generate_series(1,135);
+ r:=public.save_activity_draft_client_sync_v1(o,gen_random_uuid(),
+   (r#>>'{data,version}')::bigint,history,(r#>>'{data,historyId}')::bigint);
+ PERFORM assert_eq(r->>'status','applied','135-shift draft is saved');
+ r:=public.get_activity_editor_session_v1(o);
+ PERFORM assert_eq(jsonb_array_length(r#>'{draftData,activity_assignments}'),135,'large draft restores every shift');
+ PERFORM assert_eq(r#>>'{draftData,activity_assignments,0,start_time}','2026-10-25T00:30:00.000000Z','explicit DST offset preserved');
+ PERFORM assert_eq(r#>>'{draftData,activity_assignments,0,end_time}','2026-10-25T01:30:00.000000Z','repeated local time remains a distinct instant');
  UPDATE public.activity_history SET created_at=now()-interval '31 days' WHERE id=hid;
  PERFORM public.retain_activity_history_internal_v1(o);
  PERFORM assert_eq((SELECT count(*) FROM public.activity_history WHERE id=hid),1::bigint,'published ancestor remains protected');
@@ -59,6 +71,7 @@ DO $$ DECLARE o bigint; denied boolean; history jsonb; graph jsonb; x uuid:=gen_
  SELECT id INTO o FROM public.occasions ORDER BY id LIMIT 1;
  PERFORM assert_eq(public.activity_time_internal_v1('2026-10-25T02:30:00',o,false),'2026-10-25T01:30:00.000000Z','legacy ambiguous DST wall time follows occasion timezone');
  PERFORM assert_eq(public.activity_time_internal_v1('2026-03-29T02:30:00',o,false),'2026-03-29T01:30:00.000000Z','legacy DST gap normalization matches Dart');
+ PERFORM assert_eq(public.activity_time_internal_v1('2026-10-25T02:30:00',o,true),'2026-10-25T02:30:00.000000Z','unqualified canonical UTC does not use occasion timezone');
  history:=jsonb_build_object('activities',jsonb_build_array(jsonb_build_object('id',a,'title','Task','is_hidden',false,'order',1)), 'activity_assignments','[]'::jsonb,'assignmentPlaceLinks',jsonb_build_array(jsonb_build_object('assignment_id',x,'place_id',1)));
  denied:=false;BEGIN PERFORM public.activity_history_graph_internal_v1(o,history);EXCEPTION WHEN invalid_parameter_value THEN denied:=true;END;
  PERFORM assert_true(denied,'orphan history link rejected rather than skipped');
