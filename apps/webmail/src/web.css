@@ -366,11 +366,11 @@ textarea { min-height: 80px; resize: vertical; }
 .mail-direction svg { width: 14px; height: 14px; }
 .sender-profile ul { margin: 0; padding-inline-start: 1.25em; }
 .reader-recipients {
-  display: flex; align-items: center; gap: 4px; max-width: 100%; min-height: 34px;
+  display: flex; align-items: center; gap: 4px; max-width: 100%; min-height: 30px;
   padding: 0; font-size: 13px; background: transparent; border: 0; color: var(--muted);
 }
-.thread-summary + .reader-recipients { margin-inline-start: 24px; max-width: calc(100% - 24px); }
-.reader-recipients span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reader-recipient-preview { min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reader-recipient-count { flex: none; white-space: nowrap; }
 .reader-recipients svg { width: 16px; flex: none; }
 .reader-recipients[aria-expanded=true] svg { transform: rotate(180deg); }
 .reader-details { grid-column: 1 / -1; margin: 6px 0 0; padding: 10px 12px; font-size: 13px; line-height: 1.6; background: var(--secondary-surface); border-radius: 8px; }
@@ -1192,16 +1192,17 @@ select.language-picker { width: auto; justify-self: end; font-size: 13px; }
 .thread-new-message:empty { display: none; }
 .thread-count { flex: 0 0 auto; font-variant-numeric: tabular-nums; background: var(--hover); }
 .thread-mail.thread-entry { padding: 0; }
-.thread-entry > .thread-content { padding: 12px 24px 20px; }
+.thread-entry > .thread-content { padding: 6px 24px 20px; }
 .thread-entry > .mail-meta { padding: 3px 16px 3px 24px; }
-.thread-entry.thread-target > .mail-meta { background: var(--secondary-surface); }
-.thread-entry > .mail-meta:focus-within { background: var(--hover); }
 .thread-summary {
   display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center;
   width: 100%; min-width: 0; min-height: 54px; column-gap: 8px; align-content: center;
   padding: 4px 0; border: 0; color: var(--ink); background: transparent; text-align: start;
 }
-.thread-summary[aria-expanded="true"] { min-height: 44px; }
+button.thread-summary:hover:not(:disabled) { background: transparent; }
+.thread-summary[aria-expanded="true"] { position: relative; grid-template-columns: minmax(0, 1fr); min-height: 44px; }
+.thread-summary[aria-expanded="true"] > svg { position: absolute; inset-inline-start: -16px; }
+.thread-summary:hover > svg { color: var(--ink); }
 .thread-summary > svg { width: 16px; color: var(--muted); }
 .thread-summary[aria-expanded="false"] > svg { rotate: -90deg; }
 .thread-summary-copy { display: grid; min-width: 0; gap: 2px; }
