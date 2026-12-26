@@ -196,12 +196,19 @@ class _TimelineRowState extends State<TimelineRow> {
                 shape: BoxShape.circle,
                 border: Border.all(
                     color: Colors.white.withOpacity(0.4), width: 0.75)),
-            child: Center(
-                child: Text(initials,
-                    style: TextStyle(
-                        fontSize: _avatarSize * 0.45,
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold))),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                initials,
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(
+                  fontSize: _avatarSize * 0.4,
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
           ));
           availableWidthForContent -= avatarWidgetWidth;
         } else {

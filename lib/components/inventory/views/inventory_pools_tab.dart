@@ -58,7 +58,7 @@ class _InventoryPoolsTabState extends State<InventoryPoolsTab> {
       if (!mounted || _previousOccasionLink != occasionLink) return;
       _bundle = newBundle;
 
-      final pools = newBundle.visiblePools;
+      final pools = newBundle.pools;
       if (pools.length == 1 &&
           pools.single.id != null &&
           context.routeData.queryParams.get('list')?.toString().toLowerCase() !=
@@ -109,7 +109,7 @@ class _InventoryPoolsTabState extends State<InventoryPoolsTab> {
     if (_bundle == null) {
       return Center(child: Text(InventoryStrings.tabNoData));
     }
-    final pools = _bundle!.visiblePools;
+    final pools = _bundle!.pools;
     return RefreshIndicator(
       onRefresh: () => loadData(_previousOccasionLink!),
       child: CustomScrollView(

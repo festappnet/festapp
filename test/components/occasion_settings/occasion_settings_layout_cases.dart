@@ -247,7 +247,28 @@ void main() {
         ],
         contextStocks: [],
       );
-      expect(pools.visiblePools.single.type, InventoryPoolType.other);
+      expect(pools.pools.map((pool) => pool.type), InventoryPoolType.values);
+      expect(
+        AdministrationTabs.reservations.map((tab) => tab.slug),
+        contains(NavigationPaths.inventoryPools),
+      );
+
+      fixture.saved.features.whereType<ServicesFeature>().single.mode =
+          FeatureConstants.servicesModeStay;
+      fixture.installRights(canReadOrders: true);
+      expect(
+        AdministrationTabs.administration.map((tab) => tab.slug),
+        contains(NavigationPaths.services),
+      );
+      for (final section in [
+        AdministrationTabs.administration,
+        AdministrationTabs.reservations,
+      ]) {
+        expect(
+          section.map((tab) => tab.slug),
+          isNot(contains(NavigationPaths.inventoryPools)),
+        );
+      }
     },
   );
 

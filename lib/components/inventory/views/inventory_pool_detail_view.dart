@@ -70,7 +70,7 @@ class _InventoryPoolDetailPageState extends State<InventoryPoolDetailPage> {
           DbInventoryPools.getInventoryPoolsByOccasionLink)(link);
       if (!mounted || generation != _generation) return;
       setState(() {
-        _pools = objects.visiblePools;
+        _pools = objects.pools;
         _occasionId = objects.occasion.id;
         _ready = RightsService.currentLink == link &&
             _pools.any((p) => p.id == int.tryParse(widget.poolId));
