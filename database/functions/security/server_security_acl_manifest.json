@@ -4544,6 +4544,36 @@
       "anon": false,
       "authenticated": true,
       "service_role": false
+    },
+    "public.cancel_revoked_volunteer_shifts_internal()": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.can_book_volunteer_shift(bigint)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.get_volunteer_signup_admin(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.set_volunteer_signup_settings(bigint,boolean,integer)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.get_public_volunteer_signup(bigint,text,boolean)": {
+      "anon": true,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.change_volunteer_signup(bigint,text,uuid,uuid,boolean,uuid)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
     }
   },
   "extension_client_execute": {
@@ -4659,7 +4689,8 @@
     "database/functions/user_permissions/my_account_security.sql",
     "database/functions/user_permissions/account_passkey_recovery.sql",
     "database/functions/user_permissions/organization_passkeys.sql",
-    "database/functions/user_permissions/manager_passkey_policies.sql"
+    "database/functions/user_permissions/manager_passkey_policies.sql",
+    "database/functions/activities/volunteer_signup.sql"
   ],
   "monitor": "public.get_festapp_monitoring_health_v1(text)",
   "monitor_credential_table": "public.festapp_monitoring_credentials",

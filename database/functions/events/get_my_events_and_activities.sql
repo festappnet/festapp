@@ -60,6 +60,10 @@ BEGIN
              AND aap.place_id = e.place
              AND ( (aa.start_time <= e.start_time AND e.start_time < aa.end_time) OR (e.start_time <= aa.start_time AND aa.start_time < e.end_time) )
         )
+        OR EXISTS (
+          SELECT 1 FROM public.get_confirmed_volunteer_shifts_internal(p_occasion,current_user_id) s
+          WHERE s.place_id=e.place AND s.starts_at<e.end_time AND s.ends_at>e.start_time
+        )
       );
 
     -- (a) Events related to the current user, using the pre-selected IDs
@@ -138,6 +142,8 @@ BEGIN
       JOIN public.activities a            ON a.id = aa.activity_id
       WHERE aa."user"  = current_user_id
         AND a.occasion = p_occasion
+      UNION
+      SELECT s.place_id FROM public.get_confirmed_volunteer_shifts_internal(p_occasion,current_user_id) s
     )
     SELECT jsonb_agg(jsonb_build_object(
         'id',           p.id,
@@ -175,7 +181,7 @@ BEGIN
         'created_at',   a.created_at,
         'title',        a.title,
         'description',  CASE WHEN p_include_description THEN a.description ELSE NULL END,
-        'data',         a.data,
+        'data',         CASE WHEN jsonb_typeof(a.data)='object' THEN a.data - 'volunteerSignup' ELSE a.data END,
         'type',         a.type,
         'occasion',     a.occasion,
         'unit',         a.unit,
@@ -185,10 +191,11 @@ BEGIN
     ))
     INTO activitiesData
     FROM public.activities a
-    JOIN public.activity_assignments aa ON aa.activity_id = a.id
-    WHERE aa."user"    = current_user_id
-      AND a.occasion   = p_occasion
-      AND a.is_hidden  = FALSE;
+    WHERE a.occasion=p_occasion AND a.is_hidden=FALSE
+      AND (EXISTS(SELECT 1 FROM public.activity_assignments aa
+        WHERE aa.activity_id=a.id AND aa."user"=current_user_id)
+        OR EXISTS(SELECT 1 FROM public.get_confirmed_volunteer_shifts_internal(p_occasion,current_user_id) s
+          WHERE s.activity_id=a.id));
 
     -- (f) User's activity assignments
     SELECT jsonb_agg(jsonb_build_object(
@@ -205,6 +212,13 @@ BEGIN
     JOIN public.activities a ON a.id = aa.activity_id
     WHERE aa."user"    = current_user_id
       AND a.occasion   = p_occasion;
+
+    assignmentsData := coalesce(assignmentsData,'[]') || coalesce((
+      SELECT jsonb_agg(jsonb_build_object('id',s.id,'activity_id',s.activity_id,
+        'start_time',s.starts_at,'end_time',s.ends_at,'title',s.title,
+        'description',CASE WHEN p_include_description THEN s.description ELSE NULL END,'data',NULL))
+      FROM public.get_confirmed_volunteer_shifts_internal(p_occasion,current_user_id) s
+    ),'[]');
 
     -- (g) Assignment ↔ Event links
     SELECT jsonb_agg(jsonb_build_object(
@@ -229,6 +243,11 @@ BEGIN
     JOIN public.activities a            ON a.id = aa.activity_id
     WHERE aa."user"  = current_user_id
       AND a.occasion = p_occasion;
+
+    assignmentPlacesData := coalesce(assignmentPlacesData,'[]') || coalesce((
+      SELECT jsonb_agg(jsonb_build_object('assignment_id',s.id,'place_id',s.place_id))
+      FROM public.get_confirmed_volunteer_shifts_internal(p_occasion,current_user_id) s
+    ),'[]');
 
     -- Final assembly
     RETURN jsonb_build_object(

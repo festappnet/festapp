@@ -1,6 +1,7 @@
 import 'package:collection/collection.dart';
 
 import 'activity_model.dart';
+import 'volunteer_signup.dart';
 
 /// A content snapshot independent of the editor DTOs and server metadata.
 class ActivityPlanSnapshot {
@@ -152,6 +153,18 @@ class ActivityPlan {
 
   bool add(ActivityModel activity) {
     _activities.add(activity);
+    return true;
+  }
+
+  bool configureSignup(String id, String title, String type, VolunteerSignup signup) {
+    final activity = _activity(id);
+    if (activity == null || title.isEmpty) return false;
+    final data = {...?activity.data, VolunteerSignup.key: signup.toJson()};
+    if (activity.title == title && (activity.type ?? '') == type &&
+        const DeepCollectionEquality().equals(activity.data, data)) return false;
+    activity.title = title;
+    activity.type = type.isEmpty ? null : type;
+    activity.data = data;
     return true;
   }
 
