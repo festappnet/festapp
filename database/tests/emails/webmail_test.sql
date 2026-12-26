@@ -819,7 +819,8 @@ BEGIN
       WHERE s.item=draft AND s.bcc_from=address)
    THEN RAISE EXCEPTION 'Sent export must follow delivery and Bcc visibility'; END IF;
    selection:=public.webmail('get',params||jsonb_build_object('id',draft));
-   IF selection->'bcc' IS DISTINCT FROM '["hidden@test.invalid"]'::jsonb
+   IF selection->>'direction' IS DISTINCT FROM 'outgoing'
+    OR selection->'bcc' IS DISTINCT FROM '["hidden@test.invalid"]'::jsonb
     OR NOT (selection->'delivery' ? 'hidden@test.invalid') THEN
     RAISE EXCEPTION 'authorized Sent reader lost Bcc delivery details';
    END IF;
@@ -1362,6 +1363,41 @@ BEGIN
   page_info:=public.webmail('thread',thread_args||jsonb_build_object('cursor',page_info->'newer','direction','newer'));
   IF ARRAY(SELECT (row->>'id')::uuid FROM jsonb_array_elements(page_info->'rows') row) IS DISTINCT FROM all_ids[2:26]
    THEN RAISE EXCEPTION 'newer cursor did not continue from the exact anchor'; END IF;
+
+  -- Attachments have their own cursor and include a file outside the initial
+  -- message page. A genuinely embedded image is omitted, but CID alone is
+  -- insufficient to hide a file.
+  UPDATE mail.webmail_items SET content=content||jsonb_build_object(
+   'html','<img src="cid:used@test.invalid">',
+   'attachments',jsonb_build_array(
+    jsonb_build_object('id',gen_random_uuid(),'name','program.pdf','type','application/pdf','size',42),
+    jsonb_build_object('id',gen_random_uuid(),'name','inline.png','type','image/png','size',43,'cid','used@test.invalid'),
+    jsonb_build_object('id',gen_random_uuid(),'name','map.png','type','image/png','size',44,'cid','unreferenced@test.invalid')))
+   WHERE mailbox=box AND id=all_ids[1];
+  UPDATE mail.webmail_items SET content=content||jsonb_build_object('attachments',jsonb_build_array(
+   jsonb_build_object('id',gen_random_uuid(),'name','program.pdf','type','application/pdf','size',45)))
+   WHERE mailbox=box AND id=ANY(all_ids[2:26]);
+  page_info:=public.webmail('thread',thread_args||'{"latest":true}');
+  IF page_info->>'hasAttachments' IS DISTINCT FROM 'true'
+   OR EXISTS(SELECT FROM jsonb_array_elements(page_info->'rows') row WHERE row->>'id'=all_ids[1]::text)
+   THEN RAISE EXCEPTION 'attachment overview is limited to loaded messages'; END IF;
+  page_info:=public.webmail('thread',thread_args||'{"attachmentsOnly":true}');
+  IF jsonb_array_length(page_info->'rows')<>25
+   OR page_info#>>'{rows,0,id}' IS DISTINCT FROM all_ids[1]::text
+   OR page_info#>>'{rows,0,attachments,0,name}' IS DISTINCT FROM 'program.pdf'
+   OR page_info#>>'{rows,0,attachments,1,name}' IS DISTINCT FROM 'map.png'
+   OR jsonb_array_length(page_info#>'{rows,0,attachments}')<>2
+   OR page_info#>>'{rows,1,attachments,0,name}' IS DISTINCT FROM 'program.pdf'
+   OR EXISTS(SELECT FROM jsonb_array_elements(page_info->'rows') row WHERE row ?| ARRAY['text','html','to','bcc'])
+   THEN RAISE EXCEPTION 'conversation attachment projection or first page differs'; END IF;
+  page_info:=public.webmail('thread',thread_args||jsonb_build_object('attachmentsOnly',true,'cursor',page_info->'next'));
+  IF jsonb_array_length(page_info->'rows')<>1 OR page_info#>>'{rows,0,id}' IS DISTINCT FROM all_ids[26]::text
+   OR page_info->'next'<>'null'::jsonb
+   THEN RAISE EXCEPTION 'conversation attachment cursor skipped or repeated a file'; END IF;
+  BEGIN
+   PERFORM public.webmail('thread',thread_args||jsonb_build_object('attachmentsOnly',true,'mailboxId',gen_random_uuid()));
+   RAISE EXCEPTION 'attachment overview allowed an inaccessible mailbox';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_access_denied' THEN RAISE; END IF; END;
  END;
  PERFORM public.webmail('member',params||jsonb_build_object('userId',person,'remove',true));
  IF public.webmail_intent_valid_internal(stored) OR public.get_webmail_render_context(stored.message_id,attempt) IS NOT NULL

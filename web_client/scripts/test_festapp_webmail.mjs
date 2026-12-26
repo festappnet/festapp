@@ -86,6 +86,13 @@ let refuseOlderPage = false;
 
 function readingProjection(data) {
   const members = readingFixture.filter((row) => row.threadId === data.threadId).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const withAttachments = members.filter((row) => row.attachments.length);
+  if (data.attachmentsOnly) {
+    const start = data.cursor ? withAttachments.findIndex((row) => row.id === data.cursor.id) + 1 : 0;
+    const rows = withAttachments.slice(start, start + 25)
+      .map(({ id, mailboxId, from, fromName, date, attachments }) => ({ id, mailboxId, from, fromName, date, attachments }));
+    return { rows, next: start + 25 < withAttachments.length ? { id: rows.at(-1).id, date: rows.at(-1).date } : null };
+  }
   const target = data.anchorId ? members.find((row) => row.id === data.anchorId)
     : !data.latest && !data.cursor ? members.filter((row) => !row.read).at(-1) ?? members.at(-1) : null;
   const anchor = target ? members.indexOf(target) : members.findIndex((row) => row.id === data.cursor?.id);
@@ -94,7 +101,7 @@ function readingProjection(data) {
   const start = data.direction === 'newer' ? anchor + 1 : Math.max(0, end - 25);
   const cursor = ({ date, id }) => ({ date, id });
   return { rows: members.slice(start, end).map(({ html, text, attachments, ...row }) => ({ ...row, preview: text })),
-    total: members.length, targetId: target?.id, latestId: members.at(-1)?.id,
+    hasAttachments: withAttachments.length > 0, total: members.length, targetId: target?.id, latestId: members.at(-1)?.id,
     older: start > 0 ? cursor(members[start]) : null, newer: end < members.length ? cursor(members[end - 1]) : null };
 }
 
@@ -1149,14 +1156,14 @@ try {
     const readerBack = readerToolbar.getByRole('button', { name: 'Zpět na zprávy', exact: true });
     const archive = readerToolbar.getByRole('button', { name: 'Archivovat', exact: true });
     const trash = readerToolbar.getByRole('button', { name: 'Do koše', exact: true });
-    const star = readerToolbar.getByRole('button', { name: 'Přidat hvězdičku', exact: true });
+    const message = page.locator('.thread-mail').first();
+    const star = message.getByRole('button', { name: 'Přidat hvězdičku', exact: true });
     const more = readerToolbar.getByRole('button', { name: 'Další akce', exact: true });
     for (const action of [readerBack, archive, trash, star, more]) {
       const area = await action.boundingBox();
       assert.ok(area && area.width >= 44 && area.height >= 44, 'reader action must have a 44px touch target');
       assert.equal(await action.locator('svg[aria-hidden="true"]').count(), 1);
     }
-    const message = page.locator('.thread-mail').first();
     assert.equal(await message.locator('.reader-sender strong').textContent(), 'Jana z programu');
     assert.equal(await page.locator(`[data-message-id="${discardedReply.id}"]`).count(), 0);
     assert.equal(await page.getByText('Odeslal/a Petr Dvořák', { exact: true }).count(), 0);
@@ -1187,7 +1194,7 @@ try {
     await appliedLabels.getByText('Program', { exact: true }).waitFor({ state: 'hidden' });
     assert.deepEqual(openedMail.labels, ['Dovezené']);
     await star.click();
-    const unstar = readerToolbar.getByRole('button', { name: 'Odebrat hvězdičku', exact: true });
+    const unstar = message.getByRole('button', { name: 'Odebrat hvězdičku', exact: true });
     await unstar.waitFor();
     assert.equal(openedMail.starred, true);
     await unstar.click();
@@ -1217,7 +1224,10 @@ try {
     const replyBar = page.locator('.thread-actions');
     await assertReaderFooter(page);
     assert.deepEqual(await replyBar.getByRole('button').allTextContents(), ['Odpovědět', 'Odpovědět všem', 'Přeposlat']);
-    assert.equal(await page.locator('.mail-meta').getByRole('button', { name: 'Odpovědět všem', exact: true }).count(), 1);
+    const messageMore = message.getByRole('button', { name: 'Další akce', exact: true });
+    assert.equal(await message.getByRole('button', { name: 'Odpovědět všem', exact: true }).count(), 0);
+    await messageMore.click();
+    assert.equal(await message.getByRole('button', { name: 'Odpovědět všem', exact: true }).count(), 1);
     const original = page.waitForEvent('download');
     await message.getByRole('button', { name: 'Stáhnout originál', exact: true }).click();
     assert.equal((await original).suggestedFilename(), `${incoming.id}.eml`);
@@ -1441,6 +1451,7 @@ try {
     assert.ok(await inlineEditor.evaluate((node, before) => node === before, editorNode));
     if (!desktop) await page.setViewportSize({ width: 900, height: 844 });
     await page.locator('.thread .draft-window.inline .tiptap').waitFor();
+    await page.locator('.mail-meta').getByRole('button', { name: 'Další akce', exact: true }).click();
     await page.locator('.mail-meta').getByRole('button', { name: 'Odpovědět všem', exact: true }).click();
     assert.equal(await page.locator('.composer').count(), 1);
     await reply.getByRole('button', { name: 'Otevřít v okně', exact: true }).press('Enter');
@@ -1634,6 +1645,10 @@ try {
     if (viewport.width >= 500) await currentDialog.getByRole('button', { name: /Zmenšit koncept/ }).click();
     await activeEditor.locator('.sender-address').getByText(second.address, { exact: true }).waitFor();
     assert.equal(await activeEditor.getByRole('combobox', { name: 'Od', exact: true }).count(), 0);
+    await activeEditor.getByRole('button', { name: 'Zahodit koncept', exact: true }).click();
+    await activeEditor.waitFor({ state: 'hidden' });
+    if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
+    await page.getByRole('button', { name: 'Napsat zprávu' }).click();
     const throwaway = 'Ověření zahození ' + viewport.width;
     await activeEditor.getByLabel('Předmět').fill(throwaway);
     const discard = activeEditor.getByRole('button', { name: 'Zahodit koncept', exact: true });
@@ -2309,9 +2324,10 @@ async function assertThreadReading(page, desktop) {
   const create = (index, fromName, props = {}) => ({ ...incoming, threadId, id: crypto.randomUUID(),
     to: [second.address], fromName, from: 'produkce@example.org', subject, text: `Zpráva od ${fromName}.`, html: '', attachments: [], labels: [],
     read: true, date: new Date(Date.UTC(2026, 11, 22, 8, index)).toISOString(), ...props });
-  const firstMessage = create(0, 'Anna Veselá');
+  const firstMessage = create(0, 'Anna Veselá', { attachments: [incoming.attachments[0]] });
   const secondMessage = create(204, 'Tomáš Beran', { read: false });
-  const thirdMessage = create(207, 'Klára Dvořáková', { read: false });
+  const thirdMessage = create(207, 'Klára Dvořáková', { read: false, direction: 'incoming',
+    html: '<p>Aktuální odpověď.</p><blockquote>Samostatný úryvek.</blockquote><blockquote type="cite">Předchozí odpověď.</blockquote>' });
   const scheduled = create(205, 'Produkce festivalu', { folder: 'outbox', status: 'scheduled' });
   const failed = create(206, 'Dobrovolníci', { folder: 'outbox', status: 'failed' });
   const unrelated = create(208, 'Pavel Novotný', { threadId: crypto.randomUUID(), read: false });
@@ -2350,7 +2366,23 @@ async function assertThreadReading(page, desktop) {
   assert.equal(chromeFits, true, 'the conversation subject must remain visible when opening a long thread');
   assert.equal(await target.locator('.thread-summary').getAttribute('aria-current'), 'true');
   assert.match(await target.locator('.thread-summary').getAttribute('aria-label'), /^Sbalit zprávu/);
-  assert.equal(await target.locator('.thread-summary').innerText(), '');
+  assert.match(await target.locator('.thread-summary').innerText(), /Klára Dvořáková/);
+  assert.equal(await target.getByRole('img', { name: 'Přijatá zpráva' }).count(), 1);
+  const body = target.locator('.mail-body').contentFrame();
+  await body.getByText('Samostatný úryvek.', { exact: true }).waitFor();
+  assert.equal(await body.getByText('Předchozí odpověď.', { exact: true }).count(), 0);
+  const showQuote = target.getByRole('button', { name: 'Zobrazit citovanou historii' });
+  await showQuote.press('Enter');
+  await body.getByText('Předchozí odpověď.', { exact: true }).waitFor();
+  await target.getByRole('button', { name: 'Skrýt citovanou historii' }).press('Enter');
+  await body.getByText('Předchozí odpověď.', { exact: true }).waitFor({ state: 'detached' });
+  const conversationFiles = mode('Přílohy konverzace');
+  await conversationFiles.click();
+  const attachmentPanel = page.getByRole('region', { name: 'Přílohy konverzace', exact: true });
+  await attachmentPanel.getByRole('heading', { name: /Anna Veselá/ }).waitFor();
+  await attachmentPanel.getByRole('button', { name: /^program\.pdf/ }).waitFor();
+  assert.equal(await article(firstMessage.id).count(), 0, 'attachment overview must not load older messages');
+  await conversationFiles.click();
   await captureReading('conversation');
   assert.equal(await page.locator('iframe.mail-body').count(), 1);
   assert.equal(await article(secondMessage.id).getByText('Nepřečteno', { exact: true }).count(), 1);

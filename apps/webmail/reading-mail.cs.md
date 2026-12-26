@@ -11,12 +11,26 @@ souhrn zprávu rozbalíte, dalším kliknutím ji sbalíte. Pro delší konverza
 použijte **Načíst starší zprávy**. Když během čtení přijde odpověď, můžete
 použít **Přejít na novou zprávu**.
 
+Po rozbalení zprávy uvidíte odesílatele, stručný řádek příjemců, datum
+a akce. Ikona u jména rozlišuje přijatou a odeslanou zprávu.
+Úplné adresy a údaje o doručení otevřete přes **Podrobnosti zprávy**.
+Další možnosti zprávy, například přeposlání nebo stažení originálu,
+najdete v nabídce **Další akce** přímo u zprávy.
+
+Pokud zpráva obsahuje rozpoznanou citaci předchozí odpovědi, otevřete ji
+tlačítkem se třemi tečkami **Zobrazit citovanou historii** pod textem.
+Volba **Přílohy konverzace** vedle názvu vlákna zpřístupní soubory i ze
+starších zpráv. U každé skupiny je uveden odesílatel a datum zprávy.
+
+
 Pro čtení jednotlivých e-mailů otevřete **Nastavení schránky** a v části
 **Moje nastavení** zvolte **Jednotlivé zprávy** u volby
 **Zobrazení doručené pošty**. Volba platí
 pro váš účet v tomto prohlížeči. Výsledek vyhledávání a odkaz na zprávu otevřou
 konkrétní e-mail. Pomocí **Zobrazit konverzaci** uvidíte i související zprávy.
 Volbou **Zpět na zprávu** se vrátíte ke zprávě, kterou jste otevřeli.
+
+Prázdnou novou zprávu zavřete ikonou koše bez potvrzení. Pokud už zpráva obsahuje příjemce, předmět, text nebo přílohu, Pošta se před zahozením zeptá.
 
 Po kliknutí na **Odeslat** se zobrazí oznámení **Odesílá se…**. Jakmile
 služba přijme zprávu k odeslání všem příjemcům, stejné oznámení se změní

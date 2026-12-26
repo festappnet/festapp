@@ -25,7 +25,7 @@ import { festappSession, FestappSessionDenied, tokenIdentity } from './festappSe
 import { mailTheme, type MailColorMode } from './theme';
 import { ChangeMailAppearance, mailAppearanceKey, MailAppearance, readMailAppearance, writeMailAppearance } from './mailAppearance';
 import { clearMessageFilters, MessageFilters, type MessageFilterState } from './MessageFilters';
-import { MessageAttachments } from './AttachmentPreview';
+import { ConversationAttachments, MessageAttachments } from './AttachmentPreview';
 import { AccountMenu } from './AccountMenu';
 import { changeDraftMode, clearDraftWorkspace, draftKey, draftPlacement, insertSubmittedReply, MAX_DRAFT_WINDOWS, mergeDraftWorkspace, openDraftWindow,
   readDraftWorkspace, saveDraftWorkspace, type DraftWindow, type ReplyAction, type SavedDraftWindow } from './draftWindows';
@@ -109,10 +109,10 @@ function MessageBody({ api, mail, imageSettings }: { api: MailApi; mail: Message
     })).then((entries) => { if (live) setImages(new Map(entries.filter((entry) => entry !== null))); });
     return () => { live = false; };
   }, [api, attachments, mailboxId, id]);
-  return <MessageFrame key={imageSettings.preference} imageSettings={imageSettings} html={mail.html} text={mail.text} images={images} />;
+  return <MessageFrame collapseQuotes key={imageSettings.preference} imageSettings={imageSettings} html={mail.html} text={mail.text} images={images} />;
 }
 
-async function download(api: MailApi, mail: Message, attachment: Attachment) {
+async function download(api: MailApi, mail: Pick<Message, 'id' | 'mailboxId'>, attachment: Attachment) {
   if (mobileFestapp()) {
     postToMobile({ type: 'download', mailboxId: mail.mailboxId, messageId: mail.id, attachmentId: attachment.id, name: attachment.name });
     return;
@@ -536,6 +536,9 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
   const readerMessageId = readerMessage?.id;
   const readerScope = useMemo(() => readerMessageId ? {} : null,
     [api, readerMailboxId, readerThreadId, readerMessageId, threadView]);
+  const [attachmentReader, setAttachmentReader] = useState<object | null>(null);
+  const showThreadAttachments = Boolean(threadView && readerThreadId && threadPage?.hasAttachments);
+  const attachmentsOpen = showThreadAttachments && attachmentReader === readerScope;
   const currentReader = useRef(readerScope);
   useLayoutEffect(() => { currentReader.current = readerScope; }, [readerScope]);
   const refreshThread = useMailRefresh(view === 'mail' && organization?.enabled ? readerScope : null, MESSAGE_REFRESH_MS, async (signal) => {
@@ -562,7 +565,7 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
         preserveReaderPosition();
         setNewMessage(latest.id);
       }
-      setThreadPage((current) => current && { ...current, total: result.total });
+      setThreadPage((current) => current && { ...current, total: result.total, hasAttachments: result.hasAttachments });
       const visibleIds = new Set(mailboxThread.map((mail) => mail.id));
       setThread((current) => mergeThreadRows(current, summaries.filter((mail) => visibleIds.has(mail.id))));
     } catch (reason) {
@@ -1125,6 +1128,10 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
                 <button type="button" className="quiet" onClick={() => void setReadingContext(!threadView)}>
                   {threadView ? m.backToMessage() : m.showConversation()}
                 </button>
+                {showThreadAttachments && <button type="button" className="quiet" aria-expanded={attachmentsOpen}
+                  aria-controls="thread-attachment-panel" onClick={() => setAttachmentReader(attachmentsOpen ? null : readerScope)}>
+                  {m.threadAttachments()}
+                </button>}
               </div>}
             </div>
             {readerMessage.labels.length > 0 && <div className="chips reader-labels">
@@ -1134,6 +1141,11 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
               {newMessage && historyControl('latest', m.jumpToNewMessage() + ' · ' + m.messageUnread(), true)}
             </div>}
           </div>
+          {showThreadAttachments && <div id="thread-attachment-panel" hidden={!attachmentsOpen}>
+            {attachmentsOpen && readerThreadId && <ConversationAttachments api={api} mailboxId={readerMailbox.id}
+              threadId={readerThreadId} formatDate={date}
+              download={(mail, file) => void download(api, mail, file).catch((reason) => reportError(reason))} />}
+          </div>}
           {threadView && threadPage && hadOlderPage &&
             historyControl('older', m.loadOlderMessages(), Boolean(threadPage.older))}
           {mailboxThread.map((mail) => {
@@ -1144,39 +1156,17 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
             const status = unread ? m.messageUnread() : mail.status ? DELIVERY.get(mail.status)?.() : undefined;
             return <article key={`${mail.mailboxId}:${mail.id}`} className={`thread-mail${summarized ? ' thread-entry' : ''}${current ? ' thread-target' : ''}`}
               data-message-id={mail.id} tabIndex={-1} ref={current ? linkedArticle : undefined}>
-              {summarized && <div className="thread-summary-row">
-                <button type="button" className="thread-summary" data-unread={unread ? '' : undefined}
-                  aria-expanded={open} aria-controls={`mail-body-${mail.id}`} aria-current={current || undefined}
-                  aria-label={open ? m.collapseSenderMessage({ sender: senderLabel(mail) }) : undefined}
-                  title={open ? m.collapseMessage() : undefined}
-                  onClick={() => void expandMessage(mail)}>
-                  <MailIcon name="chevron" />
-                  {!open && <span className="thread-summary-copy">
-                    <span className="thread-summary-line">
-                      <strong title={senderDetails(mail)}>{senderLabel(mail)}</strong>
-                      <time dateTime={mail.date} aria-label={date(mail.date)} title={date(mail.date)}>{date(mail.date, true)}</time>
-                    </span>
-                    <span className="thread-summary-line">
-                      <span className="thread-summary-preview">{messagePreview(mail.preview || mail.text, mail.html)}</span>
-                      {(current || status) && <span className="thread-summary-state">{current ? m.selectedMessage() : status}</span>}
-                    </span>
-                  </span>}
-                </button>
-                <button type="button" className="star" aria-pressed={mail.starred} aria-label={
-                  m.threadStar({ action: mail.starred ? m.unstar() : m.star(), sender: senderLabel(mail), date: date(mail.date) })}
-                  onClick={() => void update([mail.id], { starred: !mail.starred }, false, mail.mailboxId)}>
-                  <MailIcon name="star" filled={mail.starred} />
-                </button>
-              </div>}
+              <MessageHeader api={api} mail={mail} mailbox={readerMailbox} timestamp={date(mail.date)} shortDate={date(mail.date, true)}
+                open={open} current={current} bodyId={`mail-body-${mail.id}`} toggle={summarized ? () => void expandMessage(mail) : undefined}
+                status={status} star={() => void update([mail.id], { starred: !mail.starred }, false, mail.mailboxId)}
+                copying={copying} reply={(mode) => replyTo(readerMailbox, mail, mode)} forward={() => void copyDraft(mail, true)}
+                download={() => void download(api, mail, { id: 'original', name: `${mail.id}.eml`, size: 0, type: 'message/rfc822' }).catch((reason) => reportError(reason))} />
               <div id={`mail-body-${mail.id}`} className="thread-content" hidden={!open}>
                 {open && (mail.summaryOnly ? bodyErrors.has(mail.id)
                   ? <div role="alert" className="thread-page-control">{m.threadPageFailed()}
                       <button type="button" className="quiet" onClick={() => void expandMessage(mail, true)}>{m.threadRetry()}</button></div>
                   : <MailSkeleton message={m.loadingMessage()} kind="reader" />
                 : <>
-                  <MessageHeader api={api} mail={mail} mailbox={readerMailbox} timestamp={date(mail.date)} copying={copying}
-                    reply={(mode) => replyTo(readerMailbox, mail, mode)} forward={() => void copyDraft(mail, true)}
-                    download={() => void download(api, mail, { id: 'original', name: `${mail.id}.eml`, size: 0, type: 'message/rfc822' }).catch((reason) => reportError(reason))} />
                   <SpamVerdictBadge verdict={mail.spamVerdict} />
                   {mail.replied && <p className="message-replied"><RepliedIndicator /></p>}
                   {mail.author && mail.status && SENT_STATUSES.has(mail.status) && <p className="message-author">{m.author({ name: mail.author })}</p>}

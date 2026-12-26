@@ -15,11 +15,22 @@ date, and a short preview. Select a summary to read the message and select it
 again to collapse it. Use **Load older messages** for earlier messages and
 **Jump to new message** when another reply arrives while you are reading.
 
+
+The message header keeps the sender visible when collapsed or expanded. Use
+message details to see complete recipient and delivery information. Less
+frequent message actions are available from the message's action menu.
+
+Use **Show quoted history** beneath a reply to reveal its recognized quotation.
+**Conversation attachments** lists files by source message, including messages
+outside the currently loaded conversation page.
+
 To open one message at a time, choose **Individual messages** under
 **Inbox view** in your personal mailbox settings. Search results and
 direct message links also open the exact message. Choose **Show conversation**
 to read its context and **Back to message** to return to the message you
 opened. Your Inbox view is saved for your account in this browser.
+
+Use the trash icon to close an empty new message immediately. Mail asks you to confirm if you added recipients, a subject, a message body or an attachment.
 
 After you select **Send**, the notification shows **Sending…**. It changes
 to **Message sent.** once the sending service accepts the message for all

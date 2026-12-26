@@ -178,10 +178,39 @@ const layoutAttributes = [
   'colspan', 'rowspan', 'span', 'hspace', 'vspace', 'role',
 ];
 
+function trailingReplyQuote(body: HTMLElement) {
+  const sources = [...body.querySelectorAll('blockquote[type="cite"], .gmail_quote')];
+  return sources.find((element) => {
+    // Common reply markup can wrap the quote in one or more layout elements.
+    // Keep quotes in the middle of a message fully visible.
+    for (let node: Element | null = element; node && node !== body; node = node.parentElement) {
+      for (let following = node.nextSibling; following; following = following.nextSibling) {
+        if (following.textContent?.trim() || (following instanceof Element &&
+          (following.matches('img, hr, table') || following.querySelector('img, hr, table')))) return false;
+      }
+    }
+    const before = body.ownerDocument.createRange();
+    before.setStart(body, 0);
+    before.setEndBefore(element);
+    const leading = before.cloneContents();
+    return Boolean(leading.textContent?.trim() || leading.querySelector('img, table'));
+  });
+}
+
+function plainReplyHistory(text: string) {
+  const lines = text.split(/\r?\n/);
+  const first = lines.findIndex((line, index) => index > 0 && /^>/.test(line) &&
+    /^(On .+ wrote:|Dne .+ napsal(?:a)?:)$/iu.test(lines[index - 1].trim()) &&
+    lines.slice(index).every((rest) => !rest.trim() || /^>/.test(rest)));
+  if (first < 1 || !lines.slice(0, first - 1).some((line) => line.trim())) return undefined;
+  return lines.slice(0, first - 1).join('\n').trimEnd();
+}
+
 // This document is exclusively for the sandboxed reader. Never insert it into
 // the application DOM or copy its CSS into replies and the editable composer.
-export function readerDocument(html: string, text: string, imageUrls: ReadonlyMap<string, string>, scheme: ReaderScheme) {
-  const page = DOMPurify.sanitize(inertMail(html || textMarkup(text)), {
+export function readerDocument(html: string, text: string, imageUrls: ReadonlyMap<string, string>, scheme: ReaderScheme, quotes?: 'shown' | 'hidden') {
+  const plainLead = quotes && !html ? plainReplyHistory(text) : undefined;
+  const page = DOMPurify.sanitize(inertMail(html || textMarkup(quotes === 'hidden' && plainLead !== undefined ? plainLead : text)), {
     ...allow, WHOLE_DOCUMENT: true, RETURN_DOM: true,
     ADD_TAGS: ['style', 'center', 'font', 'small', 'big', 'sub', 'sup', 'del', 'ins', 'strike', 'mark',
       'h5', 'h6', 'section', 'article', 'header', 'footer', 'address', 'figure', 'figcaption', 'caption',
@@ -191,7 +220,11 @@ export function readerDocument(html: string, text: string, imageUrls: ReadonlyMa
     ADD_FORBID_CONTENTS: ['noscript', 'template'],
   });
   const head = page instanceof HTMLElement && page.querySelector('head');
-  if (!head) return { source: textMarkup(text), page: null, remote: [] };
+  if (!head) return { source: textMarkup(text), page: null, remote: [], hasQuote: false };
+  const body = page.querySelector('body');
+  const quote = quotes && body ? trailingReplyQuote(body) : undefined;
+  const hasQuote = Boolean(quote) || plainLead !== undefined;
+  if (quotes === 'hidden') quote?.remove();
   const legacyPalette = '[bgcolor], [color], body[text]';
   let hasPalette = page.matches(legacyPalette) || !!page.querySelector(legacyPalette);
   for (const element of [page, ...page.querySelectorAll<HTMLElement>('[style]')]) {
@@ -255,7 +288,7 @@ export function readerDocument(html: string, text: string, imageUrls: ReadonlyMa
   for (const image of blocked.querySelectorAll<HTMLImageElement>('img[data-remote-index]')) {
     image.replaceWith(image.alt);
   }
-  return { source: '<!doctype html>' + blocked.outerHTML, page, remote };
+  return { source: '<!doctype html>' + blocked.outerHTML, page, remote, hasQuote };
 }
 
 export function composedMarkup(html: string, attachments: Attachment[]) {
