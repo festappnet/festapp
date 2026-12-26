@@ -1172,15 +1172,55 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                       tooltip: ActivitiesComponentStrings.tooltipAddNewActivity,
                       onPressed: _onAddNewActivity,
                     ),
-                  if (!_isTimelineFullscreen) const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                        _showActivityTable ? 'VolunteerSignup.tableTitle'.tr() : ActivitiesComponentStrings.titleActivitiesTimeline,
+                  if (!_isTimelineFullscreen) ...[
+                    const SizedBox(width: 8),
+                    SegmentedButton<bool>(
+                      style: const ButtonStyle(
+                        minimumSize: WidgetStatePropertyAll(Size(36, 36)),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      showSelectedIcon: false,
+                      segments: [
+                        ButtonSegment(
+                          value: false,
+                          icon: const Icon(Icons.timeline, size: 18),
+                          tooltip: 'VolunteerSignup.timeline'.tr(),
+                          label: vpWidth >= 540
+                              ? Text('VolunteerSignup.timeline'.tr())
+                              : null,
+                        ),
+                        ButtonSegment(
+                          value: true,
+                          icon: const Icon(Icons.table_rows_outlined, size: 18),
+                          tooltip: 'VolunteerSignup.table'.tr(),
+                          label: vpWidth >= 540
+                              ? Text('VolunteerSignup.table'.tr())
+                              : null,
+                        ),
+                      ],
+                      selected: {_showActivityTable},
+                      onSelectionChanged: (value) {
+                        _hideAssignmentDetailOverlay();
+                        _animationController.stop();
+                        setState(() {
+                          _clearTimelineGesture();
+                          _showActivityTable = value.single;
+                        });
+                      },
+                    ),
+                    const Spacer(),
+                  ] else
+                    Expanded(
+                      child: Text(
+                        ActivitiesComponentStrings.titleActivitiesTimeline,
                         style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w500,
-                            color: isDark ? Colors.white : Colors.black87)),
-                  ),
+                          fontSize: 16,
+                          fontWeight: FontWeight.w500,
+                          color: isDark ? Colors.white : Colors.black87,
+                        ),
+                      ),
+                    ),
                   AnimatedOpacity(
                     opacity: _session.isSaved ? 1.0 : 0.0,
                     duration: const Duration(milliseconds: 500),
@@ -1188,15 +1228,24 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                       padding: const EdgeInsets.symmetric(horizontal: 8.0),
                       child: Row(
                         children: [
-                          Icon(Icons.check_circle_outline,
-                              size: 12, color: Colors.green),
-                          SizedBox(width: 6),
-                          Text(ActivitiesComponentStrings.textAutosaved,
+                          Tooltip(
+                            message: _session.isSaved && vpWidth < 540
+                                ? ActivitiesComponentStrings.textAutosaved
+                                : '',
+                            child: const Icon(Icons.check_circle_outline,
+                                size: 12, color: Colors.green),
+                          ),
+                          if (vpWidth >= 540) ...[
+                            const SizedBox(width: 6),
+                            Text(
+                              ActivitiesComponentStrings.textAutosaved,
                               style: TextStyle(
-                                  fontSize: 11,
-                                  fontStyle: FontStyle.italic,
-                                  color:
-                                      isDark ? Colors.white54 : Colors.black54))
+                                fontSize: 11,
+                                fontStyle: FontStyle.italic,
+                                color: isDark ? Colors.white54 : Colors.black54,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -1254,28 +1303,6 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                 ],
               ),
             ),
-            if (!_isTimelineFullscreen)
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: SegmentedButton<bool>(
-                    segments: [
-                      ButtonSegment(value: false, label: Text('VolunteerSignup.timeline'.tr())),
-                      ButtonSegment(value: true, label: Text('VolunteerSignup.table'.tr())),
-                    ],
-                    selected: {_showActivityTable},
-                    onSelectionChanged: (value) {
-                      _hideAssignmentDetailOverlay();
-                      _animationController.stop();
-                      setState(() {
-                        _clearTimelineGesture();
-                        _showActivityTable = value.single;
-                      });
-                    },
-                  ),
-                ),
-              ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               child: Row(children: [

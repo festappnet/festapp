@@ -32,15 +32,15 @@ try {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(origin + '/shifts/podzimni_slavnosti');
     await page.getByRole('heading', { name: 'Podzimní slavnosti' }).waitFor();
-    await page.getByRole('button', { name: 'Přihlásit se na směnu' }).click();
+    await page.getByRole('button', { name: 'Přihlásit se na aktivitu' }).click();
     await page.getByRole('button', { name: 'Zkusit znovu' }).click();
     await page.getByText('2 / 4 bodů').waitFor();
     const commandIds = await page.evaluate(() => window.commandIds);
     assert.equal(commandIds[0], commandIds[1]);
-    await page.getByRole('button', { name: 'Moje směny' }).click();
+    await page.getByRole('button', { name: 'Moje aktivity' }).click();
     await page.getByRole('button', { name: 'Zrušit přihlášku' }).click();
     await page.getByText('0 / 4 bodů').waitFor();
-    await page.getByText('Žádné směny').waitFor();
+    await page.getByText('Žádné aktivity').waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     console.log('PASS volunteer signup route, precise retry, points, cancellation and mobile layout');
 } finally {
