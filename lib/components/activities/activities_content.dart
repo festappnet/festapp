@@ -55,6 +55,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   int _editorGeneration = 0;
   bool _autosaveQueued = false;
   bool _isPublishing = false;
+  bool get _canEdit => mounted && !_isPublishing && !_isShowingConflictDialog;
   double _scale = ActivityConstants.kInitialScale;
   double _panOffset = ActivityConstants.kInitialPanOffset;
   final ValueNotifier<double> _currentPanOffsetNotifier =
@@ -191,6 +192,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
 
   void _undo() {
+    if (!_canEdit) return;
     if (_historyHelper.canUndo) {
       final stateToRestore = _historyHelper.undo();
       if (stateToRestore != null) {
@@ -202,6 +204,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
 
   void _redo() {
+    if (!_canEdit) return;
     if (_historyHelper.canRedo) {
       final stateToRestore = _historyHelper.redo();
       if (stateToRestore != null) {
@@ -336,6 +339,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
   void _copyAssignmentsToNewUser(ActivityUserInfoModel targetUser,
       List<ActivityAssignmentModel> assignmentsToCopy) {
+    if (!_canEdit) return;
     if (assignmentsToCopy.isEmpty) return;
 
     setState(() {
@@ -368,6 +372,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
 
   void _deleteAssignments(List<ActivityAssignmentModel> assignmentsToDelete) {
+    if (!_canEdit) return;
     if (assignmentsToDelete.isEmpty) return;
     setState(() {
       for (final assignment in assignmentsToDelete) {
@@ -386,6 +391,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
   void _removeLinkFromAssignment(
       ActivityAssignmentModel assignment, dynamic itemToRemove) {
+    if (!_canEdit) return;
     setState(() {
       if (itemToRemove is ActivityPlaceModel) {
         assignment.places.removeWhere((p) => p.id == itemToRemove.id);
@@ -712,6 +718,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
 
   void _onAddNewActivity() {
+    if (!_canEdit) return;
     _hideAssignmentDetailOverlay();
     final newOrder = _bundle?.activities?.length ?? 0;
 
@@ -818,6 +825,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
 
   void _deleteSelectedActivities() {
+    if (!_canEdit) return;
     _hideAssignmentDetailOverlay();
     if (_selectedActivities.isEmpty) return;
 
@@ -862,7 +870,9 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         ],
       ),
     );
-    if (result != null &&
+    if (_canEdit &&
+        (_bundle?.activities?.contains(a) ?? false) &&
+        result != null &&
         result.trim().isNotEmpty &&
         result.trim() != a.title) {
       setState(() {
@@ -936,6 +946,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
   void _handlePlaceOrEventDropOnAssignment(
       ActivityAssignmentModel assignment, dynamic droppedItemData) {
+    if (!_canEdit) return;
     bool changed = false;
     if (droppedItemData is ActivityPlaceModel) {
       if (!assignment.places.any((p) => p.id == droppedItemData.id)) {
@@ -959,6 +970,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
   void _removePlaceFromAssignment(
       ActivityAssignmentModel assignment, ActivityPlaceModel place) {
+    if (!_canEdit) return;
     assignment.places.removeWhere((p) => p.id == place.id);
     if (_detailOverlayEntry != null &&
         _selectedAssignmentForDetail == assignment) {
@@ -969,6 +981,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
   void _removeEventFromAssignment(
       ActivityAssignmentModel assignment, ActivityEventModel event) {
+    if (!_canEdit) return;
     assignment.events.removeWhere((e) => e.id == event.id);
     if (_detailOverlayEntry != null &&
         _selectedAssignmentForDetail == assignment) {
@@ -986,6 +999,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
 
   void _deleteAssignment(ActivityAssignmentModel assignmentToDelete) {
+    if (!_canEdit) return;
     ActivityModel? targetActivity;
     for (var entry in _activityAssignments.entries) {
       if (entry.value.any((a) => a.id == assignmentToDelete.id)) {
@@ -1084,6 +1098,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                   trailing: TextButton(
                     child: Text(ActivitiesComponentStrings.buttonRestore),
                     onPressed: () async {
+                      if (!_canEdit) return;
                       Navigator.of(ctx).pop(); // Close dialog
                       final generation = _editorGeneration;
                       final actor = RightsService.currentUser()?.id;
@@ -1091,7 +1106,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                           await DbActivities.getActivityHistoryVersion(
                               widget.occasionId, item.id);
 
-                      if (!mounted ||
+                      if (!_canEdit ||
                           generation != _editorGeneration ||
                           actor != RightsService.currentUser()?.id) {
                         return;
@@ -1099,7 +1114,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                       final currentSession =
                           await DbActivities.getEditorSession(
                               widget.occasionId);
-                      if (!mounted ||
+                      if (!_canEdit ||
                           generation != _editorGeneration ||
                           actor != RightsService.currentUser()?.id) {
                         return;
@@ -1464,7 +1479,9 @@ class _ActivitiesContentState extends State<ActivitiesContent>
             owner: HtmlMediaOwner.occasion(widget.occasionId),
             coordinator: _htmlSave)
         .then((value) {
-      if (value != null && value != activity.description) {
+      if (_canEdit &&
+          (_bundle?.activities?.contains(activity) ?? false) &&
+          value != null && value != activity.description) {
         setState(() {
           activity.description = value;
         });
@@ -2022,6 +2039,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                             onReorderStart: (_) =>
                                 _hideAssignmentDetailOverlay(),
                             onReorder: (oldI, newI) {
+                              if (!_canEdit) return;
                               _hideAssignmentDetailOverlay();
                               setState(() {
                                 final itemToMove = _filteredActivities[oldI];
@@ -2420,6 +2438,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
           }
         },
         onAcceptWithDetails: (details) {
+          if (!_canEdit) return;
           if (_timelineStart == null || _timelineEnd == null || a.isHidden!) {
             return;
           }
@@ -2564,6 +2583,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                                   : ActivitiesComponentStrings
                                       .tooltipMarkHidden,
                               onPressed: () {
+                                if (!_canEdit) return;
                                 setState(() {
                                   a.isHidden = !a.isHidden!;
                                   _recordStateChange();
@@ -2625,6 +2645,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                                                 : Colors.black))),
                               ],
                               onSelected: (v) {
+                                if (!_canEdit) return;
                                 _hideAssignmentDetailOverlay();
                                 if (v == 'delete') {
                                   setState(() {
@@ -2753,9 +2774,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                 onDragEnd: isPreview || activity.isHidden!
                     ? (ns, ne) {}
                     : (finalStart, finalEnd) {
-                        if (_timelineStart == null || _timelineEnd == null) {
-                          return;
-                        }
+                        if (!_canEdit) return;
                         final DateTimeRange finalClampedRange =
                             TimeClampingService.clampDateTimeRange(
                                 initialStartTime: finalStart,
@@ -2862,6 +2881,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     }
                   },
                   onHorizontalDragEnd: (details) {
+                    if (!_canEdit) return;
                     if (_copyDragSource != u || _copyDragPreview == null) {
                       return;
                     }
@@ -2962,6 +2982,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                                 color: isDark ? Colors.white : Colors.black))),
                   ],
                   onSelected: (v) {
+                    if (!_canEdit) return;
                     _hideAssignmentDetailOverlay();
                     if (v == 'delete_user_from_activity') {
                       setState(() {
