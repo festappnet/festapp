@@ -101,9 +101,14 @@ void main() {
       await directory.delete(recursive: true);
     });
     final requests = <Map<String, dynamic>>[];
+    var replayExpired = false;
     final rpc = (String name, Map<String, dynamic> parameters) async {
       requests.add(parameters);
-      if (requests.length == 1) throw TimeoutException('response lost after commit');
+      if (requests.length.isOdd) throw TimeoutException('response lost after commit');
+      if (replayExpired) {
+        return commandResponseFixture(parameters['p_command_id'] as String,
+            status: 'expired', code: 410);
+      }
       return commandResponseFixture(parameters['p_command_id'] as String,
         data: {'version': 8, 'historyId': 12, 'draftId': 82, 'draftConsumed': false});
     };
@@ -128,6 +133,21 @@ void main() {
     expect(result.draftId, 82);
     expect(result.draftConsumed, isFalse);
     expect(await reopened.pending(7), isNull);
+
+    replayExpired = true;
+    await expectLater(reopened.publish(
+      occasionId: 7, expectedVersion: 8, activities: [],
+      history: {'activities': [], '_consume_autosave': {'id': 83}},
+      parentHistoryId: 12,
+    ), throwsA(isA<TimeoutException>()));
+    final expired = await reopened.pending(7);
+    final expiredReceipt = await reopened.resume(expired!);
+    expect(expiredReceipt.status, 'expired');
+    expect((await reopened.pending(7))?.commandId, expired.commandId);
+    await expiredReceipt.acknowledgeExpired!();
+    expect(await reopened.pending(7), isNull);
+    expect(requests[3], requests[2]);
+
   });
 
   test(
