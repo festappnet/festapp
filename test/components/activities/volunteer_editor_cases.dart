@@ -14,7 +14,6 @@ import 'package:fstapp/components/activities/activity_projection.dart';
 import 'package:fstapp/components/activities/activity_timeline_geometry.dart';
 import 'package:fstapp/components/activities/db_activities.dart';
 import 'package:fstapp/components/activities/timeline_painter.dart';
-import 'package:fstapp/components/activities/timeline_row.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:timezone/timezone.dart' as tz;

@@ -1,7 +1,6 @@
 import 'package:fstapp/widgets/app_dialog.dart';
 import 'dart:async';
 
-import 'package:collection/collection.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/services/toast_helper.dart';
