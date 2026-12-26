@@ -16,6 +16,7 @@ import 'package:fstapp/components/html/rich_html_editor_dialog.dart';
 import 'package:fstapp/components/html/rich_html_editor_controller.dart';
 import 'package:fstapp/services/time_helper.dart';
 import 'package:multi_split_view/multi_split_view.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 import 'activities_component_strings.dart';
 import 'activity_editor_session.dart';
@@ -24,7 +25,7 @@ import 'activity_timeline_controller.dart';
 import 'constants.dart';
 import 'events_panel.dart';
 import 'places_panel.dart';
-import 'time_clamping_service.dart';
+import 'activity_timeline_geometry.dart';
 import 'timeline_painter.dart';
 import 'timeline_row.dart';
 import 'users_panel.dart';
@@ -65,15 +66,21 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   DateTime? _timelineStart, _timelineEnd;
   bool get _isPublishing => _session.phase == ActivityEditorPhase.publishing;
   bool get _canEdit => _session.canEdit;
-  double _scale = ActivityConstants.kInitialScale;
-  double _panOffset = ActivityConstants.kInitialPanOffset;
-  final ValueNotifier<double> _currentPanOffsetNotifier =
-      ValueNotifier<double>(ActivityConstants.kInitialPanOffset);
+  final _viewport = ActivityTimelineViewport();
+  ActivityTimelineGeometry? _cachedGeometry;
+  ActivityTimelineGeometry get _geometry {
+    final current = _cachedGeometry;
+    if (current != null && current.start == _timelineStart &&
+        current.end == _timelineEnd && current.scale == _viewport.scale) {
+      return current;
+    }
+    return _cachedGeometry =
+        ActivityTimelineGeometry(_timelineStart!, _timelineEnd!, _viewport.scale);
+  }
   double _gesturePanOffsetStart = 0.0;
   double _gestureDragStartX = 0.0;
   double _scrollbarGestureDragStartX = 0.0;
   double _scrollbarGesturePanOffsetStartValue = 0.0;
-  final double _basePps = ActivityConstants.kBasePixelsPerSecond;
   late List<ActivityUserInfoModel> _allUsers;
   late List<ActivityPlaceModel> _allPlaces;
   late List<ActivityEventModel> _allEvents;
@@ -85,7 +92,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   late MultiSplitViewController _topController;
   ActivityUserInfoModel? _currentlyDraggedUser;
   ActivityModel? _hoveredActivityForPreview;
-  DateTimeRange? _dropPreview;
+  ActivityInterval? _dropPreview;
   ActivityAssignmentModel? _copyDragSource;
   ActivityAssignmentModel? _copyDragPreview;
   OverlayEntry? _detailOverlayEntry;
@@ -135,7 +142,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       duration: const Duration(milliseconds: 300),
     );
     _animationController.addListener(() {
-      _currentPanOffsetNotifier.value = _animationX.value;
+      _viewport.offset.value = _animationX.value;
     });
     _startSession();
     if (widget.createSession == null) {
@@ -196,9 +203,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     _hoveredActivityForPreview = null;
     _dropPreview = null;
     _animationController.stop();
-    _panOffset = ActivityConstants.kInitialPanOffset;
-    _currentPanOffsetNotifier.value = _panOffset;
-    _scale = ActivityConstants.kInitialScale;
+    _viewport.offset.value = ActivityConstants.kInitialPanOffset;
+    _viewport.scale = ActivityConstants.kInitialScale;
     _startSession();
   }
 
@@ -252,7 +258,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     _mainController.dispose();
     _topController.dispose();
     _globalFilterController.dispose();
-    _currentPanOffsetNotifier.dispose();
+    _viewport.dispose();
     _animationController.dispose();
     HardwareKeyboard.instance.removeHandler(_handleGlobalModifierKey);
     super.dispose();
@@ -372,14 +378,12 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       allEnds.sort();
       DateTime earliestActivityDate = allStarts.first;
       DateTime latestActivityDate = allEnds.last;
-      _timelineStart = DateTime(earliestActivityDate.year,
-              earliestActivityDate.month, earliestActivityDate.day)
-          .toOccasionTime()
-          .subtract(const Duration(days: kTimelinePaddingDaysBefore));
-      _timelineEnd = DateTime(latestActivityDate.year, latestActivityDate.month,
-              latestActivityDate.day, 23, 59, 59, 999)
-          .toOccasionTime()
-          .add(const Duration(days: kTimelinePaddingDaysAfter));
+      final zone = TimeHelper.eventTime.location;
+      _timelineStart = tz.TZDateTime(zone, earliestActivityDate.year,
+          earliestActivityDate.month, earliestActivityDate.day - kTimelinePaddingDaysBefore);
+      _timelineEnd = tz.TZDateTime(zone, latestActivityDate.year,
+          latestActivityDate.month, latestActivityDate.day + kTimelinePaddingDaysAfter + 1)
+          .subtract(const Duration(microseconds: 1));
     } else {
       final now = TimeHelper.now();
       _timelineStart = now.subtract(const Duration(hours: 1));
@@ -394,31 +398,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         !mounted) {
       return;
     }
-    final pps = _basePps * _scale;
-    final timelineWidth =
-        _timelineEnd!.difference(_timelineStart!).inSeconds.toDouble() * pps;
-    final visibleTimelineAreaWidth =
-        _currentViewportWidth - ActivityConstants.kTimelineLabelWidth;
-    DateTime effectiveTargetTime = targetTime;
-    if (effectiveTargetTime.isBefore(_timelineStart!)) {
-      effectiveTargetTime = _timelineStart!;
-    }
-    final Duration durationFromStart =
-        effectiveTargetTime.difference(_timelineStart!);
-    final double pixelOffsetFromTimelineStart =
-        durationFromStart.inSeconds * pps;
-    double newPanOffset = -pixelOffsetFromTimelineStart;
-    newPanOffset = newPanOffset.clamp(
-        (visibleTimelineAreaWidth - timelineWidth)
-            .clamp(double.negativeInfinity, 0.0),
-        0.0);
-    if ((_panOffset - newPanOffset).abs() > 0.01 ||
-        (_currentPanOffsetNotifier.value - newPanOffset).abs() > 0.01) {
-      setState(() {
-        _panOffset = newPanOffset;
-        _currentPanOffsetNotifier.value = _panOffset;
-      });
-    }
+    _viewport.offset.value = ActivityTimelineViewport.clampOffset(
+        -_geometry.xAt(targetTime), _currentViewportWidth, _geometry.width);
   }
 
   void _onAddNewActivity() {
@@ -445,82 +426,10 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     _session.edit((plan) => plan.add(newAct));
   }
 
-  void _zoomIn(double vpWidth, double totalSec) {
+  void _zoom(double factor, double viewportWidth) {
     _hideAssignmentDetailOverlay();
-    if (_timelineStart == null) return;
-    final double oldScale = _scale;
-    final double newScale = (_scale * ActivityConstants.kScaleFactor)
-        .clamp(ActivityConstants.kMinScale, ActivityConstants.kMaxScale);
-
-    if (newScale == oldScale) return;
-
-    final double oldPps = _basePps * oldScale;
-    final double newPps = _basePps * newScale;
-    final double visibleTimelineAreaWidth =
-        vpWidth - ActivityConstants.kTimelineLabelWidth;
-
-    // Center the zoom on the middle of the viewport
-    final double timelinePointAtViewportCenterPx =
-        -_panOffset + (visibleTimelineAreaWidth / 2);
-    final Duration durationOffsetFromStart =
-        Duration(seconds: (timelinePointAtViewportCenterPx / oldPps).round());
-    final double newTimelinePointAtViewportCenterPx =
-        durationOffsetFromStart.inSeconds * newPps;
-
-    double newPanOffset =
-        (visibleTimelineAreaWidth / 2) - newTimelinePointAtViewportCenterPx;
-    final double newTimelineWidth = totalSec * newPps;
-
-    // Clamp the new pan offset to the valid range
-    newPanOffset = newPanOffset.clamp(
-        (vpWidth - (ActivityConstants.kTimelineLabelWidth + newTimelineWidth))
-            .clamp(double.negativeInfinity, 0.0),
-        0.0);
-
-    setState(() {
-      _scale = newScale;
-      _panOffset = newPanOffset;
-      _currentPanOffsetNotifier.value = _panOffset;
-    });
-  }
-
-  void _zoomOut(double vpWidth, double totalSec) {
-    _hideAssignmentDetailOverlay();
-    if (_timelineStart == null) return;
-    final double oldScale = _scale;
-    final double newScale = (_scale / ActivityConstants.kScaleFactor)
-        .clamp(ActivityConstants.kMinScale, ActivityConstants.kMaxScale);
-
-    if (newScale == oldScale) return;
-
-    final double oldPps = _basePps * oldScale;
-    final double newPps = _basePps * newScale;
-    final double visibleTimelineAreaWidth =
-        vpWidth - ActivityConstants.kTimelineLabelWidth;
-
-    // Center the zoom on the middle of the viewport
-    final double timelinePointAtViewportCenterPx =
-        -_panOffset + (visibleTimelineAreaWidth / 2);
-    final Duration durationOffsetFromStart =
-        Duration(seconds: (timelinePointAtViewportCenterPx / oldPps).round());
-    final double newTimelinePointAtViewportCenterPx =
-        durationOffsetFromStart.inSeconds * newPps;
-
-    double newPanOffset =
-        (visibleTimelineAreaWidth / 2) - newTimelinePointAtViewportCenterPx;
-    final double newTimelineWidth = totalSec * newPps;
-
-    // Clamp the new pan offset to the valid range
-    newPanOffset = newPanOffset.clamp(
-        (vpWidth - (ActivityConstants.kTimelineLabelWidth + newTimelineWidth))
-            .clamp(double.negativeInfinity, 0.0),
-        0.0);
-
-    setState(() {
-      _scale = newScale;
-      _panOffset = newPanOffset;
-      _currentPanOffsetNotifier.value = _panOffset;
-    });
+    _animationController.stop();
+    setState(() => _viewport.zoom(factor, viewportWidth, _geometry));
   }
 
   void _deleteSelectedActivities() {
@@ -575,12 +484,12 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     const double baseDurationHours = 4.0;
     const double minDurationHours = 0.25;
     final double constant = baseDurationHours * ActivityConstants.kInitialScale;
-    double calculatedHours = constant / _scale;
+    double calculatedHours = constant / _viewport.scale;
     calculatedHours =
         calculatedHours.clamp(minDurationHours, baseDurationHours);
     Duration calculatedDuration =
         Duration(minutes: (calculatedHours * 60).round());
-    final Duration snapInterval = ActivityConstants.snapStep(_scale);
+    final Duration snapInterval = _geometry.snapStep;
     if (snapInterval.inSeconds > 0) {
       final int numSnapIntervals =
           (calculatedDuration.inSeconds / snapInterval.inSeconds).round();
@@ -593,39 +502,11 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     return calculatedDuration;
   }
 
-  DateTime _calculateSnappedTimeFromOffset(
-      Offset globalOffset, double timelineRenderWidth) {
-    if (_timelineStart == null || _timelineEnd == null || !mounted) {
-      return _timelineStart ?? TimeHelper.now();
-    }
-    final RenderBox? timelineAreaRenderBox =
-        context.findRenderObject() as RenderBox?;
-    if (timelineAreaRenderBox == null || !timelineAreaRenderBox.hasSize) {
-      return _timelineStart!;
-    }
-    final Offset localOffset =
-        timelineAreaRenderBox.globalToLocal(globalOffset);
-    final double dxOnTimelineCanvas = (localOffset.dx -
-            ActivityConstants.kTimelineLabelWidth -
-            _currentPanOffsetNotifier.value)
-        .clamp(0.0, timelineRenderWidth);
-    final double pct = timelineRenderWidth > 0
-        ? dxOnTimelineCanvas / timelineRenderWidth
-        : 0.0;
-    final int totalTimelineSeconds =
-        _timelineEnd!.difference(_timelineStart!).inSeconds;
-    DateTime calculatedTime = _timelineStart!
-        .add(Duration(seconds: (totalTimelineSeconds * pct).round()));
-    final Duration snapStep = ActivityConstants.snapStep(_scale);
-    if (snapStep.inSeconds > 0) {
-      final int numSnapSteps =
-          (calculatedTime.difference(_timelineStart!).inSeconds /
-                  snapStep.inSeconds)
-              .round();
-      calculatedTime = _timelineStart!
-          .add(Duration(seconds: numSnapSteps * snapStep.inSeconds));
-    }
-    return calculatedTime;
+  ActivityInterval _projectDrop(Offset globalOffset) {
+    final renderBox = context.findRenderObject()! as RenderBox;
+    final local = renderBox.globalToLocal(globalOffset);
+    final x = local.dx - ActivityConstants.kTimelineLabelWidth - _viewport.offset.value;
+    return _geometry.place(_geometry.timeAt(x), _getSnappedDragDuration());
   }
 
   void _hideAssignmentDetailOverlay() {
@@ -1131,7 +1012,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
             final oldWidth = _currentViewportWidth;
             _currentViewportWidth = constraints.maxWidth;
             if (oldWidth == 0 &&
-                _panOffset == ActivityConstants.kInitialPanOffset) {
+                _viewport.offset.value == ActivityConstants.kInitialPanOffset) {
               _performInitialTimelineScroll();
             }
           }
@@ -1139,13 +1020,10 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       }
       final vpWidth = _currentViewportWidth;
       if (vpWidth <= 0) return const SizedBox.shrink();
-      final totalSec = _timelineStart != null && _timelineEnd != null
-          ? _timelineEnd!.difference(_timelineStart!).inSeconds.toDouble()
-          : 0.0;
-      final pps = _basePps * _scale;
-      final timelineWidth = totalSec * pps;
-      final bool isScrollable =
-          timelineWidth > (vpWidth - ActivityConstants.kTimelineLabelWidth);
+      final geometry = _geometry;
+      final timelineWidth = geometry.width;
+      final visibleWidth = ActivityTimelineViewport.contentWidth(vpWidth);
+      final isScrollable = timelineWidth > visibleWidth;
 
       // Logic to determine button state and tooltip message
       final canPublish = _session.canPublish;
@@ -1163,34 +1041,26 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         behavior: HitTestBehavior.opaque,
         onHorizontalDragStart: (d) {
           _gestureDragStartX = d.globalPosition.dx;
-          _gesturePanOffsetStart = _currentPanOffsetNotifier.value;
+          _gesturePanOffsetStart = _viewport.offset.value;
           _hideAssignmentDetailOverlay();
           _animationController.stop();
         },
         onHorizontalDragUpdate: (d) {
           final dx = d.globalPosition.dx - _gestureDragStartX;
-          double newPanOffsetValue = (_gesturePanOffsetStart + dx).clamp(
-              (vpWidth -
-                      (ActivityConstants.kTimelineLabelWidth + timelineWidth))
-                  .clamp(double.negativeInfinity, 0.0),
-              0.0);
-          _currentPanOffsetNotifier.value = newPanOffsetValue;
+          _viewport.offset.value = ActivityTimelineViewport.clampOffset(
+              _gesturePanOffsetStart + dx, vpWidth, timelineWidth);
         },
         onHorizontalDragEnd: (d) {
           if (d.primaryVelocity != null && d.primaryVelocity!.abs() > 100) {
-            final double start = _currentPanOffsetNotifier.value;
-            final double end = (start + d.primaryVelocity! * 0.1).clamp(
-                (vpWidth -
-                        (ActivityConstants.kTimelineLabelWidth + timelineWidth))
-                    .clamp(double.negativeInfinity, 0.0),
-                0.0);
+            final double start = _viewport.offset.value;
+            final end = ActivityTimelineViewport.clampOffset(
+                start + d.primaryVelocity! * 0.1, vpWidth, timelineWidth);
             _animationX = Tween<double>(begin: start, end: end).animate(
                 CurvedAnimation(
                     parent: _animationController, curve: Curves.easeOutQuad));
             _animationController.reset();
             _animationController.forward();
           }
-          _panOffset = _currentPanOffsetNotifier.value;
         },
         child: Listener(
           onPointerSignal: (pointerSignal) {
@@ -1200,22 +1070,14 @@ class _ActivitiesContentState extends State<ActivitiesContent>
               if (canZoom) {
                 _hideAssignmentDetailOverlay();
                 if (pointerSignal.scrollDelta.dy < 0) {
-                  _zoomIn(vpWidth, totalSec);
+                  _zoom(ActivityConstants.kScaleFactor, vpWidth);
                 } else if (pointerSignal.scrollDelta.dy > 0) {
-                  _zoomOut(vpWidth, totalSec);
+                  _zoom(1 / ActivityConstants.kScaleFactor, vpWidth);
                 }
               } else {
                 _animationController.stop();
-                double newPanOffsetValue = (_currentPanOffsetNotifier.value -
-                        pointerSignal.scrollDelta.dx)
-                    .clamp(
-                        (vpWidth -
-                                (ActivityConstants.kTimelineLabelWidth +
-                                    timelineWidth))
-                            .clamp(double.negativeInfinity, 0.0),
-                        0.0);
-                _currentPanOffsetNotifier.value = newPanOffsetValue;
-                _panOffset = newPanOffsetValue;
+                _viewport.offset.value = ActivityTimelineViewport.clampOffset(
+                    _viewport.offset.value - pointerSignal.scrollDelta.dx, vpWidth, timelineWidth);
               }
             }
           },
@@ -1424,7 +1286,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     iconSize: 20,
                     padding: EdgeInsets.zero,
                     constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                    onPressed: () => _zoomIn(vpWidth, totalSec),
+                    onPressed: () => _zoom(ActivityConstants.kScaleFactor, vpWidth),
                     color: isDark ? Colors.white70 : Colors.black54),
                 IconButton(
                     icon: const Icon(Icons.zoom_out),
@@ -1433,51 +1295,33 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     iconSize: 20,
                     padding: EdgeInsets.zero,
                     constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                    onPressed: () => _zoomOut(vpWidth, totalSec),
+                    onPressed: () => _zoom(1 / ActivityConstants.kScaleFactor, vpWidth),
                     color: isDark ? Colors.white70 : Colors.black54),
               ]),
             ),
-            ValueListenableBuilder<double>(
-                valueListenable: _currentPanOffsetNotifier,
-                builder: (context, currentPanOffsetValue, child) {
-                  return SizedBox(
-                    height: ActivityConstants.kTotalTimelineRulerHeightConstant,
-                    child: Row(children: [
-                      SizedBox(width: ActivityConstants.kTimelineLabelWidth),
-                      Expanded(
-                        child: ClipRect(
-                          child: Transform.translate(
-                            offset: Offset(currentPanOffsetValue, 0),
-                            child: RepaintBoundary(
-                              child: CustomPaint(
-                                size: Size(
-                                    timelineWidth,
-                                    ActivityConstants
-                                        .kTotalTimelineRulerHeightConstant),
-                                painter: TimelinePainter(
-                                  start: _timelineStart!,
-                                  end: _timelineEnd!,
-                                  pps: pps,
-                                  isDarkMode: isDark,
-                                  weekdays: ActivitiesComponentStrings
-                                      .getWeekdayAbbreviations(
-                                          context.locale.languageCode),
-                                  monthAbbreviations: ActivitiesComponentStrings
-                                      .getMonthAbbreviations(
-                                          context.locale.languageCode),
-                                  dateHeaderHeight: ActivityConstants
-                                      .kDateHeaderHeightConstant,
-                                  timeTickAreaHeight: ActivityConstants
-                                      .kTimeTickAreaHeightConstant,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
+            SizedBox(
+              height: ActivityConstants.kTotalTimelineRulerHeightConstant,
+              child: Row(children: [
+                const SizedBox(width: ActivityConstants.kTimelineLabelWidth),
+                Expanded(
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: TimelinePainter(
+                        geometry: geometry,
+                        time: TimeHelper.eventTime,
+                        pan: _viewport.offset,
+                        isDarkMode: isDark,
+                        weekdays: ActivitiesComponentStrings.getWeekdayAbbreviations(
+                            context.locale.languageCode),
+                        dateHeaderHeight: ActivityConstants.kDateHeaderHeightConstant,
+                        timeTickAreaHeight: ActivityConstants.kTimeTickAreaHeightConstant,
                       ),
-                    ]),
-                  );
-                }),
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
             Expanded(
               child: Container(
                 color: isDark ? Colors.grey[900] : Colors.white,
@@ -1567,7 +1411,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     final double maxTimelineScrollOffset =
                         timelineWidth - visibleContentWidth;
                     return ValueListenableBuilder<double>(
-                      valueListenable: _currentPanOffsetNotifier,
+                      valueListenable: _viewport.offset,
                       builder: (context, currentPanOffsetValue,
                           gestureDetectorChild) {
                         final double currentTimelineScrollOffset =
@@ -1611,10 +1455,11 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                       },
                       child: GestureDetector(
                         onHorizontalDragStart: (details) {
+                          _animationController.stop();
                           _scrollbarGestureDragStartX =
                               details.globalPosition.dx;
                           _scrollbarGesturePanOffsetStartValue =
-                              _currentPanOffsetNotifier.value;
+                              _viewport.offset.value;
                         },
                         onHorizontalDragUpdate: (details) {
                           if (maxScrollableTrackWidth <= 0 ||
@@ -1626,24 +1471,9 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                           double contentPanDelta =
                               (dragDeltaX / maxScrollableTrackWidth) *
                                   maxTimelineScrollOffset;
-                          double newPanOffsetValue =
-                              (_scrollbarGesturePanOffsetStartValue -
-                                      contentPanDelta)
-                                  .clamp(
-                                      (vpWidth -
-                                              (ActivityConstants
-                                                      .kTimelineLabelWidth +
-                                                  timelineWidth))
-                                          .clamp(double.negativeInfinity, 0.0),
-                                      0.0);
-                          _currentPanOffsetNotifier.value = newPanOffsetValue;
-                        },
-                        onHorizontalDragEnd: (details) {
-                          if (_panOffset != _currentPanOffsetNotifier.value) {
-                            setState(() {
-                              _panOffset = _currentPanOffsetNotifier.value;
-                            });
-                          }
+                          _viewport.offset.value = ActivityTimelineViewport.clampOffset(
+                              _scrollbarGesturePanOffsetStartValue - contentPanDelta,
+                              vpWidth, timelineWidth);
                         },
                         child: Container(
                           decoration: BoxDecoration(
@@ -1704,90 +1534,36 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       padding: const EdgeInsets.symmetric(vertical: 0),
       child: DragTarget<ActivityUserInfoModel>(
         onWillAcceptWithDetails: (details) {
+          if (!_canEdit || a.isHidden == true) return false;
+          _animationController.stop();
           _hideAssignmentDetailOverlay();
-          if (a.isHidden!) return false;
-          if (_timelineStart != null && _timelineEnd != null) {
-            bool needsStateUpdate = false;
-            DateTime snappedStartTime =
-                _calculateSnappedTimeFromOffset(details.offset, timelineWidth);
-            final Duration dynamicDuration = _getSnappedDragDuration();
-            final DateTimeRange clampedRange =
-                TimeClampingService.clampDateTimeRange(
-                    initialStartTime: snappedStartTime,
-                    itemDuration: dynamicDuration,
-                    timelineStart: _timelineStart!,
-                    timelineEnd: _timelineEnd!,
-                    minAllowedDuration: ActivityConstants.kMinTimeLength,
-                    snapStep: ActivityConstants.snapStep(_scale));
-            if (_hoveredActivityForPreview != a) {
-              _hoveredActivityForPreview = a;
-              needsStateUpdate = true;
-            }
-            if (_dropPreview != clampedRange) {
-              _dropPreview = clampedRange;
-              needsStateUpdate = true;
-            }
-            if (needsStateUpdate) setState(() {});
-            return true;
-          }
-          if (_hoveredActivityForPreview == a) {
-            setState(() {
-              _hoveredActivityForPreview = null;
-              _dropPreview = null;
-            });
-          }
-          return false;
+          setState(() {
+            _hoveredActivityForPreview = a;
+            _dropPreview = _projectDrop(details.offset);
+          });
+          return true;
         },
         onMove: (details) {
-          if (a.isHidden!) return;
-          if (_hoveredActivityForPreview == a &&
-              _timelineStart != null &&
-              _timelineEnd != null) {
-            DateTime snappedStartTime =
-                _calculateSnappedTimeFromOffset(details.offset, timelineWidth);
-            final Duration dynamicDuration = _getSnappedDragDuration();
-            final DateTimeRange clampedRange =
-                TimeClampingService.clampDateTimeRange(
-                    initialStartTime: snappedStartTime,
-                    itemDuration: dynamicDuration,
-                    timelineStart: _timelineStart!,
-                    timelineEnd: _timelineEnd!,
-                    minAllowedDuration: ActivityConstants.kMinTimeLength,
-                    snapStep: ActivityConstants.snapStep(_scale));
-            if (_dropPreview != clampedRange) {
-              setState(() => _dropPreview = clampedRange);
-            }
-          }
+          if (!_canEdit || a.isHidden == true || _hoveredActivityForPreview != a) return;
+          final interval = _projectDrop(details.offset);
+          if (_dropPreview != interval) setState(() => _dropPreview = interval);
         },
-        onLeave: (data) {
-          if (_hoveredActivityForPreview == a) {
-            setState(() {
-              _hoveredActivityForPreview = null;
-              _dropPreview = null;
-            });
-          }
+        onLeave: (_) {
+          if (_hoveredActivityForPreview != a) return;
+          setState(() {
+            _hoveredActivityForPreview = null;
+            _dropPreview = null;
+          });
         },
         onAcceptWithDetails: (details) {
-          if (!_canEdit) return;
-          if (_timelineStart == null || _timelineEnd == null || a.isHidden!) {
-            return;
-          }
-          final draggedDataOnDrop = details.data;
-          DateTime finalSnappedStartTime =
-              _calculateSnappedTimeFromOffset(details.offset, timelineWidth);
-          final Duration dynamicDuration = _getSnappedDragDuration();
-          final DateTimeRange finalClampedRange =
-              TimeClampingService.clampDateTimeRange(
-                  initialStartTime: finalSnappedStartTime,
-                  itemDuration: dynamicDuration,
-                  timelineStart: _timelineStart!,
-                  timelineEnd: _timelineEnd!,
-                  minAllowedDuration: ActivityConstants.kMinTimeLength,
-                  snapStep: ActivityConstants.snapStep(_scale));
+          if (!_canEdit || a.isHidden == true || _hoveredActivityForPreview != a) return;
+          final interval = _dropPreview;
           _hoveredActivityForPreview = null;
           _dropPreview = null;
-          _session.edit((plan) => plan.assign(a.id, draggedDataOnDrop,
-              finalClampedRange.start, finalClampedRange.end));
+          if (interval != null) {
+            _session.edit((plan) => plan.assign(a.id, details.data,
+                interval.start, interval.end));
+          }
         },
         builder: (ctx, candidateData, rejectedData) {
           bool isHighlighted = candidateData.isNotEmpty &&
@@ -1837,7 +1613,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
               ));
             } else if (userRowsAndPreviews.isEmpty &&
                 _globalTimelineFilter.isNotEmpty &&
-                activityTitleMatchesFilter) {
+                _projection.matchesTitle(a)) {
               activityContentChildren.add(Padding(
                 padding: const EdgeInsets.only(
                     left: ActivityConstants.kTimelineLabelWidth + 8.0,
@@ -1986,7 +1762,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                           ]))),
                   Expanded(
                       child: ValueListenableBuilder<double>(
-                          valueListenable: _currentPanOffsetNotifier,
+                          valueListenable: _viewport.offset,
                           builder: (context, currentPanOffsetValue, child) {
                             return ClipRect(
                                 child: Transform.translate(
@@ -1997,9 +1773,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                                         child: CustomPaint(
                                           foregroundPainter:
                                               VerticalGridLinesPainter(
-                                            start: _timelineStart!,
-                                            end: _timelineEnd!,
-                                            pps: _basePps * _scale,
+                                            geometry: _geometry,
                                             viewHeight: 24,
                                             isDarkMode: isDark,
                                           ),
@@ -2052,9 +1826,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       child: RepaintBoundary(
         child: CustomPaint(
           painter: VerticalGridLinesPainter(
-              start: _timelineStart!,
-              end: _timelineEnd!,
-              pps: _basePps * _scale,
+              geometry: _geometry,
               viewHeight: 26,
               isDarkMode: isDark),
           child: Stack(
@@ -2068,10 +1840,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
               }
               final bool isDraggable = !isPreview && !activity.isHidden!;
               Widget timelineRowWidget = TimelineRow(
-                key: ValueKey(
-                    "assign_${u.id}_${u.startTime?.millisecondsSinceEpoch}_${u.endTime?.millisecondsSinceEpoch}_${u.places.length}_${u.events.length}_${isPreview}_${activity.isHidden!}"),
-                start: _timelineStart!,
-                end: _timelineEnd!,
+                key: ValueKey(u.id),
+                geometry: _geometry,
                 itemStart: u.startTime!,
                 itemEnd: u.endTime!,
                 barColor: itemBarColor,
@@ -2079,7 +1849,10 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     ? null
                     : (details) =>
                         _showAssignmentDetailOverlay(u, details.globalPosition),
-                onDragStart: _hideAssignmentDetailOverlay,
+                onDragStart: () {
+                  _animationController.stop();
+                  _hideAssignmentDetailOverlay();
+                },
                 onDragEnd: isPreview || activity.isHidden!
                     ? (ns, ne) {}
                     : (finalStart, finalEnd) {
@@ -2090,7 +1863,6 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                 draggable: isDraggable &&
                     !_isModifierKeyPressedForScroll &&
                     _copyDragSource == null,
-                zoomScale: _scale,
                 onPlaceOrEventDropped: isPreview || activity.isHidden!
                     ? null
                     : (droppedItemData) {
@@ -2106,6 +1878,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                       return;
                     }
                     _hideAssignmentDetailOverlay();
+                    _animationController.stop();
                     _gestureDragStartX = details.globalPosition.dx;
                     setState(() {
                       _copyDragSource = u;
@@ -2130,34 +1903,10 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                       });
                       return;
                     }
-                    final pps = _basePps * _scale;
-                    if (pps == 0) return;
-                    final double dragDeltaX =
-                        details.globalPosition.dx - _gestureDragStartX;
-                    final Duration timeDelta =
-                        Duration(seconds: (dragDeltaX / pps).round());
-                    final DateTime previewStartTime =
-                        _copyDragSource!.startTime!.add(timeDelta);
-                    final Duration originalDuration = _copyDragSource!.endTime!
-                        .difference(_copyDragSource!.startTime!);
-                    final Duration snapStep = ActivityConstants.snapStep(_scale);
-                    DateTime snappedStartTime = previewStartTime;
-                    if (snapStep.inSeconds > 0) {
-                      final int numSnapSteps = (previewStartTime
-                                  .difference(_timelineStart!)
-                                  .inSeconds /
-                              snapStep.inSeconds)
-                          .round();
-                      snappedStartTime = _timelineStart!.add(
-                          Duration(seconds: numSnapSteps * snapStep.inSeconds));
-                    }
-                    final clampedRange = TimeClampingService.clampDateTimeRange(
-                        initialStartTime: snappedStartTime,
-                        itemDuration: originalDuration,
-                        timelineStart: _timelineStart!,
-                        timelineEnd: _timelineEnd!,
-                        minAllowedDuration: ActivityConstants.kMinTimeLength,
-                        snapStep: ActivityConstants.snapStep(_scale));
+                    final delta = _geometry.deltaForPixels(
+                        details.globalPosition.dx - _gestureDragStartX);
+                    final clampedRange = _geometry.project(ActivityGesture.move,
+                        (start: u.startTime!, end: u.endTime!), delta);
                     if (_copyDragPreview?.startTime != clampedRange.start ||
                         _copyDragPreview?.endTime != clampedRange.end) {
                       setState(() {
@@ -2269,18 +2018,21 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                   },
                 ),
               ])),
-          ValueListenableBuilder<double>(
-              valueListenable: _currentPanOffsetNotifier,
-              // By passing the pre-built 'timelineContent' as the child,
-              // the builder function only has to do a cheap transform,
-              // not rebuild the entire timeline row on pan.
-              child: timelineContent,
-              builder: (context, currentPanOffsetValue, child) {
-                return ClipRect(
-                    child: Transform.translate(
-                        offset: Offset(currentPanOffsetValue, 0),
-                        child: child));
-              }),
+          Expanded(
+            child: ClipRect(
+              child: OverflowBox(
+                alignment: Alignment.centerLeft,
+                minWidth: timelineWidth,
+                maxWidth: timelineWidth,
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _viewport.offset,
+                  child: timelineContent,
+                  builder: (context, offset, child) =>
+                      Transform.translate(offset: Offset(offset, 0), child: child),
+                ),
+              ),
+            ),
+          ),
         ]));
   }
 }

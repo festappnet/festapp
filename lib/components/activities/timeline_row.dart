@@ -1,11 +1,11 @@
 // timeline_row.dart
-import 'package:collection/collection.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/components/activities/activity_model.dart';
+import 'activity_timeline_geometry.dart';
 import 'constants.dart';
 
 class TimelineRow extends StatefulWidget {
-  final DateTime start, end;
+  final ActivityTimelineGeometry geometry;
   final DateTime itemStart, itemEnd;
   final void Function(DateTime finalStart, DateTime finalEnd) onDragEnd;
   // MODIFIED: Changed back to accept TapUpDetails
@@ -13,7 +13,6 @@ class TimelineRow extends StatefulWidget {
   final VoidCallback? onDragStart;
   final Color? barColor;
   final bool draggable;
-  final double zoomScale;
   final void Function(dynamic droppedItemData)? onPlaceOrEventDropped;
   final ActivityAssignmentModel? assignment;
   final bool isDarkMode;
@@ -21,8 +20,7 @@ class TimelineRow extends StatefulWidget {
 
   const TimelineRow({
     super.key,
-    required this.start,
-    required this.end,
+    required this.geometry,
     required this.itemStart,
     required this.itemEnd,
     required this.onDragEnd,
@@ -30,7 +28,6 @@ class TimelineRow extends StatefulWidget {
     this.onDragStart,
     this.barColor,
     this.draggable = true,
-    this.zoomScale = 1.0,
     this.onPlaceOrEventDropped,
     this.assignment,
     // REMOVED: required this.layerLink,
@@ -45,9 +42,7 @@ class _TimelineRowState extends State<TimelineRow> {
   late double _leftPct, _widthPct;
   late DateTime _dragItemStartInternal, _dragItemEndInternal;
   double _dragGlobalStartX = 0.0;
-  double _resizeGlobalStartX = 0.0;
-  double _initialLeftPctOnDrag = 0.0;
-  double _initialWidthPctOnDrag = 0.0;
+  ActivityInterval? _gestureOriginal;
   bool _isPlaceOrEventDragOver = false;
 
   // Style Constants
@@ -65,223 +60,55 @@ class _TimelineRowState extends State<TimelineRow> {
   @override
   void initState() {
     super.initState();
-    _dragItemStartInternal = widget.itemStart;
-    _dragItemEndInternal = widget.itemEnd;
-    _updateInternalTimesAndPercentagesFromWidget();
+    _resetPreview();
   }
 
   @override
   void didUpdateWidget(covariant TimelineRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    bool needsRecompute = false;
     if (oldWidget.itemStart != widget.itemStart ||
-        oldWidget.itemEnd != widget.itemEnd) {
-      _dragItemStartInternal = widget.itemStart;
-      _dragItemEndInternal = widget.itemEnd;
-      needsRecompute = true;
-    }
-    // MODIFIED: Removed layerLink from this comparison
-    if (oldWidget.start != widget.start ||
-        oldWidget.end != widget.end ||
-        oldWidget.zoomScale != widget.zoomScale ||
-        !DeepCollectionEquality()
-            .equals(oldWidget.assignment?.places, widget.assignment?.places) ||
-        !DeepCollectionEquality()
-            .equals(oldWidget.assignment?.events, widget.assignment?.events) ||
-        oldWidget.barColor != widget.barColor ||
-        oldWidget.draggable != widget.draggable ||
-        oldWidget.isDarkMode != widget.isDarkMode) {
-      needsRecompute = true;
-    }
-
-    if (needsRecompute) {
-      _updateInternalTimesAndPercentagesFromWidget();
+        oldWidget.itemEnd != widget.itemEnd ||
+        oldWidget.geometry != widget.geometry || !widget.draggable) {
+      _resetPreview();
     }
   }
 
-  void _updateInternalTimesAndPercentagesFromWidget() {
-    _recomputePercentagesFromInternalState();
+  void _resetPreview() {
+    _gestureOriginal = null;
+    _showInterval((start: widget.itemStart, end: widget.itemEnd));
   }
 
-  void _recomputePercentagesFromInternalState() {
-    final totalDurationSeconds =
-        widget.end.difference(widget.start).inSeconds.toDouble();
-    if (totalDurationSeconds <= 0) {
-      _leftPct = 0;
-      _widthPct = 0;
-      return;
-    }
-    DateTime clampedItemStart = _dragItemStartInternal.isBefore(widget.start)
-        ? widget.start
-        : _dragItemStartInternal;
-    clampedItemStart =
-        clampedItemStart.isAfter(widget.end) ? widget.end : clampedItemStart;
-
-    DateTime clampedItemEnd = _dragItemEndInternal.isBefore(widget.start)
-        ? widget.start
-        : _dragItemEndInternal;
-    clampedItemEnd =
-        clampedItemEnd.isAfter(widget.end) ? widget.end : clampedItemEnd;
-
-    if (clampedItemStart.isAfter(clampedItemEnd)) {
-      clampedItemEnd = clampedItemStart;
-    }
-
-    final offsetSeconds =
-        clampedItemStart.difference(widget.start).inSeconds.toDouble();
-    final itemDurationSeconds =
-        clampedItemEnd.difference(clampedItemStart).inSeconds.toDouble();
-
-    _leftPct = (offsetSeconds / totalDurationSeconds).clamp(0.0, 1.0);
-    _widthPct =
-        (itemDurationSeconds / totalDurationSeconds).clamp(0.0, 1.0 - _leftPct);
+  void _showInterval(ActivityInterval interval) {
+    _dragItemStartInternal = interval.start;
+    _dragItemEndInternal = interval.end;
+    final geometry = widget.geometry;
+    final width = geometry.width;
+    _leftPct = width <= 0 ? 0 : (geometry.xAt(interval.start) / width).clamp(0, 1);
+    final right = width <= 0 ? 0 : (geometry.xAt(interval.end) / width).clamp(0, 1);
+    _widthPct = (right - _leftPct).clamp(0, 1).toDouble();
   }
 
-  double _snapPctValue(double pctValue, double totalMinutesInTimeline) {
-    if (totalMinutesInTimeline <= 0) return pctValue;
-    final Duration stepDuration = ActivityConstants.snapStep(widget.zoomScale);
-    if (stepDuration.inMinutes <= 0) return pctValue;
-    final double stepAsPct = stepDuration.inMinutes / totalMinutesInTimeline;
-    return stepAsPct <= 0
-        ? pctValue
-        : (pctValue / stepAsPct).round() * stepAsPct;
-  }
-
-  void _onItemDragStart(DragStartDetails d) {
+  void _startGesture(DragStartDetails details) {
     if (!widget.draggable) return;
     widget.onDragStart?.call();
-    _dragGlobalStartX = d.globalPosition.dx;
-    _initialLeftPctOnDrag = _leftPct;
-    _updateInternalTimesFromPercentages();
+    _dragGlobalStartX = details.globalPosition.dx;
+    _gestureOriginal = (start: widget.itemStart, end: widget.itemEnd);
   }
 
-  void _onItemDragUpdate(DragUpdateDetails d, BoxConstraints bc) {
-    if (!widget.draggable) return;
-    final dx = d.globalPosition.dx - _dragGlobalStartX;
-    final dPct = bc.maxWidth > 0 ? (dx / bc.maxWidth) : 0.0;
-    final totalMinutes =
-        widget.end.difference(widget.start).inMinutes.toDouble();
-    double newLeftPct = (_initialLeftPctOnDrag + dPct);
-    newLeftPct = _snapPctValue(newLeftPct, totalMinutes);
-
-    setState(() {
-      _leftPct = newLeftPct.clamp(0.0, 1.0 - _widthPct);
-      _updateInternalTimesFromPercentages();
-    });
+  void _updateGesture(DragUpdateDetails details, ActivityGesture gesture) {
+    final original = _gestureOriginal;
+    if (!widget.draggable || original == null) return;
+    final delta = widget.geometry.deltaForPixels(details.globalPosition.dx - _dragGlobalStartX);
+    setState(() => _showInterval(widget.geometry.project(gesture, original, delta)));
   }
 
-  void _onItemDragEnd(DragEndDetails d) {
-    if (!widget.draggable) return;
+  void _finishGesture(DragEndDetails details) {
+    if (!widget.draggable || _gestureOriginal == null) return;
+    _gestureOriginal = null;
     widget.onDragEnd(_dragItemStartInternal, _dragItemEndInternal);
   }
 
-  void _onResizeDragStart(DragStartDetails d) {
-    if (!widget.draggable) return;
-    widget.onDragStart?.call();
-    _resizeGlobalStartX = d.globalPosition.dx;
-    _initialLeftPctOnDrag = _leftPct;
-    _initialWidthPctOnDrag = _widthPct;
-    _updateInternalTimesFromPercentages();
-    if (mounted) setState(() {});
-  }
-
-  void _onResizeDragUpdate(
-      DragUpdateDetails d, BoxConstraints bc, bool isResizingRightHandle) {
-    if (!widget.draggable) return;
-    final dx = d.globalPosition.dx - _resizeGlobalStartX;
-    final dPct = bc.maxWidth > 0 ? (dx / bc.maxWidth) : 0.0;
-    final totalTimelineSeconds =
-        widget.end.difference(widget.start).inSeconds.toDouble();
-    final minWidthPct = totalTimelineSeconds > 0
-        ? (ActivityConstants.kMinTimeLength.inSeconds / totalTimelineSeconds)
-        : 0.0;
-    final totalMinutes = totalTimelineSeconds / 60.0;
-
-    setState(() {
-      if (isResizingRightHandle) {
-        double newWidthPct = _initialWidthPctOnDrag + dPct;
-        double snappedEndPct =
-            _snapPctValue(_initialLeftPctOnDrag + newWidthPct, totalMinutes);
-        newWidthPct = snappedEndPct - _initialLeftPctOnDrag;
-        _widthPct = newWidthPct.clamp(minWidthPct, 1.0 - _leftPct);
-      } else {
-        // Resizing left handle
-        double newLeftProposedPct = _initialLeftPctOnDrag + dPct;
-        double newSnappedLeftPct =
-            _snapPctValue(newLeftProposedPct, totalMinutes);
-        double widthChangePct = newSnappedLeftPct - _initialLeftPctOnDrag;
-        double newWidthPct = _initialWidthPctOnDrag - widthChangePct;
-
-        if (newWidthPct < minWidthPct) {
-          newWidthPct = minWidthPct;
-          newSnappedLeftPct = _snapPctValue(
-              _initialLeftPctOnDrag + _initialWidthPctOnDrag - newWidthPct,
-              totalMinutes);
-        }
-        _leftPct = newSnappedLeftPct.clamp(0.0, 1.0 - minWidthPct);
-        _widthPct = newWidthPct.clamp(minWidthPct, 1.0 - _leftPct);
-      }
-      _updateInternalTimesFromPercentages();
-    });
-  }
-
-  void _onResizeDragEnd(DragEndDetails d) {
-    if (!widget.draggable) return;
-    widget.onDragEnd(_dragItemStartInternal, _dragItemEndInternal);
-  }
-
-  void _updateInternalTimesFromPercentages() {
-    final totalSeconds = widget.end.difference(widget.start).inSeconds;
-    if (totalSeconds <= 0) {
-      _dragItemStartInternal = widget.start;
-      _dragItemEndInternal = widget.start;
-      _recomputePercentagesFromInternalState();
-      return;
-    }
-
-    int newStartOffsetSeconds = (totalSeconds * _leftPct).round();
-    int newDurationSeconds = (totalSeconds * _widthPct).round();
-
-    if (newDurationSeconds < ActivityConstants.kMinTimeLength.inSeconds &&
-        totalSeconds >= ActivityConstants.kMinTimeLength.inSeconds) {
-      newDurationSeconds = ActivityConstants.kMinTimeLength.inSeconds;
-    } else if (newDurationSeconds <= 0 && totalSeconds > 0) {
-      newDurationSeconds =
-          ActivityConstants.kMinTimeLength.inSeconds.clamp(1, totalSeconds);
-    }
-
-    _widthPct = (newDurationSeconds / totalSeconds).clamp(0.0, 1.0);
-
-    if (_leftPct + _widthPct > 1.0) {
-      _widthPct = (1.0 - _leftPct).clamp(0.0, 1.0);
-      newDurationSeconds = (totalSeconds * _widthPct).round();
-    }
-    if (_leftPct > 1.0 - _widthPct) {
-      _leftPct = (1.0 - _widthPct).clamp(0.0, 1.0);
-      newStartOffsetSeconds = (totalSeconds * _leftPct).round();
-    }
-
-    DateTime newStart =
-        widget.start.add(Duration(seconds: newStartOffsetSeconds));
-    DateTime newEnd = newStart.add(Duration(seconds: newDurationSeconds));
-
-    if (newStart.isBefore(widget.start)) newStart = widget.start;
-    if (newEnd.isAfter(widget.end)) newEnd = widget.end;
-
-    if (newEnd.difference(newStart).inSeconds < newDurationSeconds &&
-        newStart
-            .add(Duration(seconds: newDurationSeconds))
-            .isAfter(widget.start)) {
-      newStart = newEnd.subtract(Duration(seconds: newDurationSeconds));
-      if (newStart.isBefore(widget.start)) newStart = widget.start;
-    }
-    if (newStart.isAfter(newEnd)) newEnd = newStart;
-
-    _dragItemStartInternal = newStart;
-    _dragItemEndInternal = newEnd;
-
-    _recomputePercentagesFromInternalState();
-  }
+  void _cancelGesture() => setState(_resetPreview);
 
   String _formatTime(DateTime dt) {
     return "${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}";
@@ -307,7 +134,6 @@ class _TimelineRowState extends State<TimelineRow> {
 
     return LayoutBuilder(builder: (c, bc) {
       if (bc.maxWidth <= 0) return const SizedBox.shrink();
-      _recomputePercentagesFromInternalState();
 
       final currentItemWidthPx =
           (bc.maxWidth * _widthPct).clamp(0.0, bc.maxWidth);
@@ -549,10 +375,11 @@ class _TimelineRowState extends State<TimelineRow> {
                 width: 10.clamp(0, currentItemWidthPx / 3).toDouble(),
                 child: GestureDetector(
                     behavior: HitTestBehavior.translucent,
-                    onHorizontalDragStart: _onResizeDragStart,
+                    onHorizontalDragStart: _startGesture,
                     onHorizontalDragUpdate: (d) =>
-                        _onResizeDragUpdate(d, bc, false),
-                    onHorizontalDragEnd: _onResizeDragEnd,
+                        _updateGesture(d, ActivityGesture.resizeStart),
+                    onHorizontalDragEnd: _finishGesture,
+                    onHorizontalDragCancel: _cancelGesture,
                     child: MouseRegion(
                         cursor: SystemMouseCursors.resizeLeftRight,
                         child: Container(color: Colors.transparent)))),
@@ -563,10 +390,11 @@ class _TimelineRowState extends State<TimelineRow> {
                 width: 10.clamp(0, currentItemWidthPx / 3).toDouble(),
                 child: GestureDetector(
                     behavior: HitTestBehavior.translucent,
-                    onHorizontalDragStart: _onResizeDragStart,
+                    onHorizontalDragStart: _startGesture,
                     onHorizontalDragUpdate: (d) =>
-                        _onResizeDragUpdate(d, bc, true),
-                    onHorizontalDragEnd: _onResizeDragEnd,
+                        _updateGesture(d, ActivityGesture.resizeEnd),
+                    onHorizontalDragEnd: _finishGesture,
+                    onHorizontalDragCancel: _cancelGesture,
                     child: MouseRegion(
                         cursor: SystemMouseCursors.resizeLeftRight,
                         child: Container(color: Colors.transparent)))),
@@ -582,17 +410,20 @@ class _TimelineRowState extends State<TimelineRow> {
               }
             : null,
         onHorizontalDragStart:
-            widget.draggable && !isPreviewItem ? _onItemDragStart : null,
+            widget.draggable && !isPreviewItem ? _startGesture : null,
         onHorizontalDragUpdate: widget.draggable && !isPreviewItem
-            ? (d) => _onItemDragUpdate(d, bc)
+            ? (d) => _updateGesture(d, ActivityGesture.move)
             : null,
         onHorizontalDragEnd:
-            widget.draggable && !isPreviewItem ? _onItemDragEnd : null,
+            widget.draggable && !isPreviewItem ? _finishGesture : null,
+        onHorizontalDragCancel:
+            widget.draggable && !isPreviewItem ? _cancelGesture : null,
         child: itemBar,
       );
 
       return Stack(children: [
         Positioned(
+          key: const ValueKey("assignment-bar"),
           left: (bc.maxWidth * _leftPct).clamp(
               0.0, bc.maxWidth - (widget.draggable || isPreviewItem ? 1 : 0)),
           width: currentItemWidthPx.clamp(
