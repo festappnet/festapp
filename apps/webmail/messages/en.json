@@ -748,9 +748,7 @@
   "showConversation": "Show conversation",
   "backToMessage": "Back to message",
   "threadMessageCount": "Messages: {count}",
-  "collapseMessage": "Collapse message",
   "collapseSenderMessage": "Collapse message from {sender}",
-  "selectedMessage": "Selected message",
   "loadOlderMessages": "Load older messages",
   "loadNewerMessages": "Load newer messages",
   "jumpToNewMessage": "Jump to new message",
@@ -758,5 +756,10 @@
   "threadRetry": "Try again",
   "messageUnread": "Unread",
   "readingModeScope": "This setting applies to your account in this browser.",
-  "threadStar": "{action}, {sender}, {date}"
+  "messageIncoming": "Received message",
+  "messageOutgoing": "Sent message",
+  "showQuotedHistory": "Show quoted history",
+  "hideQuotedHistory": "Hide quoted history",
+  "threadAttachments": "Conversation attachments",
+  "loadMoreAttachments": "Load more attachments"
 }

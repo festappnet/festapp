@@ -4894,7 +4894,8 @@
     },
     {
       "migration": "20261226100000_webmail_recipient_privacy.sql",
-      "active": true,
+      "sha256": "78c6187bfae1c38e84c904edf477123fafbf025c17b419f47f074c8d43966e83",
+      "active": false,
       "checkSources": true,
       "header": "-- Enforce recipient privacy on server projections and record the full-body identity transition.",
       "sources": [
@@ -4946,6 +4947,26 @@
       "sources": [
         "webmail/inbound_inventory.sql"
       ]
+    },
+    {
+      "migration": "20261226130000_webmail_reader.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Project conversation direction and page attachment metadata through the authorized thread reader.",
+      "sources": [
+        "webmail/projections.sql"
+      ],
+      "selectors": {
+        "webmail/projections.sql": [
+          "webmail_item_internal",
+          "webmail_thread_page_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "webmail/projections.sql": [
+          "public.webmail_thread_page_internal(uuid,uuid,uuid,jsonb)"
+        ]
+      }
     }
   ]
 }

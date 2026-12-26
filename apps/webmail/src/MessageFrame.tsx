@@ -1,20 +1,24 @@
-import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MailAppearance } from './mailAppearance';
 import type { MailImageSettings } from './mailImagePreferences';
 import { mobileFestapp, postToMobile } from './mobileFestapp';
+import { MailIcon } from './MailIcon';
 import { readerDocument } from './markup';
 import { m } from './paraglide/messages.js';
 
 const MAX_FRAME_HEIGHT = 32_000;
 
-export const MessageFrame = memo(function MessageFrame({ html, text, images, imageSettings, trustedImageUrls }: {
-  imageSettings?: MailImageSettings; html: string; text: string; images?: ReadonlyMap<string, string>; trustedImageUrls?: readonly string[];
+export const MessageFrame = memo(function MessageFrame({ html, text, images, imageSettings, trustedImageUrls, collapseQuotes }: {
+  imageSettings?: MailImageSettings; html: string; text: string; images?: ReadonlyMap<string, string>; trustedImageUrls?: readonly string[]; collapseQuotes?: boolean;
 }) {
   const inApp = Boolean(mobileFestapp());
   const mode = useContext(MailAppearance);
   const colorScheme = mode === 'auto' ? 'light dark' : mode;
-  const message = useMemo(() => readerDocument(html, text, images ?? new Map(), colorScheme),
-    [html, text, images, colorScheme]);
+  const [quoted, setQuoted] = useState(false);
+  const frameId = useId();
+  const quotes = collapseQuotes ? quoted ? 'shown' : 'hidden' : undefined;
+  const message = useMemo(() => readerDocument(html, text, images ?? new Map(), colorScheme, quotes),
+    [html, text, images, colorScheme, quotes]);
   const [approved, setApproved] = useState(false);
   const preference = imageSettings?.preference;
   const trusted = useMemo(() => new Set(trustedImageUrls), [trustedImageUrls]);
@@ -84,7 +88,7 @@ export const MessageFrame = memo(function MessageFrame({ html, text, images, ima
         <button type="button" onClick={() => imageSettings.change('never')}>{m.neverLoadImages()}</button>
       </div>
     </div>}
-    <iframe ref={frame} key={external ? 'images' : 'private'} className="mail-body" title={m.messageContent()} sandbox={inApp ? 'allow-same-origin' : 'allow-same-origin allow-popups allow-popups-to-escape-sandbox'} height={160}
+    <iframe id={frameId} ref={frame} key={external ? 'images' : 'private'} className="mail-body" title={m.messageContent()} sandbox={inApp ? 'allow-same-origin' : 'allow-same-origin allow-popups allow-popups-to-escape-sandbox'} height={160}
       onLoad={({ currentTarget }) => {
         const doc = currentTarget.contentDocument;
         loadedDocument.current = doc;
@@ -92,5 +96,8 @@ export const MessageFrame = memo(function MessageFrame({ html, text, images, ima
       }}
       src={external ? '/mail-api/image-frame' : undefined}
       srcDoc={external ? undefined : message.source} />
+    {message.hasQuote && <button type="button" className="quiet reader-quote-toggle" aria-controls={frameId}
+      aria-expanded={quoted} aria-label={quoted ? m.hideQuotedHistory() : m.showQuotedHistory()}
+      title={quoted ? m.hideQuotedHistory() : m.showQuotedHistory()} onClick={() => setQuoted(!quoted)}><MailIcon name="more" /></button>}
   </>;
 });

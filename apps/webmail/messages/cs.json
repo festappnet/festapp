@@ -748,9 +748,7 @@
   "showConversation": "Zobrazit konverzaci",
   "backToMessage": "Zpět na zprávu",
   "threadMessageCount": "Počet zpráv: {count}",
-  "collapseMessage": "Sbalit zprávu",
   "collapseSenderMessage": "Sbalit zprávu od {sender}",
-  "selectedMessage": "Vybraná zpráva",
   "loadOlderMessages": "Načíst starší zprávy",
   "loadNewerMessages": "Načíst novější zprávy",
   "jumpToNewMessage": "Přejít na novou zprávu",
@@ -758,5 +756,10 @@
   "threadRetry": "Zkusit znovu",
   "messageUnread": "Nepřečteno",
   "readingModeScope": "Volba platí pro váš účet v tomto prohlížeči.",
-  "threadStar": "{action}, {sender}, {date}"
+  "messageIncoming": "Přijatá zpráva",
+  "messageOutgoing": "Odeslaná zpráva",
+  "showQuotedHistory": "Zobrazit citovanou historii",
+  "hideQuotedHistory": "Skrýt citovanou historii",
+  "threadAttachments": "Přílohy konverzace",
+  "loadMoreAttachments": "Načíst další přílohy"
 }
