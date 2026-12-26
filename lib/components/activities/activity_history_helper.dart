@@ -1,62 +1,34 @@
-import 'package:fstapp/components/activities/activity_model.dart';
+import 'activity_plan.dart';
 
 class ActivityHistoryHelper {
-  final List<EditDataBundle> _undoStack = [];
-  final List<EditDataBundle> _redoStack = [];
+  final List<ActivityPlanSnapshot> _undoStack = [];
+  final List<ActivityPlanSnapshot> _redoStack = [];
 
-  /// Creates a deep copy of the bundle by serializing and deserializing it.
-  /// This ensures that history states are independent.
-  EditDataBundle _deepCopy(EditDataBundle bundle) {
-    final json = bundle.toJsonHistory();
-    return EditDataBundle.fromJsonHistory(json);
-  }
-
-  /// Creates a deep copy of the bundle by serializing and deserializing it.
-  /// This ensures that history states are independent.
-  EditDataBundle _deepCopyToHistory(EditDataBundle bundle) {
-    final json = bundle.toJsonEditor();
-    return EditDataBundle.fromJsonHistory(json);
-  }
-
-  /// Clears the history and sets a new initial state.
-  /// This is typically called after loading data or after publishing changes.
-  void clear(EditDataBundle initialState) {
+  void clear(ActivityPlanSnapshot initialState) {
     _undoStack.clear();
     _redoStack.clear();
-    _undoStack.add(_deepCopy(initialState));
+    _undoStack.add(initialState);
   }
 
-  /// Records a new state in the history. When a new state is recorded,
-  /// the redo stack is cleared.
-  void record(EditDataBundle newState) {
+  void record(ActivityPlanSnapshot newState) {
     _redoStack.clear();
-    _undoStack.add(_deepCopyToHistory(newState));
+    _undoStack.add(newState);
   }
 
-  /// Reverts to the previous state in the history.
-  /// Returns the state that should be restored.
-  EditDataBundle? undo() {
+  ActivityPlanSnapshot? undo() {
     if (!canUndo) return null;
-    final currentState = _undoStack.removeLast();
-    _redoStack.add(currentState);
-    return _deepCopy(_undoStack.last);
+    _redoStack.add(_undoStack.removeLast());
+    return _undoStack.last;
   }
 
-  /// Re-applies an undone action.
-  /// Returns the state that should be restored.
-  EditDataBundle? redo() {
+  ActivityPlanSnapshot? redo() {
     if (!canRedo) return null;
     final nextState = _redoStack.removeLast();
     _undoStack.add(nextState);
-    return _deepCopy(nextState);
+    return nextState;
   }
 
-  /// Returns true if there is at least one action to undo.
   bool get canUndo => _undoStack.length > 1;
-
-  /// Returns true if there is at least one action to redo.
   bool get canRedo => _redoStack.isNotEmpty;
-
-  /// Returns the number of changes made since the last publish/load.
-  int get changesCount => canUndo ? _undoStack.length - 1 : 0;
+  int get changesCount => _undoStack.length - 1;
 }

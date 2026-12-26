@@ -7,7 +7,6 @@ class ActivityTimelineController {
   final List<ActivityPlaceModel> allPlaces;
   final List<ActivityEventModel> allEvents;
   final List<ActivityModel> allActivities;
-  final Map<ActivityModel, List<ActivityAssignmentModel>> activityAssignments;
   final Map<String, Duration> userAssignedHours;
   final String userFilter;
   final String placeFilter;
@@ -31,7 +30,6 @@ class ActivityTimelineController {
     required this.allPlaces,
     required this.allEvents,
     required this.allActivities,
-    required this.activityAssignments,
     required this.userAssignedHours,
     required this.userFilter,
     required this.placeFilter,

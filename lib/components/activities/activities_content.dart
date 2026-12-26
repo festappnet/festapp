@@ -20,6 +20,7 @@ import 'package:multi_split_view/multi_split_view.dart';
 import 'activities_component_strings.dart';
 import 'activity_data_helper.dart';
 import 'activity_history_helper.dart';
+import 'activity_plan.dart';
 import 'activity_timeline_controller.dart';
 import 'constants.dart';
 import 'events_panel.dart';
@@ -71,10 +72,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   String _userFilter = '';
   String _placeFilter = '';
   String _eventFilter = '';
-  final Map<ActivityModel, List<ActivityAssignmentModel>> _activityAssignments =
-      {};
   final Map<String, Duration> _userAssignedHours = {};
-  final Set<ActivityModel> _selectedActivities = {};
+  final Set<String> _selectedActivities = {};
   late MultiSplitViewController _mainController;
   late MultiSplitViewController _topController;
   ActivityUserInfoModel? _currentlyDraggedUser;
@@ -180,39 +179,36 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     if (_bundle == null || _isPublishing) return;
     _editorGeneration++;
 
-    _bundle!.activities?.forEach((activity) {
-      activity.assignments = _activityAssignments[activity]
-              ?.where((a) => a.data?['isDragPreview'] != true)
-              .toList() ??
-          [];
-    });
-    _historyHelper.record(_bundle!);
+    _historyHelper.record(_snapshotPlan());
+    _updateFilteredActivities();
     _triggerAutosaveDebounce();
     setState(() {});
   }
 
+  ActivityPlanSnapshot _snapshotPlan() =>
+      ActivityPlanSnapshot(_bundle?.activities ?? const []);
+
   void _undo() {
-    if (!_canEdit) return;
-    if (_historyHelper.canUndo) {
-      final stateToRestore = _historyHelper.undo();
-      if (stateToRestore != null) {
-        stateToRestore.retainSessionFrom(_bundle!);
-        _processBundle(stateToRestore, preservePanAndScale: true);
-        _triggerAutosaveDebounce();
-      }
-    }
+    if (_canEdit) _restoreLocalSnapshot(_historyHelper.undo());
   }
 
   void _redo() {
-    if (!_canEdit) return;
-    if (_historyHelper.canRedo) {
-      final stateToRestore = _historyHelper.redo();
-      if (stateToRestore != null) {
-        stateToRestore.retainSessionFrom(_bundle!);
-        _processBundle(stateToRestore, preservePanAndScale: true);
-        _triggerAutosaveDebounce(); // Trigger autosave, but don't record history
-      }
-    }
+    if (_canEdit) _restoreLocalSnapshot(_historyHelper.redo());
+  }
+
+  void _restoreLocalSnapshot(ActivityPlanSnapshot? snapshot) {
+    if (snapshot == null || _bundle == null) return;
+    _hideAssignmentDetailOverlay();
+    _handleUserDragEnd();
+    _copyDragSource = null;
+    _copyDragPreview = null;
+    _editorGeneration++;
+    _bundle!.activities = snapshot.materialize();
+    _selectedActivities.retainAll(_bundle!.activities!.map((a) => a.id));
+    _recalculateUserAssignedHours();
+    _updateFilteredActivities();
+    _triggerAutosaveDebounce();
+    setState(() {});
   }
 
   bool _isShowingConflictDialog = false;
@@ -223,15 +219,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         id: bundle.id,
         parentHistoryId: bundle.parentHistoryId,
         aggregateVersion: bundle.aggregateVersion,
-        events: bundle.events,
-        places: bundle.places,
-        users: bundle.users,
-        assignmentPlaceLinks: bundle.assignmentPlaceLinks,
-        assignmentEventLinks: bundle.assignmentEventLinks,
-        activityAssignments: bundle.activityAssignments,
-        activities: bundle.activities
-            ?.map((activity) => ActivityModel.fromJson(activity.toJson()))
-            .toList());
+        activities: _snapshotPlan().materialize());
     for (final activity in snapshot.activities ?? <ActivityModel>[]) {
       activity.description = await _htmlSave.prepare(activity.description ?? '',
           HtmlMediaOwner.occasion(widget.occasionId));
@@ -361,9 +349,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
             data: null, // Ensure data is clean for the new assignment
           );
 
-          _activityAssignments
-              .putIfAbsent(activity, () => [])
-              .add(newAssignment);
+          (activity.assignments ??= []).add(newAssignment);
         }
       }
       _recalculateUserAssignedHours();
@@ -380,7 +366,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         final activity = _bundle?.activities
             ?.firstWhereOrNull((act) => act.id == assignment.activityId);
         if (activity != null) {
-          _activityAssignments[activity]
+          activity.assignments
               ?.removeWhere((a) => a.id == assignment.id);
         }
       }
@@ -481,13 +467,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
       // Re-calculate all derived data and update UI.
       _computeTimelineBounds();
-      _activityAssignments.clear();
-      if (_bundle!.activities != null) {
-        for (final activity in _bundle!.activities!) {
-          _activityAssignments[activity] =
-              List.from(activity.assignments ?? []);
-        }
-      }
+      _selectedActivities.clear();
       _recalculateUserAssignedHours();
       if (!preservePanAndScale) {
         _panOffset = ActivityConstants.kInitialPanOffset;
@@ -594,7 +574,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
     // _processBundle will now always receive a complete bundle for initial processing.
     _processBundle(dataToLoad, preservePanAndScale: initialPanOffset != null);
-    _historyHelper.clear(dataToLoad);
+    _historyHelper.clear(_snapshotPlan());
 
     if (initialPanOffset != null && initialScale != null) {
       setState(() {
@@ -628,7 +608,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     if (_bundle?.events?.isNotEmpty ?? false) {
       allPossibleStartTimes.addAll(_bundle!.events!.map((e) => e.startTime));
     }
-    _activityAssignments.values.expand((list) => list).forEach((assignment) {
+    (_bundle?.activities ?? const <ActivityModel>[])
+        .expand((activity) => activity.assignments ?? const <ActivityAssignmentModel>[]).forEach((assignment) {
       if (assignment.startTime != null &&
           assignment.data?['isDragPreview'] != true) {
         allPossibleStartTimes.add(assignment.startTime!);
@@ -740,7 +721,6 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
     setState(() {
       _bundle?.activities?.add(newAct);
-      _activityAssignments[newAct] = [];
       _updateFilteredActivities();
       _recordStateChange();
     });
@@ -830,8 +810,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     if (_selectedActivities.isEmpty) return;
 
     _bundle!.activities!
-        .removeWhere((act) => _selectedActivities.contains(act));
-    _selectedActivities.forEach(_activityAssignments.remove);
+        .removeWhere((act) => _selectedActivities.contains(act.id));
     _selectedActivities.clear();
     _updateFilteredActivities();
     _recalculateUserAssignedHours();
@@ -996,27 +975,14 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
   void _deleteAssignment(ActivityAssignmentModel assignmentToDelete) {
     if (!_canEdit) return;
-    ActivityModel? targetActivity;
-    for (var entry in _activityAssignments.entries) {
-      if (entry.value.any((a) => a.id == assignmentToDelete.id)) {
-        targetActivity = entry.key;
-        break;
-      }
-    }
-    if (targetActivity != null) {
-      // Mutate state directly, without wrapping in setState
-      _activityAssignments[targetActivity]
-          ?.removeWhere((a) => a.id == assignmentToDelete.id);
-      _recalculateUserAssignedHours();
-      // Now call the method that triggers the rebuild
-      _recordStateChange();
-    }
+    _deleteAssignments([assignmentToDelete]);
     _hideAssignmentDetailOverlay();
   }
 
   void _recalculateUserAssignedHours() {
     _userAssignedHours.clear();
-    _activityAssignments.values.expand((list) => list).forEach((assignment) {
+    (_bundle?.activities ?? const <ActivityModel>[])
+        .expand((activity) => activity.assignments ?? const <ActivityAssignmentModel>[]).forEach((assignment) {
       if (assignment.userInfo != null &&
           assignment.startTime != null &&
           assignment.endTime != null &&
@@ -1390,7 +1356,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
               .contains(normalizedFilter)) {
             return true;
           }
-          final assignmentsForActivity = _activityAssignments[activity] ?? [];
+          final assignmentsForActivity = activity.assignments ?? [];
           for (var assignment in assignmentsForActivity) {
             if (assignment.data?['isDragPreview'] == true) continue;
             if (Utilities.removeDiacritics(
@@ -1495,7 +1461,6 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       allUsers: _allUsers,
       allPlaces: _allPlaces,
       allEvents: _allEvents,
-      activityAssignments: _activityAssignments,
       allActivities: _bundle?.activities ?? [],
       userAssignedHours: _userAssignedHours,
       userFilter: _userFilter,
@@ -1760,23 +1725,6 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                                 await _autosaving;
                                 if (!mounted) {
                                   return;
-                                }
-                                _bundle!.activities ??= [];
-                                for (var activityInBundle
-                                    in _bundle!.activities!) {
-                                  List<ActivityAssignmentModel>?
-                                      assignmentsForThisActivity =
-                                      _activityAssignments[activityInBundle];
-                                  if (assignmentsForThisActivity != null) {
-                                    activityInBundle.assignments =
-                                        assignmentsForThisActivity
-                                            .where((assign) =>
-                                                assign.data?['isDragPreview'] !=
-                                                true)
-                                            .toList();
-                                  } else {
-                                    activityInBundle.assignments = [];
-                                  }
                                 }
                                 try {
                                   final generation = _editorGeneration;
@@ -2210,7 +2158,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
   Widget _buildActivityWithAssignments(ActivityModel a, double timelineWidth,
       double viewportWidth, int itemIndexInFilteredList) {
-    final allAssignmentsForActivity = _activityAssignments[a] ?? [];
+    final allAssignmentsForActivity = a.assignments ?? [];
     final validAssignments = allAssignmentsForActivity
         .where((assign) =>
             assign.userInfo != null &&
@@ -2464,7 +2412,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
               places: [],
               events: []);
           setState(() {
-            _activityAssignments.putIfAbsent(a, () => []).add(newAssignment);
+            (a.assignments ??= []).add(newAssignment);
             _hoveredActivityForPreview = null;
             _previewStartTime = null;
             _recalculateUserAssignedHours();
@@ -2501,8 +2449,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
           if (!a.isHidden!) {
             if (userRowsAndPreviews.isNotEmpty) {
               activityContentChildren.addAll(userRowsAndPreviews);
-            } else if ((_activityAssignments[a] == null ||
-                    _activityAssignments[a]!.isEmpty) &&
+            } else if ((a.assignments?.isEmpty ?? true) &&
                 _globalTimelineFilter.isEmpty) {
               activityContentChildren.add(Padding(
                 padding: EdgeInsets.only(
@@ -2651,8 +2598,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                                 if (v == 'delete') {
                                   setState(() {
                                     _bundle!.activities!.remove(a);
-                                    _activityAssignments.remove(a);
-                                    _selectedActivities.remove(a);
+                                    _selectedActivities.remove(a.id);
                                     _updateFilteredActivities();
                                     _recalculateUserAssignedHours();
                                     _recordStateChange();
@@ -2888,9 +2834,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                       data: null,
                     );
 
-                    _activityAssignments
-                        .putIfAbsent(activity, () => [])
-                        .add(newAssignment);
+                    (activity.assignments ??= []).add(newAssignment);
                     _copyDragSource = null;
                     _copyDragPreview = null;
                     _recalculateUserAssignedHours();
@@ -2977,7 +2921,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     _hideAssignmentDetailOverlay();
                     if (v == 'delete_user_from_activity') {
                       setState(() {
-                        _activityAssignments[activity]?.removeWhere((assign) =>
+                        activity.assignments?.removeWhere((assign) =>
                             assign.userInfo == userInfo.id &&
                             assign.data?['isDragPreview'] != true);
                         _recalculateUserAssignedHours();

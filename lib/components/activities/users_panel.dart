@@ -20,8 +20,8 @@ class UsersPanel extends StatelessWidget {
   void _showUserAssignmentsDialog(
       BuildContext context, ActivityUserInfoModel user) {
     // ... (This method is unchanged)
-    final allUserAssignments = controller.activityAssignments.values
-        .expand((assignments) => assignments)
+    final allUserAssignments = controller.allActivities
+        .expand((activity) => activity.assignments ?? const <ActivityAssignmentModel>[])
         .where((a) => a.userInfo == user.id && a.data?['isDragPreview'] != true)
         .toList();
 
