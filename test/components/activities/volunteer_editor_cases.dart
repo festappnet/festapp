@@ -35,6 +35,11 @@ void main() {
         'ActivitiesComponentStrings': {
           'buttonPublish': 'Publikovat',
           'menuDelete': 'Smazat',
+          'buttonCopyToUser': 'Kopírovat uživateli...',
+          'textSelectAll': 'Vybrat vše',
+          'dialogTitleAssignmentsFor': 'Přiřazení pro uživatele {user}',
+          'labelTotalTime': 'Celkový čas',
+          'toastAssignmentsDeletedInDialog': 'Počet smazaných přiřazení: {count}',
           'tooltipDeleteAssignment': 'Smazat přiřazení',
           'hintSearchUsers': 'Hledat dobrovolníky...',
           'hintSearchPlaces': 'Hledat místa...',
@@ -79,8 +84,8 @@ void main() {
       ),
     );
     await first;
-    expect(editor.bundle!.id, 31);
-    expect(editor.bundle!.activities!.first.title, 'Výdej snídaně');
+    expect(editor.selectedDraftId, 31);
+    expect(editor.activities.first.title, 'Výdej snídaně');
     expect(editor.isSaved, isFalse);
     server.onSave = null;
     await editor.saveNow();
@@ -89,10 +94,10 @@ void main() {
     editor.undo();
     editor.undo();
     expect(editor.planGeneration, generation + 2);
-    expect(editor.bundle!.activities!.first.title, 'Noční služba');
-    expect(editor.bundle!.aggregateVersion, 3);
-    expect(editor.bundle!.parentHistoryId, 20);
-    expect(editor.bundle!.id, 42);
+    expect(editor.activities.first.title, 'Noční služba');
+    expect(editor.aggregateVersion, 3);
+    expect(editor.latestPublishId, 20);
+    expect(editor.selectedDraftId, 42);
     await editor.saveNow();
     expect(server.savedTitles.last, 'Noční služba');
     expect(editor.isSaved, isTrue);
@@ -135,7 +140,7 @@ void main() {
     expect(server.publications, 1);
     expect(server.consumedSelections, [99]);
     expect(server.publishedTitle, 'Výdej snídaně');
-    expect(editor.bundle!.aggregateVersion, 4);
+    expect(editor.aggregateVersion, 4);
     expect(editor.needsRead, isTrue);
     expect(editor.canEdit, isFalse);
     server.failRead = false;
@@ -162,13 +167,13 @@ void main() {
       );
       addTearDown(editor.dispose);
       await editor.open();
-      expect(editor.bundle!.id, isNull);
+      expect(editor.selectedDraftId, isNull);
       editor.edit((plan) => plan.rename('night', 'Nová směna'));
       server.version = 4;
       await editor.publish(() async => true);
-      expect(editor.bundle!.aggregateVersion, 4);
-      expect(editor.bundle!.id, isNull);
-      expect(editor.bundle!.activities!.first.title, 'Nová směna');
+      expect(editor.aggregateVersion, 4);
+      expect(editor.selectedDraftId, isNull);
+      expect(editor.activities.first.title, 'Nová směna');
       server.draftId = null;
       await editor.publish(() async => true);
       expect(server.consumedSelections, [null, null]);
@@ -215,34 +220,34 @@ void main() {
     final editor = _Server().editor();
     addTearDown(editor.dispose);
     await editor.open();
-    final plan = editor.bundle!;
-    final night = plan.activities!.first;
+    final plan = editor;
+    final night = plan.activities.first;
     final shift = night.assignments!.first;
     final originalStart = shift.startTime!;
     final originalEnd = shift.endTime!;
-    expect(ActivityProjection(plan.activities!, 'nadvorí').visibleActivities, [
+    expect(ActivityProjection(plan.activities, 'nadvorí').visibleActivities, [
       night,
     ]);
     expect(
       editor.edit(
-        (p) => p.changeLink('night', shift.id, plan.places!.single, add: false),
+        (p) => p.changeLink('night', shift.id, plan.places.single, add: false),
       ),
       isTrue,
     );
     expect(
-      ActivityProjection(plan.activities!, 'nádvoří').visibleActivities,
+      ActivityProjection(plan.activities, 'nádvoří').visibleActivities,
       isEmpty,
     );
     editor.undo();
     expect(
       ActivityProjection(
-        plan.activities!,
+        plan.activities,
         'nadvorí',
       ).visibleActivities.single.id,
       'night',
     );
     editor.edit((p) => p.reorder('morning', 'night', after: false));
-    expect(plan.activities!.map((a) => a.id), ['morning', 'night', 'hidden']);
+    expect(plan.activities.map((a) => a.id), ['morning', 'night', 'hidden']);
     editor.edit(
       (p) => p.describe(
         'night',
@@ -258,24 +263,25 @@ void main() {
         originalEnd,
       ),
     );
-    editor.edit((p) => p.copyToUser(plan.users!.last, [shift]));
-    final current = plan.activities![1].assignments!;
+    editor.edit((p) => p.copyToUser(plan.users.last, [shift]));
+    final current = plan.activities[1].assignments!;
     expect(current.first.id, shift.id);
     expect(current.last.id, isNot(shift.id));
     expect(current.last.places.single.title, 'Nádvoří');
     expect(current.last.events.single.title, 'Půlnoční koncert');
     expect(
-      ActivityProjection(plan.activities!, 'tereza').hours[plan.users!.last.id],
+      ActivityProjection(plan.activities, 'tereza').hours[plan.users.last.id],
       originalEnd.difference(originalStart) - const Duration(minutes: 5),
     );
     editor.edit((p) => p.removeAssignments([current.last]));
-    editor.edit((p) => p.removeUser('night', plan.users!.first.id));
-    expect(plan.activities![1].assignments, isEmpty);
+    editor.edit((p) => p.removeUser('night', plan.users.first.id));
+    expect(plan.activities[1].assignments, isEmpty);
     editor.undo();
-    expect(plan.activities![1].assignments!.single.id, shift.id);
+    expect(plan.activities[1].assignments!.single.id, shift.id);
     editor.edit((p) => p.removeActivities({'night', 'hidden', 'morning'}));
-    expect(plan.toJsonEditor()['activity_assignments'], isEmpty);
-    expect(DbActivities.buildUpdatePayload(plan), isEmpty);
+    final emptyPlan = EditDataBundle(activities: plan.activities);
+    expect(emptyPlan.toJsonEditor()['activity_assignments'], isEmpty);
+    expect(DbActivities.buildUpdatePayload(emptyPlan), isEmpty);
   });
 
   test('history restore rebuilds known links and keeps the selected draft and live version', () async {
@@ -309,18 +315,18 @@ void main() {
       ],
     });
     await editor.restoreHistory(() async => restored);
-    final item = editor.bundle!.activities!.single.assignments!.single;
+    final item = editor.activities.single.assignments!.single;
     expect(item.startTime!.toUtc(), DateTime.parse(start));
     expect(item.user!.toFullNameString(), 'Jiří Šimek');
     expect(item.places.single.title, 'Nádvoří');
     expect(item.events.single.title, 'Půlnoční koncert');
     editor.undo();
-    expect(editor.bundle!.activities!.single.title, 'Koncept druhé záložky');
+    expect(editor.activities.single.title, 'Koncept druhé záložky');
     editor.redo();
-    expect(editor.bundle!.activities!.single.title, 'U brány');
-    expect(editor.bundle!.aggregateVersion, 3);
-    expect(editor.bundle!.parentHistoryId, 20);
-    expect(editor.bundle!.id, 50);
+    expect(editor.activities.single.title, 'U brány');
+    expect(editor.aggregateVersion, 3);
+    expect(editor.latestPublishId, 20);
+    expect(editor.selectedDraftId, 50);
     expect(editor.canPublish, isTrue);
   });
 
@@ -340,7 +346,7 @@ void main() {
       );
       await editor.saveNow();
       expect(editor.isSaved, isTrue);
-      expect(editor.bundle!.id, isNull);
+      expect(editor.selectedDraftId, isNull);
       await editor.publish(() async => true);
       expect(server.consumedSelections, [null]);
     },
@@ -395,7 +401,7 @@ void main() {
       final publish = find.text(ActivitiesComponentStrings.buttonPublish);
       await tester.tap(add);
       await tester.pumpAndSettle();
-      expect(editor.bundle!.activities, hasLength(4));
+      expect(editor.activities, hasLength(4));
       await tester.tap(publish);
       await tester.pump();
       expect(server.publications, 1);
@@ -403,12 +409,12 @@ void main() {
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-      expect(editor.bundle!.activities, hasLength(4));
+      expect(editor.activities, hasLength(4));
       expect(editor.canUndo, isFalse);
       publishing.complete();
       await tester.pumpAndSettle();
-      expect(editor.bundle!.aggregateVersion, 4);
-      expect(editor.bundle!.activities, hasLength(4));
+      expect(editor.aggregateVersion, 4);
+      expect(editor.activities, hasLength(4));
       expect(editor.canUndo, isFalse);
     },
   );
@@ -436,7 +442,7 @@ void main() {
         matching: find.byKey(const ValueKey('assignment-bar')),
       );
       final left = painter.geometry.xAt(
-        editor.bundle!.activities!.first.assignments!.single.startTime!,
+        editor.activities.first.assignments!.single.startTime!,
       );
       // Put the first shift where both handles are inside the editable viewport.
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -519,10 +525,10 @@ void main() {
       await drop.moveBy(const Offset(15, 15));
       await drop.moveTo(dropPoint);
       await tester.pump();
-      expect(editor.bundle!.activities!.last.assignments, isEmpty);
+      expect(editor.activities.last.assignments, isEmpty);
       await drop.up();
       await tester.pumpAndSettle();
-      final activity = editor.bundle!.activities!.last;
+      final activity = editor.activities.last;
       expect(activity.assignments!.single.userInfo, 'tereza');
       final shift = activity.assignments!.single;
       final bar = find.descendant(
@@ -559,10 +565,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip(ActivitiesComponentStrings.tooltipUndo));
       await tester.pumpAndSettle();
-      expect(editor.bundle!.activities!.last.assignments!.single.id, shift.id);
+      expect(editor.activities.last.assignments!.single.id, shift.id);
       await tester.tap(find.byTooltip(ActivitiesComponentStrings.tooltipRedo));
       await tester.pumpAndSettle();
-      expect(editor.bundle!.activities!.last.assignments, hasLength(2));
+      expect(editor.activities.last.assignments, hasLength(2));
     },
   );
 
@@ -607,7 +613,7 @@ void main() {
       scroll.jumpTo(0);
       await tester.pumpAndSettle();
       final windowStart = tester.getCenter(rowBar);
-      final shift = editor.bundle!.activities!.first.assignments!.first;
+      final shift = editor.activities.first.assignments!.first;
       final original = shift.startTime;
       final drag = await tester.startGesture(
         windowStart,
@@ -673,7 +679,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(dialog, findsOneWidget);
       expect(checks, findsNWidgets(2));
-      expect(editor.bundle!.activities!.first.assignments!.single.id, 'night-shift');
+      expect(editor.activities.first.assignments!.single.id, 'night-shift');
     },
   );
 

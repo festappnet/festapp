@@ -374,12 +374,6 @@ class EditDataBundle {
     this.aggregateVersion = 0,
   });
 
-  void retainSessionFrom(EditDataBundle current) {
-    aggregateVersion = current.aggregateVersion;
-    parentHistoryId = current.parentHistoryId;
-    id = current.id;
-  }
-
   factory EditDataBundle.fromJson(Map<String, dynamic> j) {
     return EditDataBundle(
       id: j['id'] as int?,

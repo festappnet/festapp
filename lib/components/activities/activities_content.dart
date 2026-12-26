@@ -60,7 +60,6 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
   late VolunteerEditorSession _session;
   StreamSubscription<AuthState>? _authSubscription;
-  EditDataBundle? get _bundle => _session.bundle;
   int? _visiblePlanGeneration;
   DateTime? _timelineStart, _timelineEnd, _initialTimelineFocus;
   bool get _isPublishing => _session.phase == ActivityEditorPhase.publishing;
@@ -215,8 +214,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
   void _sessionChanged() {
     if (!mounted) return;
-    final bundle = _bundle;
-    if (bundle != null) {
+    if (_session.hasPlan) {
       final firstRead = _visiblePlanGeneration == null;
       final planGeneration = _session.planGeneration;
       final replacedPlan = _visiblePlanGeneration != planGeneration;
@@ -229,9 +227,9 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         _visiblePlanGeneration = planGeneration;
       }
       if (replacedPlan || _timelineStart == null) {
-        _allUsers = bundle.users ?? [];
-        _allPlaces = bundle.places ?? [];
-        _allEvents = bundle.events ?? [];
+        _allUsers = _session.users;
+        _allPlaces = _session.places;
+        _allEvents = _session.events;
         _computeTimelineBounds();
       }
       if (_projectionRevision != _session.revision) {
@@ -365,7 +363,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     for (final event in _allEvents) {
       include(event.startTime, event.endTime);
     }
-    for (final activity in _bundle?.activities ?? const <ActivityModel>[]) {
+    for (final activity in _session.activities) {
       for (final shift in activity.assignments ?? const <ActivityAssignmentModel>[]) {
         include(shift.startTime, shift.endTime,
             canFocus: shift.data?['isDragPreview'] != true);
@@ -402,7 +400,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   void _onAddNewActivity() {
     if (!_canEdit) return;
     _hideAssignmentDetailOverlay();
-    final newOrder = _bundle?.activities?.length ?? 0;
+    final newOrder = _session.activities.length;
 
     // The ActivityModel constructor now automatically generates a client-side UUID.
     final newAct = ActivityModel(
@@ -852,7 +850,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
 
   void _updateFilteredActivities() {
-    _projection = ActivityProjection(_bundle?.activities ?? const [], _globalTimelineFilter);
+    _projection = ActivityProjection(_session.activities, _globalTimelineFilter);
     _projectionRevision = _session.revision;
     _selectedActivities.retainAll(_filteredActivities.map((a) => a.id));
     final detail = _selectedAssignmentForDetail;
@@ -952,7 +950,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
 
   Widget _buildHtmlParent(BuildContext context) {
-    if (_bundle == null || _timelineStart == null || _timelineEnd == null) {
+    if (!_session.hasPlan || _timelineStart == null || _timelineEnd == null) {
       if (_session.needsRead) {
         return Center(
           child: TextButton(
@@ -1389,7 +1387,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                           ),
                         ),
                       )
-                    : (_bundle!.activities?.isEmpty ?? true)
+                    : _session.activities.isEmpty
                         ? Center(
                             child: Padding(
                               padding: const EdgeInsets.all(16.0),
