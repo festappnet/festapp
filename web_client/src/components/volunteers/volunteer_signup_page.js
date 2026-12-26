@@ -192,7 +192,7 @@ export async function mountVolunteerSignup(host, link) {
             }
             list.append(card);
         }
-        if (!visible.length) list.append(element('p', label('noShifts')));
+        if (!visible.length) list.append(element('p', label('noOffers')));
         surface.append(list);
         if (focused) [...surface.querySelectorAll('[data-focus]')]
             .find(node => node.dataset.focus === focused)?.focus();

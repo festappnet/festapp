@@ -33,7 +33,7 @@ void main() {
       locale: const Locale('cs'),
       translations: const {
         'VolunteerSignup': {
-          'timeline': 'Časová osa', 'table': 'Tabulka', 'noShifts': 'Žádné směny',
+          'timeline': 'Časová osa', 'table': 'Tabulka', 'noShifts': 'Bez termínu',
           'all': 'Vše', 'day': 'Den', 'type': 'Typ práce', 'edit': 'Upravit aktivitu',
           'noActivities': 'Žádné aktivity',
         },
@@ -700,6 +700,13 @@ void main() {
     'table and timeline share untimed activities and undo',
     (tester) async {
       final editor = await _pumpEditor(tester, environment, _Server());
+      final addActivity = find.byTooltip(
+        ActivitiesComponentStrings.tooltipAddNewActivity,
+      );
+      expect(
+        tester.getCenter(find.text('Tabulka')).dy,
+        closeTo(tester.getCenter(addActivity).dy, 1),
+      );
       await tester.tap(find.text('Tabulka'));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('activity-table-morning')), findsOneWidget);
