@@ -139,9 +139,7 @@ class _TimelineRowState extends State<TimelineRow> {
 
   double _snapPctValue(double pctValue, double totalMinutesInTimeline) {
     if (totalMinutesInTimeline <= 0) return pctValue;
-    final Duration stepDuration = widget.zoomScale < 0.5
-        ? ActivityConstants.kSnapStepCoarse
-        : ActivityConstants.kSnapStepFine;
+    final Duration stepDuration = ActivityConstants.snapStep(widget.zoomScale);
     if (stepDuration.inMinutes <= 0) return pctValue;
     final double stepAsPct = stepDuration.inMinutes / totalMinutesInTimeline;
     return stepAsPct <= 0

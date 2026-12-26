@@ -892,9 +892,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         calculatedHours.clamp(minDurationHours, baseDurationHours);
     Duration calculatedDuration =
         Duration(minutes: (calculatedHours * 60).round());
-    final Duration snapInterval = _scale < 0.5
-        ? ActivityConstants.kSnapStepCoarse
-        : ActivityConstants.kSnapStepFine;
+    final Duration snapInterval = ActivityConstants.snapStep(_scale);
     if (snapInterval.inSeconds > 0) {
       final int numSnapIntervals =
           (calculatedDuration.inSeconds / snapInterval.inSeconds).round();
@@ -930,9 +928,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         _timelineEnd!.difference(_timelineStart!).inSeconds;
     DateTime calculatedTime = _timelineStart!
         .add(Duration(seconds: (totalTimelineSeconds * pct).round()));
-    final Duration snapStep = _scale < 0.5
-        ? ActivityConstants.kSnapStepCoarse
-        : ActivityConstants.kSnapStepFine;
+    final Duration snapStep = ActivityConstants.snapStep(_scale);
     if (snapStep.inSeconds > 0) {
       final int numSnapSteps =
           (calculatedTime.difference(_timelineStart!).inSeconds /
@@ -2304,7 +2300,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
               itemDuration: draggedDuration,
               timelineStart: _timelineStart!,
               timelineEnd: _timelineEnd!,
-              minAllowedDuration: ActivityConstants.kMinTimeLength);
+              minAllowedDuration: ActivityConstants.kMinTimeLength,
+              snapStep: ActivityConstants.snapStep(_scale));
           assignmentsToRender.add(ActivityAssignmentModel(
               activityId: a.id,
               user: _currentlyDraggedUser,
@@ -2347,7 +2344,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
             itemDuration: draggedDuration,
             timelineStart: _timelineStart!,
             timelineEnd: _timelineEnd!,
-            minAllowedDuration: ActivityConstants.kMinTimeLength);
+            minAllowedDuration: ActivityConstants.kMinTimeLength,
+            snapStep: ActivityConstants.snapStep(_scale));
         userRowsAndPreviews.add(_buildUserRow(
             a,
             _currentlyDraggedUser!,
@@ -2389,7 +2387,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     itemDuration: dynamicDuration,
                     timelineStart: _timelineStart!,
                     timelineEnd: _timelineEnd!,
-                    minAllowedDuration: ActivityConstants.kMinTimeLength);
+                    minAllowedDuration: ActivityConstants.kMinTimeLength,
+                    snapStep: ActivityConstants.snapStep(_scale));
             if (_hoveredActivityForPreview != a) {
               _hoveredActivityForPreview = a;
               needsStateUpdate = true;
@@ -2423,7 +2422,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     itemDuration: dynamicDuration,
                     timelineStart: _timelineStart!,
                     timelineEnd: _timelineEnd!,
-                    minAllowedDuration: ActivityConstants.kMinTimeLength);
+                    minAllowedDuration: ActivityConstants.kMinTimeLength,
+                    snapStep: ActivityConstants.snapStep(_scale));
             if (_previewStartTime != clampedRange.start) {
               setState(() => _previewStartTime = clampedRange.start);
             }
@@ -2452,7 +2452,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                   itemDuration: dynamicDuration,
                   timelineStart: _timelineStart!,
                   timelineEnd: _timelineEnd!,
-                  minAllowedDuration: ActivityConstants.kMinTimeLength);
+                  minAllowedDuration: ActivityConstants.kMinTimeLength,
+                  snapStep: ActivityConstants.snapStep(_scale));
           final newAssignment = ActivityAssignmentModel(
               activityId: a.id,
               userInfo: draggedDataOnDrop.id!,
@@ -2775,19 +2776,10 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     ? (ns, ne) {}
                     : (finalStart, finalEnd) {
                         if (!_canEdit) return;
-                        final DateTimeRange finalClampedRange =
-                            TimeClampingService.clampDateTimeRange(
-                                initialStartTime: finalStart,
-                                itemDuration: finalEnd.difference(finalStart),
-                                timelineStart: _timelineStart!,
-                                timelineEnd: _timelineEnd!,
-                                minAllowedDuration:
-                                    ActivityConstants.kMinTimeLength);
-                        if (u.startTime != finalClampedRange.start ||
-                            u.endTime != finalClampedRange.end) {
+                        if (u.startTime != finalStart || u.endTime != finalEnd) {
                           setState(() {
-                            u.startTime = finalClampedRange.start;
-                            u.endTime = finalClampedRange.end;
+                            u.startTime = finalStart;
+                            u.endTime = finalEnd;
                             _recalculateUserAssignedHours();
                             _recordStateChange();
                           });
@@ -2846,9 +2838,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                         _copyDragSource!.startTime!.add(timeDelta);
                     final Duration originalDuration = _copyDragSource!.endTime!
                         .difference(_copyDragSource!.startTime!);
-                    final Duration snapStep = _scale < 0.5
-                        ? ActivityConstants.kSnapStepCoarse
-                        : ActivityConstants.kSnapStepFine;
+                    final Duration snapStep = ActivityConstants.snapStep(_scale);
                     DateTime snappedStartTime = previewStartTime;
                     if (snapStep.inSeconds > 0) {
                       final int numSnapSteps = (previewStartTime
@@ -2864,7 +2854,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                         itemDuration: originalDuration,
                         timelineStart: _timelineStart!,
                         timelineEnd: _timelineEnd!,
-                        minAllowedDuration: ActivityConstants.kMinTimeLength);
+                        minAllowedDuration: ActivityConstants.kMinTimeLength,
+                        snapStep: ActivityConstants.snapStep(_scale));
                     if (_copyDragPreview?.startTime != clampedRange.start ||
                         _copyDragPreview?.endTime != clampedRange.end) {
                       setState(() {

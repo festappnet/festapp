@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 class ActivityConstants {
+  static Duration snapStep(double scale) =>
+      scale < 0.5 ? kSnapStepCoarse : kSnapStepFine;
+
   // Constants
   static const double kTimelineLabelWidth =
       160.0; // Increased slightly for more space
