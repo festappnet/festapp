@@ -575,7 +575,8 @@ void main() {
       );
       final scroll = list.scrollController!;
       final first = find.byKey(const ValueKey('night-shift'));
-      final last = find.byKey(const ValueKey('roman-99'));
+      final last = find.byWidgetPredicate((widget) =>
+          widget is TimelineRow && widget.key == const ValueKey('roman-99'));
       final rowBar = find.descendant(
         of: first,
         matching: find.byKey(const ValueKey('assignment-bar')),
