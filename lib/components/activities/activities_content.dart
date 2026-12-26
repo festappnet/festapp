@@ -1598,8 +1598,9 @@ class _ActivitiesContentState extends State<ActivitiesContent>
             data: {'isDragPreview': true},
           )
         : null;
-    final renderedRows = List<List<ActivityAssignmentModel>>.of(rows);
+    var renderedRows = rows;
     if (preview != null && previewUser != null) {
+      renderedRows = [...rows];
       final index = rows.indexWhere((row) => row.first.userInfo == previewUser.id);
       if (index >= 0) {
         renderedRows[index] = [...rows[index], preview]
@@ -1615,6 +1616,13 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       return _buildUserRow(a, row.first.user!, row, timelineWidth);
     }
 
+    final usesVirtualRows = !isHidden && renderedRows.length > 32;
+    final smallGroupRows = isHidden || usesVirtualRows
+        ? const <Widget>[]
+        : [
+            for (var index = 0; index < renderedRows.length; index++)
+              buildRow(context, index),
+          ];
     final displayIndex = itemIndexInFilteredList;
     return Padding(
       key: ValueKey(a.id),
@@ -1680,7 +1688,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
           }
           List<Widget> activityContentChildren = [];
           if (!isHidden) {
-            if (renderedRows.length > 32) {
+            if (usesVirtualRows) {
               activityContentChildren.add(ActivityVisibleRows(
                 activityId: a.id,
                 scroll: _activityScroll,
@@ -1688,11 +1696,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                 buildRow: buildRow,
                 activeRow: _activeGestureRow,
               ));
-            } else if (renderedRows.isNotEmpty) {
-              activityContentChildren.addAll([
-                for (var index = 0; index < renderedRows.length; index++)
-                  buildRow(ctx, index),
-              ]);
+            } else if (smallGroupRows.isNotEmpty) {
+              activityContentChildren.addAll(smallGroupRows);
             } else if ((a.assignments?.isEmpty ?? true) &&
                 _globalTimelineFilter.isEmpty) {
               activityContentChildren.add(Padding(
