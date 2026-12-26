@@ -432,6 +432,8 @@
     }
   },
   "ActivitiesComponentStrings": {
+    "remainingDraftMessage": "Another draft is stored on the server. Would you like to continue editing it or discard it and open the published plan? Closing this dialog keeps the draft on the server.",
+    "toastWriteFailed": "Changes could not be saved. Please try again.",
     "buttonCancel": "Cancel",
     "buttonOK": "OK",
     "buttonPublish": "Publish",

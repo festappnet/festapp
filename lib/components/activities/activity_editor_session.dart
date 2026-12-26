@@ -1,0 +1,446 @@
+import 'dart:async';
+
+import 'package:collection/collection.dart';
+import 'package:flutter/foundation.dart';
+import 'package:fstapp/data_services/client_sync/client_command_identity.dart';
+import 'package:fstapp/services/app_logger.dart';
+
+import 'activity_commands.dart';
+import 'activity_data_helper.dart';
+import 'activity_history_helper.dart';
+import 'activity_model.dart';
+import 'activity_plan.dart';
+import 'constants.dart';
+import 'db_activities.dart';
+
+enum ActivityEditorPhase { loading, editing, publishing, conflict, recovering }
+enum ActivityConflictChoice { useDraft, usePublished }
+
+enum ActivityConflictReason { publishedChanged, staleDraft, remainingDraft }
+
+typedef ActivityConflictPrompt = Future<ActivityConflictChoice?> Function(
+    ActivityConflictReason reason);
+
+class VolunteerEditorSession extends ChangeNotifier {
+  VolunteerEditorSession({
+    required this.occasionId,
+    required this.currentActor,
+    required this.read,
+    required this.commands,
+    required this.pending,
+    required this.resume,
+    required this.prepareHtml,
+    required this.chooseConflict,
+    required this.onPublished,
+    required this.onWriteFailed,
+    this.readyToAutosave,
+    this.autosaveDelay = ActivityConstants.autosaveInterval,
+  }) : actor = currentActor();
+
+  final int occasionId;
+  final String? actor;
+  final String? Function() currentActor;
+  final Future<ActivityEditorSession> Function(int) read;
+  final ActivityCommands commands;
+  final Future<ClientCommandIntent?> Function(int) pending;
+  final Future<PublishActivitiesResult> Function(ClientCommandIntent) resume;
+  final Future<String> Function(String) prepareHtml;
+  final ActivityConflictPrompt chooseConflict;
+  final VoidCallback onPublished;
+  final VoidCallback onWriteFailed;
+  final Duration autosaveDelay;
+  final bool Function()? readyToAutosave;
+
+  final history = ActivityHistoryHelper();
+  EditDataBundle? _bundle;
+  EditDataBundle? get bundle => _bundle;
+  ActivityEditorPhase _phase = ActivityEditorPhase.loading;
+  ActivityEditorPhase get phase => _phase;
+  int _revision = 0;
+  int get revision => _revision;
+  int _savedRevision = 0;
+  int _loadedDraftRevision = -1;
+  bool _loadedDraft = false;
+  int? _draftId;
+  bool _disposed = false;
+  bool get isCurrent => !_disposed && currentActor() == actor;
+  bool get canEdit => isCurrent &&
+      _phase == ActivityEditorPhase.editing && !needsRead &&
+      (_pendingIntent == null || _pendingIntent!.operation == ActivityWrite.draft.rpc);
+  bool _needsRead = false;
+  bool get needsRead => _needsRead;
+  ClientCommandIntent? _pendingIntent;
+  bool get hasPendingWrite => _pendingIntent != null;
+  bool get isSaved => _draftId != null && _savedRevision == _revision;
+  bool get canPublish => canEdit && !hasPendingWrite &&
+      (_loadedDraft || _differentFromPublished);
+  bool _differentFromPublished = false;
+  Map<String, dynamic>? _publishedContent;
+  Timer? _timer;
+  Future<void>? _saving;
+  int? _pendingDraftRevision;
+  bool _draftSaveFailed = false;
+  bool get draftSaveFailed => _draftSaveFailed;
+
+  ActivityPlanSnapshot _snapshot() =>
+      ActivityPlanSnapshot(_bundle?.activities ?? const []);
+
+  Map<String, dynamic> _content() => _bundle!.toJsonEditor()
+    ..remove('id')
+    ..remove('parent_history_id');
+
+  void _updatePublicationStatus() {
+    _differentFromPublished =
+        !const DeepCollectionEquality().equals(_publishedContent, _content());
+  }
+
+  Future<void> open() async {
+    if (!isCurrent) return;
+    _phase = ActivityEditorPhase.loading;
+    _notify();
+    try {
+      _pendingIntent = await pending(occasionId);
+      if (!isCurrent) return;
+      await _readAndInstall(explicitDraftChoice: _needsRead, offerDraft: !hasPendingWrite);
+    } catch (error) {
+      _readFailed(error);
+    } finally {
+      _finishExclusiveOperation();
+    }
+  }
+
+  Future<void> _readAndInstall({
+    bool offerDraft = true,
+    bool explicitDraftChoice = false,
+  }) async {
+    final session = await read(occasionId);
+    if (!isCurrent) return;
+    final published = session.bundle;
+    final draft = session.autosave.autosavedBundle;
+    bool useDraft = false;
+    bool stale = false;
+    if (offerDraft && draft != null) {
+      stale = draft.parentHistoryId != published.parentHistoryId;
+      if (stale || explicitDraftChoice) {
+        final choice = await chooseConflict(stale ? ActivityConflictReason.staleDraft : ActivityConflictReason.remainingDraft);
+        if (!isCurrent) return;
+        useDraft = choice == ActivityConflictChoice.useDraft;
+        final id = draft.id;
+        if (choice == ActivityConflictChoice.usePublished && id != null) {
+          try {
+            final result = await commands.discardDraft(
+                occasionId: occasionId, expectedDraftId: id);
+            if (!isCurrent) return;
+            if (result.conflicted) {
+              // The selected draft disappeared. Read again before offering any
+              // other draft. A new ID always requires a new user decision.
+              await _readAndInstall(explicitDraftChoice: true);
+              return;
+            }
+            if (!result.confirmed) onWriteFailed();
+          } catch (error) {
+            await _observePending(error);
+          }
+        }
+      } else {
+        useDraft = true;
+      }
+    }
+    if (!isCurrent) return;
+    _needsRead = false;
+    _install(published, useDraft ? draft : null, stale: stale);
+  }
+
+  void _install(EditDataBundle published, EditDataBundle? draft,
+      {required bool stale}) {
+    published.activities ??= [];
+    published.activities!.sort((a, b) => (a.order ?? 0).compareTo(b.order ?? 0));
+    _bundle = published;
+    _publishedContent = _content();
+    _draftId = draft?.id;
+    _bundle!.id = _draftId;
+    if (draft != null) {
+      _bundle!.activities = _hydrate(draft);
+    }
+    _revision++;
+    _draftSaveFailed = false;
+    _savedRevision = stale && draft != null ? -1 : _revision;
+    _loadedDraft = draft != null;
+    _loadedDraftRevision = _revision;
+    history.clear(_snapshot());
+    _updatePublicationStatus();
+  }
+
+  List<ActivityModel> _hydrate(EditDataBundle document) {
+    document.users = _bundle!.users;
+    document.places = _bundle!.places;
+    document.events = _bundle!.events;
+    ActivityDataHelper.linkAssignmentsToActivities(document);
+    return (document.activities ?? [])
+      ..sort((a, b) => (a.order ?? 0).compareTo(b.order ?? 0));
+  }
+
+  void record() {
+    if (!canEdit || _bundle == null) return;
+    history.record(_snapshot());
+    _didEdit();
+  }
+
+  void undo() {
+    if (canEdit) _restore(history.undo());
+  }
+
+  void redo() {
+    if (canEdit) _restore(history.redo());
+  }
+
+  void _restore(ActivityPlanSnapshot? snapshot) {
+    if (snapshot == null) return;
+    _bundle!.activities = snapshot.materialize();
+    _didEdit();
+  }
+
+  Future<void> restoreHistory(Future<EditDataBundle?> Function() getHistory) async {
+    if (!canEdit) return;
+    final revision = _revision;
+    final document = await getHistory();
+    if (!canEdit || document == null || _revision != revision) return;
+    // Keep the current write precondition. A competing publication must still
+    // be resolved explicitly through the usual conflict flow.
+    _bundle!.activities = _hydrate(document);
+    record();
+  }
+
+  void _didEdit() {
+    _revision++;
+    _updatePublicationStatus();
+    _scheduleSave();
+    _notify();
+  }
+
+  void _scheduleSave() {
+    _timer?.cancel();
+    if (canEdit && !hasPendingWrite && _savedRevision != _revision) {
+      _timer = Timer(autosaveDelay, () => unawaited(saveNow()));
+    }
+  }
+
+  Future<EditDataBundle> _prepare() async {
+    final document = EditDataBundle(
+      activities: _snapshot().materialize(),
+      id: _draftId,
+      aggregateVersion: _bundle!.aggregateVersion,
+      parentHistoryId: _bundle!.parentHistoryId,
+    );
+    for (final activity in document.activities!) {
+      activity.description = await prepareHtml(activity.description ?? '');
+    }
+    return document;
+  }
+
+  Future<void> saveNow() {
+    if (_saving != null) return _saving!;
+    if (!canEdit || hasPendingWrite || _bundle == null ||
+        readyToAutosave?.call() == false || _savedRevision == _revision) return Future.value();
+    _draftSaveFailed = false;
+    final revision = _revision;
+    final operation = _save(revision);
+    _saving = operation;
+    return operation.whenComplete(() {
+      _saving = null;
+      if (_revision != revision) _scheduleSave();
+    });
+  }
+
+  Future<void> _save(int revision) async {
+    try {
+      final document = await _prepare();
+      if (!canEdit || _revision != revision) return;
+      _pendingDraftRevision = revision;
+      final result = await commands.saveDraft(
+        occasionId: occasionId,
+        expectedVersion: document.aggregateVersion,
+        history: document.toJsonEditor(),
+        parentHistoryId: document.parentHistoryId,
+      );
+      if (!isCurrent) return;
+      if (result.confirmed) {
+        _acceptDraftReceipt(result, revision);
+      } else if (result.conflicted && _phase == ActivityEditorPhase.editing) {
+        await _resolveConflict();
+      } else if (!result.conflicted) {
+        _draftSaveFailed = true;
+        onWriteFailed();
+      }
+    } catch (error) {
+      await _observePending(error);
+      _draftSaveFailed = true;
+    } finally {
+      _notify();
+    }
+  }
+
+  void _acceptDraftReceipt(PublishActivitiesResult result, int? revision) {
+    _draftId = result.draftId;
+    _bundle!.id = _draftId;
+    _savedRevision = revision ?? -1;
+    _draftSaveFailed = false;
+  }
+
+  Future<void> publish(Future<bool> Function() confirmPreparation) async {
+    if (!canPublish || _bundle == null) return;
+    _phase = ActivityEditorPhase.publishing;
+    _timer?.cancel();
+    _notify();
+    try {
+      await _saving;
+      if (!isCurrent || hasPendingWrite || !await confirmPreparation() ||
+          !isCurrent) return;
+      final document = await _prepare();
+      if (!isCurrent) return;
+      final result = await commands.publish(
+        occasionId: occasionId,
+        expectedVersion: document.aggregateVersion,
+        activities: DbActivities.buildUpdatePayload(document),
+        history: {
+          ...document.toJsonEditor(),
+          '_consume_autosave': {'id': document.id},
+        },
+        parentHistoryId: document.parentHistoryId,
+      );
+      if (!isCurrent) return;
+      if (result.confirmed) {
+        await _publicationConfirmed(result);
+      } else if (result.conflicted) {
+        await _resolveConflict();
+      } else {
+        onWriteFailed();
+      }
+    } catch (error) {
+      await _observePending(error);
+    } finally {
+      _finishExclusiveOperation();
+    }
+  }
+
+  Future<void> _publicationConfirmed(PublishActivitiesResult result) async {
+    _bundle!.aggregateVersion = result.version;
+    _bundle!.parentHistoryId = result.historyId;
+    _bundle!.id = null;
+    _draftId = null;
+    _loadedDraft = false;
+    _differentFromPublished = false;
+    history.clear(_snapshot());
+    _savedRevision = _revision;
+    onPublished();
+    try {
+      await _readAndInstall(explicitDraftChoice: true);
+    } catch (error) {
+      _readFailed(error);
+    }
+  }
+
+  Future<void> _resolveConflict() async {
+    _phase = ActivityEditorPhase.conflict;
+    _notify();
+    try {
+      final choice = await chooseConflict(ActivityConflictReason.publishedChanged);
+      if (!isCurrent || choice == null) return;
+      if (choice == ActivityConflictChoice.usePublished) {
+        await _readAndInstall(offerDraft: false);
+      } else {
+        final session = await read(occasionId);
+        if (!isCurrent) return;
+        // The observed server slot may belong to another tab. Keep only the
+        // locally acknowledged selection and rebase against current publication.
+        _bundle!.aggregateVersion = session.bundle.aggregateVersion;
+        _bundle!.parentHistoryId = session.bundle.parentHistoryId;
+        _bundle!.id = _draftId;
+        _publishedContent = session.bundle.toJsonEditor()
+          ..remove('id')
+          ..remove('parent_history_id');
+        _savedRevision = -1;
+        _revision++;
+        _updatePublicationStatus();
+      }
+    } finally {
+      if (isCurrent) _phase = ActivityEditorPhase.editing;
+      _notify();
+    }
+  }
+
+  Future<void> retry() async {
+    if (!isCurrent || _phase != ActivityEditorPhase.editing) return;
+    final intent = _pendingIntent;
+    if (intent == null) {
+      if (needsRead) {
+        await open();
+      } else {
+        await saveNow();
+      }
+      return;
+    }
+    _phase = ActivityEditorPhase.recovering;
+    _notify();
+    try {
+      final result = await resume(intent);
+      if (!isCurrent) return;
+      _pendingIntent = null;
+      if (result.confirmed && intent.operation == ActivityWrite.publish.rpc && _bundle != null) {
+        await _publicationConfirmed(result);
+      } else if (result.confirmed && intent.operation == ActivityWrite.draft.rpc &&
+          _revision != _loadedDraftRevision) {
+        _acceptDraftReceipt(result, _pendingDraftRevision);
+      } else if (result.conflicted && _revision != _loadedDraftRevision) {
+        await _resolveConflict();
+      } else {
+        try {
+          await _readAndInstall(explicitDraftChoice: true);
+        } catch (error) {
+          _readFailed(error);
+        }
+      }
+    } catch (error) {
+      await _observePending(error);
+    } finally {
+      _finishExclusiveOperation();
+    }
+  }
+
+  Future<void> _observePending(Object error) async {
+    if (!isCurrent) return;
+    AppLogger.error('Activity editor write failed: $error');
+    try {
+      final intent = await pending(occasionId);
+      if (isCurrent) _pendingIntent = intent;
+    } catch (lookupError) {
+      AppLogger.error('Activity editor recovery lookup failed: $lookupError');
+      _needsRead = true;
+    }
+    if (isCurrent) onWriteFailed();
+  }
+
+  void _readFailed(Object error) {
+    if (!isCurrent) return;
+    AppLogger.error('Activity editor read failed: $error');
+    _needsRead = true;
+  }
+
+  void _finishExclusiveOperation() {
+    if (!isCurrent) return;
+    _phase = ActivityEditorPhase.editing;
+    _scheduleSave();
+    _notify();
+  }
+
+  void _notify() {
+    if (isCurrent) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    super.dispose();
+  }
+}

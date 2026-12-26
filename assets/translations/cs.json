@@ -433,6 +433,8 @@
     }
   },
   "ActivitiesComponentStrings": {
+    "remainingDraftMessage": "Na serveru je další koncept. Chcete pokračovat v jeho úpravě, nebo ho zahodit a otevřít publikovaný plán? Zavřením dialogu koncept ponecháte na serveru.",
+    "toastWriteFailed": "Změny se nepodařilo uložit. Zkuste to prosím znovu.",
     "buttonCancel": "Zrušit",
     "buttonOK": "OK",
     "buttonPublish": "Publikovat",

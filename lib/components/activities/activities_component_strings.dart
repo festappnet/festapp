@@ -175,6 +175,11 @@ class ActivitiesComponentStrings {
   // NEW: Date format string
   static String get dateFormatDayMonth => 'EEEE, d. MMMM';
 
+  static String get toastWriteFailed =>
+      'ActivitiesComponentStrings.toastWriteFailed'.tr();
+  static String get remainingDraftMessage =>
+      'ActivitiesComponentStrings.remainingDraftMessage'.tr();
+
   // Toast Messages
   static String get toastFailedToLoad =>
       'ActivitiesComponentStrings.toastFailedToLoad'.tr();

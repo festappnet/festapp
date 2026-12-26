@@ -1,12 +1,8 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:fstapp/components/activities/activities_component_strings.dart';
 import 'package:fstapp/components/activities/activity_data_helper.dart';
 import 'package:fstapp/services/time_helper.dart';
-import 'package:fstapp/services/toast_helper.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:fstapp/components/activities/activity_model.dart';
 import 'package:fstapp/components/activities/activity_commands.dart';
-import 'package:fstapp/data_services/client_sync/client_sync_runtime.dart';
 
 class ActivityHistoryInfo {
   final int id;
@@ -29,7 +25,7 @@ class ActivityHistoryInfo {
 
 class DbActivities {
   static final _supabase = Supabase.instance.client;
-  static final ActivityCommands _commands = SupabaseActivityCommands(_supabase);
+  static final SupabaseActivityCommands commands = SupabaseActivityCommands(_supabase);
 
   static Future<ActivityEditorSession> getEditorSession(int occasionId) async {
     final raw = await _supabase.rpc('get_activity_editor_session_v1',
@@ -50,14 +46,14 @@ class DbActivities {
         activityAssignments: ActivityDataHelper.parseActivityAssignments(data),
         aggregateVersion: (raw['liveVersion'] as num).toInt(),
         parentHistoryId: (raw['latestPublishId'] as num?)?.toInt(),
-        id: (raw['draftId'] as num?)?.toInt());
+        id: null);
     ActivityDataHelper.linkAssignmentsToActivities(bundle);
     final draft = raw['draftData'] is Map
         ? EditDataBundle.fromJson(
             (raw['draftData'] as Map).cast<String, dynamic>())
         : null;
     if (draft != null) {
-      draft.id = bundle.id;
+      draft.id = (raw['draftId'] as num?)?.toInt();
       draft.parentHistoryId = (raw['draftParentHistoryId'] as num?)?.toInt();
       draft.aggregateVersion = bundle.aggregateVersion;
     }
@@ -67,10 +63,7 @@ class DbActivities {
             autosavedBundle: draft, latestPublishId: bundle.parentHistoryId));
   }
 
-  static Future<EditDataBundle?> getForEdit(int occasionId) async =>
-      (await getEditorSession(occasionId)).bundle;
-
-  static List<Map<String, dynamic>> _buildUpdatePayload(EditDataBundle bundle) {
+  static List<Map<String, dynamic>> buildUpdatePayload(EditDataBundle bundle) {
     List<Map<String, dynamic>> activitiesPayload = [];
     if (bundle.activities == null) return activitiesPayload;
 
@@ -113,63 +106,6 @@ class DbActivities {
     return activitiesPayload;
   }
 
-  static Future<Map<String, dynamic>?> autosaveActivities(
-      int occasionId, EditDataBundle bundle) async {
-    final result = await _commands.saveDraft(
-        occasionId: occasionId,
-        expectedVersion: bundle.aggregateVersion,
-        history: bundle.toJsonEditor(),
-        parentHistoryId: bundle.parentHistoryId);
-    if (result.status == 'applied' || result.status == 'unchanged')
-      bundle.id = result.draftId;
-    return {
-      'code': result.status == 'conflict'
-          ? 409
-          : result.status == 'rejected'
-              ? 400
-              : 200,
-      'data': {
-        'version': result.version,
-        'draft_id': result.draftId,
-        'latest_publish_id': result.latestPublishId
-      }
-    };
-  }
-
-  static Future<PublishActivitiesResult> saveActivitiesForEdit(
-      BuildContext context, int occasionId, EditDataBundle bundle) async {
-    final token = ClientSyncRuntime.mutationContextToken;
-    final actor = _supabase.auth.currentUser?.id;
-    final result = await _commands.publish(
-        occasionId: occasionId,
-        expectedVersion: bundle.aggregateVersion,
-        activities: _buildUpdatePayload(bundle),
-        history: {...bundle.toJsonEditor(),
-          '_consume_autosave': {'id': bundle.id}},
-        parentHistoryId: bundle.parentHistoryId);
-    if (result.status == 'conflict') {
-      throw StateError('Activities were changed by another editor');
-    }
-    if (result.status == 'rejected') {
-      throw StateError('Activities publish was rejected');
-    }
-    if (ClientSyncRuntime.isCurrentMutationContext(token) &&
-        _supabase.auth.currentUser?.id == actor &&
-        result.version >= bundle.aggregateVersion) {
-      bundle.aggregateVersion = result.version;
-      bundle.parentHistoryId = result.historyId;
-      bundle.id = null;
-      if (context.mounted)
-        ToastHelper.Show(
-            context, ActivitiesComponentStrings.publishedSuccessfully,
-            severity: ToastSeverity.Ok);
-    }
-    return result;
-  }
-
-  static Future<AutosaveInfo> getAutosaveAndPublishInfo(int occasionId) async =>
-      (await getEditorSession(occasionId)).autosave;
-
   static Future<List<ActivityHistoryInfo>> listActivityHistory(
       int occasionId) async {
     final resp = await _supabase.rpc(
@@ -211,14 +147,7 @@ class DbActivities {
     return bundle;
   }
 
-  static Future<void> deleteAutosave(int occasionId,
-      {required int? expectedDraftId}) async {
-    final result = await _commands.discardDraft(
-        occasionId: occasionId, expectedDraftId: expectedDraftId);
-    if (result.status == 'conflict' || result.status == 'rejected') {
-      throw StateError('Draft changed in another editor');
-    }
-  }
+
 }
 
 class ActivityEditorSession {

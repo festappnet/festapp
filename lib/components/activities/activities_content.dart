@@ -2,7 +2,9 @@ import 'package:fstapp/widgets/app_dialog.dart';
 import 'dart:async';
 
 import 'package:collection/collection.dart';
-import 'package:fstapp/data_services/rights_service.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:fstapp/components/_shared/common_strings.dart';
+import 'package:fstapp/services/toast_helper.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,14 +15,11 @@ import 'package:fstapp/widgets/detail_dialog.dart';
 import 'package:fstapp/components/html/rich_html_editor_dialog.dart';
 import 'package:fstapp/components/html/rich_html_editor_controller.dart';
 import 'package:fstapp/services/time_helper.dart';
-import 'package:fstapp/services/app_logger.dart';
 import 'package:fstapp/services/utilities_all.dart';
 import 'package:multi_split_view/multi_split_view.dart';
 
 import 'activities_component_strings.dart';
-import 'activity_data_helper.dart';
-import 'activity_history_helper.dart';
-import 'activity_plan.dart';
+import 'activity_editor_session.dart';
 import 'activity_timeline_controller.dart';
 import 'constants.dart';
 import 'events_panel.dart';
@@ -31,10 +30,19 @@ import 'timeline_row.dart';
 import 'users_panel.dart';
 import 'vertical_grid_lines_painter.dart';
 
+typedef VolunteerSessionFactory = VolunteerEditorSession Function(
+  int occasionId,
+  ActivityConflictPrompt chooseConflict,
+  VoidCallback onPublished,
+  VoidCallback onWriteFailed,
+);
+
 class ActivitiesContent extends StatefulWidget {
   final int occasionId;
 
-  const ActivitiesContent({super.key, required this.occasionId});
+  final VolunteerSessionFactory? createSession;
+
+  const ActivitiesContent({super.key, required this.occasionId, this.createSession});
 
   @override
   _ActivitiesContentState createState() => _ActivitiesContentState();
@@ -42,21 +50,21 @@ class ActivitiesContent extends StatefulWidget {
 
 class _ActivitiesContentState extends State<ActivitiesContent>
     with SingleTickerProviderStateMixin {
-  final _htmlSave = HtmlSaveCoordinator();
+  var _htmlSave = HtmlSaveCoordinator();
   @override
   Widget build(BuildContext context) => HtmlEditingScope(
       coordinator: _htmlSave,
       child: AbsorbPointer(
           absorbing: _isPublishing, child: _buildHtmlParent(context)));
 
-  EditDataBundle? _bundle;
+  late VolunteerEditorSession _session;
+  StreamSubscription<AuthState>? _authSubscription;
+  EditDataBundle? get _bundle => _session.bundle;
+  List<ActivityModel>? _lastActivities;
+  EditDataBundle? _lastBundle;
   DateTime? _timelineStart, _timelineEnd;
-  late final ActivityHistoryHelper _historyHelper;
-  Timer? _autosaveDebounce;
-  int _editorGeneration = 0;
-  bool _autosaveQueued = false;
-  bool _isPublishing = false;
-  bool get _canEdit => mounted && !_isPublishing && !_isShowingConflictDialog;
+  bool get _isPublishing => _session.phase == ActivityEditorPhase.publishing;
+  bool get _canEdit => _session.canEdit;
   double _scale = ActivityConstants.kInitialScale;
   double _panOffset = ActivityConstants.kInitialPanOffset;
   final ValueNotifier<double> _currentPanOffsetNotifier =
@@ -93,13 +101,10 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   bool _isModifierKeyPressedForScroll = false;
   late AnimationController _animationController;
   late Animation<double> _animationX;
-  bool _justAutosaved = false;
-  bool _isAutosaveLoaded = false;
 
   @override
   void initState() {
     super.initState();
-    _historyHelper = ActivityHistoryHelper();
     _mainController = MultiSplitViewController(areas: [
       Area(data: 'top', size: 160, min: 100),
       Area(data: 'bottom', flex: 1)
@@ -112,7 +117,6 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     _allUsers = [];
     _allPlaces = [];
     _allEvents = [];
-    _loadData();
     _globalFilterController.addListener(() {
       if (_globalFilterController.text != _globalTimelineFilter) {
         setState(() {
@@ -132,14 +136,116 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     _animationController.addListener(() {
       _currentPanOffsetNotifier.value = _animationX.value;
     });
+    _startSession();
+    if (widget.createSession == null) {
+      _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen((_) {
+        if (mounted && !_session.isCurrent) setState(_replaceSession);
+      });
+    }
+  }
+
+  void _startSession() {
+    final occasion = widget.occasionId;
+    final htmlSave = _htmlSave;
+    void published() {
+      if (!mounted) return;
+      htmlSave.markSaved();
+      ToastHelper.Show(context, ActivitiesComponentStrings.publishedSuccessfully);
+    }
+    void writeFailed() {
+      if (mounted) {
+        ToastHelper.Show(context, ActivitiesComponentStrings.toastWriteFailed,
+            severity: ToastSeverity.NotOk);
+      }
+    }
+    _session = widget.createSession?.call(
+          occasion, _showConflictDialog, published, writeFailed,
+        ) ?? VolunteerEditorSession(
+          occasionId: occasion,
+          currentActor: () => Supabase.instance.client.auth.currentUser?.id,
+          read: DbActivities.getEditorSession,
+          commands: DbActivities.commands,
+          pending: DbActivities.commands.pending,
+          resume: DbActivities.commands.resume,
+          prepareHtml: (html) =>
+              htmlSave.prepare(html, HtmlMediaOwner.occasion(occasion)),
+          chooseConflict: _showConflictDialog,
+          readyToAutosave: () => !htmlSave.media.hasUnknownUploads,
+          onPublished: published,
+          onWriteFailed: writeFailed,
+        );
+    _session.addListener(_sessionChanged);
+    final session = _session;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && identical(session, _session)) unawaited(session.open());
+    });
+  }
+
+  void _replaceSession() {
+    _hideAssignmentDetailOverlay();
+    _session.dispose();
+    _htmlSave.dispose();
+    _htmlSave = HtmlSaveCoordinator();
+    _lastBundle = null;
+    _lastActivities = null;
+    _copyDragSource = null;
+    _copyDragPreview = null;
+    _currentlyDraggedUser = null;
+    _hoveredActivityForPreview = null;
+    _previewStartTime = null;
+    _animationController.stop();
+    _panOffset = ActivityConstants.kInitialPanOffset;
+    _currentPanOffsetNotifier.value = _panOffset;
+    _scale = ActivityConstants.kInitialScale;
+    _startSession();
+  }
+
+  @override
+  void didUpdateWidget(covariant ActivitiesContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.occasionId != oldWidget.occasionId) _replaceSession();
+  }
+
+  void _sessionChanged() {
+    if (!mounted) return;
+    final bundle = _bundle;
+    if (bundle != null) {
+      final firstRead = _lastBundle == null;
+      if (!identical(_lastActivities, bundle.activities)) {
+        _hideAssignmentDetailOverlay();
+        _selectedActivities.clear();
+        _copyDragSource = null;
+        _copyDragPreview = null;
+        _currentlyDraggedUser = null;
+        _hoveredActivityForPreview = null;
+        _previewStartTime = null;
+        _lastActivities = bundle.activities;
+      }
+      if (!identical(_lastBundle, bundle) || _timelineStart == null) {
+        _lastBundle = bundle;
+        _allUsers = bundle.users ?? [];
+        _allPlaces = bundle.places ?? [];
+        _allEvents = bundle.events ?? [];
+        _computeTimelineBounds();
+      }
+      _recalculateUserAssignedHours();
+      _updateFilteredActivities();
+      if (firstRead) {
+        final session = _session;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && identical(session, _session)) _performInitialTimelineScroll();
+        });
+      }
+    }
+    setState(() {});
   }
 
   @override
   void dispose() {
-    _editorGeneration++;
+    _authSubscription?.cancel();
+    _session.dispose();
     _htmlSave.dispose();
     _hideAssignmentDetailOverlay();
-    _autosaveDebounce?.cancel();
     _mainController.dispose();
     _topController.dispose();
     _globalFilterController.dispose();
@@ -163,167 +269,11 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     return false;
   }
 
-  void _triggerAutosaveDebounce() {
-    // This block handles hiding the "Autosaved" text on a new edit.
-    if (_justAutosaved) {
-      setState(() {
-        _justAutosaved = false;
-      });
-    }
+  void _recordStateChange() => _session.record();
 
-    _autosaveDebounce?.cancel();
-    _autosaveDebounce = Timer(ActivityConstants.autosaveInterval, _autosave);
-  }
+  void _undo() => _session.undo();
 
-  void _recordStateChange() {
-    if (_bundle == null || _isPublishing) return;
-    _editorGeneration++;
-
-    _historyHelper.record(_snapshotPlan());
-    _updateFilteredActivities();
-    _triggerAutosaveDebounce();
-    setState(() {});
-  }
-
-  ActivityPlanSnapshot _snapshotPlan() =>
-      ActivityPlanSnapshot(_bundle?.activities ?? const []);
-
-  void _undo() {
-    if (_canEdit) _restoreLocalSnapshot(_historyHelper.undo());
-  }
-
-  void _redo() {
-    if (_canEdit) _restoreLocalSnapshot(_historyHelper.redo());
-  }
-
-  void _restoreLocalSnapshot(ActivityPlanSnapshot? snapshot) {
-    if (snapshot == null || _bundle == null) return;
-    _hideAssignmentDetailOverlay();
-    _handleUserDragEnd();
-    _copyDragSource = null;
-    _copyDragPreview = null;
-    _editorGeneration++;
-    _bundle!.activities = snapshot.materialize();
-    _selectedActivities.retainAll(_bundle!.activities!.map((a) => a.id));
-    _recalculateUserAssignedHours();
-    _updateFilteredActivities();
-    _triggerAutosaveDebounce();
-    setState(() {});
-  }
-
-  bool _isShowingConflictDialog = false;
-
-  Future<EditDataBundle> _prepareActivityHtml() async {
-    final bundle = _bundle!;
-    final snapshot = EditDataBundle(
-        id: bundle.id,
-        parentHistoryId: bundle.parentHistoryId,
-        aggregateVersion: bundle.aggregateVersion,
-        activities: _snapshotPlan().materialize());
-    for (final activity in snapshot.activities ?? <ActivityModel>[]) {
-      activity.description = await _htmlSave.prepare(activity.description ?? '',
-          HtmlMediaOwner.occasion(widget.occasionId));
-    }
-    return snapshot;
-  }
-
-  Future<void>? _autosaving;
-  Future<void> _autosave() {
-    if (_autosaving != null) {
-      _autosaveQueued = true;
-      return _autosaving!;
-    }
-    if (_isPublishing || _htmlSave.media.hasUnknownUploads) {
-      return Future.value();
-    }
-    final operation = _performAutosave();
-    _autosaving = operation;
-    return operation.whenComplete(() {
-      _autosaving = null;
-      if (_autosaveQueued && mounted && !_isPublishing) {
-        _autosaveQueued = false;
-        _triggerAutosaveDebounce();
-      }
-    });
-  }
-
-  Future<void> _performAutosave() async {
-    if (!mounted || _bundle == null || _isShowingConflictDialog) return;
-    final generation = _editorGeneration;
-    final actor = RightsService.currentUser()?.id;
-
-    setState(() {
-      _justAutosaved = false;
-    });
-
-    bool didSaveSuccessfully = false;
-    try {
-      final snapshot = await _prepareActivityHtml();
-      if (!mounted ||
-          generation != _editorGeneration ||
-          actor != RightsService.currentUser()?.id) {
-        _autosaveQueued = true;
-        return;
-      }
-      final response =
-          await DbActivities.autosaveActivities(widget.occasionId, snapshot);
-      if (!mounted ||
-          generation != _editorGeneration ||
-          actor != RightsService.currentUser()?.id) {
-        return;
-      }
-
-      if (response != null && response['code'] == 409) {
-        final conflictData = response['data'] as Map<String, dynamic>?;
-        final publishedAtStr = conflictData?['published_at'] as String?;
-
-        String conflictMessage =
-            ActivitiesComponentStrings.conflictMessageDefault;
-        if (publishedAtStr != null) {
-          final publishedAt = DateTime.parse(publishedAtStr).toLocal();
-          final formattedTime =
-              DateFormat.jm(context.locale.toString()).format(publishedAt);
-          final formattedDate =
-              DateFormat.yMMMd(context.locale.toString()).format(publishedAt);
-          conflictMessage = ActivitiesComponentStrings.conflictMessageWithTime(
-              formattedTime, formattedDate);
-        }
-
-        final choice = await _showConflictDialog(conflictMessage);
-
-        if (mounted) {
-          if (choice == 'reload') {
-            await _loadData(forcePublished: true);
-            return;
-          } else if (choice == 'continue') {
-            final currentSession =
-                await DbActivities.getEditorSession(widget.occasionId);
-            if (!mounted ||
-                generation != _editorGeneration ||
-                actor != RightsService.currentUser()?.id) {
-              return;
-            }
-            setState(() {
-              _bundle!.retainSessionFrom(currentSession.bundle);
-            });
-            _autosaveQueued = true;
-            return;
-          }
-        }
-      } else if (response != null && response['code'] == 200) {
-        _bundle!.id = (response['data']['draft_id'] as num?)?.toInt();
-        didSaveSuccessfully = true;
-      } else {}
-    } catch (e) {
-      // Autosave failed
-    }
-
-    if (!mounted) return;
-
-    setState(() {
-      _justAutosaved = didSaveSuccessfully;
-    });
-  }
+  void _redo() => _session.redo();
 
   void _copyAssignmentsToNewUser(ActivityUserInfoModel targetUser,
       List<ActivityAssignmentModel> assignmentsToCopy) {
@@ -388,212 +338,28 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     });
   }
 
-  Future<String?> _showConflictDialog(String message) async {
-    if (_isShowingConflictDialog) return null;
-    setState(() => _isShowingConflictDialog = true);
-
-    final String? choice = await showDialog<String>(
+  Future<ActivityConflictChoice?> _showConflictDialog(ActivityConflictReason reason) {
+    return showDialog<ActivityConflictChoice>(
       context: context,
-      barrierDismissible: true, // Allow dismissing by tapping the background
       builder: (ctx) => AppAlertDialog(
         title: Text(ActivitiesComponentStrings.dialogTitleUpdateConflict),
-        content: Text(message),
-        actions: <Widget>[
-          // Both buttons are now TextButton for a neutral choice
+        content: Text(switch (reason) {
+          ActivityConflictReason.staleDraft => ActivitiesComponentStrings.staleAutosaveConflictMessage,
+          ActivityConflictReason.remainingDraft => ActivitiesComponentStrings.remainingDraftMessage,
+          ActivityConflictReason.publishedChanged => ActivitiesComponentStrings.conflictMessageDefault,
+        }),
+        actions: [
           TextButton(
+            onPressed: () => Navigator.of(ctx).pop(ActivityConflictChoice.useDraft),
             child: Text(ActivitiesComponentStrings.buttonContinueWithDraft),
-            onPressed: () {
-              Navigator.of(ctx).pop('continue');
-            },
           ),
           TextButton(
+            onPressed: () => Navigator.of(ctx).pop(ActivityConflictChoice.usePublished),
             child: Text(ActivitiesComponentStrings.buttonLoadNewestVersion),
-            onPressed: () {
-              Navigator.of(ctx).pop('reload');
-            },
           ),
         ],
       ),
     );
-
-    if (mounted) {
-      setState(() => _isShowingConflictDialog = false);
-    }
-
-    return choice;
-  }
-
-  void _processBundle(EditDataBundle bundle,
-      {bool preservePanAndScale = false}) {
-    if (!mounted) return;
-    _editorGeneration++;
-    // Create a new, complete bundle for the new state.
-    // If the incoming bundle from history is missing static data (users, places, events),
-    // this merge operation populates it from the current state's master lists (_bundle).
-    // If the incoming bundle is from the initial _loadData, it will be complete already.
-    final newCompleteBundle = EditDataBundle(
-      users: bundle.users ?? _bundle?.users,
-      places: bundle.places ?? _bundle?.places,
-      events: bundle.events ?? _bundle?.events,
-
-      // Copy the dynamic, historical data from the incoming bundle
-      activities: bundle.activities,
-      activityAssignments: bundle.activityAssignments,
-      assignmentPlaceLinks: bundle.assignmentPlaceLinks,
-      assignmentEventLinks: bundle.assignmentEventLinks,
-
-      // Copy the metadata
-      id: bundle.id,
-      parentHistoryId: bundle.parentHistoryId,
-      aggregateVersion: bundle.aggregateVersion,
-    );
-
-    // The new bundle is now logically complete, but object references might be
-    // broken if they came from a deserialized object. Re-link everything.
-    ActivityDataHelper.linkAssignmentsToActivities(newCompleteBundle);
-
-    // Sort activities by their specified order.
-    newCompleteBundle.activities
-        ?.sort((a, b) => (a.order ?? 0).compareTo(b.order ?? 0));
-
-    setState(() {
-      // Set the main state bundle to our newly constructed complete bundle.
-      _bundle = newCompleteBundle;
-
-      // Ensure the top-level master lists are also updated.
-      _allUsers = _bundle!.users ?? [];
-      _allPlaces = _bundle!.places ?? [];
-      _allEvents = _bundle!.events ?? [];
-
-      // Re-calculate all derived data and update UI.
-      _computeTimelineBounds();
-      _selectedActivities.clear();
-      _recalculateUserAssignedHours();
-      if (!preservePanAndScale) {
-        _panOffset = ActivityConstants.kInitialPanOffset;
-        _scale = ActivityConstants.kInitialScale;
-      }
-      _currentPanOffsetNotifier.value = _panOffset;
-      _updateFilteredActivities();
-    });
-  }
-
-  Future<void> _loadData(
-      {bool forcePublished = false,
-      double? initialPanOffset,
-      double? initialScale}) async {
-    // Prevent multiple load operations from running concurrently
-    if (_isShowingConflictDialog) return;
-
-    // Step 1: Always fetch the complete data bundle first. This provides the master lists
-    // of all users, places, and events for the entire session.
-    final generation = ++_editorGeneration;
-    final actor = RightsService.currentUser()?.id;
-    final session = await DbActivities.getEditorSession(widget.occasionId);
-    if (!mounted ||
-        generation != _editorGeneration ||
-        actor != RightsService.currentUser()?.id) {
-      return;
-    }
-    final baseBundle = session.bundle;
-    // Step 2: Now, check for autosaves and the latest published version ID.
-    final autosaveInfo = session.autosave;
-    final latestPublishId = autosaveInfo.latestPublishId;
-    // If forcePublished is true, we ignore the returned autosave bundle.
-    final autosavedBundle =
-        forcePublished ? null : autosaveInfo.autosavedBundle;
-
-    EditDataBundle? dataToLoad;
-    bool loadedFromAutosave = false;
-
-    if (autosavedBundle != null) {
-      // An autosave exists. It only contains activity-specific data.
-      final isStale = latestPublishId != null &&
-          autosavedBundle.parentHistoryId != latestPublishId;
-      if (isStale) {
-        // The user's autosave is based on an older published version.
-        final choice = await _showConflictDialog(
-            ActivitiesComponentStrings.staleAutosaveConflictMessage);
-
-        if (!mounted ||
-            generation != _editorGeneration ||
-            actor != RightsService.currentUser()?.id) {
-          return;
-        }
-        if (choice == 'reload') {
-          await DbActivities.deleteAutosave(widget.occasionId,
-              expectedDraftId: autosavedBundle.id);
-          baseBundle.id = null;
-          // Use the fresh baseBundle we already fetched.
-          dataToLoad = baseBundle;
-        } else if (choice == 'continue') {
-          // User wants to keep their draft. MERGE it with the base data.
-          baseBundle.activities = autosavedBundle.activities;
-          baseBundle.activityAssignments = autosavedBundle.activityAssignments;
-          baseBundle.assignmentEventLinks =
-              autosavedBundle.assignmentEventLinks;
-          baseBundle.assignmentPlaceLinks =
-              autosavedBundle.assignmentPlaceLinks;
-          // Re-base the merged bundle on the new published version.
-          baseBundle.parentHistoryId = latestPublishId;
-          dataToLoad = baseBundle;
-          loadedFromAutosave = true;
-        } else {
-          // User dismissed the dialog. Default to loading the fresh data without the autosave.
-          dataToLoad = baseBundle;
-        }
-      } else {
-        // Autosave is not stale. MERGE its data into the base bundle.
-        baseBundle.activities = autosavedBundle.activities;
-        baseBundle.activityAssignments = autosavedBundle.activityAssignments;
-        baseBundle.assignmentEventLinks = autosavedBundle.assignmentEventLinks;
-        baseBundle.assignmentPlaceLinks = autosavedBundle.assignmentPlaceLinks;
-        baseBundle.parentHistoryId = autosavedBundle.parentHistoryId;
-        dataToLoad = baseBundle;
-        loadedFromAutosave = true;
-      }
-    }
-
-    // If dataToLoad is still null, it means no autosave existed. Use the base bundle.
-    if (dataToLoad == null) {
-      dataToLoad = baseBundle;
-      dataToLoad.parentHistoryId =
-          latestPublishId; // Base this session on the latest publish
-      loadedFromAutosave = false;
-    }
-
-    if (!mounted ||
-        generation != _editorGeneration ||
-        actor != RightsService.currentUser()?.id) {
-      return;
-    }
-    setState(() {
-      _isAutosaveLoaded = loadedFromAutosave;
-      _justAutosaved = loadedFromAutosave;
-    });
-
-    // _processBundle will now always receive a complete bundle for initial processing.
-    _processBundle(dataToLoad, preservePanAndScale: initialPanOffset != null);
-    _historyHelper.clear(_snapshotPlan());
-
-    if (initialPanOffset != null && initialScale != null) {
-      setState(() {
-        _panOffset = initialPanOffset;
-        _scale = initialScale;
-        _currentPanOffsetNotifier.value = _panOffset;
-      });
-    }
-
-    final loadedGeneration = _editorGeneration;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted &&
-          loadedGeneration == _editorGeneration &&
-          actor == RightsService.currentUser()?.id) {
-        if (initialPanOffset == null) {
-          _performInitialTimelineScroll();
-        }
-      }
-    });
   }
 
   void _performInitialTimelineScroll() {
@@ -996,9 +762,9 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
 
   Future<void> _showHistoryDialog() async {
-    final historyItems =
-        await DbActivities.listActivityHistory(widget.occasionId);
-    if (!mounted) return;
+    final session = _session;
+    final historyItems = await DbActivities.listActivityHistory(session.occasionId);
+    if (!mounted || !session.isCurrent) return;
 
     showDialog(
       context: context,
@@ -1060,36 +826,11 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                   trailing: TextButton(
                     child: Text(ActivitiesComponentStrings.buttonRestore),
                     onPressed: () async {
-                      if (!_canEdit) return;
-                      Navigator.of(ctx).pop(); // Close dialog
-                      final generation = _editorGeneration;
-                      final actor = RightsService.currentUser()?.id;
-                      final bundleToRestore =
-                          await DbActivities.getActivityHistoryVersion(
-                              widget.occasionId, item.id);
-
-                      if (!_canEdit ||
-                          generation != _editorGeneration ||
-                          actor != RightsService.currentUser()?.id) {
-                        return;
-                      }
-                      final currentSession =
-                          await DbActivities.getEditorSession(
-                              widget.occasionId);
-                      if (!_canEdit ||
-                          generation != _editorGeneration ||
-                          actor != RightsService.currentUser()?.id) {
-                        return;
-                      }
-                      if (bundleToRestore != null) {
-                        // Re-base the restored version on the CURRENT latest publish ID.
-                        bundleToRestore
-                            .retainSessionFrom(currentSession.bundle);
-
-                        _processBundle(bundleToRestore,
-                            preservePanAndScale: true);
-                        _recordStateChange();
-                      }
+                      if (!session.canEdit) return;
+                      Navigator.of(ctx).pop();
+                      await session.restoreHistory(() =>
+                          DbActivities.getActivityHistoryVersion(
+                              session.occasionId, item.id));
                     },
                   ),
                 );
@@ -1454,6 +1195,14 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
   Widget _buildHtmlParent(BuildContext context) {
     if (_bundle == null || _timelineStart == null || _timelineEnd == null) {
+      if (_session.needsRead) {
+        return Center(
+          child: TextButton(
+            onPressed: _session.retry,
+            child: Text(CommonStrings.retry),
+          ),
+        );
+      }
       return const Center(child: CircularProgressIndicator());
     }
     final isDarkTheme = ActivityConstants.isDarkMode(context);
@@ -1559,9 +1308,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
           timelineWidth > (vpWidth - ActivityConstants.kTimelineLabelWidth);
 
       // Logic to determine button state and tooltip message
-      final bool canPublish =
-          (_historyHelper.changesCount > 0 || _isAutosaveLoaded) &&
-              !_isPublishing;
+      final canPublish = _session.canPublish;
       String publishTooltip;
       if (_isPublishing) {
         publishTooltip = ActivitiesComponentStrings.textPublishing;
@@ -1658,7 +1405,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                             color: isDark ? Colors.white : Colors.black87)),
                   ),
                   AnimatedOpacity(
-                    opacity: _justAutosaved ? 1.0 : 0.0,
+                    opacity: _session.isSaved ? 1.0 : 0.0,
                     duration: const Duration(milliseconds: 500),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8.0),
@@ -1677,6 +1424,13 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                       ),
                     ),
                   ),
+                  if (_session.hasPendingWrite || _session.needsRead || _session.draftSaveFailed)
+                    TextButton(
+                      onPressed: _session.phase == ActivityEditorPhase.editing
+                          ? _session.retry
+                          : null,
+                      child: Text(_session.needsRead ? CommonStrings.refresh : CommonStrings.retry),
+                    ),
                   if (!_isTimelineFullscreen)
                     Tooltip(
                       message: publishTooltip,
@@ -1703,65 +1457,13 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             minimumSize: Size(60, 30)),
                         onPressed: canPublish
-                            ? () async {
-                                if (_isPublishing) return;
-                                setState(() => _isPublishing = true);
-                                // Cancel any pending autosave operation to prevent race conditions.
-                                _autosaveDebounce?.cancel();
-
-                                if (!await confirmHtmlUploadRetry(
-                                        context, _htmlSave.media,
-                                        html: _bundle?.activities
-                                                ?.map((activity) =>
-                                                    activity.description ?? '')
-                                                .join() ??
-                                            '') ||
-                                    !mounted) {
-                                  if (mounted)
-                                    setState(() => _isPublishing = false);
-                                  return;
-                                }
-                                setState(() => _isPublishing = true);
-                                await _autosaving;
-                                if (!mounted) {
-                                  return;
-                                }
-                                try {
-                                  final generation = _editorGeneration;
-                                  final actor = RightsService.currentUser()?.id;
-                                  final snapshot = await _prepareActivityHtml();
-                                  if (!mounted ||
-                                      generation != _editorGeneration ||
-                                      actor !=
-                                          RightsService.currentUser()?.id) {
-                                    return;
-                                  }
-                                  final result =
-                                      await DbActivities.saveActivitiesForEdit(
-                                          context, widget.occasionId, snapshot);
-                                  if (!mounted ||
-                                      generation != _editorGeneration ||
-                                      actor !=
-                                          RightsService.currentUser()?.id) {
-                                    return;
-                                  }
-                                  _bundle!.aggregateVersion = result.version;
-                                  _bundle!.parentHistoryId = result.historyId;
-                                  _bundle!.id = null;
-                                  _htmlSave.markSaved();
-                                  _isAutosaveLoaded = false;
-                                  await _loadData(
-                                      initialPanOffset: _panOffset,
-                                      initialScale: _scale);
-                                } catch (e) {
-                                  AppLogger.error(
-                                      "Error publishing activities from UI: $e");
-                                } finally {
-                                  if (mounted) {
-                                    setState(() => _isPublishing = false);
-                                  }
-                                }
-                              }
+                            ? () => _session.publish(() => confirmHtmlUploadRetry(
+                                  context,
+                                  _htmlSave.media,
+                                  html: _bundle!.activities!
+                                      .map((activity) => activity.description ?? '')
+                                      .join(),
+                                ))
                             : null,
                       ),
                     ),
@@ -1864,7 +1566,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     iconSize: 20,
                     padding: EdgeInsets.zero,
                     constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                    onPressed: _historyHelper.canUndo ? _undo : null,
+                    onPressed: _canEdit && _session.history.canUndo ? _undo : null,
                     color: isDark ? Colors.white70 : Colors.black54),
                 IconButton(
                     icon: const Icon(Icons.redo),
@@ -1873,7 +1575,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     iconSize: 20,
                     padding: EdgeInsets.zero,
                     constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                    onPressed: _historyHelper.canRedo ? _redo : null,
+                    onPressed: _canEdit && _session.history.canRedo ? _redo : null,
                     color: isDark ? Colors.white70 : Colors.black54),
                 IconButton(
                     icon: const Icon(Icons.zoom_in),
