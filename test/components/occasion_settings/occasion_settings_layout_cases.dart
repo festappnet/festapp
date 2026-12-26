@@ -9,7 +9,16 @@ import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/occasion_settings/occasion_settings_strings.dart';
 import 'package:fstapp/components/features/deposit_feature.dart';
 import 'package:fstapp/components/features/feature_constants.dart';
+import 'package:fstapp/components/features/feature_service.dart';
 import 'package:fstapp/components/features/form_feature.dart';
+import 'package:fstapp/components/features/services_feature.dart';
+import 'package:fstapp/components/inventory/models/inventory_pool_model.dart';
+import 'package:fstapp/components/inventory/models/inventory_pools_list_bundle.dart';
+import 'package:fstapp/components/inventory/views/inventory_strings.dart';
+import 'package:fstapp/components/navigation/navigation_paths.dart';
+import 'package:fstapp/components/single_data_grid/admin_page_helper.dart';
+import 'package:fstapp/app_config.dart';
+import 'package:fstapp/app_router.dart';
 import 'package:fstapp/components/features/ticket_feature.dart';
 import 'package:fstapp/components/html/rich_html_editor.dart';
 import 'package:fstapp/components/html/editable_html_field.dart';
@@ -113,11 +122,12 @@ void main() {
 
   testWidgetsWithEnvironment(
     () => environment,
-    'confirmed feature toggles save immediately and preserve other drafts',
+    'feature dialog saves toggle and capacity mode together, preserving event drafts',
     (tester) async {
       final rights = RightsContextFixture();
       addTearDown(rights.dispose);
-      final fixture = OccasionSettingsFixture()..installRights();
+      final fixture = OccasionSettingsFixture()
+        ..installRights(canReadOrders: true);
       final router = OccasionSettingsFixtureRouter(fixture);
       addTearDown(router.dispose);
       const target = '/ples-u-lipy/settings';
@@ -155,61 +165,150 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(actionBar().hasChanges, isTrue);
-      await open('global_search');
+      await open(FeatureConstants.services);
+      final dialog = find.byType(AppDialog);
       final toggle = find.descendant(
-        of: find.byType(AppDialog),
+        of: dialog,
         matching: find.byType(SwitchListTile),
       );
-      Future<void> request(bool enabled) async {
-        tester.widget<SwitchListTile>(toggle).onChanged!(enabled);
-        await tester.pumpAndSettle();
-      }
-
-      await request(true);
-      await tester.tap(find.widgetWithText(TextButton, CommonStrings.cancel));
+      final save = find.descendant(
+        of: dialog,
+        matching: find.widgetWithText(FilledButton, CommonStrings.save),
+      );
+      tester.widget<SwitchListTile>(toggle).onChanged!(true);
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+      final capacityMode = tester.widget<RadioListTile<String>>(
+        find.widgetWithText(
+          RadioListTile<String>,
+          InventoryStrings.featureModeCapacityGroups,
+        ),
+      );
+      capacityMode.onChanged!(FeatureConstants.servicesModeCapacityGroups);
       await tester.pumpAndSettle();
       expect(fixture.toggles, isEmpty);
-      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
 
       fixture.failToggle = true;
-      await request(true);
-      await tester.tap(find.widgetWithText(FilledButton, CommonStrings.enable));
+      await tester.tap(save);
       await tester.pumpAndSettle();
-      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
-      fixture.failToggle = false;
-      fixture.toggles.clear();
+      expect(dialog, findsOneWidget);
+      expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+      expect(fixture.saved.features.whereType<ServicesFeature>(), isEmpty);
 
-      for (final enabled in [true, false]) {
-        await request(enabled);
-        await tester.tap(
-          find.widgetWithText(
-            FilledButton,
-            enabled ? CommonStrings.enable : CommonStrings.disable,
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(tester.widget<SwitchListTile>(toggle).value, enabled);
-        expect(fixture.toggles.last, {
-          'code': 'global_search',
-          'is_enabled': enabled,
-        });
-        expect(
-          fixture.saved.features
-              .singleWhere((f) => f.code == 'global_search')
-              .isEnabled,
-          enabled,
-        );
-        expect(fixture.saved.title, 'Společenský ples U Lípy');
-        expect(actionBar().hasChanges, isTrue);
-      }
-      await close();
+      fixture.failToggle = false;
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
       expect(fixture.toggles, hasLength(2));
+      expect(fixture.toggles.last, {
+        'code': 'services',
+        'is_enabled': true,
+        'services_mode': 'capacity_groups',
+        'room_rules_enabled': false,
+      });
+      expect(
+        fixture.saved.features
+            .whereType<ServicesFeature>()
+            .single
+            .isCapacityGroupsMode,
+        isTrue,
+      );
+      expect(fixture.saved.title, 'Společenský ples U Lípy');
+      expect(actionBar().hasChanges, isTrue);
       expect(fixture.saves, 0);
       await actionBar().onSave();
       await tester.pumpAndSettle();
       expect(fixture.featureChanges, isEmpty);
       expect(fixture.saved.title, 'Rozepsaný název akce');
       expect(actionBar().hasChanges, isFalse);
+
+      fixture.installRights(canReadOrders: true);
+      final tabs = AdministrationTabs.administration.map((tab) => tab.slug);
+      expect(tabs, contains(NavigationPaths.inventoryPools));
+      expect(tabs, isNot(contains(NavigationPaths.services)));
+      final appRouter = AppRouter();
+      addTearDown(appRouter.dispose);
+      final matches = appRouter.matcher.match(
+        '/ples-u-lipy/admin/inventory-pools/42/occupancy',
+        includePrefixMatches: false,
+      )!;
+      var route = matches.last;
+      while (route.children?.isNotEmpty ?? false) {
+        route = route.children!.last;
+      }
+      expect(route.name, 'InventoryPoolOccupancyRoute');
+
+      final pools = InventoryPoolsListBundle(
+        occasion: fixture.saved,
+        pools: [
+          InventoryPoolModel(type: InventoryPoolType.accommodation),
+          InventoryPoolModel(type: InventoryPoolType.food),
+          InventoryPoolModel(type: InventoryPoolType.other),
+        ],
+        contextStocks: [],
+      );
+      expect(pools.visiblePools.single.type, InventoryPoolType.other);
+    },
+  );
+
+  testWidgetsWithEnvironment(
+    () => environment,
+    'every available event feature has a save action inside its settings dialog',
+    (tester) async {
+      final rights = RightsContextFixture();
+      addTearDown(rights.dispose);
+      final fixture = OccasionSettingsFixture()..installRights();
+      final router = OccasionSettingsFixtureRouter(fixture);
+      addTearDown(router.dispose);
+      const target = '/ples-u-lipy/settings';
+      await environment.pumpWidget(
+        tester,
+        MaterialApp.router(
+          builder: DependencyMaterialBridge.builder,
+          routerConfig: router.config(
+            deepLinkBuilder: (_) => DeepLink.path(target),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final availableFeatures = FeatureService.getDefaultFeatures().where(
+        (feature) =>
+            AppConfig.isAppSupported ||
+            !FeatureService.appSupportedFeatures.contains(feature.code),
+      );
+      final dialog = find.byKey(const ValueKey('occasion-feature-dialog'));
+      final save = find.descendant(
+        of: dialog,
+        matching: find.widgetWithText(FilledButton, CommonStrings.save),
+      );
+      for (final feature in availableFeatures) {
+        await router.navigate(
+          rootRouteForPath(router, '$target?feature=${feature.code}'),
+        );
+        await tester.pumpAndSettle();
+        expect(save, findsOneWidget, reason: feature.code);
+        expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
+        if (feature.code == FeatureConstants.globalSearch) {
+          final toggle = find.descendant(
+            of: dialog,
+            matching: find.byType(SwitchListTile),
+          );
+          tester.widget<SwitchListTile>(toggle).onChanged!(true);
+          await tester.pumpAndSettle();
+          await tester.tap(save);
+        } else {
+          tester.widget<AppDialog>(dialog).onClose!();
+        }
+        await tester.pumpAndSettle();
+        expect(dialog, findsNothing, reason: feature.code);
+      }
+      expect(fixture.saves, 0);
+      if (AppConfig.isAppSupported) {
+        expect(fixture.toggles, [
+          {'code': FeatureConstants.globalSearch, 'is_enabled': true},
+        ]);
+      }
+      expect(tester.takeException(), isNull);
     },
   );
 
@@ -316,7 +415,8 @@ void main() {
         tester.widget<EditorActionBar>(find.byType(EditorActionBar)).hasChanges,
         isFalse,
       );
-      expect(tester.takeException(), isNull);
+      final error = tester.takeException();
+      expect(error, isNull, reason: error is Error ? error.stackTrace.toString() : null);
     },
   );
 
