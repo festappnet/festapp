@@ -80,15 +80,17 @@ BEGIN
     AND ((p_data->>'after') IS NULL OR r.item>(p_data->>'after')::uuid) ORDER BY r.item LIMIT 12
   ), sources AS MATERIALIZED (
    SELECT r.item,r.revision,r.folder,r.message_at,r.labels,i.id AS available,
-    CASE WHEN i.kind='received' THEN jsonb_build_object('rawKey',i.raw_key)
+    CASE WHEN i.kind='received' THEN jsonb_build_object('rawKey',i.raw_key,
+      'allowRawBcc',public.webmail_sent_copy_internal(i))
      WHEN i.kind='outgoing' THEN jsonb_build_object('context',
       (i.content-'bcc'-'rfcReferences')||jsonb_build_object('mailboxId',j.mailbox,
        'inReplyTo',parent.internet_id,'references',coalesce(parent.content->'rfcReferences','[]'::jsonb)),
-      'bcc',CASE WHEN r.bcc_from IS NOT NULL THEN i.content->'bcc' END)
+      'bcc',CASE WHEN public.webmail_sent_copy_internal(i) THEN i.content->'bcc' END)
     END AS source
    FROM page r LEFT JOIN mail.webmail_items i ON (i.mailbox,i.id,i.revision)=(j.mailbox,r.item,r.revision)
     AND i.deleted_at IS NULL AND i.purged_at IS NULL
-    AND (r.bcc_from IS NULL OR public.can_send_webmail(j.mailbox,j.actor,r.bcc_from))
+    AND ((r.bcc_from IS NULL AND (i.kind<>'received' OR jsonb_array_length(coalesce(i.content->'bcc','[]'))=0))
+      OR public.webmail_sent_copy_internal(i))
    LEFT JOIN mail.webmail_items parent ON parent.mailbox=j.mailbox AND parent.id=i.reply_to_id AND parent.deleted_at IS NULL
   ), recorded AS (
    UPDATE mail.webmail_export_items r SET written=(s.available IS NOT NULL)

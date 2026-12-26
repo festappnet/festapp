@@ -199,7 +199,7 @@ export function MessageHeader({ api, mail, mailbox, timestamp, reply, forward, c
   const sender = senderLabel(mail);
   const summary = mail.to.length ? mail.to : mail.cc;
   const fields: [string, string[]][] = [
-    [m.from(), [mail.from]], [m.to(), mail.to], [m.cc(), mail.cc], [m.bcc(), visibleBcc(mailbox, mail)],
+    [m.from(), [mail.from]], [m.to(), mail.to], [m.cc(), mail.cc], [m.bcc(), visibleBcc(mail)],
     [m.replyAddress(), mail.replyTo ?? []],
   ];
   return <header className="mail-meta">

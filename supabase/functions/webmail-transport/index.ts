@@ -6,7 +6,7 @@ Deno.serve((request) => webmailTransport(request, {
   archiveOrganization: Number(Deno.env.get('WEBMAIL_WORKSPACE_ORGANIZATION')),
   async invoke(name, args) {
     const { data, error } = await supabaseAdmin.rpc(name, args).abortSignal(AbortSignal.timeout(15_000));
-    if (error) throw new Error('webmail_database_unavailable');
+    if (error) throw new Error(error.message);
     return data;
   },
 }));

@@ -123,3 +123,35 @@ test("inbound backlog is reported outside Webmail even when the backend is unava
   assert.deepEqual(event.context, { reason: "inbound_delivery_overdue" });
   assert.deepEqual(writes[0].value.webmail_inbound, { pass: false, reason: "inbound_delivery_overdue" });
 });
+
+test("the inbound watchdog detects stale scans and missing object-create events without exposing mail", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { readFileSync } = await import("node:fs");
+  const now = new Date("2026-12-26T19:00:00Z");
+  const db = new DatabaseSync(":memory:");
+  try {
+    for (const migration of ["0001_inbound", "0002_inbound_recovery"]) {
+      db.exec(readFileSync(new URL(`../../../apps/webmail/d1/${migration}.sql`, import.meta.url), "utf8"));
+    }
+    db.exec("INSERT INTO inbound_route_versions VALUES(1,'mail.invalid',1);" +
+      "INSERT INTO inbound_routes VALUES(1,'mail.invalid','inbox@mail.invalid','private-box');" +
+      "INSERT INTO inbound_route_domains VALUES('mail.invalid',1);");
+    const writes = [], requests = [], batches = [];
+    const env = {
+      ...environment(writes), WEBMAIL_INBOUND_DOMAIN: "mail.invalid",
+      WEBMAIL_INBOUND_DB: { prepare: query => ({ bind: (...args) => ({
+        first: async () => db.prepare(query).get(...args),
+      }) }) },
+    };
+    const check = () => runProbes(env, transport({ requests, batches }), now);
+    await assert.rejects(check(), /external health probe failed/);
+    assert.equal(writes.at(-1).value.webmail_inbound.reason, "inbound_scan_stalled");
+    db.prepare("UPDATE inbound_control SET scan_progress_at=?,events_enabled_at=?").run(now.getTime(), now.getTime() - 600000);
+    db.prepare("INSERT INTO inbound_deliveries (id, mailbox_id, raw_hash, route_version, accepted_at, state, next_at) VALUES('private-id','private-box','hash',1,?,'delivered',0)").run(now.getTime() - 300000);
+    await assert.rejects(check(), /external health probe failed/);
+    assert.equal(writes.at(-1).value.webmail_inbound.reason, "inbound_event_overdue");
+    assert.ok(!JSON.stringify(batches).includes("private-"));
+    db.prepare("UPDATE inbound_deliveries SET event_seen_at=?").run(now.getTime());
+    assert.equal((await check()).pass, true);
+  } finally { db.close(); }
+});

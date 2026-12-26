@@ -856,7 +856,7 @@
       }
     },
     "webmail-browser-stack": {
-      "script": "deno check --frozen --lock=supabase/functions/deno.lock automation/email-delivery/newsletter-edge-fixture.ts\nnode web_client/scripts/test_newsletter_stack.mjs\n",
+      "script": "deno check --frozen --lock=supabase/functions/deno.lock automation/email-delivery/newsletter-edge-fixture.ts\nnode web_client/scripts/test_newsletter_stack.mjs\nFESTAPP_INBOUND_TEST_DB=1 pnpm --dir apps/webmail exec tsx --test worker/inbound.test.ts\n",
       "after": [
         "web-install",
         "webmail-build"

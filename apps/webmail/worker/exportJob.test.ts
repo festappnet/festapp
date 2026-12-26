@@ -3,12 +3,28 @@ import test from 'node:test';
 import { unzipSync } from 'fflate';
 import worker from './index';
 import { buildExport, exportKey, sweepExports } from './exportJob';
+import { originalWithoutBcc } from './original';
 
 const mailbox = 'aaaa0000-0000-0000-0000-000000000001';
 const id = 'aaaa0000-0000-0000-0000-000000000002';
 const lease = 'aaaa0000-0000-0000-0000-000000000003';
 const rawKey = `mail/${mailbox}/incoming/${'b'.repeat(64)}/${id}/original.eml`;
 const zipKey = exportKey(id, lease);
+
+test('original inspection preserves bytes and refuses blind recipient headers across chunks', async () => {
+  const stream = (chunks: string[]) => new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
+      controller.close();
+    },
+  });
+  const clean = ['From: sender@example.org\r\n', 'Subject: Ahoj\r\n\r', '\nBcc: appears in the body'];
+  const original = await originalWithoutBcc(stream(clean));
+  assert.ok(original);
+  assert.equal(await new Response(original).text(), clean.join(''));
+  assert.equal(await originalWithoutBcc(stream(['From: sender@example.org\r\nResent-B', 'cc: hidden@example.org\r\n\r\nText'])), undefined);
+  assert.equal(await originalWithoutBcc(stream(['Subject: ' + 'a'.repeat(128 * 1024), '\r\n\r\nText'])), undefined);
+});
 
 test('queue writes a readable archive through multipart storage and cleans up only ledger keys', async () => {
   const calls: string[] = [];
@@ -50,7 +66,7 @@ test('queue writes a readable archive through multipart storage and cleans up on
       deleted: { ok: true },
     };
     if (action === 'finish') assert.deepEqual(args, { id, lease,
-      counts: { selected: 1, original: 1, reconstructed: 0, skipped: 0, missingAttachments: 0 } });
+      counts: { selected: 1, original: 1, reconstructed: 0, skipped: 0, missingAttachments: 0, originalHeadersChecked: true } });
     return results[action] as T;
   };
 

@@ -3841,6 +3841,10 @@
       "signature": "public.webmail_reserve_classification(uuid,text,text)",
       "source": "database/functions/webmail/classification.sql"
     },
+    "05c188f534ae0a9ab388d6d04e3e27bb05b3075318e18faae8e75f7cf19222e4": {
+      "signature": "public.webmail_inbound_inventory(text[])",
+      "source": "database/functions/webmail/inbound_inventory.sql"
+    },
     "6c252e9c7ddfaf5653e3c56974ded90109c064fa39c929296cbe2e69bdf72c8d": {
       "signature": "public.webmail_inbound_receipts(text[])",
       "source": "database/functions/webmail/inbound_receipts.sql"

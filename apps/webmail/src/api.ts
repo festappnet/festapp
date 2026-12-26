@@ -264,10 +264,8 @@ export function importedDraft(mailbox: Mailbox, source: Message): Message {
     subject: source.subject, text: source.text, html: source.html };
 }
 
-export function visibleBcc(mailbox: Mailbox, message: Message) {
-  const sent = message.folder === 'sent' && message.status !== 'received';
-  return sent && mailbox.sendAs.some((address) => address.toLowerCase() === message.from.toLowerCase())
-    ? message.bcc : [];
+export function visibleBcc(message: Message) {
+  return message.folder === 'sent' && message.status !== 'received' ? message.bcc : [];
 }
 
 export function replyRecipients(mailbox: Mailbox, message: Message) {
