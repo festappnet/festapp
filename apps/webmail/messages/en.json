@@ -373,7 +373,7 @@
   "senderParticipant": "Participant",
   "senderVolunteer": "Volunteer",
   "messageDetails": "Message details",
-  "readerMoreRecipients": "and {count} more",
+  "readerMoreRecipients": "{count, plural, other {and # more}}",
   "replyAddress": "Reply to",
   "messageActionsFor": "Actions for the message from {sender}",
   "archive": "Archive",
