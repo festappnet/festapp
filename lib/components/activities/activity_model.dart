@@ -414,43 +414,6 @@ class EditDataBundle {
     );
   }
 
-  factory EditDataBundle.fromJsonHistory(Map<String, dynamic> j) {
-    return EditDataBundle(
-      id: j['id'] as int?,
-      parentHistoryId: j['parent_history_id'] as int?,
-      aggregateVersion: (j['aggregate_version'] as num?)?.toInt() ?? 0,
-      activities: (j[Tb.activities.table] as List<dynamic>?)
-          ?.map((a) => ActivityModel.fromJson(a as Map<String, dynamic>))
-          .toList(),
-      activityAssignments: (j[Tb.activity_assignments.table] as List<dynamic>?)
-          ?.map((a) =>
-              ActivityAssignmentModel.fromJson(a as Map<String, dynamic>))
-          .toList(),
-      assignmentPlaceLinks: (j['assignmentPlaceLinks'] as List<dynamic>?)
-          ?.map((l) =>
-              AssignmentPlaceLinkModel.fromJson(l as Map<String, dynamic>))
-          .toList(),
-      assignmentEventLinks: (j['assignmentEventLinks'] as List<dynamic>?)
-          ?.map((l) =>
-              AssignmentEventLinkModel.fromJson(l as Map<String, dynamic>))
-          .toList(),
-    );
-  }
-
-  Map<String, dynamic> toJsonHistory() {
-    return {
-      'id': id,
-      'parent_history_id': parentHistoryId,
-      Tb.activities.table: activities?.map((a) => a.toJsonEditor()).toList(),
-      Tb.activity_assignments.table:
-          activityAssignments?.map((a) => a.toJson()).toList(),
-      'assignmentPlaceLinks':
-          assignmentPlaceLinks?.map((l) => l.toJson()).toList(),
-      'assignmentEventLinks':
-          assignmentEventLinks?.map((l) => l.toJson()).toList(),
-    };
-  }
-
   Map<String, dynamic> toJsonEditor() {
     // First, get a flat list of all assignments from within all activities.
     final allAssignments =

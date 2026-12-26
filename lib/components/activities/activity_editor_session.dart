@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:fstapp/data_services/client_sync/client_command_identity.dart';
 import 'package:fstapp/services/app_logger.dart';
@@ -16,7 +15,7 @@ import 'db_activities.dart';
 enum ActivityEditorPhase { loading, editing, publishing, conflict, recovering }
 enum ActivityConflictChoice { useDraft, usePublished }
 
-enum ActivityConflictReason { publishedChanged, staleDraft, remainingDraft }
+enum ActivityConflictReason { publishedChanged, staleDraft, remainingDraft, expiredWrite }
 
 typedef ActivityConflictPrompt = Future<ActivityConflictChoice?> Function(
     ActivityConflictReason reason);
@@ -62,20 +61,22 @@ class VolunteerEditorSession extends ChangeNotifier {
   int _loadedDraftRevision = -1;
   bool _loadedDraft = false;
   int? _draftId;
+  int? _savedDraftId;
   bool _disposed = false;
   bool get isCurrent => !_disposed && currentActor() == actor;
-  bool get canEdit => isCurrent &&
+  bool get canEdit => isCurrent && _bundle != null &&
       _phase == ActivityEditorPhase.editing && !needsRead &&
       (_pendingIntent == null || _pendingIntent!.operation == ActivityWrite.draft.rpc);
   bool _needsRead = false;
+  Future<void> Function()? _retryRead;
   bool get needsRead => _needsRead;
   ClientCommandIntent? _pendingIntent;
   bool get hasPendingWrite => _pendingIntent != null;
-  bool get isSaved => _draftId != null && _savedRevision == _revision;
+  bool get isSaved => _savedDraftId != null && _savedRevision == _revision;
   bool get canPublish => canEdit && !hasPendingWrite &&
       (_loadedDraft || _differentFromPublished);
   bool _differentFromPublished = false;
-  Map<String, dynamic>? _publishedContent;
+  ActivityPlanSnapshot? _publishedPlan;
   Timer? _timer;
   Future<void>? _saving;
   int? _pendingDraftRevision;
@@ -83,15 +84,12 @@ class VolunteerEditorSession extends ChangeNotifier {
   bool get draftSaveFailed => _draftSaveFailed;
 
   ActivityPlanSnapshot _snapshot() =>
-      ActivityPlanSnapshot(_bundle?.activities ?? const []);
-
-  Map<String, dynamic> _content() => _bundle!.toJsonEditor()
-    ..remove('id')
-    ..remove('parent_history_id');
+      ActivityPlanSnapshot(_bundle?.activities ?? const [], previous: history.current);
 
   void _updatePublicationStatus() {
+    final current = history.current;
     _differentFromPublished =
-        !const DeepCollectionEquality().equals(_publishedContent, _content());
+        current != null && _publishedPlan?.sameContent(current) != true;
   }
 
   Future<void> open() async {
@@ -148,6 +146,7 @@ class VolunteerEditorSession extends ChangeNotifier {
     }
     if (!isCurrent) return;
     _needsRead = false;
+    _retryRead = null;
     _install(published, useDraft ? draft : null, stale: stale);
   }
 
@@ -156,8 +155,9 @@ class VolunteerEditorSession extends ChangeNotifier {
     published.activities ??= [];
     published.activities!.sort((a, b) => (a.order ?? 0).compareTo(b.order ?? 0));
     _bundle = published;
-    _publishedContent = _content();
+    _publishedPlan = ActivityPlanSnapshot(published.activities!);
     _draftId = draft?.id;
+    _savedDraftId = _draftId;
     _bundle!.id = _draftId;
     if (draft != null) {
       _bundle!.activities = _hydrate(draft);
@@ -233,7 +233,7 @@ class VolunteerEditorSession extends ChangeNotifier {
 
   Future<EditDataBundle> _prepare() async {
     final document = EditDataBundle(
-      activities: _snapshot().materialize(),
+      activities: history.current!.materialize(),
       id: _draftId,
       aggregateVersion: _bundle!.aggregateVersion,
       parentHistoryId: _bundle!.parentHistoryId,
@@ -287,7 +287,10 @@ class VolunteerEditorSession extends ChangeNotifier {
   }
 
   void _acceptDraftReceipt(PublishActivitiesResult result, int? revision) {
-    _draftId = result.draftId;
+    _savedDraftId = result.draftId;
+    // An unchanged result can identify an equivalent draft another tab saved.
+    // The published request may consume only a draft actually selected here.
+    if (result.status == 'applied') _draftId = result.draftId;
     _bundle!.id = _draftId;
     _savedRevision = revision ?? -1;
     _draftSaveFailed = false;
@@ -334,8 +337,10 @@ class VolunteerEditorSession extends ChangeNotifier {
     _bundle!.parentHistoryId = result.historyId;
     _bundle!.id = null;
     _draftId = null;
+    _savedDraftId = null;
     _loadedDraft = false;
     _differentFromPublished = false;
+    _publishedPlan = history.current;
     history.clear(_snapshot());
     _savedRevision = _revision;
     onPublished();
@@ -353,21 +358,25 @@ class VolunteerEditorSession extends ChangeNotifier {
       final choice = await chooseConflict(ActivityConflictReason.publishedChanged);
       if (!isCurrent || choice == null) return;
       if (choice == ActivityConflictChoice.usePublished) {
-        await _readAndInstall(offerDraft: false);
+        final id = _draftId;
+        if (id != null) {
+          try {
+            await commands.discardDraft(occasionId: occasionId, expectedDraftId: id);
+          } catch (error) {
+            await _observePending(error);
+          }
+        }
+        try {
+          if (isCurrent) await _readAndInstall(offerDraft: false);
+        } catch (error) {
+          _readFailed(error, retry: () => _readAndInstall(offerDraft: false));
+        }
       } else {
-        final session = await read(occasionId);
-        if (!isCurrent) return;
-        // The observed server slot may belong to another tab. Keep only the
-        // locally acknowledged selection and rebase against current publication.
-        _bundle!.aggregateVersion = session.bundle.aggregateVersion;
-        _bundle!.parentHistoryId = session.bundle.parentHistoryId;
-        _bundle!.id = _draftId;
-        _publishedContent = session.bundle.toJsonEditor()
-          ..remove('id')
-          ..remove('parent_history_id');
-        _savedRevision = -1;
-        _revision++;
-        _updatePublicationStatus();
+        try {
+          await _rebase();
+        } catch (error) {
+          _readFailed(error, retry: _rebase);
+        }
       }
     } finally {
       if (isCurrent) _phase = ActivityEditorPhase.editing;
@@ -375,11 +384,35 @@ class VolunteerEditorSession extends ChangeNotifier {
     }
   }
 
+  Future<void> _rebase() async {
+    final session = await read(occasionId);
+    if (!isCurrent) return;
+    // Keep only the selected draft even if the server advertises a newer ID.
+    _bundle!.aggregateVersion = session.bundle.aggregateVersion;
+    _bundle!.parentHistoryId = session.bundle.parentHistoryId;
+    _publishedPlan = ActivityPlanSnapshot(session.bundle.activities ?? const []);
+    _savedRevision = -1;
+    _revision++;
+    _needsRead = false;
+    _retryRead = null;
+    _updatePublicationStatus();
+  }
+
   Future<void> retry() async {
     if (!isCurrent || _phase != ActivityEditorPhase.editing) return;
     final intent = _pendingIntent;
     if (intent == null) {
-      if (needsRead) {
+      if (_retryRead case final readAgain?) {
+        _phase = ActivityEditorPhase.loading;
+        _notify();
+        try {
+          await readAgain();
+        } catch (error) {
+          _readFailed(error, retry: readAgain);
+        } finally {
+          _finishExclusiveOperation();
+        }
+      } else if (needsRead) {
         await open();
       } else {
         await saveNow();
@@ -391,6 +424,10 @@ class VolunteerEditorSession extends ChangeNotifier {
     try {
       final result = await resume(intent);
       if (!isCurrent) return;
+      if (result.acknowledgeExpired case final acknowledge?) {
+        await _resolveExpired(acknowledge);
+        return;
+      }
       _pendingIntent = null;
       if (result.confirmed && intent.operation == ActivityWrite.publish.rpc && _bundle != null) {
         await _publicationConfirmed(result);
@@ -413,6 +450,31 @@ class VolunteerEditorSession extends ChangeNotifier {
     }
   }
 
+  Future<void> _resolveExpired(Future<void> Function() acknowledge) async {
+    final session = await read(occasionId);
+    if (!isCurrent) return;
+    final choice = await chooseConflict(ActivityConflictReason.expiredWrite);
+    if (!isCurrent || choice == null) return;
+    await acknowledge();
+    if (!isCurrent) return;
+    _pendingIntent = null;
+    _needsRead = false;
+    if (choice == ActivityConflictChoice.usePublished || _bundle == null ||
+        _revision == _loadedDraftRevision) {
+      _install(session.bundle, null, stale: false);
+    } else {
+      _bundle!.aggregateVersion = session.bundle.aggregateVersion;
+      _bundle!.parentHistoryId = session.bundle.parentHistoryId;
+      _draftId = null;
+      _savedDraftId = null;
+      _bundle!.id = null;
+      _publishedPlan = ActivityPlanSnapshot(session.bundle.activities ?? const []);
+      _savedRevision = -1;
+      _revision++;
+      _updatePublicationStatus();
+    }
+  }
+
   Future<void> _observePending(Object error) async {
     if (!isCurrent) return;
     AppLogger.error('Activity editor write failed: $error');
@@ -426,10 +488,11 @@ class VolunteerEditorSession extends ChangeNotifier {
     if (isCurrent) onWriteFailed();
   }
 
-  void _readFailed(Object error) {
+  void _readFailed(Object error, {Future<void> Function()? retry}) {
     if (!isCurrent) return;
     AppLogger.error('Activity editor read failed: $error');
     _needsRead = true;
+    _retryRead = retry;
   }
 
   void _finishExclusiveOperation() {

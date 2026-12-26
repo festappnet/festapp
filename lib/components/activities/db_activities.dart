@@ -46,7 +46,7 @@ class DbActivities {
         activityAssignments: ActivityDataHelper.parseActivityAssignments(data),
         aggregateVersion: (raw['liveVersion'] as num).toInt(),
         parentHistoryId: (raw['latestPublishId'] as num?)?.toInt(),
-        id: null);
+    );
     ActivityDataHelper.linkAssignmentsToActivities(bundle);
     final draft = raw['draftData'] is Map
         ? EditDataBundle.fromJson(
@@ -128,7 +128,7 @@ class DbActivities {
   }
 
   static Future<EditDataBundle?> getActivityHistoryVersion(
-      int occasionId, int historyId) async {
+      int historyId) async {
     final resp = await _supabase.rpc(
       'get_activity_history_version',
       params: {'p_history_id': historyId},

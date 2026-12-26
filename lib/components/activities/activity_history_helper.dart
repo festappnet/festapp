@@ -30,5 +30,5 @@ class ActivityHistoryHelper {
 
   bool get canUndo => _undoStack.length > 1;
   bool get canRedo => _redoStack.isNotEmpty;
-  int get changesCount => _undoStack.length - 1;
+  ActivityPlanSnapshot? get current => _undoStack.lastOrNull;
 }

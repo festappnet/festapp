@@ -4,12 +4,57 @@ import 'activity_model.dart';
 
 /// A content snapshot independent of the editor DTOs and server metadata.
 class ActivityPlanSnapshot {
-  ActivityPlanSnapshot(Iterable<ActivityModel> activities)
-      : _activities = activities.map(_copyActivity).toList(growable: false);
+  factory ActivityPlanSnapshot(Iterable<ActivityModel> activities,
+      {ActivityPlanSnapshot? previous}) {
+    final existing = {
+      for (final item in previous?._activities ?? const <ActivityModel>[])
+        item.id: item,
+    };
+    return ActivityPlanSnapshot._([
+      for (final item in activities)
+        if (existing[item.id] case final old? when _sameActivity(old, item))
+          old
+        else
+          _copyActivity(item),
+    ]);
+  }
+
+  ActivityPlanSnapshot._(this._activities);
 
   final List<ActivityModel> _activities;
 
   List<ActivityModel> materialize() => _activities.map(_copyActivity).toList();
+
+  bool sameContent(ActivityPlanSnapshot other) {
+    if (_activities.length != other._activities.length) return false;
+    for (var i = 0; i < _activities.length; i++) {
+      if (!_sameActivity(_activities[i], other._activities[i])) return false;
+    }
+    return true;
+  }
+
+  static bool _sameActivity(ActivityModel left, ActivityModel right) {
+    if (identical(left, right)) return true;
+    if ((left.id, left.title, left.description, left.type, left.unit, left.isHidden, left.order) !=
+        (right.id, right.title, right.description, right.type, right.unit, right.isHidden, right.order) ||
+        !const DeepCollectionEquality().equals(left.data, right.data)) return false;
+    final a = left.assignments ?? const [];
+    final b = right.assignments ?? const [];
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_sameAssignment(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
+  static bool _sameAssignment(ActivityAssignmentModel left, ActivityAssignmentModel right) =>
+      (left.id, left.userInfo, left.startTime, left.endTime, left.title, left.description) ==
+          (right.id, right.userInfo, right.startTime, right.endTime, right.title, right.description) &&
+      const DeepCollectionEquality().equals(left.data, right.data) &&
+      const ListEquality<int?>().equals(
+          left.places.map((item) => item.id).toList(), right.places.map((item) => item.id).toList()) &&
+      const ListEquality<int?>().equals(
+          left.events.map((item) => item.id).toList(), right.events.map((item) => item.id).toList());
 
   static ActivityModel _copyActivity(ActivityModel activity) => ActivityModel(
         id: activity.id,
@@ -62,8 +107,6 @@ class ActivityPlan {
 
   ActivityAssignmentModel? _assignment(String activityId, String id) =>
       _activity(activityId)?.assignments?.firstWhereOrNull((item) => item.id == id);
-
-  int get length => _activities.length;
 
   bool add(ActivityModel activity) {
     _activities.add(activity);

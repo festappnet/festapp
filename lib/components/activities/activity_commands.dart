@@ -23,6 +23,7 @@ class PublishActivitiesResult {
     this.draftId,
     this.latestPublishId,
     this.draftConsumed = false,
+    this.acknowledgeExpired,
   });
 
   final String status;
@@ -31,6 +32,7 @@ class PublishActivitiesResult {
   final int? draftId;
   final int? latestPublishId;
   final bool draftConsumed;
+  final Future<void> Function()? acknowledgeExpired;
   bool get confirmed => status == 'applied' || status == 'unchanged';
   bool get conflicted => status == 'conflict';
 }
@@ -117,12 +119,21 @@ class SupabaseActivityCommands implements ActivityCommands {
   }
 
   Future<PublishActivitiesResult> resume(ClientCommandIntent intent) =>
-      _receipt(() => _transport.resume(intent));
+      _receipt(() => _transport.resume(intent), intent: intent);
 
-  Future<PublishActivitiesResult> _receipt(Future<Object?> Function() send) async {
+  Future<PublishActivitiesResult> _receipt(
+      Future<Object?> Function() send, {ClientCommandIntent? intent}) async {
     final token = ClientSyncRuntime.mutationContextToken;
     final actor = _actorId();
-    final response = ClientCommandResponse.from(await send());
+    final raw = await send();
+    if (intent != null && raw is Map && raw['status'] == 'expired' &&
+        raw['code'] == 410) {
+      return PublishActivitiesResult(
+        status: 'expired', version: 0, historyId: null,
+        acknowledgeExpired: () => _transport.acknowledgeExpired(intent, raw),
+      );
+    }
+    final response = ClientCommandResponse.from(raw);
     final data = response.data;
     if (actor == _actorId()) {
       try {
