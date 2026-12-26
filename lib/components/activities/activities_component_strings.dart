@@ -124,6 +124,11 @@ class ActivitiesComponentStrings {
   static String get buttonContinueWithDraft =>
       'ActivitiesComponentStrings.buttonContinueWithDraft'.tr();
 
+  static String get buttonDiscardDraft =>
+      'ActivitiesComponentStrings.buttonDiscardDraft'.tr();
+  static String get buttonRetryPublish =>
+      'ActivitiesComponentStrings.buttonRetryPublish'.tr();
+
   // Version History Dialog
   static String get dialogTitleVersionHistory =>
       'ActivitiesComponentStrings.dialogTitleVersionHistory'.tr();

@@ -13,12 +13,19 @@ import 'constants.dart';
 import 'db_activities.dart';
 
 enum ActivityEditorPhase { loading, editing, publishing, conflict, recovering }
+
 enum ActivityConflictChoice { useDraft, usePublished }
 
-enum ActivityConflictReason { publishedChanged, staleDraft, remainingDraft, expiredWrite }
+enum ActivityConflictReason {
+  publishedChanged,
+  staleDraft,
+  remainingDraft,
+  expiredWrite,
+}
 
 typedef ActivityConflictPrompt = Future<ActivityConflictChoice?> Function(
-    ActivityConflictReason reason);
+  ActivityConflictReason reason,
+);
 
 class VolunteerEditorSession extends ChangeNotifier {
   VolunteerEditorSession({
@@ -64,17 +71,24 @@ class VolunteerEditorSession extends ChangeNotifier {
   int? _savedDraftId;
   bool _disposed = false;
   bool get isCurrent => !_disposed && currentActor() == actor;
-  bool get canEdit => isCurrent && _bundle != null &&
-      _phase == ActivityEditorPhase.editing && !needsRead &&
-      (_pendingIntent == null || _pendingIntent!.operation == ActivityWrite.draft.rpc);
+  bool get canEdit =>
+      isCurrent &&
+      _bundle != null &&
+      _phase == ActivityEditorPhase.editing &&
+      !needsRead &&
+      (_pendingIntent == null ||
+          _pendingIntent!.operation == ActivityWrite.draft.rpc);
   bool _needsRead = false;
   Future<void> Function()? _retryRead;
   bool get needsRead => _needsRead;
   ClientCommandIntent? _pendingIntent;
   bool get hasPendingWrite => _pendingIntent != null;
+  bool get hasPendingPublish =>
+      _pendingIntent?.operation == ActivityWrite.publish.rpc;
+  bool _autosavePausedOnConflict = false;
   bool get isSaved => _savedDraftId != null && _savedRevision == _revision;
-  bool get canPublish => canEdit && !hasPendingWrite &&
-      (_loadedDraft || _differentFromPublished);
+  bool get canPublish =>
+      canEdit && !hasPendingWrite && (_loadedDraft || _differentFromPublished);
   bool _differentFromPublished = false;
   ActivityPlanSnapshot? _publishedPlan;
   Timer? _timer;
@@ -83,8 +97,10 @@ class VolunteerEditorSession extends ChangeNotifier {
   bool _draftSaveFailed = false;
   bool get draftSaveFailed => _draftSaveFailed;
 
-  ActivityPlanSnapshot _snapshot() =>
-      ActivityPlanSnapshot(_bundle?.activities ?? const [], previous: history.current);
+  ActivityPlanSnapshot _snapshot() => ActivityPlanSnapshot(
+    _bundle?.activities ?? const [],
+    previous: history.current,
+  );
 
   void _updatePublicationStatus() {
     final current = history.current;
@@ -99,7 +115,10 @@ class VolunteerEditorSession extends ChangeNotifier {
     try {
       _pendingIntent = await pending(occasionId);
       if (!isCurrent) return;
-      await _readAndInstall(explicitDraftChoice: _needsRead, offerDraft: !hasPendingWrite);
+      await _readAndInstall(
+        explicitDraftChoice: _needsRead,
+        offerDraft: !hasPendingWrite,
+      );
     } catch (error) {
       _readFailed(error);
     } finally {
@@ -120,14 +139,20 @@ class VolunteerEditorSession extends ChangeNotifier {
     if (offerDraft && draft != null) {
       stale = draft.parentHistoryId != published.parentHistoryId;
       if (stale || explicitDraftChoice) {
-        final choice = await chooseConflict(stale ? ActivityConflictReason.staleDraft : ActivityConflictReason.remainingDraft);
+        final choice = await chooseConflict(
+          stale
+              ? ActivityConflictReason.staleDraft
+              : ActivityConflictReason.remainingDraft,
+        );
         if (!isCurrent) return;
         useDraft = choice == ActivityConflictChoice.useDraft;
         final id = draft.id;
         if (choice == ActivityConflictChoice.usePublished && id != null) {
           try {
             final result = await commands.discardDraft(
-                occasionId: occasionId, expectedDraftId: id);
+              occasionId: occasionId,
+              expectedDraftId: id,
+            );
             if (!isCurrent) return;
             if (result.conflicted) {
               // The selected draft disappeared. Read again before offering any
@@ -150,10 +175,15 @@ class VolunteerEditorSession extends ChangeNotifier {
     _install(published, useDraft ? draft : null, stale: stale);
   }
 
-  void _install(EditDataBundle published, EditDataBundle? draft,
-      {required bool stale}) {
+  void _install(
+    EditDataBundle published,
+    EditDataBundle? draft, {
+    required bool stale,
+  }) {
     published.activities ??= [];
-    published.activities!.sort((a, b) => (a.order ?? 0).compareTo(b.order ?? 0));
+    published.activities!.sort(
+      (a, b) => (a.order ?? 0).compareTo(b.order ?? 0),
+    );
     _bundle = published;
     _publishedPlan = ActivityPlanSnapshot(published.activities!);
     _draftId = draft?.id;
@@ -164,6 +194,7 @@ class VolunteerEditorSession extends ChangeNotifier {
     }
     _revision++;
     _draftSaveFailed = false;
+    _autosavePausedOnConflict = false;
     _savedRevision = stale && draft != null ? -1 : _revision;
     _loadedDraft = draft != null;
     _loadedDraftRevision = _revision;
@@ -181,8 +212,10 @@ class VolunteerEditorSession extends ChangeNotifier {
   }
 
   bool edit(bool Function(ActivityPlan) apply) {
-    if (!canEdit || _bundle == null ||
-        !apply(ActivityPlan(_bundle!.activities!))) return false;
+    if (!canEdit ||
+        _bundle == null ||
+        !apply(ActivityPlan(_bundle!.activities!)))
+      return false;
     _record();
     return true;
   }
@@ -206,7 +239,9 @@ class VolunteerEditorSession extends ChangeNotifier {
     _didEdit();
   }
 
-  Future<void> restoreHistory(Future<EditDataBundle?> Function() getHistory) async {
+  Future<void> restoreHistory(
+    Future<EditDataBundle?> Function() getHistory,
+  ) async {
     if (!canEdit) return;
     final revision = _revision;
     final document = await getHistory();
@@ -218,6 +253,7 @@ class VolunteerEditorSession extends ChangeNotifier {
   }
 
   void _didEdit() {
+    _autosavePausedOnConflict = false;
     _revision++;
     _updatePublicationStatus();
     _scheduleSave();
@@ -226,7 +262,10 @@ class VolunteerEditorSession extends ChangeNotifier {
 
   void _scheduleSave() {
     _timer?.cancel();
-    if (canEdit && !hasPendingWrite && _savedRevision != _revision) {
+    if (canEdit &&
+        !hasPendingWrite &&
+        !_autosavePausedOnConflict &&
+        _savedRevision != _revision) {
       _timer = Timer(autosaveDelay, () => unawaited(saveNow()));
     }
   }
@@ -246,8 +285,12 @@ class VolunteerEditorSession extends ChangeNotifier {
 
   Future<void> saveNow() {
     if (_saving != null) return _saving!;
-    if (!canEdit || hasPendingWrite || _bundle == null ||
-        readyToAutosave?.call() == false || _savedRevision == _revision) return Future.value();
+    if (!canEdit ||
+        hasPendingWrite ||
+        _bundle == null ||
+        readyToAutosave?.call() == false ||
+        _savedRevision == _revision)
+      return Future.value();
     _draftSaveFailed = false;
     final revision = _revision;
     final operation = _save(revision);
@@ -290,7 +333,9 @@ class VolunteerEditorSession extends ChangeNotifier {
     _savedDraftId = result.draftId;
     // An unchanged result can identify an equivalent draft another tab saved.
     // The published request may consume only a draft actually selected here.
-    if (result.status == 'applied') _draftId = result.draftId;
+    if (result.status == 'applied' && revision != null) {
+      _draftId = result.draftId;
+    }
     _bundle!.id = _draftId;
     _savedRevision = revision ?? -1;
     _draftSaveFailed = false;
@@ -303,8 +348,11 @@ class VolunteerEditorSession extends ChangeNotifier {
     _notify();
     try {
       await _saving;
-      if (!isCurrent || hasPendingWrite || !await confirmPreparation() ||
-          !isCurrent) return;
+      if (!isCurrent ||
+          hasPendingWrite ||
+          !await confirmPreparation() ||
+          !isCurrent)
+        return;
       final document = await _prepare();
       if (!isCurrent) return;
       final result = await commands.publish(
@@ -352,20 +400,15 @@ class VolunteerEditorSession extends ChangeNotifier {
   }
 
   Future<void> _resolveConflict() async {
+    _autosavePausedOnConflict = true;
     _phase = ActivityEditorPhase.conflict;
     _notify();
     try {
-      final choice = await chooseConflict(ActivityConflictReason.publishedChanged);
+      final choice = await chooseConflict(
+        ActivityConflictReason.publishedChanged,
+      );
       if (!isCurrent || choice == null) return;
       if (choice == ActivityConflictChoice.usePublished) {
-        final id = _draftId;
-        if (id != null) {
-          try {
-            await commands.discardDraft(occasionId: occasionId, expectedDraftId: id);
-          } catch (error) {
-            await _observePending(error);
-          }
-        }
         try {
           if (isCurrent) await _readAndInstall(offerDraft: false);
         } catch (error) {
@@ -390,7 +433,10 @@ class VolunteerEditorSession extends ChangeNotifier {
     // Keep only the selected draft even if the server advertises a newer ID.
     _bundle!.aggregateVersion = session.bundle.aggregateVersion;
     _bundle!.parentHistoryId = session.bundle.parentHistoryId;
-    _publishedPlan = ActivityPlanSnapshot(session.bundle.activities ?? const []);
+    _publishedPlan = ActivityPlanSnapshot(
+      session.bundle.activities ?? const [],
+    );
+    _autosavePausedOnConflict = false;
     _savedRevision = -1;
     _revision++;
     _needsRead = false;
@@ -398,22 +444,30 @@ class VolunteerEditorSession extends ChangeNotifier {
     _updatePublicationStatus();
   }
 
+  Future<void> retryRead() async {
+    if (!isCurrent || _phase != ActivityEditorPhase.editing) return;
+    final readAgain = _retryRead;
+    if (readAgain == null) {
+      await open();
+      return;
+    }
+    _phase = ActivityEditorPhase.loading;
+    _notify();
+    try {
+      await readAgain();
+    } catch (error) {
+      _readFailed(error, retry: readAgain);
+    } finally {
+      _finishExclusiveOperation();
+    }
+  }
+
   Future<void> retry() async {
     if (!isCurrent || _phase != ActivityEditorPhase.editing) return;
     final intent = _pendingIntent;
     if (intent == null) {
-      if (_retryRead case final readAgain?) {
-        _phase = ActivityEditorPhase.loading;
-        _notify();
-        try {
-          await readAgain();
-        } catch (error) {
-          _readFailed(error, retry: readAgain);
-        } finally {
-          _finishExclusiveOperation();
-        }
-      } else if (needsRead) {
-        await open();
+      if (needsRead) {
+        await retryRead();
       } else {
         await saveNow();
       }
@@ -429,9 +483,12 @@ class VolunteerEditorSession extends ChangeNotifier {
         return;
       }
       _pendingIntent = null;
-      if (result.confirmed && intent.operation == ActivityWrite.publish.rpc && _bundle != null) {
+      if (result.confirmed &&
+          intent.operation == ActivityWrite.publish.rpc &&
+          _bundle != null) {
         await _publicationConfirmed(result);
-      } else if (result.confirmed && intent.operation == ActivityWrite.draft.rpc &&
+      } else if (result.confirmed &&
+          intent.operation == ActivityWrite.draft.rpc &&
           _revision != _loadedDraftRevision) {
         _acceptDraftReceipt(result, _pendingDraftRevision);
       } else if (result.conflicted && _revision != _loadedDraftRevision) {
@@ -459,7 +516,8 @@ class VolunteerEditorSession extends ChangeNotifier {
     if (!isCurrent) return;
     _pendingIntent = null;
     _needsRead = false;
-    if (choice == ActivityConflictChoice.usePublished || _bundle == null ||
+    if (choice == ActivityConflictChoice.usePublished ||
+        _bundle == null ||
         _revision == _loadedDraftRevision) {
       _install(session.bundle, null, stale: false);
     } else {
@@ -468,7 +526,9 @@ class VolunteerEditorSession extends ChangeNotifier {
       _draftId = null;
       _savedDraftId = null;
       _bundle!.id = null;
-      _publishedPlan = ActivityPlanSnapshot(session.bundle.activities ?? const []);
+      _publishedPlan = ActivityPlanSnapshot(
+        session.bundle.activities ?? const [],
+      );
       _savedRevision = -1;
       _revision++;
       _updatePublicationStatus();

@@ -38,13 +38,16 @@ class PublishActivitiesResult {
 }
 
 abstract interface class ActivityCommands {
-  Future<PublishActivitiesResult> saveDraft(
-      {required int occasionId,
-      required int expectedVersion,
-      required Map<String, dynamic> history,
-      required int? parentHistoryId});
-  Future<PublishActivitiesResult> discardDraft(
-      {required int occasionId, required int? expectedDraftId});
+  Future<PublishActivitiesResult> saveDraft({
+    required int occasionId,
+    required int expectedVersion,
+    required Map<String, dynamic> history,
+    required int? parentHistoryId,
+  });
+  Future<PublishActivitiesResult> discardDraft({
+    required int occasionId,
+    required int? expectedDraftId,
+  });
   Future<PublishActivitiesResult> publish({
     required int occasionId,
     required int expectedVersion,
@@ -56,33 +59,37 @@ abstract interface class ActivityCommands {
 
 class SupabaseActivityCommands implements ActivityCommands {
   SupabaseActivityCommands(SupabaseClient client)
-      : _transport = ClientCommandTransport.supabase(client, durable: true),
-        _actorId = (() => client.auth.currentUser?.id);
+    : _transport = ClientCommandTransport.supabase(client, durable: true),
+      _actorId = (() => client.auth.currentUser?.id);
 
-  SupabaseActivityCommands.withTransport(this._transport,
-      {String? Function()? actorId})
-      : _actorId = actorId ?? (() => null);
+  SupabaseActivityCommands.withTransport(
+    this._transport, {
+    String? Function()? actorId,
+  }) : _actorId = actorId ?? (() => null);
 
   final ClientCommandTransport _transport;
   final String? Function() _actorId;
 
   @override
-  Future<PublishActivitiesResult> saveDraft(
-          {required int occasionId,
-          required int expectedVersion,
-          required Map<String, dynamic> history,
-          required int? parentHistoryId}) =>
-      _invoke(ActivityWrite.draft.rpc, {
-        'p_occasion': occasionId,
-        'p_expected_version': expectedVersion,
-        'p_history_data': history,
-        'p_parent_history_id': parentHistoryId
-      });
+  Future<PublishActivitiesResult> saveDraft({
+    required int occasionId,
+    required int expectedVersion,
+    required Map<String, dynamic> history,
+    required int? parentHistoryId,
+  }) => _invoke(ActivityWrite.draft.rpc, {
+    'p_occasion': occasionId,
+    'p_expected_version': expectedVersion,
+    'p_history_data': history,
+    'p_parent_history_id': parentHistoryId,
+  });
   @override
-  Future<PublishActivitiesResult> discardDraft(
-          {required int occasionId, required int? expectedDraftId}) =>
-      _invoke(ActivityWrite.discard.rpc,
-          {'p_occasion': occasionId, 'p_expected_draft_id': expectedDraftId});
+  Future<PublishActivitiesResult> discardDraft({
+    required int occasionId,
+    required int? expectedDraftId,
+  }) => _invoke(ActivityWrite.discard.rpc, {
+    'p_occasion': occasionId,
+    'p_expected_draft_id': expectedDraftId,
+  });
 
   @override
   Future<PublishActivitiesResult> publish({
@@ -102,9 +109,16 @@ class SupabaseActivityCommands implements ActivityCommands {
   }
 
   Future<PublishActivitiesResult> _invoke(
-      String name, Map<String, dynamic> parameters) async {
-    return _receipt(() => _transport.invokeIntent(
-        '${_actorId()}:${parameters['p_occasion']}:$name', name, parameters));
+    String name,
+    Map<String, dynamic> parameters,
+  ) async {
+    return _receipt(
+      () => _transport.invokeIntent(
+        '${_actorId()}:${parameters['p_occasion']}:$name',
+        name,
+        parameters,
+      ),
+    );
   }
 
   Future<ClientCommandIntent?> pending(int occasionId) async {
@@ -122,14 +136,20 @@ class SupabaseActivityCommands implements ActivityCommands {
       _receipt(() => _transport.resume(intent), intent: intent);
 
   Future<PublishActivitiesResult> _receipt(
-      Future<Object?> Function() send, {ClientCommandIntent? intent}) async {
+    Future<Object?> Function() send, {
+    ClientCommandIntent? intent,
+  }) async {
     final token = ClientSyncRuntime.mutationContextToken;
     final actor = _actorId();
     final raw = await send();
-    if (intent != null && raw is Map && raw['status'] == 'expired' &&
+    if (intent != null &&
+        raw is Map &&
+        raw['status'] == 'expired' &&
         raw['code'] == 410) {
       return PublishActivitiesResult(
-        status: 'expired', version: 0, historyId: null,
+        status: 'expired',
+        version: 0,
+        historyId: null,
         acknowledgeExpired: () => _transport.acknowledgeExpired(intent, raw),
       );
     }
@@ -144,11 +164,12 @@ class SupabaseActivityCommands implements ActivityCommands {
       }
     }
     return PublishActivitiesResult(
-        status: response.status,
-        version: (data['version'] as num).toInt(),
-        historyId: (data['historyId'] as num?)?.toInt(),
-        draftId: (data['draftId'] as num?)?.toInt(),
-        latestPublishId: (data['latestPublishId'] as num?)?.toInt(),
-        draftConsumed: data['draftConsumed'] == true);
+      status: response.status,
+      version: (data['version'] as num).toInt(),
+      historyId: (data['historyId'] as num?)?.toInt(),
+      draftId: (data['draftId'] as num?)?.toInt(),
+      latestPublishId: (data['latestPublishId'] as num?)?.toInt(),
+      draftConsumed: data['draftConsumed'] == true,
+    );
   }
 }

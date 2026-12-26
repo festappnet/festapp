@@ -329,7 +329,12 @@ class _ActivitiesContentState extends State<ActivitiesContent>
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(ActivityConflictChoice.usePublished),
-            child: Text(ActivitiesComponentStrings.buttonLoadNewestVersion),
+            child: Text(
+              reason == ActivityConflictReason.staleDraft ||
+                      reason == ActivityConflictReason.remainingDraft
+                  ? ActivitiesComponentStrings.buttonDiscardDraft
+                  : ActivitiesComponentStrings.buttonLoadNewestVersion,
+            ),
           ),
         ],
       ),
@@ -850,6 +855,13 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     _projection = ActivityProjection(_bundle?.activities ?? const [], _globalTimelineFilter);
     _projectionRevision = _session.revision;
     _selectedActivities.retainAll(_filteredActivities.map((a) => a.id));
+    final detail = _selectedAssignmentForDetail;
+    if (detail != null &&
+        !(_projection.rows[detail.activityId]?.any(
+              (row) => row.any((item) => item.id == detail.id)) ?? false)) {
+      _hideAssignmentDetailOverlay();
+    }
+
   }
 
   KeyEventResult _handleKeyEvent(KeyEvent event) {
@@ -941,8 +953,10 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       if (_session.needsRead) {
         return Center(
           child: TextButton(
-            onPressed: _session.retry,
-            child: Text(CommonStrings.retry),
+            onPressed: _session.phase == ActivityEditorPhase.editing
+                ? _session.retryRead
+                : null,
+            child: Text(CommonStrings.refresh),
           ),
         );
       }
@@ -1150,12 +1164,22 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                       ),
                     ),
                   ),
-                  if (_session.hasPendingWrite || _session.needsRead || _session.draftSaveFailed)
+                  if (_session.needsRead)
+                    TextButton(
+                      onPressed: _session.phase == ActivityEditorPhase.editing
+                          ? _session.retryRead
+                          : null,
+                      child: Text(CommonStrings.refresh),
+                    ),
+                  if (_session.hasPendingWrite ||
+                      (_session.draftSaveFailed && !_session.needsRead))
                     TextButton(
                       onPressed: _session.phase == ActivityEditorPhase.editing
                           ? _session.retry
                           : null,
-                      child: Text(_session.needsRead ? CommonStrings.refresh : CommonStrings.retry),
+                      child: Text(_session.hasPendingPublish
+                          ? ActivitiesComponentStrings.buttonRetryPublish
+                          : CommonStrings.retry),
                     ),
                   if (!_isTimelineFullscreen)
                     Tooltip(
@@ -1517,6 +1541,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
   Widget _buildActivityWithAssignments(ActivityModel a, double timelineWidth,
       double viewportWidth, int itemIndexInFilteredList) {
+    final isHidden = a.isHidden == true;
     final isDark = ActivityConstants.isDarkMode(context);
     final rows = _projection.rows[a.id] ?? const [];
     final previewUser = _hoveredActivityForPreview == a ? _currentlyDraggedUser : null;
@@ -1555,7 +1580,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       padding: const EdgeInsets.symmetric(vertical: 0),
       child: DragTarget<ActivityUserInfoModel>(
         onWillAcceptWithDetails: (details) {
-          if (!_canEdit || a.isHidden == true || _currentlyDraggedUser == null) return false;
+          if (!_canEdit || isHidden || _currentlyDraggedUser == null) return false;
           _animationController.stop();
           _hideAssignmentDetailOverlay();
           setState(() {
@@ -1565,7 +1590,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
           return true;
         },
         onMove: (details) {
-          if (!_canEdit || a.isHidden == true || _hoveredActivityForPreview != a) return;
+          if (!_canEdit || isHidden || _hoveredActivityForPreview != a) return;
           final interval = _projectDrop(details.offset);
           if (_dropPreview != interval) setState(() => _dropPreview = interval);
         },
@@ -1577,7 +1602,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
           });
         },
         onAcceptWithDetails: (details) {
-          if (!_canEdit || a.isHidden == true || _hoveredActivityForPreview != a) return;
+          if (!_canEdit || isHidden || _hoveredActivityForPreview != a) return;
           final interval = _dropPreview;
           _hoveredActivityForPreview = null;
           _dropPreview = null;
@@ -1589,31 +1614,31 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         builder: (ctx, candidateData, rejectedData) {
           bool isHighlighted = candidateData.isNotEmpty &&
               _hoveredActivityForPreview == a &&
-              !a.isHidden!;
+              !isHidden;
           Color activityHeaderBgColor;
           Color activityHeaderTextColor;
           Color activityContentBgColor;
           if (isDark) {
-            activityHeaderBgColor = a.isHidden!
+            activityHeaderBgColor = isHidden
                 ? Colors.grey.shade700.withOpacity(0.7)
                 : Colors.blueGrey.shade800.withOpacity(0.7);
             activityHeaderTextColor =
-                a.isHidden! ? Colors.white60 : Colors.white;
+                isHidden ? Colors.white60 : Colors.white;
             activityContentBgColor = isHighlighted
                 ? Theme.of(context).primaryColor.withAlpha(30)
                 : Colors.transparent;
           } else {
-            activityHeaderBgColor = a.isHidden!
+            activityHeaderBgColor = isHidden
                 ? Colors.grey.shade400.withOpacity(0.7)
                 : Colors.blueGrey.shade50.withOpacity(0.7);
             activityHeaderTextColor =
-                a.isHidden! ? Colors.white70 : Colors.black87;
+                isHidden ? Colors.white70 : Colors.black87;
             activityContentBgColor = isHighlighted
                 ? Colors.lightBlue.shade50.withOpacity(0.6)
                 : Colors.transparent;
           }
           List<Widget> activityContentChildren = [];
-          if (!a.isHidden!) {
+          if (!isHidden) {
             if (userRowsAndPreviews.isNotEmpty) {
               activityContentChildren.addAll(userRowsAndPreviews);
             } else if ((a.assignments?.isEmpty ?? true) &&
@@ -1682,7 +1707,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                           child: Row(children: [
                             IconButton(
                               icon: Icon(
-                                  a.isHidden!
+                                  isHidden
                                       ? Icons.visibility_off_outlined
                                       : Icons.visibility_outlined,
                                   size: 13,
@@ -1692,7 +1717,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                               constraints:
                                   BoxConstraints(minWidth: 22, minHeight: 22),
                               splashRadius: 12,
-                              tooltip: a.isHidden!
+                              tooltip: isHidden
                                   ? ActivitiesComponentStrings
                                       .tooltipMarkVisible
                                   : ActivitiesComponentStrings
@@ -1790,28 +1815,17 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                             ),
                           ]))),
                   Expanded(
-                      child: ValueListenableBuilder<double>(
-                          valueListenable: _viewport.offset,
-                          builder: (context, currentPanOffsetValue, child) {
-                            return ClipRect(
-                                child: Transform.translate(
-                                    offset: Offset(currentPanOffsetValue, 0),
-                                    child: SizedBox(
-                                      height: 24,
-                                      child: RepaintBoundary(
-                                        child: CustomPaint(
-                                          foregroundPainter:
-                                              VerticalGridLinesPainter(
-                                            geometry: _geometry,
-                                            viewHeight: 24,
-                                            isDarkMode: isDark,
-                                          ),
-                                          child: const SizedBox
-                                              .shrink(), // MODIFICATION: Removed the child container that had its own color. This area is now transparent, allowing the parent's color to show through.
-                                        ),
-                                      ),
-                                    )));
-                          })),
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        painter: VerticalGridLinesPainter(
+                          geometry: _geometry,
+                          pan: _viewport.offset,
+                          isDarkMode: isDark,
+                        ),
+                        child: const SizedBox(height: 24),
+                      ),
+                    ),
+                  ),
                 ]),
               ),
               ...activityContentChildren,
@@ -1830,6 +1844,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
             _copyDragSource?.activityId != activity.id)) {
       return const SizedBox.shrink();
     }
+    final isHidden = activity.isHidden == true;
     final isDark = ActivityConstants.isDarkMode(context);
     final isHostingPreview =
         assignments.any((u) => u.data?['isDragPreview'] == true);
@@ -1844,158 +1859,147 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       assignmentsToRender.add(_copyDragPreview!);
     }
 
-    // --- OPTIMIZATION START ---
-    // The expensive part of the row (the timeline with all assignment bars)
-    // is built here once and passed as a 'child' to the ValueListenableBuilder.
-    // This prevents it from being rebuilt on every pan update. It will only be
-    // rebuilt when the underlying data changes (e.g., on zoom, data edit, etc.).
+    // Keep block layout independent of horizontal pan updates.
     final Widget timelineContent = SizedBox(
       width: timelineWidth,
       height: 26,
       child: RepaintBoundary(
-        child: CustomPaint(
-          painter: VerticalGridLinesPainter(
+        child: Stack(
+          children: assignmentsToRender.map((u) {
+            final bool isPreview = u.data?['isDragPreview'] == true;
+            Color itemBarColor = isPreview ? color.withOpacity(0.6) : color;
+            if (isHidden) {
+              itemBarColor =
+                  (isDark ? Colors.grey.shade600 : Colors.grey.shade500)
+                      .withOpacity(isPreview ? 0.5 : 0.7);
+            }
+            final isDraggable = _canEdit && !isPreview && !isHidden;
+            final gestureEpoch = _gestureEpoch;
+            Widget timelineRowWidget = TimelineRow(
+              key: ValueKey(u.id),
               geometry: _geometry,
-              viewHeight: 26,
-              isDarkMode: isDark),
-          child: Stack(
-            children: assignmentsToRender.map((u) {
-              final bool isPreview = u.data?['isDragPreview'] == true;
-              Color itemBarColor = isPreview ? color.withOpacity(0.6) : color;
-              if (activity.isHidden!) {
-                itemBarColor =
-                    (isDark ? Colors.grey.shade600 : Colors.grey.shade500)
-                        .withOpacity(isPreview ? 0.5 : 0.7);
-              }
-              final isDraggable = _canEdit && !isPreview && activity.isHidden != true;
-              final gestureEpoch = _gestureEpoch;
-              Widget timelineRowWidget = TimelineRow(
-                key: ValueKey(u.id),
-                geometry: _geometry,
-                pan: _viewport.offset,
-                gestureEpoch: gestureEpoch,
-                itemStart: u.startTime!,
-                itemEnd: u.endTime!,
-                barColor: itemBarColor,
-                onTapBar: isPreview || activity.isHidden!
-                    ? null
-                    : (details) =>
-                        _showAssignmentDetailOverlay(u, details.globalPosition),
-                onDragStart: () {
-                  _barGestureActive = true;
+              pan: _viewport.offset,
+              gestureEpoch: gestureEpoch,
+              itemStart: u.startTime!,
+              itemEnd: u.endTime!,
+              barColor: itemBarColor,
+              onTapBar: isPreview || isHidden
+                  ? null
+                  : (details) =>
+                      _showAssignmentDetailOverlay(u, details.globalPosition),
+              onDragStart: () {
+                _barGestureActive = true;
+                _timelineFocus.requestFocus();
+                _animationController.stop();
+                _hideAssignmentDetailOverlay();
+              },
+              onDragCancel: () => _barGestureActive = false,
+              onDragEnd: isPreview || isHidden
+                  ? (ns, ne) {}
+                  : (finalStart, finalEnd) {
+                      _barGestureActive = false;
+                      if (!_canEdit || gestureEpoch != _gestureEpoch) return;
+                      _session.edit((plan) =>
+                          plan.retime(activity.id, u.id, finalStart, finalEnd));
+                    },
+              draggable: isDraggable &&
+                  !_isModifierKeyPressedForScroll &&
+                  _copyDragSource == null,
+              onPlaceOrEventDropped: isPreview || isHidden
+                  ? null
+                  : (droppedItemData) {
+                      _changeAssignmentLink(u, droppedItemData, add: true);
+                    },
+              assignment: u,
+              isDarkMode: isDark,
+            );
+            if (!isPreview && !isHidden) {
+              return GestureDetector(
+                key: ValueKey('copy-${u.id}'),
+                onHorizontalDragStart: (details) {
+                  if (!_canEdit || !_isModifierKeyPressedForScroll) return;
                   _timelineFocus.requestFocus();
-                  _animationController.stop();
                   _hideAssignmentDetailOverlay();
+                  _animationController.stop();
+                  _copyStartX = details.globalPosition.dx - _viewport.offset.value;
+                  setState(() {
+                    _copyDragSource = u;
+                    _copyDragPreview = ActivityAssignmentModel(
+                      id: 'preview-copy-${u.id}',
+                      activityId: u.activityId,
+                      userInfo: u.userInfo,
+                      user: u.user,
+                      startTime: u.startTime,
+                      endTime: u.endTime,
+                      places: List.from(u.places),
+                      events: List.from(u.events),
+                      data: {'isDragPreview': true},
+                    );
+                  });
                 },
-                onDragCancel: () => _barGestureActive = false,
-                onDragEnd: isPreview || activity.isHidden!
-                    ? (ns, ne) {}
-                    : (finalStart, finalEnd) {
-                        _barGestureActive = false;
-                        if (!_canEdit || gestureEpoch != _gestureEpoch) return;
-                        _session.edit((plan) =>
-                            plan.retime(activity.id, u.id, finalStart, finalEnd));
-                      },
-                draggable: isDraggable &&
-                    !_isModifierKeyPressedForScroll &&
-                    _copyDragSource == null,
-                onPlaceOrEventDropped: isPreview || activity.isHidden!
-                    ? null
-                    : (droppedItemData) {
-                        _changeAssignmentLink(u, droppedItemData, add: true);
-                      },
-                assignment: u,
-                isDarkMode: isDark,
-              );
-              if (!isPreview && activity.isHidden != true) {
-                return GestureDetector(
-                  key: ValueKey('copy-${u.id}'),
-                  onHorizontalDragStart: (details) {
-                    if (!_canEdit || !_isModifierKeyPressedForScroll) return;
-                    _timelineFocus.requestFocus();
-                    _hideAssignmentDetailOverlay();
-                    _animationController.stop();
-                    _copyStartX = details.globalPosition.dx - _viewport.offset.value;
+                onHorizontalDragUpdate: (details) {
+                  if (_copyDragSource != u) return;
+                  if (!_isModifierKeyPressedForScroll) {
                     setState(() {
-                      _copyDragSource = u;
-                      _copyDragPreview = ActivityAssignmentModel(
-                        id: 'preview-copy-${u.id}',
-                        activityId: u.activityId,
-                        userInfo: u.userInfo,
-                        user: u.user,
-                        startTime: u.startTime,
-                        endTime: u.endTime,
-                        places: List.from(u.places),
-                        events: List.from(u.events),
-                        data: {'isDragPreview': true},
-                      );
+                      _copyDragSource = null;
+                      _copyDragPreview = null;
                     });
-                  },
-                  onHorizontalDragUpdate: (details) {
-                    if (_copyDragSource != u) return;
-                    if (!_isModifierKeyPressedForScroll) {
-                      setState(() {
-                        _copyDragSource = null;
-                        _copyDragPreview = null;
-                      });
-                      return;
-                    }
-                    final delta = _geometry.deltaForPixels(
-                        details.globalPosition.dx - _viewport.offset.value - _copyStartX);
-                    final clampedRange = _geometry.project(ActivityGesture.move,
-                        (start: u.startTime!, end: u.endTime!), delta);
-                    if (_copyDragPreview?.startTime != clampedRange.start ||
-                        _copyDragPreview?.endTime != clampedRange.end) {
-                      setState(() {
-                        _copyDragPreview = ActivityAssignmentModel(
-                            id: _copyDragPreview!.id,
-                            activityId: _copyDragPreview!.activityId,
-                            userInfo: _copyDragPreview!.userInfo,
-                            user: _copyDragPreview!.user,
-                            startTime: clampedRange.start,
-                            endTime: clampedRange.end,
-                            places: _copyDragPreview!.places,
-                            events: _copyDragPreview!.events,
-                            data: _copyDragPreview!.data);
-                      });
-                    }
-                  },
-                  onHorizontalDragEnd: (details) {
-                    if (!_canEdit) return;
-                    if (_copyDragSource != u || _copyDragPreview == null) {
-                      return;
-                    }
+                    return;
+                  }
+                  final delta = _geometry.deltaForPixels(
+                      details.globalPosition.dx - _viewport.offset.value - _copyStartX);
+                  final clampedRange = _geometry.project(ActivityGesture.move,
+                      (start: u.startTime!, end: u.endTime!), delta);
+                  if (_copyDragPreview?.startTime != clampedRange.start ||
+                      _copyDragPreview?.endTime != clampedRange.end) {
+                    setState(() {
+                      _copyDragPreview = ActivityAssignmentModel(
+                          id: _copyDragPreview!.id,
+                          activityId: _copyDragPreview!.activityId,
+                          userInfo: _copyDragPreview!.userInfo,
+                          user: _copyDragPreview!.user,
+                          startTime: clampedRange.start,
+                          endTime: clampedRange.end,
+                          places: _copyDragPreview!.places,
+                          events: _copyDragPreview!.events,
+                          data: _copyDragPreview!.data);
+                    });
+                  }
+                },
+                onHorizontalDragEnd: (details) {
+                  if (!_canEdit) return;
+                  if (_copyDragSource != u || _copyDragPreview == null) {
+                    return;
+                  }
 
-                    final preview = _copyDragPreview!;
-                    _copyDragSource = null;
-                    _copyDragPreview = null;
-                    _session.edit((plan) => plan.copy(activity.id, u.id,
-                        start: preview.startTime, end: preview.endTime));
-                  },
-                  onHorizontalDragCancel: () {
-                    if (_copyDragSource == u) {
-                      setState(() {
-                        _copyDragSource = null;
-                        _copyDragPreview = null;
-                      });
-                    }
-                  },
-                  child: timelineRowWidget,
-                );
-              }
-              return timelineRowWidget;
-            }).toList(),
-          ),
+                  final preview = _copyDragPreview!;
+                  _copyDragSource = null;
+                  _copyDragPreview = null;
+                  _session.edit((plan) => plan.copy(activity.id, u.id,
+                      start: preview.startTime, end: preview.endTime));
+                },
+                onHorizontalDragCancel: () {
+                  if (_copyDragSource == u) {
+                    setState(() {
+                      _copyDragSource = null;
+                      _copyDragPreview = null;
+                    });
+                  }
+                },
+                child: timelineRowWidget,
+              );
+            }
+            return timelineRowWidget;
+          }).toList(),
         ),
       ),
     );
-    // --- OPTIMIZATION END ---
 
     return Container(
         key: ValueKey('activity-${activity.id}-user-${userInfo.id}'),
         height: 26,
         decoration: BoxDecoration(
-            color: isHostingPreview && !activity.isHidden!
+            color: isHostingPreview && !isHidden
                 ? color.withOpacity(0.1)
                 : Colors.transparent,
             border: Border(
@@ -2058,16 +2062,23 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                 ),
               ])),
           Expanded(
-            child: ClipRect(
-              child: OverflowBox(
-                alignment: Alignment.centerLeft,
-                minWidth: timelineWidth,
-                maxWidth: timelineWidth,
-                child: ValueListenableBuilder<double>(
-                  valueListenable: _viewport.offset,
-                  child: timelineContent,
-                  builder: (context, offset, child) =>
-                      Transform.translate(offset: Offset(offset, 0), child: child),
+            child: CustomPaint(
+              painter: VerticalGridLinesPainter(
+                geometry: _geometry,
+                pan: _viewport.offset,
+                isDarkMode: isDark,
+              ),
+              child: ClipRect(
+                child: OverflowBox(
+                  alignment: Alignment.centerLeft,
+                  minWidth: timelineWidth,
+                  maxWidth: timelineWidth,
+                  child: ValueListenableBuilder<double>(
+                    valueListenable: _viewport.offset,
+                    child: timelineContent,
+                    builder: (context, offset, child) =>
+                        Transform.translate(offset: Offset(offset, 0), child: child),
+                  ),
                 ),
               ),
             ),

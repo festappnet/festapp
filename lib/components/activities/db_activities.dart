@@ -13,44 +13,47 @@ class ActivityHistoryInfo {
   final String? userSurname;
 
   ActivityHistoryInfo.fromJson(Map<String, dynamic> json)
-      : id = json['id'],
-        createdAt = DateTime.parse(json['created_at']),
-        historyType = json['history_type'],
-        note = json['note'],
-        userName = json['user_name'],
-        userSurname = json['user_surname'];
+    : id = json['id'],
+      createdAt = DateTime.parse(json['created_at']),
+      historyType = json['history_type'],
+      note = json['note'],
+      userName = json['user_name'],
+      userSurname = json['user_surname'];
 
   String get userFullName => ("${userName ?? ''} ${userSurname ?? ''}").trim();
 }
 
 class DbActivities {
   static final _supabase = Supabase.instance.client;
-  static final SupabaseActivityCommands commands = SupabaseActivityCommands(_supabase);
+  static final SupabaseActivityCommands commands = SupabaseActivityCommands(
+    _supabase,
+  );
 
   static Future<ActivityEditorSession> getEditorSession(int occasionId) async {
-    final raw = await _supabase.rpc('get_activity_editor_session_v1',
-        params: {'p_occasion': occasionId});
+    final raw = await _supabase.rpc(
+      'get_activity_editor_session_v1',
+      params: {'p_occasion': occasionId},
+    );
     if (raw is! Map || raw['code'] != 200) {
       throw StateError('Activity editor unavailable');
     }
     final data = (raw['editBundle'] as Map).cast<String, dynamic>();
     final bundle = EditDataBundle(
-        users: ActivityDataHelper.parseUsers(data),
-        events: ActivityDataHelper.parseEvents(data),
-        places: ActivityDataHelper.parsePlaces(data),
-        activities: ActivityDataHelper.parseActivities(data),
-        assignmentPlaceLinks:
-            ActivityDataHelper.parseAssignmentPlaceLinks(data),
-        assignmentEventLinks:
-            ActivityDataHelper.parseAssignmentEventLinks(data),
-        activityAssignments: ActivityDataHelper.parseActivityAssignments(data),
-        aggregateVersion: (raw['liveVersion'] as num).toInt(),
-        parentHistoryId: (raw['latestPublishId'] as num?)?.toInt(),
+      users: ActivityDataHelper.parseUsers(data),
+      events: ActivityDataHelper.parseEvents(data),
+      places: ActivityDataHelper.parsePlaces(data),
+      activities: ActivityDataHelper.parseActivities(data),
+      assignmentPlaceLinks: ActivityDataHelper.parseAssignmentPlaceLinks(data),
+      assignmentEventLinks: ActivityDataHelper.parseAssignmentEventLinks(data),
+      activityAssignments: ActivityDataHelper.parseActivityAssignments(data),
+      aggregateVersion: (raw['liveVersion'] as num).toInt(),
+      parentHistoryId: (raw['latestPublishId'] as num?)?.toInt(),
     );
     ActivityDataHelper.linkAssignmentsToActivities(bundle);
     final draft = raw['draftData'] is Map
         ? EditDataBundle.fromJson(
-            (raw['draftData'] as Map).cast<String, dynamic>())
+            (raw['draftData'] as Map).cast<String, dynamic>(),
+          )
         : null;
     if (draft != null) {
       draft.id = (raw['draftId'] as num?)?.toInt();
@@ -58,9 +61,12 @@ class DbActivities {
       draft.aggregateVersion = bundle.aggregateVersion;
     }
     return ActivityEditorSession(
-        bundle,
-        AutosaveInfo(
-            autosavedBundle: draft, latestPublishId: bundle.parentHistoryId));
+      bundle,
+      AutosaveInfo(
+        autosavedBundle: draft,
+        latestPublishId: bundle.parentHistoryId,
+      ),
+    );
   }
 
   static List<Map<String, dynamic>> buildUpdatePayload(EditDataBundle bundle) {
@@ -71,18 +77,24 @@ class DbActivities {
       List<Map<String, dynamic>> allAssignmentsPayload = [];
       if (activity.assignments != null) {
         for (var assignment in activity.assignments!) {
-          List<int> assignmentPlaceIds =
-              assignment.places.map((p) => p.id).whereType<int>().toList();
-          List<int> assignmentEventIds =
-              assignment.events.map((e) => e.id).whereType<int>().toList();
+          List<int> assignmentPlaceIds = assignment.places
+              .map((p) => p.id)
+              .whereType<int>()
+              .toList();
+          List<int> assignmentEventIds = assignment.events
+              .map((e) => e.id)
+              .whereType<int>()
+              .toList();
 
           allAssignmentsPayload.add({
             'id': assignment.id,
             'user': assignment.userInfo,
-            'start_time':
-                assignment.startTime?.toUtcFromOccasionTime().toIso8601String(),
-            'end_time':
-                assignment.endTime?.toUtcFromOccasionTime().toIso8601String(),
+            'start_time': assignment.startTime
+                ?.toUtcFromOccasionTime()
+                .toIso8601String(),
+            'end_time': assignment.endTime
+                ?.toUtcFromOccasionTime()
+                .toIso8601String(),
             'title': assignment.title,
             'description': assignment.description,
             'data': assignment.data,
@@ -107,7 +119,8 @@ class DbActivities {
   }
 
   static Future<List<ActivityHistoryInfo>> listActivityHistory(
-      int occasionId) async {
+    int occasionId,
+  ) async {
     final resp = await _supabase.rpc(
       'list_activity_history',
       params: {'p_occasion_id': occasionId},
@@ -122,13 +135,15 @@ class DbActivities {
 
     final dataList = responseMap['data'] as List;
     return dataList
-        .map((item) =>
-            ActivityHistoryInfo.fromJson(item as Map<String, dynamic>))
+        .map(
+          (item) => ActivityHistoryInfo.fromJson(item as Map<String, dynamic>),
+        )
         .toList();
   }
 
   static Future<EditDataBundle?> getActivityHistoryVersion(
-      int historyId) async {
+    int historyId,
+  ) async {
     final resp = await _supabase.rpc(
       'get_activity_history_version',
       params: {'p_history_id': historyId},
@@ -146,8 +161,6 @@ class DbActivities {
     final bundle = EditDataBundle.fromJson(bundleJson);
     return bundle;
   }
-
-
 }
 
 class ActivityEditorSession {

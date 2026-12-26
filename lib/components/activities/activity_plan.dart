@@ -4,8 +4,10 @@ import 'activity_model.dart';
 
 /// A content snapshot independent of the editor DTOs and server metadata.
 class ActivityPlanSnapshot {
-  factory ActivityPlanSnapshot(Iterable<ActivityModel> activities,
-      {ActivityPlanSnapshot? previous}) {
+  factory ActivityPlanSnapshot(
+    Iterable<ActivityModel> activities, {
+    ActivityPlanSnapshot? previous,
+  }) {
     final existing = {
       for (final item in previous?._activities ?? const <ActivityModel>[])
         item.id: item,
@@ -35,9 +37,26 @@ class ActivityPlanSnapshot {
 
   static bool _sameActivity(ActivityModel left, ActivityModel right) {
     if (identical(left, right)) return true;
-    if ((left.id, left.title, left.description, left.type, left.unit, left.isHidden, left.order) !=
-        (right.id, right.title, right.description, right.type, right.unit, right.isHidden, right.order) ||
-        !const DeepCollectionEquality().equals(left.data, right.data)) return false;
+    if ((
+              left.id,
+              left.title,
+              left.description,
+              left.type,
+              left.unit,
+              left.isHidden,
+              left.order,
+            ) !=
+            (
+              right.id,
+              right.title,
+              right.description,
+              right.type,
+              right.unit,
+              right.isHidden,
+              right.order,
+            ) ||
+        !const DeepCollectionEquality().equals(left.data, right.data))
+      return false;
     final a = left.assignments ?? const [];
     final b = right.assignments ?? const [];
     if (a.length != b.length) return false;
@@ -47,53 +66,75 @@ class ActivityPlanSnapshot {
     return true;
   }
 
-  static bool _sameAssignment(ActivityAssignmentModel left, ActivityAssignmentModel right) =>
-      (left.id, left.userInfo, left.startTime, left.endTime, left.title, left.description) ==
-          (right.id, right.userInfo, right.startTime, right.endTime, right.title, right.description) &&
+  static bool _sameAssignment(
+    ActivityAssignmentModel left,
+    ActivityAssignmentModel right,
+  ) =>
+      (
+            left.id,
+            left.userInfo,
+            left.startTime,
+            left.endTime,
+            left.title,
+            left.description,
+          ) ==
+          (
+            right.id,
+            right.userInfo,
+            right.startTime,
+            right.endTime,
+            right.title,
+            right.description,
+          ) &&
       const DeepCollectionEquality().equals(left.data, right.data) &&
       const ListEquality<int?>().equals(
-          left.places.map((item) => item.id).toList(), right.places.map((item) => item.id).toList()) &&
+        left.places.map((item) => item.id).toList(),
+        right.places.map((item) => item.id).toList(),
+      ) &&
       const ListEquality<int?>().equals(
-          left.events.map((item) => item.id).toList(), right.events.map((item) => item.id).toList());
+        left.events.map((item) => item.id).toList(),
+        right.events.map((item) => item.id).toList(),
+      );
 
   static ActivityModel _copyActivity(ActivityModel activity) => ActivityModel(
-        id: activity.id,
-        createdAt: activity.createdAt,
-        updatedAt: activity.updatedAt,
-        title: activity.title,
-        description: activity.description,
-        type: activity.type,
-        occasion: activity.occasion,
-        unit: activity.unit,
-        isHidden: activity.isHidden,
-        order: activity.order,
-        data: _copyMap(activity.data),
-        assignments: [
-          for (final assignment in activity.assignments ?? <ActivityAssignmentModel>[])
-            ActivityAssignmentModel(
-              id: assignment.id,
-              activityId: activity.id,
-              userInfo: assignment.userInfo,
-              user: assignment.user,
-              startTime: assignment.startTime,
-              endTime: assignment.endTime,
-              title: assignment.title,
-              description: assignment.description,
-              data: _copyMap(assignment.data),
-              places: List.of(assignment.places),
-              events: List.of(assignment.events),
-            ),
-        ],
-      );
+    id: activity.id,
+    createdAt: activity.createdAt,
+    updatedAt: activity.updatedAt,
+    title: activity.title,
+    description: activity.description,
+    type: activity.type,
+    occasion: activity.occasion,
+    unit: activity.unit,
+    isHidden: activity.isHidden,
+    order: activity.order,
+    data: _copyMap(activity.data),
+    assignments: [
+      for (final assignment
+          in activity.assignments ?? <ActivityAssignmentModel>[])
+        ActivityAssignmentModel(
+          id: assignment.id,
+          activityId: activity.id,
+          userInfo: assignment.userInfo,
+          user: assignment.user,
+          startTime: assignment.startTime,
+          endTime: assignment.endTime,
+          title: assignment.title,
+          description: assignment.description,
+          data: _copyMap(assignment.data),
+          places: List.of(assignment.places),
+          events: List.of(assignment.events),
+        ),
+    ],
+  );
 
   static Map<String, dynamic>? _copyMap(Map<String, dynamic>? data) =>
       data?.map((key, value) => MapEntry(key, _copyValue(value)));
 
   static Object? _copyValue(Object? value) => switch (value) {
-        Map<String, dynamic> map => _copyMap(map),
-        List list => list.map(_copyValue).toList(),
-        _ => value,
-      };
+    Map<String, dynamic> map => _copyMap(map),
+    List list => list.map(_copyValue).toList(),
+    _ => value,
+  };
 }
 
 /// Commands on the working graph. Callers hold stable IDs across async inputs.
@@ -106,7 +147,8 @@ class ActivityPlan {
       _activities.firstWhereOrNull((activity) => activity.id == id);
 
   ActivityAssignmentModel? _assignment(String activityId, String id) =>
-      _activity(activityId)?.assignments?.firstWhereOrNull((item) => item.id == id);
+      _activity(activityId)?.assignments
+          ?.firstWhereOrNull((item) => item.id == id);
 
   bool add(ActivityModel activity) {
     _activities.add(activity);
@@ -115,7 +157,8 @@ class ActivityPlan {
 
   bool rename(String id, String title) {
     final activity = _activity(id);
-    if (activity == null || activity.title == title || title.isEmpty) return false;
+    if (activity == null || activity.title == title || title.isEmpty)
+      return false;
     activity.title = title;
     return true;
   }
@@ -159,47 +202,71 @@ class ActivityPlan {
     return true;
   }
 
-  bool assign(String activityId, ActivityUserInfoModel user,
-      DateTime start, DateTime end) {
+  bool assign(
+    String activityId,
+    ActivityUserInfoModel user,
+    DateTime start,
+    DateTime end,
+  ) {
     final activity = _activity(activityId);
-    if (activity == null || activity.isHidden == true || user.id == null) return false;
-    (activity.assignments ??= []).add(ActivityAssignmentModel(
-      activityId: activityId, userInfo: user.id, user: user,
-      startTime: start, endTime: end,
-    ));
+    if (activity == null || activity.isHidden == true || user.id == null)
+      return false;
+    (activity.assignments ??= []).add(
+      ActivityAssignmentModel(
+        activityId: activityId,
+        userInfo: user.id,
+        user: user,
+        startTime: start,
+        endTime: end,
+      ),
+    );
     return true;
   }
 
   bool retime(String activityId, String id, DateTime start, DateTime end) {
     final item = _assignment(activityId, id);
-    if (item == null || _activity(activityId)?.isHidden == true ||
-        (item.startTime == start && item.endTime == end)) return false;
+    if (item == null ||
+        _activity(activityId)?.isHidden == true ||
+        (item.startTime == start && item.endTime == end))
+      return false;
     item.startTime = start;
     item.endTime = end;
     return true;
   }
 
-  bool copy(String activityId, String id, {
-    ActivityUserInfoModel? user, DateTime? start, DateTime? end,
+  bool copy(
+    String activityId,
+    String id, {
+    ActivityUserInfoModel? user,
+    DateTime? start,
+    DateTime? end,
   }) {
     final item = _assignment(activityId, id);
-    if (item == null || (user == null && _activity(activityId)?.isHidden == true)) return false;
-    _activity(activityId)!.assignments!.add(ActivityAssignmentModel(
-      activityId: activityId,
-      userInfo: user?.id ?? item.userInfo,
-      user: user ?? item.user,
-      startTime: start ?? item.startTime,
-      endTime: end ?? item.endTime,
-      places: List.of(item.places),
-      events: List.of(item.events),
-    ));
+    if (item == null ||
+        (user == null && _activity(activityId)?.isHidden == true))
+      return false;
+    _activity(activityId)!.assignments!.add(
+      ActivityAssignmentModel(
+        activityId: activityId,
+        userInfo: user?.id ?? item.userInfo,
+        user: user ?? item.user,
+        startTime: start ?? item.startTime,
+        endTime: end ?? item.endTime,
+        places: List.of(item.places),
+        events: List.of(item.events),
+      ),
+    );
     return true;
   }
 
-  bool copyToUser(ActivityUserInfoModel user, Iterable<ActivityAssignmentModel> source) {
+  bool copyToUser(
+    ActivityUserInfoModel user,
+    Iterable<ActivityAssignmentModel> source,
+  ) {
     var changed = false;
     for (final item in source) {
-      if (item.activityId != null && copy(item.activityId!, item.id, user: user)) {
+      if (item.activityId != null &&
+          copy(item.activityId!, item.id, user: user)) {
         changed = true;
       }
     }
@@ -227,17 +294,37 @@ class ActivityPlan {
     return assignments.length != count;
   }
 
-  bool changeLink(String activityId, String id, Object target, {required bool add}) {
+  bool changeLink(
+    String activityId,
+    String id,
+    Object target, {
+    required bool add,
+  }) {
     final item = _assignment(activityId, id);
     if (item == null) return false;
     return switch (target) {
-      ActivityPlaceModel(:final id) => _changeLink(item.places, target, (p) => p.id == id, add),
-      ActivityEventModel(:final id) => _changeLink(item.events, target, (e) => e.id == id, add),
+      ActivityPlaceModel(:final id) => _changeLink(
+        item.places,
+        target,
+        (p) => p.id == id,
+        add,
+      ),
+      ActivityEventModel(:final id) => _changeLink(
+        item.events,
+        target,
+        (e) => e.id == id,
+        add,
+      ),
       _ => false,
     };
   }
 
-  static bool _changeLink<T>(List<T> links, T target, bool Function(T) matches, bool add) {
+  static bool _changeLink<T>(
+    List<T> links,
+    T target,
+    bool Function(T) matches,
+    bool add,
+  ) {
     final index = links.indexWhere(matches);
     if (add && index < 0) {
       links.add(target);
