@@ -1,14 +1,14 @@
 // activity_timeline_controller.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/components/activities/activity_model.dart';
+import 'activity_projection.dart';
 
 class ActivityTimelineController {
   final List<ActivityUserInfoModel> allUsers;
   final List<ActivityPlaceModel> allPlaces;
   final List<ActivityEventModel> allEvents;
-  final List<ActivityModel> allActivities;
-  final Map<String, Duration> userAssignedHours;
-  final Map<String, List<ActivityAssignmentModel>> assignmentsByUser;
+  final Listenable planChanges;
+  final ActivityProjection Function() readProjection;
   final String userFilter;
   final String placeFilter;
   final String eventFilter;
@@ -30,9 +30,8 @@ class ActivityTimelineController {
     required this.allUsers,
     required this.allPlaces,
     required this.allEvents,
-    required this.allActivities,
-    required this.userAssignedHours,
-    required this.assignmentsByUser,
+    required this.planChanges,
+    required this.readProjection,
     required this.userFilter,
     required this.placeFilter,
     required this.eventFilter,

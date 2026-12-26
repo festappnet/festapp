@@ -57,13 +57,17 @@ class VolunteerEditorSession extends ChangeNotifier {
   final Duration autosaveDelay;
   final bool Function()? readyToAutosave;
 
-  final history = ActivityHistoryHelper();
+  final _history = ActivityHistoryHelper();
+  bool get canUndo => canEdit && _history.canUndo;
+  bool get canRedo => canEdit && _history.canRedo;
   EditDataBundle? _bundle;
   EditDataBundle? get bundle => _bundle;
   ActivityEditorPhase _phase = ActivityEditorPhase.loading;
   ActivityEditorPhase get phase => _phase;
   int _revision = 0;
   int get revision => _revision;
+  int _planGeneration = 0;
+  int get planGeneration => _planGeneration;
   int _savedRevision = 0;
   int _loadedDraftRevision = -1;
   bool _loadedDraft = false;
@@ -99,11 +103,11 @@ class VolunteerEditorSession extends ChangeNotifier {
 
   ActivityPlanSnapshot _snapshot() => ActivityPlanSnapshot(
     _bundle?.activities ?? const [],
-    previous: history.current,
+    previous: _history.current,
   );
 
   void _updatePublicationStatus() {
-    final current = history.current;
+    final current = _history.current;
     _differentFromPublished =
         current != null && _publishedPlan?.sameContent(current) != true;
   }
@@ -133,7 +137,7 @@ class VolunteerEditorSession extends ChangeNotifier {
     final session = await read(occasionId);
     if (!isCurrent) return;
     final published = session.bundle;
-    final draft = session.autosave.autosavedBundle;
+    final draft = session.draft;
     bool useDraft = false;
     bool stale = false;
     if (offerDraft && draft != null) {
@@ -192,13 +196,14 @@ class VolunteerEditorSession extends ChangeNotifier {
     if (draft != null) {
       _bundle!.activities = _hydrate(draft);
     }
+    _planGeneration++;
     _revision++;
     _draftSaveFailed = false;
     _autosavePausedOnConflict = false;
     _savedRevision = stale && draft != null ? -1 : _revision;
     _loadedDraft = draft != null;
     _loadedDraftRevision = _revision;
-    history.clear(_snapshot());
+    _history.clear(_snapshot());
     _updatePublicationStatus();
   }
 
@@ -221,21 +226,22 @@ class VolunteerEditorSession extends ChangeNotifier {
   }
 
   void _record() {
-    history.record(_snapshot());
+    _history.record(_snapshot());
     _didEdit();
   }
 
   void undo() {
-    if (canEdit) _restore(history.undo());
+    if (canEdit) _restore(_history.undo());
   }
 
   void redo() {
-    if (canEdit) _restore(history.redo());
+    if (canEdit) _restore(_history.redo());
   }
 
   void _restore(ActivityPlanSnapshot? snapshot) {
     if (snapshot == null) return;
     _bundle!.activities = snapshot.materialize();
+    _planGeneration++;
     _didEdit();
   }
 
@@ -249,6 +255,7 @@ class VolunteerEditorSession extends ChangeNotifier {
     // Keep the current write precondition. A competing publication must still
     // be resolved explicitly through the usual conflict flow.
     _bundle!.activities = _hydrate(document);
+    _planGeneration++;
     _record();
   }
 
@@ -272,7 +279,7 @@ class VolunteerEditorSession extends ChangeNotifier {
 
   Future<EditDataBundle> _prepare() async {
     final document = EditDataBundle(
-      activities: history.current!.materialize(),
+      activities: _history.current!.materialize(),
       id: _draftId,
       aggregateVersion: _bundle!.aggregateVersion,
       parentHistoryId: _bundle!.parentHistoryId,
@@ -388,8 +395,8 @@ class VolunteerEditorSession extends ChangeNotifier {
     _savedDraftId = null;
     _loadedDraft = false;
     _differentFromPublished = false;
-    _publishedPlan = history.current;
-    history.clear(_snapshot());
+    _publishedPlan = _history.current;
+    _history.clear(_snapshot());
     _savedRevision = _revision;
     onPublished();
     try {

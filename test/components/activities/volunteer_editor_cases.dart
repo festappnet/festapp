@@ -15,6 +15,8 @@ import 'package:fstapp/components/activities/activity_timeline_geometry.dart';
 import 'package:fstapp/components/activities/db_activities.dart';
 import 'package:fstapp/components/activities/timeline_painter.dart';
 import 'package:fstapp/components/activities/timeline_row.dart';
+import 'package:fstapp/components/activities/users_panel.dart';
+import 'package:fstapp/widgets/app_dialog.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -56,7 +58,9 @@ void main() {
     final editor = server.editor();
     addTearDown(editor.dispose);
     await editor.open();
+    final generation = editor.planGeneration;
     editor.edit((plan) => plan.rename('night', 'Výdej čaje'));
+    expect(editor.planGeneration, generation);
     final started = Completer<void>();
     final receipt = Completer<PublishActivitiesResult>();
     server.onSave = (_) {
@@ -84,6 +88,7 @@ void main() {
     expect(editor.isSaved, isTrue);
     editor.undo();
     editor.undo();
+    expect(editor.planGeneration, generation + 2);
     expect(editor.bundle!.activities!.first.title, 'Noční služba');
     expect(editor.bundle!.aggregateVersion, 3);
     expect(editor.bundle!.parentHistoryId, 20);
@@ -399,12 +404,12 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       expect(editor.bundle!.activities, hasLength(4));
-      expect(editor.history.canUndo, isTrue);
+      expect(editor.canUndo, isFalse);
       publishing.complete();
       await tester.pumpAndSettle();
       expect(editor.bundle!.aggregateVersion, 4);
       expect(editor.bundle!.activities, hasLength(4));
-      expect(editor.history.canUndo, isFalse);
+      expect(editor.canUndo, isFalse);
     },
   );
 
@@ -642,6 +647,38 @@ void main() {
 
   testWidgetsWithEnvironment(
     () => environment,
+    'assignment dialog selection and removal follow the working plan',
+    (tester) async {
+      final editor = await _pumpEditor(tester, environment, _Server());
+      editor.edit((plan) => plan.copy('night', 'night-shift'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(
+        of: find.byType(UsersPanel),
+        matching: find.text('Jiří Šimek'),
+      ));
+      await tester.pumpAndSettle();
+      final dialog = find.byType(AppAlertDialog);
+      final checks = find.descendant(of: dialog, matching: find.byType(Checkbox));
+      expect(checks, findsNWidgets(3));
+      await tester.tap(checks.first);
+      await tester.pump();
+      expect(tester.widget<Checkbox>(checks.first).value, isTrue);
+      await tester.tap(checks.at(1));
+      await tester.pump();
+      expect(tester.widget<Checkbox>(checks.first).value, isFalse);
+      await tester.tap(find.descendant(
+        of: dialog,
+        matching: find.text(ActivitiesComponentStrings.menuDelete),
+      ));
+      await tester.pumpAndSettle();
+      expect(dialog, findsOneWidget);
+      expect(checks, findsNWidgets(2));
+      expect(editor.bundle!.activities!.first.assignments!.single.id, 'night-shift');
+    },
+  );
+
+  testWidgetsWithEnvironment(
+    () => environment,
     'three panels and the timeline filter search Czech data without diacritics',
     (tester) async {
       await _pumpEditor(tester, environment, _Server(extraUsers: 24));
@@ -835,13 +872,7 @@ class _Server implements ActivityCommands {
               ),
             ],
           );
-    return ActivityEditorSession(
-      live,
-      AutosaveInfo(
-        autosavedBundle: draft,
-        latestPublishId: live.parentHistoryId,
-      ),
-    );
+    return ActivityEditorSession(live, draft);
   }
 
   @override

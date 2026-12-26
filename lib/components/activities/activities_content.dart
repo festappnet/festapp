@@ -61,8 +61,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   late VolunteerEditorSession _session;
   StreamSubscription<AuthState>? _authSubscription;
   EditDataBundle? get _bundle => _session.bundle;
-  List<ActivityModel>? _lastActivities;
-  EditDataBundle? _lastBundle;
+  int? _visiblePlanGeneration;
   DateTime? _timelineStart, _timelineEnd;
   bool get _isPublishing => _session.phase == ActivityEditorPhase.publishing;
   bool get _canEdit => _session.canEdit;
@@ -199,8 +198,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     _session.dispose();
     _htmlSave.dispose();
     _htmlSave = HtmlSaveCoordinator();
-    _lastBundle = null;
-    _lastActivities = null;
+    _visiblePlanGeneration = null;
     _projectionRevision = -1;
     _clearTimelineGesture();
     _animationController.stop();
@@ -219,18 +217,18 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     if (!mounted) return;
     final bundle = _bundle;
     if (bundle != null) {
-      final firstRead = _lastBundle == null;
-      final replacedPlan = !identical(_lastActivities, bundle.activities);
+      final firstRead = _visiblePlanGeneration == null;
+      final planGeneration = _session.planGeneration;
+      final replacedPlan = _visiblePlanGeneration != planGeneration;
       if (replacedPlan || !_canEdit) {
         _hideAssignmentDetailOverlay();
         _clearTimelineGesture();
       }
       if (replacedPlan) {
         _selectedActivities.clear();
-        _lastActivities = bundle.activities;
+        _visiblePlanGeneration = planGeneration;
       }
-      if (!identical(_lastBundle, bundle) || replacedPlan || _timelineStart == null) {
-        _lastBundle = bundle;
+      if (replacedPlan || _timelineStart == null) {
         _allUsers = bundle.users ?? [];
         _allPlaces = bundle.places ?? [];
         _allEvents = bundle.events ?? [];
@@ -242,7 +240,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       if (firstRead || replacedPlan) {
         final session = _session;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || !identical(session, _session)) return;
+          if (!mounted || !identical(session, _session) ||
+              session.planGeneration != planGeneration) return;
           if (firstRead) {
             _performInitialTimelineScroll();
           } else {
@@ -459,6 +458,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   Future<void> _showRenameDialog(ActivityModel a) async {
     _hideAssignmentDetailOverlay();
     final session = _session;
+    final planGeneration = session.planGeneration;
     final controller = TextEditingController(text: a.title);
     final isDark = ActivityConstants.isDarkMode(context);
     final result = await showDialog<String>(
@@ -489,7 +489,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         ],
       ),
     );
-    if (result != null) {
+    if (result != null && session.planGeneration == planGeneration) {
       session.edit((plan) => plan.rename(a.id, result.trim()));
     }
   }
@@ -951,13 +951,16 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
   void _showActivityDescriptionEditor(ActivityModel activity) {
     final session = _session;
+    final planGeneration = session.planGeneration;
     RichHtmlEditorDialog.show(context,
             initialHtml: activity.description,
             loadHtml: () async => activity.description,
             owner: HtmlMediaOwner.occasion(widget.occasionId),
             coordinator: _htmlSave)
         .then((value) {
-      if (value != null) session.edit((plan) => plan.describe(activity.id, value));
+      if (value != null && session.planGeneration == planGeneration) {
+        session.edit((plan) => plan.describe(activity.id, value));
+      }
     });
   }
 
@@ -977,15 +980,15 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     }
     final isDarkTheme = ActivityConstants.isDarkMode(context);
     final session = _session;
-    final activities = _bundle!.activities;
-    bool samePlan() => session.canEdit && identical(activities, _bundle?.activities);
+    final planGeneration = session.planGeneration;
+    final projection = _projection;
+    bool samePlan() => session.canEdit && session.planGeneration == planGeneration;
     final timelineController = ActivityTimelineController(
       allUsers: _allUsers,
       allPlaces: _allPlaces,
       allEvents: _allEvents,
-      allActivities: _bundle?.activities ?? [],
-      userAssignedHours: _projection.hours,
-      assignmentsByUser: _projection.assignmentsByUser,
+      planChanges: session,
+      readProjection: () => identical(session, _session) ? _projection : projection,
       userFilter: _userFilter,
       placeFilter: _placeFilter,
       eventFilter: _eventFilter,
@@ -1326,7 +1329,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     iconSize: 20,
                     padding: EdgeInsets.zero,
                     constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                    onPressed: _canEdit && _session.history.canUndo ? _undo : null,
+                    onPressed: _session.canUndo ? _undo : null,
                     color: isDark ? Colors.white70 : Colors.black54),
                 IconButton(
                     icon: const Icon(Icons.redo),
@@ -1335,7 +1338,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     iconSize: 20,
                     padding: EdgeInsets.zero,
                     constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                    onPressed: _canEdit && _session.history.canRedo ? _redo : null,
+                    onPressed: _session.canRedo ? _redo : null,
                     color: isDark ? Colors.white70 : Colors.black54),
                 IconButton(
                     icon: const Icon(Icons.zoom_in),

@@ -60,13 +60,7 @@ class DbActivities {
       draft.parentHistoryId = (raw['draftParentHistoryId'] as num?)?.toInt();
       draft.aggregateVersion = bundle.aggregateVersion;
     }
-    return ActivityEditorSession(
-      bundle,
-      AutosaveInfo(
-        autosavedBundle: draft,
-        latestPublishId: bundle.parentHistoryId,
-      ),
-    );
+    return ActivityEditorSession(bundle, draft);
   }
 
   static List<Map<String, dynamic>> buildUpdatePayload(EditDataBundle bundle) {
@@ -164,14 +158,7 @@ class DbActivities {
 }
 
 class ActivityEditorSession {
-  const ActivityEditorSession(this.bundle, this.autosave);
+  const ActivityEditorSession(this.bundle, this.draft);
   final EditDataBundle bundle;
-  final AutosaveInfo autosave;
-}
-
-class AutosaveInfo {
-  final EditDataBundle? autosavedBundle;
-  final int? latestPublishId;
-
-  AutosaveInfo({this.autosavedBundle, this.latestPublishId});
+  final EditDataBundle? draft;
 }
