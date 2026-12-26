@@ -657,23 +657,33 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     ),
                   ),
                 ),
-                SizedBox(
-                  height: 24,
-                  child: TextButton(
-                    onPressed: () => _deleteAssignment(assignment),
-                    style: TextButton.styleFrom(
-                        foregroundColor: Colors.redAccent,
-                        padding: EdgeInsets.zero,
-                        minimumSize: Size(30, 20),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.delete_outline, size: 14),
-                        SizedBox(width: 2),
-                        Text(ActivitiesComponentStrings.menuDelete,
-                            style: TextStyle(fontSize: 10)),
-                      ],
+                Tooltip(
+                  message: ActivitiesComponentStrings.tooltipDeleteAssignment,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 120),
+                    child: SizedBox(
+                      height: 24,
+                      child: TextButton(
+                        onPressed: () => _deleteAssignment(assignment),
+                        style: TextButton.styleFrom(
+                            foregroundColor: Colors.redAccent,
+                            padding: EdgeInsets.zero,
+                            minimumSize: const Size(30, 20),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.delete_outline, size: 14),
+                            const SizedBox(width: 2),
+                            Flexible(
+                              child: Text(ActivitiesComponentStrings.menuDelete,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 10)),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),

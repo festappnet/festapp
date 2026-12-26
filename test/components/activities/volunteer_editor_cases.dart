@@ -32,6 +32,8 @@ void main() {
       translations: const {
         'ActivitiesComponentStrings': {
           'buttonPublish': 'Publikovat',
+          'menuDelete': 'Smazat',
+          'tooltipDeleteAssignment': 'Smazat přiřazení',
           'hintSearchUsers': 'Hledat dobrovolníky...',
           'hintSearchPlaces': 'Hledat místa...',
           'hintSearchEvents': 'Hledat události...',
