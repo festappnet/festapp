@@ -1,4 +1,4 @@
-import { verifyWebhook, WebhookVerificationError } from "npm:@festapp/banksync@0.5.4";
+import { verifyWebhook, WebhookVerificationError } from "npm:@festapp/banksync@0.5.13";
 
 type Dependencies = {
   secret: string;
