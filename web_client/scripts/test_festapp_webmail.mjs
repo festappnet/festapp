@@ -1634,6 +1634,10 @@ try {
     if (viewport.width >= 500) await currentDialog.getByRole('button', { name: /Zmenšit koncept/ }).click();
     await activeEditor.locator('.sender-address').getByText(second.address, { exact: true }).waitFor();
     assert.equal(await activeEditor.getByRole('combobox', { name: 'Od', exact: true }).count(), 0);
+    await activeEditor.getByRole('button', { name: 'Zahodit koncept', exact: true }).click();
+    await activeEditor.waitFor({ state: 'hidden' });
+    if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
+    await page.getByRole('button', { name: 'Napsat zprávu' }).click();
     const throwaway = 'Ověření zahození ' + viewport.width;
     await activeEditor.getByLabel('Předmět').fill(throwaway);
     const discard = activeEditor.getByRole('button', { name: 'Zahodit koncept', exact: true });

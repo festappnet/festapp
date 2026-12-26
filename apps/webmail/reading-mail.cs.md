@@ -18,6 +18,8 @@ pro váš účet v tomto prohlížeči. Výsledek vyhledávání a odkaz na zpr�
 konkrétní e-mail. Pomocí **Zobrazit konverzaci** uvidíte i související zprávy.
 Volbou **Zpět na zprávu** se vrátíte ke zprávě, kterou jste otevřeli.
 
+Prázdnou novou zprávu zavřete ikonou koše bez potvrzení. Pokud už zpráva obsahuje příjemce, předmět, text nebo přílohu, Pošta se před zahozením zeptá.
+
 Po kliknutí na **Odeslat** se zobrazí oznámení **Odesílá se…**. Jakmile
 služba přijme zprávu k odeslání všem příjemcům, stejné oznámení se změní
 na **Zpráva byla odeslána.** Doručení do schránek příjemců může nastat

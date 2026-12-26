@@ -551,6 +551,14 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     requestAnimationFrame(() => discardButton.current?.focus({ preventScroll: true }));
   }
 
+  function isEmptyNewDraft() {
+    const { subject, text, html, attachments, replyToId } = latest.current;
+    return !attemptedSave.current && !replyToId && !scheduled &&
+      !subject.trim() && !attachments.length &&
+      !recipientFields.some((field) => latest.current[field].length || currentQueries.current[field].trim()) &&
+      (editor?.isEmpty ?? (!text.trim() && !html));
+  }
+
   async function discard() {
     if (terminal.current || uploadInProgress.current || conflict || missingDraft || !isActive()) return;
     terminal.current = 'discarding';
@@ -823,7 +831,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
           aria-label={discardLabel} title={discardLabel} disabled={uploading || sending || closing || discarding || confirmingDiscard || Boolean(conflict) || missingDraft}
           onClick={() => {
             if (scheduleOpen) closeSchedule(false);
-            if (discardUncertain) void discard();
+            if (discardUncertain || isEmptyNewDraft()) void discard();
             else {
               discardConfirmationOpen.current = true;
               setConfirmingDiscard(true);
