@@ -68,7 +68,7 @@ BEGIN
 END $$;
 CREATE OR REPLACE FUNCTION public.publish_activities_client_sync_v1(p_occasion bigint,p_command_id uuid,p_expected_version bigint,p_activities_data jsonb,p_history_data jsonb,p_parent_history_id bigint)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE actor uuid:=auth.uid(); b jsonb; v bigint; latest bigint; graph jsonb; history jsonb; old_graph jsonb; previous_history jsonb; hid bigint; live_changed boolean; deleted int; impacts jsonb; replacements jsonb:='[]'; users uuid[];
+DECLARE actor uuid:=auth.uid(); b jsonb; v bigint; latest bigint; graph jsonb; history jsonb; old_graph jsonb; previous_history jsonb; hid bigint; live_changed boolean; deleted int; impacts jsonb; replacements jsonb:='[]'; users uuid[]; shift_detail text;
 BEGIN
  PERFORM public.assert_canonical_mutation_write_release_internal_v1(p_occasion);
  IF actor IS NULL OR NOT public.can_write_activity_plan(p_occasion) THEN RAISE insufficient_privilege USING MESSAGE='occasion editor required'; END IF;
@@ -93,9 +93,12 @@ BEGIN
   PERFORM public.sync_volunteer_offers_internal(p_occasion,graph);
  EXCEPTION WHEN invalid_parameter_value OR check_violation OR invalid_text_representation
   OR invalid_datetime_format OR datetime_field_overflow OR numeric_value_out_of_range THEN
+  IF SQLERRM IN ('occupied_volunteer_offer','volunteer_shift_overlap') THEN
+    GET STACKED DIAGNOSTICS shift_detail=PG_EXCEPTION_DETAIL;
+  END IF;
   RETURN public.complete_client_mutation_outcome_v1(p_command_id,'rejected',400,
-    jsonb_build_object('version',v,'latestPublishId',latest,'reason',
-      CASE WHEN SQLERRM IN ('occupied_volunteer_offer','volunteer_shift_overlap') THEN SQLERRM ELSE 'invalid_volunteer_offer' END));
+    jsonb_build_object('version',v,'latestPublishId',latest,'shiftId',shift_detail,'reason',
+      CASE WHEN shift_detail IS NOT NULL THEN SQLERRM ELSE 'invalid_volunteer_offer' END));
  END;
  PERFORM public.replace_activities_graph_internal_v1(p_occasion,graph);
  hid:=public.write_activity_history_internal_v1(p_occasion,actor,history,'PUBLISH',latest,'Published via application');

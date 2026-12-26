@@ -20,11 +20,15 @@ class VolunteerSignupAdmin extends StatefulWidget {
     required this.places,
     required this.onEdit,
     required this.query,
+    this.blockedShiftId,
+    required this.dismissBlockedShift,
   });
 
   final String query;
   final int occasionId;
   final int? publicationId;
+  final String? blockedShiftId;
+  final VoidCallback dismissBlockedShift;
   final List<ActivityModel> activities;
   final List<ActivityPlaceModel> places;
   final ValueChanged<ActivityModel>? onEdit;
@@ -49,7 +53,11 @@ class _VolunteerSignupAdminState extends State<VolunteerSignupAdmin> {
   @override
   void didUpdateWidget(VolunteerSignupAdmin oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.publicationId != oldWidget.publicationId) settings = load();
+    if (widget.publicationId != oldWidget.publicationId ||
+        (widget.blockedShiftId != null &&
+            widget.blockedShiftId != oldWidget.blockedShiftId)) {
+      settings = load();
+    }
   }
 
   void refresh() => setState(() => settings = load());
@@ -238,11 +246,15 @@ class _VolunteerSignupAdminState extends State<VolunteerSignupAdmin> {
           ? null
           : Uri.parse(AppConfig.webLink)
                 .replace(pathSegments: ['shifts', link]);
-      final roster = {
-        for (final item in data['shifts'] as List? ?? const [])
-          (item as Map)['id'] as String: (item['participants'] as List)
-              .cast<Map>(),
+      final shifts = {
+        for (final item in (data['shifts'] as List? ?? const []).cast<Map>())
+          item['id'] as String: item,
       };
+      final roster = shifts.map(
+        (id, shift) =>
+            MapEntry(id, (shift['participants'] as List).cast<Map>()),
+      );
+      final blocked = shifts[widget.blockedShiftId];
       return Column(
         children: [
           Padding(
@@ -312,6 +324,63 @@ class _VolunteerSignupAdminState extends State<VolunteerSignupAdmin> {
               ],
             ),
           ),
+          if (blocked != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: ListTile(
+                leading: const Icon(Icons.error_outline),
+                title: Text(blocked['title'] as String),
+                subtitle: Text(
+                  DateFormat.yMMMd(context.locale.toString()).add_Hm().format(
+                    DateTime.parse(blocked['startsAt'] as String)
+                        .toOccasionTime(),
+                  ),
+                ),
+                onTap: () => showDialog<void>(
+                  context: context,
+                  builder: (context) => AppAlertDialog(
+                    title: Text(blocked['title'] as String),
+                    content: SizedBox(
+                      width: 420,
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final person
+                                in roster[widget.blockedShiftId] ??
+                                    const <Map>[])
+                              ListTile(
+                                title: Text(person['name'] as String),
+                                trailing: IconButton(
+                                  tooltip: 'VolunteerSignup.cancel'.tr(),
+                                  onPressed: !enabled
+                                      ? null
+                                      : () {
+                                          Navigator.pop(context);
+                                          cancel(
+                                            data,
+                                            blocked['id'] as String,
+                                            person,
+                                          );
+                                        },
+                                  icon: const Icon(
+                                    Icons.person_remove_outlined,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                trailing: IconButton(
+                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                  onPressed: widget.dismissBlockedShift,
+                  icon: const Icon(Icons.close),
+                ),
+              ),
+            ),
           Expanded(
             child: ActivityTable(
               query: widget.query,

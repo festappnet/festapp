@@ -85,7 +85,7 @@ $$;
 
 CREATE OR REPLACE FUNCTION public.sync_volunteer_offers_internal(p_occasion bigint,p_graph jsonb)
 RETURNS void LANGUAGE plpgsql SET search_path=public,extensions AS $$
-DECLARE proposed jsonb; written integer;
+DECLARE proposed jsonb; written integer; offending_shift uuid;
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(p_graph) a WHERE a->'data' ? 'volunteerSignup')
     AND NOT EXISTS(SELECT 1 FROM public.volunteer_shift_offers WHERE occasion_id=p_occasion AND active) THEN RETURN; END IF;
@@ -114,26 +114,28 @@ BEGIN
  ) OR EXISTS (SELECT 1 FROM jsonb_populate_recordset(NULL::public.volunteer_shift_offers,proposed) n GROUP BY n.id HAVING count(*)>1)
  THEN RAISE invalid_parameter_value USING MESSAGE='invalid_volunteer_offer'; END IF;
 
- IF EXISTS(
-   SELECT 1 FROM public.volunteer_shift_offers o
+ SELECT o.id INTO offending_shift FROM public.volunteer_shift_offers o
    JOIN (SELECT shift_id,count(*) AS occupied FROM public.volunteer_shift_registrations
          WHERE occasion_id=p_occasion AND cancelled_at IS NULL GROUP BY shift_id) r ON r.shift_id=o.id
    LEFT JOIN jsonb_populate_recordset(NULL::public.volunteer_shift_offers,proposed) n ON n.id=o.id
    WHERE o.occasion_id=p_occasion AND
       (n.id IS NULL OR n.capacity<r.occupied OR
        (n.starts_at,n.ends_at,n.place_id,n.difficulty) IS DISTINCT FROM (o.starts_at,o.ends_at,o.place_id,o.difficulty))
- ) THEN RAISE invalid_parameter_value USING MESSAGE='occupied_volunteer_offer'; END IF;
+ ORDER BY o.starts_at,o.id LIMIT 1;
+ IF FOUND THEN RAISE invalid_parameter_value USING
+   MESSAGE='occupied_volunteer_offer', DETAIL=offending_shift::text; END IF;
 
- IF EXISTS(
-   WITH assignments AS MATERIALIZED (
+ WITH assignments AS MATERIALIZED (
      SELECT (s->>'user')::uuid AS user_id,
        (s->>'start_time')::timestamptz AS starts_at,(s->>'end_time')::timestamptz AS ends_at
      FROM jsonb_array_elements(p_graph) a CROSS JOIN LATERAL jsonb_array_elements(a->'assignments') s
-   ) SELECT 1 FROM public.volunteer_shift_registrations r
+   ) SELECT o.id INTO offending_shift FROM public.volunteer_shift_registrations r
    JOIN public.volunteer_shift_offers o ON o.id=r.shift_id
    JOIN assignments a ON a.user_id=r.user_id AND a.starts_at<o.ends_at AND a.ends_at>o.starts_at
    WHERE r.occasion_id=p_occasion AND r.cancelled_at IS NULL
- ) THEN RAISE invalid_parameter_value USING MESSAGE='volunteer_shift_overlap'; END IF;
+ ORDER BY o.starts_at,o.id LIMIT 1;
+ IF FOUND THEN RAISE invalid_parameter_value USING
+   MESSAGE='volunteer_shift_overlap', DETAIL=offending_shift::text; END IF;
 
  INSERT INTO public.volunteer_shift_offers
  SELECT n.* FROM jsonb_populate_recordset(NULL::public.volunteer_shift_offers,proposed) n
@@ -165,7 +167,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,extens
      LEFT JOIN points p ON p.user_id=u.id
      WHERE ou.occasion=o.id AND ou.is_approved IS TRUE AND ou.data->'is_volunteer'='true'::jsonb
    ),'[]'),
-   'shifts',coalesce((SELECT jsonb_agg(jsonb_build_object('id',s.id,'capacity',s.capacity,
+   'shifts',coalesce((SELECT jsonb_agg(jsonb_build_object('id',s.id,'title',s.title,'startsAt',s.starts_at,'capacity',s.capacity,
      'participants',coalesce((SELECT jsonb_agg(jsonb_build_object(
        'id',r.id,'name',concat_ws(' ',u.name,u.surname),'user',r.user_id,'points',r.points)
        ORDER BY u.surname,u.name,r.id) FROM public.volunteer_shift_registrations r

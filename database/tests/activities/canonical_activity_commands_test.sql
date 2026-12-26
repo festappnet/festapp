@@ -200,6 +200,7 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub',editor::text,true);
  written:=public.publish_activities_client_sync_v1(oc,gen_random_uuid(),1,'[]',public.activity_graph_history_internal_v1('[]'),(receipt#>>'{data,historyId}')::bigint);
  ASSERT written#>>'{data,reason}'='occupied_volunteer_offer',written::text;
+ ASSERT written#>>'{data,shiftId}'=shift::text;
  PERFORM public.set_volunteer_signup_settings(oc,false,4);
  PERFORM set_config('request.jwt.claim.sub',member::text,true);
  ASSERT public.change_volunteer_signup(org,public_link,shift,gen_random_uuid(),false)->>'status'='applied';

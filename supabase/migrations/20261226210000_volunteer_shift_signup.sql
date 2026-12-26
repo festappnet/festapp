@@ -102,7 +102,7 @@ $$;
 
 CREATE OR REPLACE FUNCTION public.sync_volunteer_offers_internal(p_occasion bigint,p_graph jsonb)
 RETURNS void LANGUAGE plpgsql SET search_path=public,extensions AS $$
-DECLARE proposed jsonb; written integer;
+DECLARE proposed jsonb; written integer; offending_shift uuid;
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(p_graph) a WHERE a->'data' ? 'volunteerSignup')
     AND NOT EXISTS(SELECT 1 FROM public.volunteer_shift_offers WHERE occasion_id=p_occasion AND active) THEN RETURN; END IF;
@@ -131,26 +131,28 @@ BEGIN
  ) OR EXISTS (SELECT 1 FROM jsonb_populate_recordset(NULL::public.volunteer_shift_offers,proposed) n GROUP BY n.id HAVING count(*)>1)
  THEN RAISE invalid_parameter_value USING MESSAGE='invalid_volunteer_offer'; END IF;
 
- IF EXISTS(
-   SELECT 1 FROM public.volunteer_shift_offers o
+ SELECT o.id INTO offending_shift FROM public.volunteer_shift_offers o
    JOIN (SELECT shift_id,count(*) AS occupied FROM public.volunteer_shift_registrations
          WHERE occasion_id=p_occasion AND cancelled_at IS NULL GROUP BY shift_id) r ON r.shift_id=o.id
    LEFT JOIN jsonb_populate_recordset(NULL::public.volunteer_shift_offers,proposed) n ON n.id=o.id
    WHERE o.occasion_id=p_occasion AND
       (n.id IS NULL OR n.capacity<r.occupied OR
        (n.starts_at,n.ends_at,n.place_id,n.difficulty) IS DISTINCT FROM (o.starts_at,o.ends_at,o.place_id,o.difficulty))
- ) THEN RAISE invalid_parameter_value USING MESSAGE='occupied_volunteer_offer'; END IF;
+ ORDER BY o.starts_at,o.id LIMIT 1;
+ IF FOUND THEN RAISE invalid_parameter_value USING
+   MESSAGE='occupied_volunteer_offer', DETAIL=offending_shift::text; END IF;
 
- IF EXISTS(
-   WITH assignments AS MATERIALIZED (
+ WITH assignments AS MATERIALIZED (
      SELECT (s->>'user')::uuid AS user_id,
        (s->>'start_time')::timestamptz AS starts_at,(s->>'end_time')::timestamptz AS ends_at
      FROM jsonb_array_elements(p_graph) a CROSS JOIN LATERAL jsonb_array_elements(a->'assignments') s
-   ) SELECT 1 FROM public.volunteer_shift_registrations r
+   ) SELECT o.id INTO offending_shift FROM public.volunteer_shift_registrations r
    JOIN public.volunteer_shift_offers o ON o.id=r.shift_id
    JOIN assignments a ON a.user_id=r.user_id AND a.starts_at<o.ends_at AND a.ends_at>o.starts_at
    WHERE r.occasion_id=p_occasion AND r.cancelled_at IS NULL
- ) THEN RAISE invalid_parameter_value USING MESSAGE='volunteer_shift_overlap'; END IF;
+ ORDER BY o.starts_at,o.id LIMIT 1;
+ IF FOUND THEN RAISE invalid_parameter_value USING
+   MESSAGE='volunteer_shift_overlap', DETAIL=offending_shift::text; END IF;
 
  INSERT INTO public.volunteer_shift_offers
  SELECT n.* FROM jsonb_populate_recordset(NULL::public.volunteer_shift_offers,proposed) n
@@ -182,7 +184,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,extens
      LEFT JOIN points p ON p.user_id=u.id
      WHERE ou.occasion=o.id AND ou.is_approved IS TRUE AND ou.data->'is_volunteer'='true'::jsonb
    ),'[]'),
-   'shifts',coalesce((SELECT jsonb_agg(jsonb_build_object('id',s.id,'capacity',s.capacity,
+   'shifts',coalesce((SELECT jsonb_agg(jsonb_build_object('id',s.id,'title',s.title,'startsAt',s.starts_at,'capacity',s.capacity,
      'participants',coalesce((SELECT jsonb_agg(jsonb_build_object(
        'id',r.id,'name',concat_ws(' ',u.name,u.surname),'user',r.user_id,'points',r.points)
        ORDER BY u.surname,u.name,r.id) FROM public.volunteer_shift_registrations r
@@ -622,7 +624,7 @@ REVOKE ALL ON FUNCTION public.remove_user_activity_internal_v1(bigint,uuid[]) FR
 -- SOURCE: activities/canonical_activity_lifecycle.sql
 CREATE OR REPLACE FUNCTION public.publish_activities_client_sync_v1(p_occasion bigint,p_command_id uuid,p_expected_version bigint,p_activities_data jsonb,p_history_data jsonb,p_parent_history_id bigint)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE actor uuid:=auth.uid(); b jsonb; v bigint; latest bigint; graph jsonb; history jsonb; old_graph jsonb; previous_history jsonb; hid bigint; live_changed boolean; deleted int; impacts jsonb; replacements jsonb:='[]'; users uuid[];
+DECLARE actor uuid:=auth.uid(); b jsonb; v bigint; latest bigint; graph jsonb; history jsonb; old_graph jsonb; previous_history jsonb; hid bigint; live_changed boolean; deleted int; impacts jsonb; replacements jsonb:='[]'; users uuid[]; shift_detail text;
 BEGIN
  PERFORM public.assert_canonical_mutation_write_release_internal_v1(p_occasion);
  IF actor IS NULL OR NOT public.can_write_activity_plan(p_occasion) THEN RAISE insufficient_privilege USING MESSAGE='occasion editor required'; END IF;
@@ -647,9 +649,12 @@ BEGIN
   PERFORM public.sync_volunteer_offers_internal(p_occasion,graph);
  EXCEPTION WHEN invalid_parameter_value OR check_violation OR invalid_text_representation
   OR invalid_datetime_format OR datetime_field_overflow OR numeric_value_out_of_range THEN
+  IF SQLERRM IN ('occupied_volunteer_offer','volunteer_shift_overlap') THEN
+    GET STACKED DIAGNOSTICS shift_detail=PG_EXCEPTION_DETAIL;
+  END IF;
   RETURN public.complete_client_mutation_outcome_v1(p_command_id,'rejected',400,
-    jsonb_build_object('version',v,'latestPublishId',latest,'reason',
-      CASE WHEN SQLERRM IN ('occupied_volunteer_offer','volunteer_shift_overlap') THEN SQLERRM ELSE 'invalid_volunteer_offer' END));
+    jsonb_build_object('version',v,'latestPublishId',latest,'shiftId',shift_detail,'reason',
+      CASE WHEN shift_detail IS NOT NULL THEN SQLERRM ELSE 'invalid_volunteer_offer' END));
  END;
  PERFORM public.replace_activities_graph_internal_v1(p_occasion,graph);
  hid:=public.write_activity_history_internal_v1(p_occasion,actor,history,'PUBLISH',latest,'Published via application');

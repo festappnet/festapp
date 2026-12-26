@@ -56,7 +56,7 @@ class VolunteerEditorSession extends ChangeNotifier {
   final ActivityConflictPrompt chooseConflict;
   final VoidCallback onPublished;
   final VoidCallback onWriteFailed;
-  final void Function(String)? onPublishRejected;
+  final void Function(String reason, String? shiftId)? onPublishRejected;
   final Duration autosaveDelay;
   final bool Function()? readyToAutosave;
 
@@ -392,7 +392,7 @@ class VolunteerEditorSession extends ChangeNotifier {
       } else if (result.conflicted) {
         await _resolveConflict();
       } else if (result.rejectionReason != null && onPublishRejected != null) {
-        onPublishRejected!(result.rejectionReason!);
+        onPublishRejected!(result.rejectionReason!, result.rejectedShiftId);
       } else {
         onWriteFailed();
       }
@@ -515,6 +515,11 @@ class VolunteerEditorSession extends ChangeNotifier {
         _acceptDraftReceipt(result, _pendingDraftRevision);
       } else if (result.conflicted && _revision != _loadedDraftRevision) {
         await _resolveConflict();
+      } else if (intent.operation == ActivityWrite.publish.rpc &&
+          hasPlan &&
+          result.rejectionReason != null &&
+          onPublishRejected != null) {
+        onPublishRejected!(result.rejectionReason!, result.rejectedShiftId);
       } else {
         try {
           await _readAndInstall(explicitDraftChoice: true);

@@ -110,6 +110,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   int _projectionRevision = -1;
   bool _isTimelineFullscreen = false;
   bool _showActivityTable = false;
+  String? _blockedShiftId;
   double _currentViewportWidth = 0;
   static const int kTimelinePaddingDaysBefore = 1;
   static const int kTimelinePaddingDaysAfter = 1;
@@ -164,6 +165,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     final htmlSave = _htmlSave;
     void published() {
       if (!mounted) return;
+      if (_blockedShiftId != null) setState(() => _blockedShiftId = null);
       htmlSave.markSaved();
       ToastHelper.Show(context, ActivitiesComponentStrings.publishedSuccessfully);
     }
@@ -188,8 +190,14 @@ class _ActivitiesContentState extends State<ActivitiesContent>
           readyToAutosave: () => !htmlSave.media.hasUnknownUploads,
           onPublished: published,
           onWriteFailed: writeFailed,
-          onPublishRejected: (reason) {
+          onPublishRejected: (reason, shiftId) {
             if (!mounted) return;
+            if (shiftId != null) {
+              setState(() {
+                _blockedShiftId = shiftId;
+                _showActivityTable = true;
+              });
+            }
             final message = switch (reason) {
               'occupied_volunteer_offer' => 'VolunteerSignup.occupiedEdit'.tr(),
               'volunteer_shift_overlap' => 'VolunteerSignup.overlap'.tr(),
@@ -207,6 +215,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
 
   void _replaceSession() {
+    _blockedShiftId = null;
     _hideAssignmentDetailOverlay();
     _session.dispose();
     _htmlSave.dispose();
@@ -1406,6 +1415,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                         key: ValueKey(widget.occasionId),
                         occasionId: widget.occasionId,
                         publicationId: _session.latestPublishId,
+                        blockedShiftId: _blockedShiftId,
+                        dismissBlockedShift: () => setState(() => _blockedShiftId = null),
                         activities: _session.activities,
                         query: _globalTimelineFilter,
                         places: _allPlaces,
