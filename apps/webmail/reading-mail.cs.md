@@ -14,6 +14,8 @@ použít **Přejít na novou zprávu**.
 Po rozbalení zprávy uvidíte odesílatele, prvního příjemce a počet dalších
 příjemců z polí **Komu** a **Kopie**. Kliknutím na řádek příjemců otevřete
 **Podrobnosti zprávy** s úplnými adresami, časem a údaji o doručení.
+Zprávy, které jste odeslali vy, poznáte podle jména **Já** a ikonky papírové
+vlaštovky. Označení uvidíte ve sbalené i rozbalené zprávě.
 Další možnosti zprávy, například přeposlání nebo stažení originálu,
 najdete v nabídce **Další akce** přímo u zprávy.
 
