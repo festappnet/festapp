@@ -24,6 +24,9 @@ Use **Show quoted history** beneath a reply to reveal its recognized quotation.
 **Conversation attachments** lists files by source message, including messages
 outside the currently loaded conversation page.
 
+Open an attachment and use the preview arrows or the Left and Right Arrow keys
+to browse files in the same message. **Download** saves the current file.
+
 To open one message at a time, choose **Individual messages** under
 **Inbox view** in your personal mailbox settings. Search results and
 direct message links also open the exact message. Choose **Show conversation**
