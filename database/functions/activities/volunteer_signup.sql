@@ -67,6 +67,8 @@ CREATE OR REPLACE FUNCTION public.can_book_volunteer_shift(p_occasion bigint)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
  SELECT EXISTS(SELECT 1 FROM public.occasion_users ou JOIN public.occasions o ON o.id=ou.occasion
  JOIN public.user_info u ON u.id=ou."user" AND u.organization=o.organization
+ JOIN auth.users account ON account.id=u.id AND account.deleted_at IS NULL
+   AND NOT account.is_anonymous AND (account.banned_until IS NULL OR account.banned_until<=now())
  WHERE ou.occasion=p_occasion AND ou."user"=auth.uid() AND ou.is_approved IS TRUE
    AND ou.data->'is_volunteer'='true'::jsonb);
 $$;

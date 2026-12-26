@@ -219,4 +219,8 @@ BEGIN
  ASSERT (SELECT source_revision FROM public.client_sync_private_scopes
    WHERE component='private_activity' AND occasion=oc AND user_id=other)>=2;
 
+ UPDATE public.occasion_users SET data=data||'{"is_volunteer":true}' WHERE occasion=oc AND "user"=other;
+ UPDATE auth.users SET banned_until=now()+interval '1 hour' WHERE id=other;
+ ASSERT public.get_public_volunteer_signup(org,public_link)->>'eligible'='false';
+
 END $$;
