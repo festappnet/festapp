@@ -20,6 +20,7 @@ import 'package:timezone/timezone.dart' as tz;
 import 'activities_component_strings.dart';
 import 'activity_editor_session.dart';
 import 'activity_projection.dart';
+import 'activity_visible_rows.dart';
 import 'activity_timeline_controller.dart';
 import 'constants.dart';
 import 'events_panel.dart';
@@ -80,7 +81,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   double _gestureDragStartX = 0.0;
   double _copyStartX = 0;
   int _gestureEpoch = 0;
-  bool _barGestureActive = false;
+  final _activeGestureRow = ValueNotifier<ActivityGestureRow?>(null);
+  final _activityScroll = ScrollController();
   final _timelineFocus = FocusNode();
   double _scrollbarGestureDragStartX = 0.0;
   double _scrollbarGesturePanOffsetStartValue = 0.0;
@@ -200,11 +202,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     _lastBundle = null;
     _lastActivities = null;
     _projectionRevision = -1;
-    _copyDragSource = null;
-    _copyDragPreview = null;
-    _currentlyDraggedUser = null;
-    _hoveredActivityForPreview = null;
-    _dropPreview = null;
+    _clearTimelineGesture();
     _animationController.stop();
     _viewport.offset.value = ActivityConstants.kInitialPanOffset;
     _viewport.scale = ActivityConstants.kInitialScale;
@@ -267,6 +265,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     _topController.dispose();
     _globalFilterController.dispose();
     _timelineFocus.dispose();
+    _activityScroll.dispose();
+    _activeGestureRow.dispose();
     _viewport.dispose();
     _animationController.dispose();
     HardwareKeyboard.instance.removeHandler(_handleGlobalModifierKey);
@@ -280,6 +280,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     if (_isModifierKeyPressedForScroll != newModifierState) {
       if (mounted) {
         setState(() {
+          if (_activeGestureRow.value != null) _clearTimelineGesture();
           _isModifierKeyPressedForScroll = newModifierState;
         });
       }
@@ -439,7 +440,10 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   void _zoom(double factor, double viewportWidth) {
     _hideAssignmentDetailOverlay();
     _animationController.stop();
-    setState(() => _viewport.zoom(factor, viewportWidth, _geometry));
+    setState(() {
+      if (_activeGestureRow.value != null) _clearTimelineGesture();
+      _viewport.zoom(factor, viewportWidth, _geometry);
+    });
   }
 
   void _deleteSelectedActivities() {
@@ -892,7 +896,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         _deleteSelectedActivities();
         return KeyEventResult.handled;
       } else if (event.logicalKey == LogicalKeyboardKey.escape) {
-        if (_barGestureActive || _copyDragSource != null ||
+        if (_activeGestureRow.value != null || _copyDragSource != null ||
             _currentlyDraggedUser != null) {
           setState(_clearTimelineGesture);
           return KeyEventResult.handled;
@@ -914,7 +918,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
   void _clearTimelineGesture() {
     _gestureEpoch++;
-    _barGestureActive = false;
+    _activeGestureRow.value = null;
     _copyDragSource = null;
     _copyDragPreview = null;
     _currentlyDraggedUser = null;
@@ -1405,6 +1409,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                             ),
                           )
                         : ReorderableListView.builder(
+                            scrollController: _activityScroll,
+                            proxyDecorator: _decorateReorderProxy,
                             physics: _isModifierKeyPressedForScroll
                                 ? NeverScrollableScrollPhysics()
                                 : null,
@@ -1538,6 +1544,32 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     });
   }
 
+  Widget _decorateReorderProxy(Widget child, int index, Animation<double> animation) {
+    if (index >= _filteredActivities.length) return child;
+    final activity = _filteredActivities[index];
+    final rowCount = _projection.rows[activity.id]?.length ?? 0;
+    final largeGroup = activity.isHidden != true && rowCount > 32;
+    final proxy = largeGroup
+        ? Align(
+            alignment: Alignment.topLeft,
+            child: Material(
+              elevation: 4,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: Text(activity.title ?? ActivitiesComponentStrings.textUntitledActivity),
+              ),
+            ),
+          )
+        : child;
+    return AnimatedBuilder(
+      animation: animation,
+      child: proxy,
+      builder: (context, child) => largeGroup
+          ? child!
+          : Material(elevation: 6 * Curves.easeInOut.transform(animation.value), child: child),
+    );
+  }
+
   Widget _buildActivityWithAssignments(ActivityModel a, double timelineWidth,
       double viewportWidth, int itemIndexInFilteredList) {
     final isHidden = a.isHidden == true;
@@ -1556,23 +1588,23 @@ class _ActivitiesContentState extends State<ActivitiesContent>
             data: {'isDragPreview': true},
           )
         : null;
-    final userRowsAndPreviews = <Widget>[];
-    var renderedPreview = false;
-    for (final row in rows) {
-      final user = row.first.user!;
-      if (preview != null && user.id == previewUser?.id) {
-        final items = [...row, preview]
+    final renderedRows = List<List<ActivityAssignmentModel>>.of(rows);
+    if (preview != null && previewUser != null) {
+      final index = rows.indexWhere((row) => row.first.userInfo == previewUser.id);
+      if (index >= 0) {
+        renderedRows[index] = [...rows[index], preview]
           ..sort((left, right) => left.startTime!.compareTo(right.startTime!));
-        userRowsAndPreviews.add(_buildUserRow(a, user, items, timelineWidth));
-        renderedPreview = true;
-      } else {
-        userRowsAndPreviews.add(_buildUserRow(a, user, row, timelineWidth));
+      } else if (_projection.matchesTitle(a) ||
+          _projection.matchesUser(previewUser)) {
+        renderedRows.add([preview]);
       }
     }
-    if (preview != null && !renderedPreview &&
-        (_projection.matchesTitle(a) || _projection.matchesUser(previewUser!))) {
-      userRowsAndPreviews.add(_buildUserRow(a, previewUser!, [preview], timelineWidth));
+
+    Widget buildRow(BuildContext context, int index) {
+      final row = renderedRows[index];
+      return _buildUserRow(a, row.first.user!, row, timelineWidth);
     }
+
     final displayIndex = itemIndexInFilteredList;
     return Padding(
       key: ValueKey(a.id),
@@ -1638,8 +1670,19 @@ class _ActivitiesContentState extends State<ActivitiesContent>
           }
           List<Widget> activityContentChildren = [];
           if (!isHidden) {
-            if (userRowsAndPreviews.isNotEmpty) {
-              activityContentChildren.addAll(userRowsAndPreviews);
+            if (renderedRows.length > 32) {
+              activityContentChildren.add(ActivityVisibleRows(
+                activityId: a.id,
+                scroll: _activityScroll,
+                rowKeys: [for (final row in renderedRows) row.first.userInfo!],
+                buildRow: buildRow,
+                activeRow: _activeGestureRow,
+              ));
+            } else if (renderedRows.isNotEmpty) {
+              activityContentChildren.addAll([
+                for (var index = 0; index < renderedRows.length; index++)
+                  buildRow(ctx, index),
+              ]);
             } else if ((a.assignments?.isEmpty ?? true) &&
                 _globalTimelineFilter.isEmpty) {
               activityContentChildren.add(Padding(
@@ -1656,8 +1699,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                       fontStyle: FontStyle.italic),
                 ),
               ));
-            } else if (userRowsAndPreviews.isEmpty &&
-                _globalTimelineFilter.isNotEmpty &&
+            } else if (_globalTimelineFilter.isNotEmpty &&
                 _projection.matchesTitle(a)) {
               activityContentChildren.add(Padding(
                 padding: const EdgeInsets.only(
@@ -1872,12 +1914,12 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     // Keep block layout independent of horizontal pan updates.
     final Widget timelineContent = SizedBox(
       width: timelineWidth,
-      height: 26,
+      height: ActivityConstants.kTimelineRowHeight,
       child: RepaintBoundary(
         child: CustomPaint(
           painter: VerticalGridLinesPainter(
             geometry: _geometry,
-            viewHeight: 26,
+            viewHeight: ActivityConstants.kTimelineRowHeight,
             isDarkMode: isDark,
           ),
           child: Stack(
@@ -1904,16 +1946,16 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     : (details) =>
                         _showAssignmentDetailOverlay(u, details.globalPosition),
                 onDragStart: () {
-                  _barGestureActive = true;
+                  _activeGestureRow.value = (activityId: activity.id, userId: userInfo.id!);
                   _timelineFocus.requestFocus();
                   _animationController.stop();
                   _hideAssignmentDetailOverlay();
                 },
-                onDragCancel: () => _barGestureActive = false,
+                onDragCancel: () => _activeGestureRow.value = null,
                 onDragEnd: isPreview || isHidden
                     ? (ns, ne) {}
                     : (finalStart, finalEnd) {
-                        _barGestureActive = false;
+                        _activeGestureRow.value = null;
                         if (!_canEdit || gestureEpoch != _gestureEpoch) return;
                         _session.edit((plan) =>
                             plan.retime(activity.id, u.id, finalStart, finalEnd));
@@ -1938,6 +1980,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     _hideAssignmentDetailOverlay();
                     _animationController.stop();
                     _copyStartX = details.globalPosition.dx - _viewport.offset.value;
+                    _activeGestureRow.value = (activityId: activity.id, userId: userInfo.id!);
                     setState(() {
                       _copyDragSource = u;
                       _copyDragPreview = ActivityAssignmentModel(
@@ -1957,6 +2000,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     if (_copyDragSource != u) return;
                     if (!_isModifierKeyPressedForScroll) {
                       setState(() {
+                        _activeGestureRow.value = null;
                         _copyDragSource = null;
                         _copyDragPreview = null;
                       });
@@ -1989,6 +2033,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     }
 
                     final preview = _copyDragPreview!;
+                    _activeGestureRow.value = null;
                     _copyDragSource = null;
                     _copyDragPreview = null;
                     _session.edit((plan) => plan.copy(activity.id, u.id,
@@ -1997,6 +2042,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                   onHorizontalDragCancel: () {
                     if (_copyDragSource == u) {
                       setState(() {
+                        _activeGestureRow.value = null;
                         _copyDragSource = null;
                         _copyDragPreview = null;
                       });
@@ -2014,7 +2060,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
     return Container(
         key: ValueKey('activity-${activity.id}-user-${userInfo.id}'),
-        height: 26,
+        height: ActivityConstants.kTimelineRowHeight,
         decoration: BoxDecoration(
             color: isHostingPreview && !isHidden
                 ? color.withOpacity(0.1)

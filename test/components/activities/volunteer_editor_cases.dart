@@ -14,6 +14,7 @@ import 'package:fstapp/components/activities/activity_projection.dart';
 import 'package:fstapp/components/activities/activity_timeline_geometry.dart';
 import 'package:fstapp/components/activities/db_activities.dart';
 import 'package:fstapp/components/activities/timeline_painter.dart';
+import 'package:fstapp/components/activities/timeline_row.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -555,6 +556,84 @@ void main() {
       await tester.tap(find.byTooltip(ActivitiesComponentStrings.tooltipRedo));
       await tester.pumpAndSettle();
       expect(editor.bundle!.activities!.last.assignments, hasLength(2));
+    },
+  );
+
+  testWidgetsWithEnvironment(
+    () => environment,
+    'large groups build only nearby rows and retain details and an active drag on scroll',
+    (tester) async {
+      final editor = await _pumpEditor(
+        tester,
+        environment,
+        _Server(extraUsers: 159),
+      );
+      final list = tester.widget<ReorderableListView>(
+        find.byType(ReorderableListView),
+      );
+      final scroll = list.scrollController!;
+      final first = find.byKey(const ValueKey('night-shift'));
+      final last = find.byKey(const ValueKey('roman-99'));
+      final rowBar = find.descendant(
+        of: first,
+        matching: find.byKey(const ValueKey('assignment-bar')),
+      );
+      expect(first, findsOneWidget);
+      expect(last, findsNothing);
+      expect(find.byType(TimelineRow).evaluate().length, lessThan(45));
+
+      await tester.tap(rowBar);
+      await tester.pumpAndSettle();
+      final detail = find.byTooltip(
+        ActivitiesComponentStrings.tooltipDeleteAssignment,
+      );
+      expect(detail, findsOneWidget);
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(last, findsOneWidget);
+      expect(first, findsNothing);
+      expect(detail, findsOneWidget);
+      await tester.tapAt(const Offset(20, 200));
+      await tester.pumpAndSettle();
+
+      scroll.jumpTo(0);
+      await tester.pumpAndSettle();
+      final windowStart = tester.getCenter(rowBar);
+      final shift = editor.bundle!.activities!.first.assignments!.first;
+      final original = shift.startTime;
+      final drag = await tester.startGesture(
+        windowStart,
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveBy(const Offset(25, 0));
+      await drag.moveBy(const Offset(48, 0));
+      await tester.pump();
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(first, findsOneWidget);
+      expect(last, findsOneWidget);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(shift.startTime, isNot(original));
+      expect(first, findsNothing);
+
+      scroll.jumpTo(0);
+      await tester.pumpAndSettle();
+      final moved = shift.startTime;
+      final cancelled = await tester.startGesture(
+        tester.getCenter(rowBar),
+        kind: PointerDeviceKind.mouse,
+      );
+      await cancelled.moveBy(const Offset(25, 0));
+      await cancelled.moveBy(const Offset(48, 0));
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      await cancelled.up();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(shift.startTime, moved);
+      expect(tester.takeException(), isNull);
     },
   );
 

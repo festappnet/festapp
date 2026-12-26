@@ -7,6 +7,7 @@ class ActivityConstants {
   // Constants
   static const double kTimelineLabelWidth =
       160.0; // Increased slightly for more space
+  static const double kTimelineRowHeight = 26;
   static const Duration kMinTimeLength = Duration(minutes: 5);
   static const Duration kSnapStepCoarse = Duration(minutes: 15);
   static const Duration kSnapStepFine = Duration(minutes: 5);
