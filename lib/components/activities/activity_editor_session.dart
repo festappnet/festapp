@@ -180,8 +180,14 @@ class VolunteerEditorSession extends ChangeNotifier {
       ..sort((a, b) => (a.order ?? 0).compareTo(b.order ?? 0));
   }
 
-  void record() {
-    if (!canEdit || _bundle == null) return;
+  bool edit(bool Function(ActivityPlan) apply) {
+    if (!canEdit || _bundle == null ||
+        !apply(ActivityPlan(_bundle!.activities!))) return false;
+    _record();
+    return true;
+  }
+
+  void _record() {
     history.record(_snapshot());
     _didEdit();
   }
@@ -208,7 +214,7 @@ class VolunteerEditorSession extends ChangeNotifier {
     // Keep the current write precondition. A competing publication must still
     // be resolved explicitly through the usual conflict flow.
     _bundle!.activities = _hydrate(document);
-    record();
+    _record();
   }
 
   void _didEdit() {

@@ -15,11 +15,11 @@ import 'package:fstapp/widgets/detail_dialog.dart';
 import 'package:fstapp/components/html/rich_html_editor_dialog.dart';
 import 'package:fstapp/components/html/rich_html_editor_controller.dart';
 import 'package:fstapp/services/time_helper.dart';
-import 'package:fstapp/services/utilities_all.dart';
 import 'package:multi_split_view/multi_split_view.dart';
 
 import 'activities_component_strings.dart';
 import 'activity_editor_session.dart';
+import 'activity_projection.dart';
 import 'activity_timeline_controller.dart';
 import 'constants.dart';
 import 'events_panel.dart';
@@ -80,20 +80,21 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   String _userFilter = '';
   String _placeFilter = '';
   String _eventFilter = '';
-  final Map<String, Duration> _userAssignedHours = {};
   final Set<String> _selectedActivities = {};
   late MultiSplitViewController _mainController;
   late MultiSplitViewController _topController;
   ActivityUserInfoModel? _currentlyDraggedUser;
   ActivityModel? _hoveredActivityForPreview;
-  DateTime? _previewStartTime;
+  DateTimeRange? _dropPreview;
   ActivityAssignmentModel? _copyDragSource;
   ActivityAssignmentModel? _copyDragPreview;
   OverlayEntry? _detailOverlayEntry;
   ActivityAssignmentModel? _selectedAssignmentForDetail;
   String _globalTimelineFilter = '';
   final TextEditingController _globalFilterController = TextEditingController();
-  List<ActivityModel> _filteredActivities = [];
+  ActivityProjection _projection = ActivityProjection(const [], '');
+  List<ActivityModel> get _filteredActivities => _projection.visibleActivities;
+  int _projectionRevision = -1;
   bool _isTimelineFullscreen = false;
   double _currentViewportWidth = 0;
   static const int kTimelinePaddingDaysBefore = 1;
@@ -188,11 +189,12 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     _htmlSave = HtmlSaveCoordinator();
     _lastBundle = null;
     _lastActivities = null;
+    _projectionRevision = -1;
     _copyDragSource = null;
     _copyDragPreview = null;
     _currentlyDraggedUser = null;
     _hoveredActivityForPreview = null;
-    _previewStartTime = null;
+    _dropPreview = null;
     _animationController.stop();
     _panOffset = ActivityConstants.kInitialPanOffset;
     _currentPanOffsetNotifier.value = _panOffset;
@@ -218,7 +220,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         _copyDragPreview = null;
         _currentlyDraggedUser = null;
         _hoveredActivityForPreview = null;
-        _previewStartTime = null;
+        _dropPreview = null;
         _lastActivities = bundle.activities;
       }
       if (!identical(_lastBundle, bundle) || _timelineStart == null) {
@@ -228,8 +230,9 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         _allEvents = bundle.events ?? [];
         _computeTimelineBounds();
       }
-      _recalculateUserAssignedHours();
-      _updateFilteredActivities();
+      if (_projectionRevision != _session.revision) {
+        _updateFilteredActivities();
+      }
       if (firstRead) {
         final session = _session;
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -269,73 +272,27 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     return false;
   }
 
-  void _recordStateChange() => _session.record();
-
   void _undo() => _session.undo();
 
   void _redo() => _session.redo();
 
-  void _copyAssignmentsToNewUser(ActivityUserInfoModel targetUser,
-      List<ActivityAssignmentModel> assignmentsToCopy) {
-    if (!_canEdit) return;
-    if (assignmentsToCopy.isEmpty) return;
+  bool _copyAssignmentsToNewUser(ActivityUserInfoModel targetUser,
+      List<ActivityAssignmentModel> assignmentsToCopy) =>
+      _session.edit((plan) => plan.copyToUser(targetUser, assignmentsToCopy));
 
-    setState(() {
-      for (final originalAssignment in assignmentsToCopy) {
-        // Find the original activity for this assignment
-        final activity = _bundle!.activities!
-            .firstWhereOrNull((act) => act.id == originalAssignment.activityId);
+  bool _deleteAssignments(List<ActivityAssignmentModel> items) =>
+      _session.edit((plan) => plan.removeAssignments(items));
 
-        if (activity != null) {
-          // Create a new assignment with the same details but for the target user
-          final newAssignment = ActivityAssignmentModel(
-            activityId: originalAssignment.activityId,
-            userInfo: targetUser.id,
-            user: targetUser,
-            startTime: originalAssignment.startTime,
-            endTime: originalAssignment.endTime,
-            places: List.from(originalAssignment.places), // Deep copy lists
-            events: List.from(originalAssignment.events),
-            data: null, // Ensure data is clean for the new assignment
-          );
-
-          (activity.assignments ??= []).add(newAssignment);
-        }
-      }
-      _recalculateUserAssignedHours();
-      _recordStateChange();
-    });
-  }
-
-  void _deleteAssignments(List<ActivityAssignmentModel> assignmentsToDelete) {
-    if (!_canEdit) return;
-    if (assignmentsToDelete.isEmpty) return;
-    setState(() {
-      for (final assignment in assignmentsToDelete) {
-        // Find the activity this assignment belongs to
-        final activity = _bundle?.activities
-            ?.firstWhereOrNull((act) => act.id == assignment.activityId);
-        if (activity != null) {
-          activity.assignments
-              ?.removeWhere((a) => a.id == assignment.id);
-        }
-      }
-      _recalculateUserAssignedHours();
-      _recordStateChange();
-    });
-  }
-
-  void _removeLinkFromAssignment(
-      ActivityAssignmentModel assignment, dynamic itemToRemove) {
-    if (!_canEdit) return;
-    setState(() {
-      if (itemToRemove is ActivityPlaceModel) {
-        assignment.places.removeWhere((p) => p.id == itemToRemove.id);
-      } else if (itemToRemove is ActivityEventModel) {
-        assignment.events.removeWhere((e) => e.id == itemToRemove.id);
-      }
-      _recordStateChange();
-    });
+  bool _changeAssignmentLink(
+      ActivityAssignmentModel item, Object target, {required bool add}) {
+    final activityId = item.activityId;
+    if (activityId == null) return false;
+    final changed = _session.edit((plan) =>
+        plan.changeLink(activityId, item.id, target, add: add));
+    if (changed && _selectedAssignmentForDetail?.id == item.id) {
+      _detailOverlayEntry?.markNeedsBuild();
+    }
+    return changed;
   }
 
   Future<ActivityConflictChoice?> _showConflictDialog(ActivityConflictReason reason) {
@@ -485,11 +442,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       assignments: [],
     );
 
-    setState(() {
-      _bundle?.activities?.add(newAct);
-      _updateFilteredActivities();
-      _recordStateChange();
-    });
+    _session.edit((plan) => plan.add(newAct));
   }
 
   void _zoomIn(double vpWidth, double totalSec) {
@@ -575,16 +528,14 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     _hideAssignmentDetailOverlay();
     if (_selectedActivities.isEmpty) return;
 
-    _bundle!.activities!
-        .removeWhere((act) => _selectedActivities.contains(act.id));
-    _selectedActivities.clear();
-    _updateFilteredActivities();
-    _recalculateUserAssignedHours();
-    _recordStateChange(); // This will handle the rebuild
+    if (_session.edit((plan) => plan.removeActivities(_selectedActivities))) {
+      _selectedActivities.clear();
+    }
   }
 
   Future<void> _showRenameDialog(ActivityModel a) async {
     _hideAssignmentDetailOverlay();
+    final session = _session;
     final controller = TextEditingController(text: a.title);
     final isDark = ActivityConstants.isDarkMode(context);
     final result = await showDialog<String>(
@@ -615,16 +566,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         ],
       ),
     );
-    if (_canEdit &&
-        (_bundle?.activities?.contains(a) ?? false) &&
-        result != null &&
-        result.trim().isNotEmpty &&
-        result.trim() != a.title) {
-      setState(() {
-        a.title = result.trim();
-        _updateFilteredActivities();
-        _recordStateChange();
-      });
+    if (result != null) {
+      session.edit((plan) => plan.rename(a.id, result.trim()));
     }
   }
 
@@ -685,52 +628,6 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     return calculatedTime;
   }
 
-  void _handlePlaceOrEventDropOnAssignment(
-      ActivityAssignmentModel assignment, dynamic droppedItemData) {
-    if (!_canEdit) return;
-    bool changed = false;
-    if (droppedItemData is ActivityPlaceModel) {
-      if (!assignment.places.any((p) => p.id == droppedItemData.id)) {
-        assignment.places.add(droppedItemData);
-        changed = true;
-      }
-    } else if (droppedItemData is ActivityEventModel) {
-      if (!assignment.events.any((e) => e.id == droppedItemData.id)) {
-        assignment.events.add(droppedItemData);
-        changed = true;
-      }
-    }
-    if (changed) {
-      if (_detailOverlayEntry != null &&
-          _selectedAssignmentForDetail == assignment) {
-        _detailOverlayEntry!.markNeedsBuild();
-      }
-      _recordStateChange();
-    }
-  }
-
-  void _removePlaceFromAssignment(
-      ActivityAssignmentModel assignment, ActivityPlaceModel place) {
-    if (!_canEdit) return;
-    assignment.places.removeWhere((p) => p.id == place.id);
-    if (_detailOverlayEntry != null &&
-        _selectedAssignmentForDetail == assignment) {
-      _detailOverlayEntry!.markNeedsBuild();
-    }
-    _recordStateChange();
-  }
-
-  void _removeEventFromAssignment(
-      ActivityAssignmentModel assignment, ActivityEventModel event) {
-    if (!_canEdit) return;
-    assignment.events.removeWhere((e) => e.id == event.id);
-    if (_detailOverlayEntry != null &&
-        _selectedAssignmentForDetail == assignment) {
-      _detailOverlayEntry!.markNeedsBuild();
-    }
-    _recordStateChange();
-  }
-
   void _hideAssignmentDetailOverlay() {
     if (_detailOverlayEntry != null) {
       _detailOverlayEntry!.remove();
@@ -743,22 +640,6 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     if (!_canEdit) return;
     _deleteAssignments([assignmentToDelete]);
     _hideAssignmentDetailOverlay();
-  }
-
-  void _recalculateUserAssignedHours() {
-    _userAssignedHours.clear();
-    (_bundle?.activities ?? const <ActivityModel>[])
-        .expand((activity) => activity.assignments ?? const <ActivityAssignmentModel>[]).forEach((assignment) {
-      if (assignment.userInfo != null &&
-          assignment.startTime != null &&
-          assignment.endTime != null &&
-          assignment.data?['isDragPreview'] != true) {
-        final duration = assignment.endTime!.difference(assignment.startTime!);
-        _userAssignedHours.update(
-            assignment.userInfo!, (value) => value + duration,
-            ifAbsent: () => duration);
-      }
-    });
   }
 
   Future<void> _showHistoryDialog() async {
@@ -938,7 +819,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                               EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                           backgroundColor: chipBackgroundColor,
                           onDeleted: () {
-                            _removePlaceFromAssignment(assignment, place);
+                            _changeAssignmentLink(assignment, place, add: false);
                             setStateInPopup(() {});
                           },
                           deleteIconColor: chipDeleteIconColor,
@@ -978,7 +859,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                           backgroundColor:
                               isDark ? Colors.grey[600] : Colors.orange[200],
                           onDeleted: () {
-                            _removeEventFromAssignment(assignment, event);
+                            _changeAssignmentLink(assignment, event, add: false);
                             setStateInPopup(() {});
                           },
                           deleteIconColor: chipDeleteIconColor,
@@ -1080,48 +961,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
 
   void _updateFilteredActivities() {
-    if (_bundle == null || _bundle!.activities == null) {
-      _filteredActivities = [];
-      return;
-    }
-    if (_globalTimelineFilter.isEmpty) {
-      _filteredActivities = List.from(_bundle!.activities!);
-    } else {
-      final normalizedFilter =
-          Utilities.removeDiacritics(_globalTimelineFilter.toLowerCase());
-      if (normalizedFilter.isEmpty) {
-        _filteredActivities = List.from(_bundle!.activities!);
-      } else {
-        _filteredActivities = _bundle!.activities!.where((activity) {
-          if (Utilities.removeDiacritics(activity.title?.toLowerCase() ?? "")
-              .contains(normalizedFilter)) {
-            return true;
-          }
-          final assignmentsForActivity = activity.assignments ?? [];
-          for (var assignment in assignmentsForActivity) {
-            if (assignment.data?['isDragPreview'] == true) continue;
-            if (Utilities.removeDiacritics(
-                    assignment.user?.toFullNameString().toLowerCase() ?? "")
-                .contains(normalizedFilter)) {
-              return true;
-            }
-            for (var place in assignment.places) {
-              if (Utilities.removeDiacritics(place.title?.toLowerCase() ?? "")
-                  .contains(normalizedFilter)) {
-                return true;
-              }
-            }
-            for (var event in assignment.events) {
-              if (Utilities.removeDiacritics(event.title?.toLowerCase() ?? "")
-                  .contains(normalizedFilter)) {
-                return true;
-              }
-            }
-          }
-          return false;
-        }).toList();
-      }
-    }
+    _projection = ActivityProjection(_bundle?.activities ?? const [], _globalTimelineFilter);
+    _projectionRevision = _session.revision;
   }
 
   KeyEventResult _handleKeyEvent(KeyEvent event) {
@@ -1171,25 +1012,19 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     setState(() {
       _currentlyDraggedUser = null;
       _hoveredActivityForPreview = null;
-      _previewStartTime = null;
+      _dropPreview = null;
     });
   }
 
   void _showActivityDescriptionEditor(ActivityModel activity) {
+    final session = _session;
     RichHtmlEditorDialog.show(context,
             initialHtml: activity.description,
             loadHtml: () async => activity.description,
             owner: HtmlMediaOwner.occasion(widget.occasionId),
             coordinator: _htmlSave)
         .then((value) {
-      if (_canEdit &&
-          (_bundle?.activities?.contains(activity) ?? false) &&
-          value != null && value != activity.description) {
-        setState(() {
-          activity.description = value;
-        });
-        _recordStateChange();
-      }
+      if (value != null) session.edit((plan) => plan.describe(activity.id, value));
     });
   }
 
@@ -1206,12 +1041,16 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       return const Center(child: CircularProgressIndicator());
     }
     final isDarkTheme = ActivityConstants.isDarkMode(context);
+    final session = _session;
+    final activities = _bundle!.activities;
+    bool samePlan() => session.canEdit && identical(activities, _bundle?.activities);
     final timelineController = ActivityTimelineController(
       allUsers: _allUsers,
       allPlaces: _allPlaces,
       allEvents: _allEvents,
       allActivities: _bundle?.activities ?? [],
-      userAssignedHours: _userAssignedHours,
+      userAssignedHours: _projection.hours,
+      assignmentsByUser: _projection.assignmentsByUser,
       userFilter: _userFilter,
       placeFilter: _placeFilter,
       eventFilter: _eventFilter,
@@ -1220,9 +1059,10 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       onEventFilterChanged: (v) => setState(() => _eventFilter = v),
       onUserDragStarted: _handleUserDragStarted,
       onUserDragEnd: _handleUserDragEnd,
-      onCopyAssignments: _copyAssignmentsToNewUser,
-      onDeleteAssignments: _deleteAssignments,
-      onRemoveLinkFromAssignment: _removeLinkFromAssignment,
+      onCopyAssignments: (user, items) => samePlan() && _copyAssignmentsToNewUser(user, items),
+      onDeleteAssignments: (items) => samePlan() && _deleteAssignments(items),
+      onRemoveLinkFromAssignment: (item, target) =>
+          samePlan() && _changeAssignmentLink(item, target, add: false),
       hideAssignmentDetailOverlay: _hideAssignmentDetailOverlay,
       isDark: isDarkTheme,
     );
@@ -1687,47 +1527,13 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                             onReorder: (oldI, newI) {
                               if (!_canEdit) return;
                               _hideAssignmentDetailOverlay();
-                              setState(() {
-                                final itemToMove = _filteredActivities[oldI];
-                                final originalList = _bundle!.activities!;
-                                int originalIndexOld =
-                                    originalList.indexOf(itemToMove);
-                                if (originalIndexOld == -1) return;
-                                int targetOriginalIndexInAllActivities;
-                                if (newI >= _filteredActivities.length) {
-                                  if (_filteredActivities.isNotEmpty) {
-                                    final lastFilteredItem =
-                                        _filteredActivities.last;
-                                    targetOriginalIndexInAllActivities =
-                                        originalList.indexOf(lastFilteredItem) +
-                                            1;
-                                  } else {
-                                    targetOriginalIndexInAllActivities =
-                                        originalList.length;
-                                  }
-                                } else {
-                                  if (newI > oldI) newI--;
-                                  final itemAtNewFilteredPosition =
-                                      _filteredActivities[newI];
-                                  targetOriginalIndexInAllActivities =
-                                      originalList
-                                          .indexOf(itemAtNewFilteredPosition);
-                                }
-                                final item =
-                                    originalList.removeAt(originalIndexOld);
-                                if (targetOriginalIndexInAllActivities >
-                                    originalList.length) {
-                                  targetOriginalIndexInAllActivities =
-                                      originalList.length;
-                                }
-                                originalList.insert(
-                                    targetOriginalIndexInAllActivities, item);
-                                for (var i = 0; i < originalList.length; i++) {
-                                  originalList[i].order = i;
-                                }
-                                _updateFilteredActivities();
-                                _recordStateChange();
-                              });
+                              final target = newI > oldI ? newI - 1 : newI;
+                              if (oldI >= _filteredActivities.length ||
+                                  target < 0 || target >= _filteredActivities.length) return;
+                              final item = _filteredActivities[oldI];
+                              final anchor = _filteredActivities[target];
+                              _session.edit((plan) =>
+                                  plan.reorder(item.id, anchor.id, after: target > oldI));
                             },
                             itemBuilder: (context, index) =>
                                 _buildActivityWithAssignments(
@@ -1860,167 +1666,41 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
   Widget _buildActivityWithAssignments(ActivityModel a, double timelineWidth,
       double viewportWidth, int itemIndexInFilteredList) {
-    final allAssignmentsForActivity = a.assignments ?? [];
-    final validAssignments = allAssignmentsForActivity
-        .where((assign) =>
-            assign.userInfo != null &&
-            assign.user != null &&
-            assign.data?['isDragPreview'] != true)
-        .toList();
     final isDark = ActivityConstants.isDarkMode(context);
-    final String normalizedFilter =
-        Utilities.removeDiacritics(_globalTimelineFilter.toLowerCase());
-    bool activityTitleMatchesFilter = _globalTimelineFilter.isEmpty ||
-        Utilities.removeDiacritics(a.title?.toLowerCase() ?? "")
-            .contains(normalizedFilter);
-    Map<String?, List<ActivityAssignmentModel>> assignmentsByUser =
-        groupBy<ActivityAssignmentModel, String?>(
-            validAssignments, (assignment) => assignment.userInfo);
-    List<String?> sortedUserInfos = assignmentsByUser.keys.toList();
-    sortedUserInfos.sort((userInfoA, userInfoB) {
-      if (userInfoA == null || userInfoB == null) return 0;
-      final assignmentsA = assignmentsByUser[userInfoA] ?? [];
-      final assignmentsB = assignmentsByUser[userInfoB] ?? [];
-      bool hasPlaceA = assignmentsA.any((assign) => (assign.places).isNotEmpty);
-      bool hasPlaceB = assignmentsB.any((assign) => (assign.places).isNotEmpty);
-      if (hasPlaceA && !hasPlaceB) return -1;
-      if (!hasPlaceA && hasPlaceB) return 1;
-      bool hasEventA = assignmentsA.any((assign) => (assign.events).isNotEmpty);
-      bool hasEventB = assignmentsB.any((assign) => (assign.events).isNotEmpty);
-      if (hasEventA && !hasEventB) return -1;
-      if (!hasEventA && hasEventB) return 1;
-      final userA =
-          assignmentsA.firstOrNull?.user?.toFullNameString().toLowerCase() ??
-              userInfoA.toLowerCase();
-      final userB =
-          assignmentsB.firstOrNull?.user?.toFullNameString().toLowerCase() ??
-              userInfoB.toLowerCase();
-      return userA.compareTo(userB);
-    });
-    List<Widget> userRowsAndPreviews = [];
-    Set<String?> usersWithRenderedRows = {};
-    for (var userInfoId in sortedUserInfos) {
-      if (userInfoId == null) continue;
-      final userAssignmentsList = assignmentsByUser[userInfoId]!;
-      List<ActivityAssignmentModel>? assignmentsToConsiderForRendering;
-      if (_globalTimelineFilter.isEmpty) {
-        assignmentsToConsiderForRendering = List.from(userAssignmentsList);
+    final rows = _projection.rows[a.id] ?? const [];
+    final previewUser = _hoveredActivityForPreview == a ? _currentlyDraggedUser : null;
+    final previewRange = _hoveredActivityForPreview == a ? _dropPreview : null;
+    final preview = previewUser != null && previewRange != null
+        ? ActivityAssignmentModel(
+            id: 'preview-${a.id}-${previewUser.id}',
+            activityId: a.id,
+            user: previewUser,
+            userInfo: previewUser.id,
+            startTime: previewRange.start,
+            endTime: previewRange.end,
+            data: {'isDragPreview': true},
+          )
+        : null;
+    final userRowsAndPreviews = <Widget>[];
+    var renderedPreview = false;
+    for (final row in rows) {
+      final user = row.first.user!;
+      if (preview != null && user.id == previewUser?.id) {
+        final items = [...row, preview]
+          ..sort((left, right) => left.startTime!.compareTo(right.startTime!));
+        userRowsAndPreviews.add(_buildUserRow(a, user, items, timelineWidth));
+        renderedPreview = true;
       } else {
-        if (activityTitleMatchesFilter) {
-          assignmentsToConsiderForRendering = List.from(userAssignmentsList);
-        } else {
-          List<ActivityAssignmentModel> filteredUserAssignmentsByName =
-              userAssignmentsList.where((assign) {
-            if (Utilities.removeDiacritics(
-                    assign.user!.toFullNameString().toLowerCase())
-                .contains(normalizedFilter)) {
-              return true;
-            }
-            for (var place in assign.places) {
-              if (Utilities.removeDiacritics(place.title?.toLowerCase() ?? "")
-                  .contains(normalizedFilter)) {
-                return true;
-              }
-            }
-            for (var event in assign.events) {
-              if (Utilities.removeDiacritics(event.title?.toLowerCase() ?? "")
-                  .contains(normalizedFilter)) {
-                return true;
-              }
-            }
-            return false;
-          }).toList();
-          if (filteredUserAssignmentsByName.isNotEmpty) {
-            assignmentsToConsiderForRendering = filteredUserAssignmentsByName;
-          }
-        }
-      }
-      if (assignmentsToConsiderForRendering != null &&
-          assignmentsToConsiderForRendering.isNotEmpty) {
-        List<ActivityAssignmentModel> assignmentsToRender =
-            List.from(assignmentsToConsiderForRendering);
-        final userForThisRow = assignmentsToRender[0].user;
-        if (userForThisRow == null) continue;
-        if (_hoveredActivityForPreview == a &&
-            _currentlyDraggedUser?.id == userInfoId &&
-            _previewStartTime != null) {
-          final draggedDuration = _getSnappedDragDuration();
-          final DateTimeRange pr = TimeClampingService.clampDateTimeRange(
-              initialStartTime: _previewStartTime!,
-              itemDuration: draggedDuration,
-              timelineStart: _timelineStart!,
-              timelineEnd: _timelineEnd!,
-              minAllowedDuration: ActivityConstants.kMinTimeLength,
-              snapStep: ActivityConstants.snapStep(_scale));
-          assignmentsToRender.add(ActivityAssignmentModel(
-              activityId: a.id,
-              user: _currentlyDraggedUser,
-              userInfo: _currentlyDraggedUser!.id,
-              startTime: pr.start,
-              endTime: pr.end,
-              data: {'isDragPreview': true},
-              places: [],
-              events: []));
-          assignmentsToRender
-              .sort((a1, b1) => a1.startTime!.compareTo(b1.startTime!));
-        }
-        userRowsAndPreviews.add(_buildUserRow(
-            a, userForThisRow, assignmentsToRender, timelineWidth));
-        usersWithRenderedRows.add(userInfoId);
+        userRowsAndPreviews.add(_buildUserRow(a, user, row, timelineWidth));
       }
     }
-    if (_hoveredActivityForPreview == a &&
-        _currentlyDraggedUser != null &&
-        _previewStartTime != null &&
-        !usersWithRenderedRows.contains(_currentlyDraggedUser!.id)) {
-      bool showDraggedUserPreviewForThisActivity = false;
-      if (_globalTimelineFilter.isEmpty) {
-        showDraggedUserPreviewForThisActivity = true;
-      } else {
-        if (activityTitleMatchesFilter) {
-          showDraggedUserPreviewForThisActivity = true;
-        } else {
-          if (Utilities.removeDiacritics(
-                  _currentlyDraggedUser!.toFullNameString().toLowerCase())
-              .contains(normalizedFilter)) {
-            showDraggedUserPreviewForThisActivity = true;
-          }
-        }
-      }
-      if (showDraggedUserPreviewForThisActivity) {
-        final draggedDuration = _getSnappedDragDuration();
-        final DateTimeRange pr = TimeClampingService.clampDateTimeRange(
-            initialStartTime: _previewStartTime!,
-            itemDuration: draggedDuration,
-            timelineStart: _timelineStart!,
-            timelineEnd: _timelineEnd!,
-            minAllowedDuration: ActivityConstants.kMinTimeLength,
-            snapStep: ActivityConstants.snapStep(_scale));
-        userRowsAndPreviews.add(_buildUserRow(
-            a,
-            _currentlyDraggedUser!,
-            [
-              ActivityAssignmentModel(
-                  activityId: a.id,
-                  user: _currentlyDraggedUser,
-                  userInfo: _currentlyDraggedUser!.id!,
-                  startTime: pr.start,
-                  endTime: pr.end,
-                  data: {'isDragPreview': true},
-                  places: [],
-                  events: [])
-            ],
-            timelineWidth));
-      }
+    if (preview != null && !renderedPreview &&
+        (_projection.matchesTitle(a) || _projection.matchesUser(previewUser!))) {
+      userRowsAndPreviews.add(_buildUserRow(a, previewUser!, [preview], timelineWidth));
     }
-    if (_globalTimelineFilter.isNotEmpty &&
-        !activityTitleMatchesFilter &&
-        userRowsAndPreviews.isEmpty) {
-      return SizedBox.shrink(key: ObjectKey(a));
-    }
-    final int displayIndex = _filteredActivities.indexOf(a);
+    final displayIndex = itemIndexInFilteredList;
     return Padding(
-      key: ObjectKey(a),
+      key: ValueKey(a.id),
       padding: const EdgeInsets.symmetric(vertical: 0),
       child: DragTarget<ActivityUserInfoModel>(
         onWillAcceptWithDetails: (details) {
@@ -2043,8 +1723,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
               _hoveredActivityForPreview = a;
               needsStateUpdate = true;
             }
-            if (_previewStartTime != clampedRange.start) {
-              _previewStartTime = clampedRange.start;
+            if (_dropPreview != clampedRange) {
+              _dropPreview = clampedRange;
               needsStateUpdate = true;
             }
             if (needsStateUpdate) setState(() {});
@@ -2053,7 +1733,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
           if (_hoveredActivityForPreview == a) {
             setState(() {
               _hoveredActivityForPreview = null;
-              _previewStartTime = null;
+              _dropPreview = null;
             });
           }
           return false;
@@ -2074,8 +1754,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     timelineEnd: _timelineEnd!,
                     minAllowedDuration: ActivityConstants.kMinTimeLength,
                     snapStep: ActivityConstants.snapStep(_scale));
-            if (_previewStartTime != clampedRange.start) {
-              setState(() => _previewStartTime = clampedRange.start);
+            if (_dropPreview != clampedRange) {
+              setState(() => _dropPreview = clampedRange);
             }
           }
         },
@@ -2083,7 +1763,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
           if (_hoveredActivityForPreview == a) {
             setState(() {
               _hoveredActivityForPreview = null;
-              _previewStartTime = null;
+              _dropPreview = null;
             });
           }
         },
@@ -2104,22 +1784,10 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                   timelineEnd: _timelineEnd!,
                   minAllowedDuration: ActivityConstants.kMinTimeLength,
                   snapStep: ActivityConstants.snapStep(_scale));
-          final newAssignment = ActivityAssignmentModel(
-              activityId: a.id,
-              userInfo: draggedDataOnDrop.id!,
-              user: draggedDataOnDrop,
-              startTime: finalClampedRange.start,
-              endTime: finalClampedRange.end,
-              data: null,
-              places: [],
-              events: []);
-          setState(() {
-            (a.assignments ??= []).add(newAssignment);
-            _hoveredActivityForPreview = null;
-            _previewStartTime = null;
-            _recalculateUserAssignedHours();
-            _recordStateChange();
-          });
+          _hoveredActivityForPreview = null;
+          _dropPreview = null;
+          _session.edit((plan) => plan.assign(a.id, draggedDataOnDrop,
+              finalClampedRange.start, finalClampedRange.end));
         },
         builder: (ctx, candidateData, rejectedData) {
           bool isHighlighted = candidateData.isNotEmpty &&
@@ -2234,10 +1902,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                                       .tooltipMarkHidden,
                               onPressed: () {
                                 if (!_canEdit) return;
-                                setState(() {
-                                  a.isHidden = !a.isHidden!;
-                                  _recordStateChange();
-                                });
+                                _session.edit((plan) => plan.toggleVisibility(a.id));
                               },
                             ),
                             Expanded(
@@ -2298,13 +1963,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                                 if (!_canEdit) return;
                                 _hideAssignmentDetailOverlay();
                                 if (v == 'delete') {
-                                  setState(() {
-                                    _bundle!.activities!.remove(a);
-                                    _selectedActivities.remove(a.id);
-                                    _updateFilteredActivities();
-                                    _recalculateUserAssignedHours();
-                                    _recordStateChange();
-                                  });
+                                  _selectedActivities.remove(a.id);
+                                  _session.edit((plan) => plan.removeActivities({a.id}));
                                 } else if (v == 'rename') {
                                   _showRenameDialog(a);
                                 } else if (v == 'details') {
@@ -2424,14 +2084,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     ? (ns, ne) {}
                     : (finalStart, finalEnd) {
                         if (!_canEdit) return;
-                        if (u.startTime != finalStart || u.endTime != finalEnd) {
-                          setState(() {
-                            u.startTime = finalStart;
-                            u.endTime = finalEnd;
-                            _recalculateUserAssignedHours();
-                            _recordStateChange();
-                          });
-                        }
+                        _session.edit((plan) =>
+                            plan.retime(activity.id, u.id, finalStart, finalEnd));
                       },
                 draggable: isDraggable &&
                     !_isModifierKeyPressedForScroll &&
@@ -2440,7 +2094,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                 onPlaceOrEventDropped: isPreview || activity.isHidden!
                     ? null
                     : (droppedItemData) {
-                        _handlePlaceOrEventDropOnAssignment(u, droppedItemData);
+                        _changeAssignmentLink(u, droppedItemData, add: true);
                       },
                 assignment: u,
                 isDarkMode: isDark,
@@ -2525,23 +2179,11 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                       return;
                     }
 
-                    final newAssignment = ActivityAssignmentModel(
-                      activityId: _copyDragSource!.activityId,
-                      userInfo: _copyDragSource!.userInfo,
-                      user: _copyDragSource!.user,
-                      startTime: _copyDragPreview!.startTime,
-                      endTime: _copyDragPreview!.endTime,
-                      places: List.from(_copyDragSource!.places),
-                      events: List.from(_copyDragSource!.events),
-                      data: null,
-                    );
-
-                    (activity.assignments ??= []).add(newAssignment);
+                    final preview = _copyDragPreview!;
                     _copyDragSource = null;
                     _copyDragPreview = null;
-                    _recalculateUserAssignedHours();
-
-                    _recordStateChange();
+                    _session.edit((plan) => plan.copy(activity.id, u.id,
+                        start: preview.startTime, end: preview.endTime));
                   },
                   onHorizontalDragCancel: () {
                     if (_copyDragSource == u) {
@@ -2622,13 +2264,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     if (!_canEdit) return;
                     _hideAssignmentDetailOverlay();
                     if (v == 'delete_user_from_activity') {
-                      setState(() {
-                        activity.assignments?.removeWhere((assign) =>
-                            assign.userInfo == userInfo.id &&
-                            assign.data?['isDragPreview'] != true);
-                        _recalculateUserAssignedHours();
-                        _recordStateChange();
-                      });
+                      _session.edit((plan) => plan.removeUser(activity.id, userInfo.id));
                     }
                   },
                 ),

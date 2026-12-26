@@ -1,3 +1,4 @@
+import 'activity_projection.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
 import 'package:collection/collection.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -20,10 +21,7 @@ class UsersPanel extends StatelessWidget {
   void _showUserAssignmentsDialog(
       BuildContext context, ActivityUserInfoModel user) {
     // ... (This method is unchanged)
-    final allUserAssignments = controller.allActivities
-        .expand((activity) => activity.assignments ?? const <ActivityAssignmentModel>[])
-        .where((a) => a.userInfo == user.id && a.data?['isDragPreview'] != true)
-        .toList();
+    final allUserAssignments = [...?controller.assignmentsByUser[user.id]];
 
     allUserAssignments.sort((a, b) {
       if (a.startTime == null || b.startTime == null) return 0;
@@ -48,13 +46,8 @@ class UsersPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // ... (This method is unchanged)
-    final normalizedFilter =
-        Utilities.removeDiacritics(controller.userFilter.toLowerCase());
-    final filtered = controller.allUsers
-        .where((u) =>
-            Utilities.removeDiacritics(u.toFullNameString().toLowerCase())
-                .contains(normalizedFilter))
-        .toList();
+    final filtered = filterActivityCatalog(
+        controller.allUsers, controller.userFilter, (user) => user.toFullNameString());
     final hintColor = controller.hintColor;
     final textColor = controller.textColor;
 
@@ -247,10 +240,10 @@ class _UserAssignmentsDialog extends StatefulWidget {
   final List<ActivityAssignmentModel> assignments;
   final List<ActivityModel> allActivities;
   final List<ActivityUserInfoModel> allUsers;
-  final Function(ActivityUserInfoModel, List<ActivityAssignmentModel>)
+  final bool Function(ActivityUserInfoModel, List<ActivityAssignmentModel>)
       onCopyToUser;
-  final Function(List<ActivityAssignmentModel>) onDeleteAssignments;
-  final Function(ActivityAssignmentModel, dynamic) onRemoveLink;
+  final bool Function(List<ActivityAssignmentModel>) onDeleteAssignments;
+  final bool Function(ActivityAssignmentModel, Object) onRemoveLink;
 
   const _UserAssignmentsDialog({
     required this.sourceUser,
@@ -285,7 +278,7 @@ class _UserAssignmentsDialogState extends State<_UserAssignmentsDialog> {
     _displayList = [];
     final groupedAssignments =
         groupBy<ActivityAssignmentModel, DateTime>(_localAssignments, (a) {
-      final startTime = a.startTime!.toLocal();
+      final startTime = a.startTime!;
       return DateTime(startTime.year, startTime.month, startTime.day);
     });
 
@@ -315,7 +308,7 @@ class _UserAssignmentsDialogState extends State<_UserAssignmentsDialog> {
     );
 
     if (targetUser != null && mounted) {
-      widget.onCopyToUser(targetUser, _selectedAssignments.toList());
+      if (!widget.onCopyToUser(targetUser, _selectedAssignments.toList())) return;
       if (!_hasShownCopyToast) {
         final count = _selectedAssignments.length;
         ToastHelper.Show(
@@ -335,7 +328,7 @@ class _UserAssignmentsDialogState extends State<_UserAssignmentsDialog> {
 
   void _deleteSelected() {
     if (_selectedAssignments.isEmpty || !mounted) return;
-    widget.onDeleteAssignments(_selectedAssignments.toList());
+    if (!widget.onDeleteAssignments(_selectedAssignments.toList())) return;
     if (!_hasShownDeleteToast) {
       final count = _selectedAssignments.length;
       ToastHelper.Show(
@@ -530,7 +523,7 @@ class _UserAssignmentsDialogState extends State<_UserAssignmentsDialog> {
                                           ),
                                           const SizedBox(height: 6),
                                           Text(
-                                            '${timeFormatter.format(assignment.startTime!.toLocal())} – ${timeFormatter.format(assignment.endTime!.toLocal())}',
+                                            '${timeFormatter.format(assignment.startTime!)} – ${timeFormatter.format(assignment.endTime!)}',
                                             style: TextStyle(
                                                 fontSize: 13,
                                                 color: isDark
