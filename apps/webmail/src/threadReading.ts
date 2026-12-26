@@ -4,6 +4,7 @@ export type ThreadCursor = { date: string; id: string };
 export type ThreadPage = {
   rows: (Omit<Message, 'html' | 'text' | 'attachments'> & { preview: string })[];
   total: number;
+  hasAttachments?: boolean;
   targetId?: string | null;
   latestId?: string | null;
   older: ThreadCursor | null;

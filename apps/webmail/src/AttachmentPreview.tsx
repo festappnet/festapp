@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ThreadCursor } from './threadReading';
+import { senderLabel } from './ReaderActions';
 import { m } from './paraglide/messages.js';
 import { dialogBackdrop } from './dialogBackdrop';
 import { MailError } from './notice';
@@ -29,7 +31,11 @@ async function rasterThumbnail(blob: Blob, mime: string, signal: AbortSignal) {
   }
 }
 
-function AttachmentThumbnail({ api, mail, file }: { api: MailApi; mail: Message; file: Attachment }) {
+type AttachmentSource = Pick<Message, 'id' | 'mailboxId'>;
+type AttachmentMessage = AttachmentSource & Pick<Message, 'from' | 'fromName' | 'sentByViewer' | 'date' | 'attachments'>;
+type AttachmentPage = { rows: AttachmentMessage[]; next: ThreadCursor | null };
+
+function AttachmentThumbnail({ api, mail, file }: { api: MailApi; mail: AttachmentSource; file: Attachment }) {
   const surface = useRef<HTMLSpanElement>(null);
   const [thumbnail, setThumbnail] = useState<{ kind: 'image' | 'pdf'; url: string }>();
 
@@ -79,7 +85,7 @@ function AttachmentThumbnail({ api, mail, file }: { api: MailApi; mail: Message;
 }
 
 function AttachmentPreview({ api, mail, file, close, download }: {
-  api: MailApi; mail: Message; file: Attachment; close: () => void; download: () => void;
+  api: MailApi; mail: AttachmentSource; file: Attachment; close: () => void; download: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -165,7 +171,7 @@ function AttachmentPreview({ api, mail, file, close, download }: {
   </dialog>;
 }
 
-export function MessageAttachments({ api, mail, download }: { api: MailApi; mail: Message; download: (file: Attachment) => void }) {
+export function MessageAttachments({ api, mail, download }: { api: MailApi; mail: AttachmentSource & Pick<Message, 'attachments'>; download: (file: Attachment) => void }) {
   const [active, show] = useState<Attachment | null>(null);
   return <section className="message-attachments" aria-label={m.attachments()}>
     <ul>{mail.attachments.map((file) => <li key={file.id}>
@@ -181,5 +187,46 @@ export function MessageAttachments({ api, mail, download }: { api: MailApi; mail
       </button>
     </li>)}</ul>
     {active && <AttachmentPreview key={active.id} api={api} mail={mail} file={active} close={() => show(null)} download={() => download(active)} />}
+  </section>;
+}
+
+export function ConversationAttachments({ api, mailboxId, threadId, formatDate, download }: {
+  api: MailApi; mailboxId: string; threadId: string;
+  formatDate: (date?: string) => string;
+  download: (source: AttachmentSource, file: Attachment) => void;
+}) {
+  const [rows, setRows] = useState<AttachmentMessage[]>([]);
+  const [next, setNext] = useState<ThreadCursor | null>(null);
+  const [request, setRequest] = useState<{ cursor?: ThreadCursor }>({});
+  const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    void api.call<AttachmentPage>('thread', {
+      mailboxId, threadId, page: true, attachmentsOnly: true, cursor: request.cursor,
+    }, signal).then((page) => {
+      if (signal.aborted) return;
+      if (!Array.isArray(page.rows) || page.rows.some((row) => row.mailboxId !== mailboxId || !Array.isArray(row.attachments))) {
+        setStatus('error');
+        return;
+      }
+      setRows((current) => request.cursor ? [...current, ...page.rows] : page.rows);
+      setNext(page.next);
+      setStatus('loaded');
+    }).catch(() => { if (!signal.aborted) setStatus('error'); });
+    return () => controller.abort();
+  }, [api, mailboxId, threadId, request]);
+
+  return <section className="thread-attachments" aria-label={m.threadAttachments()}>
+    {rows.map((mail) => <div key={mail.id}>
+      <h3><bdi>{senderLabel(mail)}</bdi> · <time dateTime={mail.date}>{formatDate(mail.date)}</time></h3>
+      <MessageAttachments api={api} mail={mail} download={(file) => download(mail, file)} />
+    </div>)}
+    {status === 'loading' && <p role="status">{m.loading()}</p>}
+    {status === 'error' && <p role="alert">{m.threadPageFailed()}</p>}
+    {(status === 'error' || next) && <button type="button" className="quiet" disabled={status === 'loading'}
+      onClick={() => { setStatus('loading'); setRequest(status === 'error' ? { ...request } : { cursor: next ?? undefined }); }}>
+      {status === 'error' ? m.threadRetry() : m.loadMoreAttachments()}
+    </button>}
   </section>;
 }
