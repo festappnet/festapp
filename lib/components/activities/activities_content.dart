@@ -60,10 +60,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
   late VolunteerEditorSession _session;
   StreamSubscription<AuthState>? _authSubscription;
-  EditDataBundle? get _bundle => _session.bundle;
-  List<ActivityModel>? _lastActivities;
-  EditDataBundle? _lastBundle;
-  DateTime? _timelineStart, _timelineEnd;
+  int? _visiblePlanGeneration;
+  DateTime? _timelineStart, _timelineEnd, _initialTimelineFocus;
   bool get _isPublishing => _session.phase == ActivityEditorPhase.publishing;
   bool get _canEdit => _session.canEdit;
   final _viewport = ActivityTimelineViewport();
@@ -99,7 +97,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   ActivityModel? _hoveredActivityForPreview;
   ActivityInterval? _dropPreview;
   ActivityAssignmentModel? _copyDragSource;
-  ActivityAssignmentModel? _copyDragPreview;
+  ActivityInterval? _copyDragPreview;
   OverlayEntry? _detailOverlayEntry;
   ActivityAssignmentModel? _selectedAssignmentForDetail;
   String _globalTimelineFilter = '';
@@ -199,8 +197,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     _session.dispose();
     _htmlSave.dispose();
     _htmlSave = HtmlSaveCoordinator();
-    _lastBundle = null;
-    _lastActivities = null;
+    _visiblePlanGeneration = null;
     _projectionRevision = -1;
     _clearTimelineGesture();
     _animationController.stop();
@@ -217,23 +214,22 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
   void _sessionChanged() {
     if (!mounted) return;
-    final bundle = _bundle;
-    if (bundle != null) {
-      final firstRead = _lastBundle == null;
-      final replacedPlan = !identical(_lastActivities, bundle.activities);
+    if (_session.hasPlan) {
+      final firstRead = _visiblePlanGeneration == null;
+      final planGeneration = _session.planGeneration;
+      final replacedPlan = _visiblePlanGeneration != planGeneration;
       if (replacedPlan || !_canEdit) {
         _hideAssignmentDetailOverlay();
         _clearTimelineGesture();
       }
       if (replacedPlan) {
         _selectedActivities.clear();
-        _lastActivities = bundle.activities;
+        _visiblePlanGeneration = planGeneration;
       }
-      if (!identical(_lastBundle, bundle) || replacedPlan || _timelineStart == null) {
-        _lastBundle = bundle;
-        _allUsers = bundle.users ?? [];
-        _allPlaces = bundle.places ?? [];
-        _allEvents = bundle.events ?? [];
+      if (replacedPlan || _timelineStart == null) {
+        _allUsers = _session.users;
+        _allPlaces = _session.places;
+        _allEvents = _session.events;
         _computeTimelineBounds();
       }
       if (_projectionRevision != _session.revision) {
@@ -242,7 +238,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       if (firstRead || replacedPlan) {
         final session = _session;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || !identical(session, _session)) return;
+          if (!mounted || !identical(session, _session) ||
+              session.planGeneration != planGeneration) return;
           if (firstRead) {
             _performInitialTimelineScroll();
           } else {
@@ -342,58 +339,44 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
 
   void _performInitialTimelineScroll() {
-    if (_currentViewportWidth <= 0 || !mounted) return;
-    DateTime? earliestTimeToShow;
-    List<DateTime> allPossibleStartTimes = [];
-    if (_bundle?.events?.isNotEmpty ?? false) {
-      allPossibleStartTimes.addAll(_bundle!.events!.map((e) => e.startTime));
-    }
-    (_bundle?.activities ?? const <ActivityModel>[])
-        .expand((activity) => activity.assignments ?? const <ActivityAssignmentModel>[]).forEach((assignment) {
-      if (assignment.startTime != null &&
-          assignment.data?['isDragPreview'] != true) {
-        allPossibleStartTimes.add(assignment.startTime!);
-      }
-    });
-    if (allPossibleStartTimes.isNotEmpty) {
-      allPossibleStartTimes.sort((a, b) => a.compareTo(b));
-      earliestTimeToShow = allPossibleStartTimes.first;
-    }
-    if (earliestTimeToShow != null &&
-        _timelineStart != null &&
-        _timelineEnd != null) {
-      _shiftTimelineToDateTime(earliestTimeToShow);
-    }
+    final focus = _initialTimelineFocus;
+    if (focus != null) _shiftTimelineToDateTime(focus);
   }
 
   void _computeTimelineBounds() {
-    final allStarts = <DateTime>[], allEnds = <DateTime>[];
-    if (_bundle!.events != null) {
-      for (var e in _bundle!.events!) {
-        allStarts.add(e.startTime);
-        allEnds.add(e.endTime);
+    DateTime? earliest, latest;
+    _initialTimelineFocus = null;
+
+    void include(DateTime? start, DateTime? end) {
+      if (start == null) return;
+      final focus = _initialTimelineFocus;
+      if (focus == null || start.isBefore(focus)) {
+        _initialTimelineFocus = start;
+      }
+      if (end == null) return;
+      final lower = earliest;
+      if (lower == null || start.isBefore(lower)) earliest = start;
+      final upper = latest;
+      if (upper == null || end.isAfter(upper)) latest = end;
+    }
+
+    for (final event in _allEvents) {
+      include(event.startTime, event.endTime);
+    }
+    for (final activity in _session.activities) {
+      for (final shift in activity.assignments ?? const <ActivityAssignmentModel>[]) {
+        include(shift.startTime, shift.endTime);
       }
     }
-    if (_bundle!.activities != null) {
-      for (var activity in _bundle!.activities!) {
-        for (var au in activity.assignments ?? []) {
-          if (au.startTime != null && au.endTime != null) {
-            allStarts.add(au.startTime!);
-            allEnds.add(au.endTime!);
-          }
-        }
-      }
-    }
-    if (allStarts.isNotEmpty && allEnds.isNotEmpty) {
-      allStarts.sort();
-      allEnds.sort();
-      DateTime earliestActivityDate = allStarts.first;
-      DateTime latestActivityDate = allEnds.last;
+
+    final start = earliest;
+    final end = latest;
+    if (start != null && end != null) {
       final zone = TimeHelper.eventTime.location;
-      _timelineStart = tz.TZDateTime(zone, earliestActivityDate.year,
-          earliestActivityDate.month, earliestActivityDate.day - kTimelinePaddingDaysBefore);
-      _timelineEnd = tz.TZDateTime(zone, latestActivityDate.year,
-          latestActivityDate.month, latestActivityDate.day + kTimelinePaddingDaysAfter + 1)
+      _timelineStart = tz.TZDateTime(
+          zone, start.year, start.month, start.day - kTimelinePaddingDaysBefore);
+      _timelineEnd = tz.TZDateTime(
+          zone, end.year, end.month, end.day + kTimelinePaddingDaysAfter + 1)
           .subtract(const Duration(microseconds: 1));
     } else {
       final now = TimeHelper.now();
@@ -416,7 +399,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   void _onAddNewActivity() {
     if (!_canEdit) return;
     _hideAssignmentDetailOverlay();
-    final newOrder = _bundle?.activities?.length ?? 0;
+    final newOrder = _session.activities.length;
 
     // The ActivityModel constructor now automatically generates a client-side UUID.
     final newAct = ActivityModel(
@@ -459,6 +442,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   Future<void> _showRenameDialog(ActivityModel a) async {
     _hideAssignmentDetailOverlay();
     final session = _session;
+    final planGeneration = session.planGeneration;
     final controller = TextEditingController(text: a.title);
     final isDark = ActivityConstants.isDarkMode(context);
     final result = await showDialog<String>(
@@ -489,7 +473,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         ],
       ),
     );
-    if (result != null) {
+    if (result != null && session.planGeneration == planGeneration) {
       session.edit((plan) => plan.rename(a.id, result.trim()));
     }
   }
@@ -865,7 +849,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
 
   void _updateFilteredActivities() {
-    _projection = ActivityProjection(_bundle?.activities ?? const [], _globalTimelineFilter);
+    _projection = ActivityProjection(_session.activities, _globalTimelineFilter);
     _projectionRevision = _session.revision;
     _selectedActivities.retainAll(_filteredActivities.map((a) => a.id));
     final detail = _selectedAssignmentForDetail;
@@ -951,18 +935,21 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
   void _showActivityDescriptionEditor(ActivityModel activity) {
     final session = _session;
+    final planGeneration = session.planGeneration;
     RichHtmlEditorDialog.show(context,
             initialHtml: activity.description,
             loadHtml: () async => activity.description,
             owner: HtmlMediaOwner.occasion(widget.occasionId),
             coordinator: _htmlSave)
         .then((value) {
-      if (value != null) session.edit((plan) => plan.describe(activity.id, value));
+      if (value != null && session.planGeneration == planGeneration) {
+        session.edit((plan) => plan.describe(activity.id, value));
+      }
     });
   }
 
   Widget _buildHtmlParent(BuildContext context) {
-    if (_bundle == null || _timelineStart == null || _timelineEnd == null) {
+    if (!_session.hasPlan || _timelineStart == null || _timelineEnd == null) {
       if (_session.needsRead) {
         return Center(
           child: TextButton(
@@ -977,15 +964,15 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     }
     final isDarkTheme = ActivityConstants.isDarkMode(context);
     final session = _session;
-    final activities = _bundle!.activities;
-    bool samePlan() => session.canEdit && identical(activities, _bundle?.activities);
+    final planGeneration = session.planGeneration;
+    final projection = _projection;
+    bool samePlan() => session.canEdit && session.planGeneration == planGeneration;
     final timelineController = ActivityTimelineController(
       allUsers: _allUsers,
       allPlaces: _allPlaces,
       allEvents: _allEvents,
-      allActivities: _bundle?.activities ?? [],
-      userAssignedHours: _projection.hours,
-      assignmentsByUser: _projection.assignmentsByUser,
+      planChanges: session,
+      readProjection: () => identical(session, _session) ? _projection : projection,
       userFilter: _userFilter,
       placeFilter: _placeFilter,
       eventFilter: _eventFilter,
@@ -1326,7 +1313,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     iconSize: 20,
                     padding: EdgeInsets.zero,
                     constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                    onPressed: _canEdit && _session.history.canUndo ? _undo : null,
+                    onPressed: _session.canUndo ? _undo : null,
                     color: isDark ? Colors.white70 : Colors.black54),
                 IconButton(
                     icon: const Icon(Icons.redo),
@@ -1335,7 +1322,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     iconSize: 20,
                     padding: EdgeInsets.zero,
                     constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                    onPressed: _canEdit && _session.history.canRedo ? _redo : null,
+                    onPressed: _session.canRedo ? _redo : null,
                     color: isDark ? Colors.white70 : Colors.black54),
                 IconButton(
                     icon: const Icon(Icons.zoom_in),
@@ -1399,7 +1386,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                           ),
                         ),
                       )
-                    : (_bundle!.activities?.isEmpty ?? true)
+                    : _session.activities.isEmpty
                         ? Center(
                             child: Padding(
                               padding: const EdgeInsets.all(16.0),
@@ -1595,7 +1582,6 @@ class _ActivitiesContentState extends State<ActivitiesContent>
             userInfo: previewUser.id,
             startTime: previewRange.start,
             endTime: previewRange.end,
-            data: {'isDragPreview': true},
           )
         : null;
     var renderedRows = rows;
@@ -1613,7 +1599,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
 
     Widget buildRow(BuildContext context, int index) {
       final row = renderedRows[index];
-      return _buildUserRow(a, row.first.user!, row, timelineWidth);
+      return _buildUserRow(a, row.first.user!, row, timelineWidth,
+          dropPreview: row.first.userInfo == previewUser?.id ? preview : null);
     }
 
     final usesVirtualRows = !isHidden && renderedRows.length > 32;
@@ -1904,27 +1891,19 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
 
   Widget _buildUserRow(ActivityModel activity, ActivityUserInfoModel userInfo,
-      List<ActivityAssignmentModel> assignments, double timelineWidth) {
-    if (assignments.isEmpty &&
-        (_copyDragPreview == null ||
-            _copyDragPreview?.userInfo != userInfo.id ||
-            _copyDragSource?.activityId != activity.id)) {
-      return const SizedBox.shrink();
-    }
+      List<ActivityAssignmentModel> assignments, double timelineWidth,
+      {ActivityAssignmentModel? dropPreview}) {
+    final copySource = _copyDragSource;
+    final copyPreview =
+        copySource?.activityId == activity.id && copySource?.userInfo == userInfo.id
+            ? _copyDragPreview
+            : null;
     final isHidden = activity.isHidden == true;
     final isDark = ActivityConstants.isDarkMode(context);
-    final isHostingPreview =
-        assignments.any((u) => u.data?['isDragPreview'] == true);
     final color = ActivityConstants.darkUserColors[
         userInfo.hashCode % ActivityConstants.darkUserColors.length];
     final avatarTextColor = Colors.white;
-    final List<ActivityAssignmentModel> assignmentsToRender =
-        assignments.toList();
-    if (_copyDragPreview != null &&
-        _copyDragPreview?.userInfo == userInfo.id &&
-        _copyDragSource?.activityId == activity.id) {
-      assignmentsToRender.add(_copyDragPreview!);
-    }
+    final shifts = copyPreview == null ? assignments : [...assignments, copySource!];
 
     // Keep block layout independent of horizontal pan updates.
     final Widget timelineContent = SizedBox(
@@ -1938,8 +1917,11 @@ class _ActivitiesContentState extends State<ActivitiesContent>
             isDarkMode: isDark,
           ),
           child: Stack(
-            children: assignmentsToRender.map((u) {
-              final bool isPreview = u.data?['isDragPreview'] == true;
+            children: shifts.indexed.map((entry) {
+              final (index, u) = entry;
+              final isCopyPreview = index == assignments.length;
+              final isPreview = isCopyPreview || identical(u, dropPreview);
+              final preview = isCopyPreview ? copyPreview : null;
               Color itemBarColor = isPreview ? color.withOpacity(0.6) : color;
               if (isHidden) {
                 itemBarColor =
@@ -1949,12 +1931,13 @@ class _ActivitiesContentState extends State<ActivitiesContent>
               final isDraggable = _canEdit && !isPreview && !isHidden;
               final gestureEpoch = _gestureEpoch;
               Widget timelineRowWidget = TimelineRow(
-                key: ValueKey(u.id),
+                key: ValueKey(isCopyPreview ? 'preview-copy-${u.id}' : u.id),
                 geometry: _geometry,
                 pan: _viewport.offset,
                 gestureEpoch: gestureEpoch,
-                itemStart: u.startTime!,
-                itemEnd: u.endTime!,
+                itemStart: preview?.start ?? u.startTime!,
+                itemEnd: preview?.end ?? u.endTime!,
+                isPreview: isPreview,
                 barColor: itemBarColor,
                 onTapBar: isPreview || isHidden
                     ? null
@@ -1998,17 +1981,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     _activeGestureRow.value = (activityId: activity.id, userId: userInfo.id!);
                     setState(() {
                       _copyDragSource = u;
-                      _copyDragPreview = ActivityAssignmentModel(
-                        id: 'preview-copy-${u.id}',
-                        activityId: u.activityId,
-                        userInfo: u.userInfo,
-                        user: u.user,
-                        startTime: u.startTime,
-                        endTime: u.endTime,
-                        places: List.from(u.places),
-                        events: List.from(u.events),
-                        data: {'isDragPreview': true},
-                      );
+                      _copyDragPreview = (start: u.startTime!, end: u.endTime!);
                     });
                   },
                   onHorizontalDragUpdate: (details) {
@@ -2025,20 +1998,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                         details.globalPosition.dx - _viewport.offset.value - _copyStartX);
                     final clampedRange = _geometry.project(ActivityGesture.move,
                         (start: u.startTime!, end: u.endTime!), delta);
-                    if (_copyDragPreview?.startTime != clampedRange.start ||
-                        _copyDragPreview?.endTime != clampedRange.end) {
-                      setState(() {
-                        _copyDragPreview = ActivityAssignmentModel(
-                            id: _copyDragPreview!.id,
-                            activityId: _copyDragPreview!.activityId,
-                            userInfo: _copyDragPreview!.userInfo,
-                            user: _copyDragPreview!.user,
-                            startTime: clampedRange.start,
-                            endTime: clampedRange.end,
-                            places: _copyDragPreview!.places,
-                            events: _copyDragPreview!.events,
-                            data: _copyDragPreview!.data);
-                      });
+                    if (_copyDragPreview != clampedRange) {
+                      setState(() => _copyDragPreview = clampedRange);
                     }
                   },
                   onHorizontalDragEnd: (details) {
@@ -2052,7 +2013,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     _copyDragSource = null;
                     _copyDragPreview = null;
                     _session.edit((plan) => plan.copy(activity.id, u.id,
-                        start: preview.startTime, end: preview.endTime));
+                        start: preview.start, end: preview.end));
                   },
                   onHorizontalDragCancel: () {
                     if (_copyDragSource == u) {
@@ -2077,7 +2038,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         key: ValueKey('activity-${activity.id}-user-${userInfo.id}'),
         height: ActivityConstants.kTimelineRowHeight,
         decoration: BoxDecoration(
-            color: isHostingPreview && !isHidden
+            color: dropPreview != null && !isHidden
                 ? color.withOpacity(0.1)
                 : Colors.transparent,
             border: Border(

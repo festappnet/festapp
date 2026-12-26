@@ -20,6 +20,7 @@ class ActivityProjection {
   ActivityProjection(Iterable<ActivityModel> activities, String query)
     : _filter = _normalize(query) {
     for (final activity in activities) {
+      activityById[activity.id] = activity;
       final allRows = <String, List<ActivityAssignmentModel>>{};
       final matchingRows = <String, List<ActivityAssignmentModel>>{};
       final titleMatches = matchesTitle(activity);
@@ -70,6 +71,7 @@ class ActivityProjection {
 
   final String _filter;
   final visibleActivities = <ActivityModel>[];
+  final activityById = <String, ActivityModel>{};
   final rows = <String, List<List<ActivityAssignmentModel>>>{};
   final hours = <String, Duration>{};
   final assignmentsByUser = <String, List<ActivityAssignmentModel>>{};

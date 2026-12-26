@@ -19,6 +19,7 @@ class TimelineRow extends StatefulWidget {
   final void Function(dynamic droppedItemData)? onPlaceOrEventDropped;
   final ActivityAssignmentModel? assignment;
   final bool isDarkMode;
+  final bool isPreview;
   // REMOVED: final LayerLink layerLink;
 
   const TimelineRow({
@@ -38,6 +39,7 @@ class TimelineRow extends StatefulWidget {
     this.assignment,
     // REMOVED: required this.layerLink,
     required this.isDarkMode,
+    this.isPreview = false,
   });
 
   @override
@@ -126,7 +128,7 @@ class _TimelineRowState extends State<TimelineRow> {
 
   @override
   Widget build(BuildContext context) {
-    final isPreviewItem = widget.assignment?.data?['isDragPreview'] == true;
+    final isPreviewItem = widget.isPreview;
     final Color contentColor = Colors.white.withOpacity(0.95);
 
     // Unified Text Styles
