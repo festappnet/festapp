@@ -176,6 +176,10 @@ void main() {
         ]);
     final history = current.toJsonEditor();
     expect(history['timeBasis'], 'UTC');
+    expect(history['activities'].single, isNot(contains('activity_assignments')));
+    expect(history['activity_assignments'], hasLength(1));
+    expect(history['activity_assignments'].single, isNot(contains('user_info')));
+    expect(current.activities!.single.toJson()['activity_assignments'], hasLength(1));
     expect(history['activity_assignments'][0]['start_time'],
         '2026-10-25T01:30:00.000Z');
     final restored = EditDataBundle.fromJson(history)

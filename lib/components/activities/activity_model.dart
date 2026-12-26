@@ -334,7 +334,6 @@ class ActivityAssignmentModel {
       Tb.activity_assignments.title: title,
       Tb.activity_assignments.description: description,
       Tb.activity_assignments.data: data,
-      Tb.user_info.table: user?.toJson(),
     };
   }
 
@@ -415,47 +414,33 @@ class EditDataBundle {
   }
 
   Map<String, dynamic> toJsonEditor() {
-    // First, get a flat list of all assignments from within all activities.
-    final allAssignments =
-        activities?.expand((activity) => activity.assignments ?? []).toList() ??
-            [];
-
-    // Create the list of place-to-assignment links.
-    final placeLinks = allAssignments
-        .expand((assignment) =>
-            // For each assignment, create a link model for each of its places.
-            assignment.places.map((place) => AssignmentPlaceLinkModel(
-                  assignmentId: assignment.id,
-                  placeId: place.id,
-                )))
-        .toList();
-
-    // Create the list of event-to-assignment links.
-    final eventLinks = allAssignments
-        .expand((assignment) =>
-            // For each assignment, create a link model for each of its events.
-            assignment.events.map((event) => AssignmentEventLinkModel(
-                  assignmentId: assignment.id,
-                  eventId: event.id,
-                )))
-        .toList();
+    final assignments = <Map<String, dynamic>>[];
+    final placeLinks = <Map<String, dynamic>>[];
+    final eventLinks = <Map<String, dynamic>>[];
+    for (final activity in activities ?? const <ActivityModel>[]) {
+      for (final assignment in activity.assignments ?? const <ActivityAssignmentModel>[]) {
+        assignments.add({...assignment.toJsonEditor(), 'activity_id': activity.id});
+        for (final place in assignment.places) {
+          placeLinks.add({'assignment_id': assignment.id, 'place_id': place.id});
+        }
+        for (final event in assignment.events) {
+          eventLinks.add({'assignment_id': assignment.id, 'event_id': event.id});
+        }
+      }
+    }
 
     return {
-      // Canonical history times use the same UTC instants as the live graph.
       'schemaVersion': 1,
       'timeBasis': 'UTC',
       'id': id,
       'parent_history_id': parentHistoryId,
-
-      Tb.activities.table: activities?.map((a) => a.toJson()).toList(),
-      Tb.activity_assignments.table: [
-        for (final activity in activities ?? <ActivityModel>[])
-          for (final assignment
-              in activity.assignments ?? <ActivityAssignmentModel>[])
-            {...assignment.toJson(), 'activity_id': activity.id}
+      Tb.activities.table: [
+        for (final activity in activities ?? const <ActivityModel>[])
+          activity.toJsonEditor(),
       ],
-      'assignmentPlaceLinks': placeLinks.map((l) => l.toJson()).toList(),
-      'assignmentEventLinks': eventLinks.map((l) => l.toJson()).toList(),
+      Tb.activity_assignments.table: assignments,
+      'assignmentPlaceLinks': placeLinks,
+      'assignmentEventLinks': eventLinks,
     };
   }
 }
