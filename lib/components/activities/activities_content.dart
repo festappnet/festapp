@@ -2097,12 +2097,19 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                         color: color,
                         border: Border.all(
                             color: color.withOpacity(0.7), width: 1.0)),
-                    child: Center(
-                        child: Text(userInfo.getInitials(),
-                            style: TextStyle(
-                                fontSize: 9,
-                                color: avatarTextColor,
-                                fontWeight: FontWeight.bold)))),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        userInfo.getInitials(),
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontSize: 8,
+                          color: avatarTextColor,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    )),
                 const SizedBox(width: 3),
                 Expanded(
                     child: Text(userInfo.toFullNameString(),
