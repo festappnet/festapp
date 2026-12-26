@@ -4040,6 +4040,30 @@
     "525118ebb5361f263ad7fad1dfd59c23a66a4cdd73ed3cadd40bf91f11c5356a": {
       "signature": "public.manage_passkey_role_policy_v2(bigint,bigint,text,boolean)",
       "source": "database/functions/user_permissions/manager_passkey_policies.sql"
+    },
+    "2cc25afe3063da0f8e754ea0a617ea0b39d850df7aefeca3a7880a10add1145f": {
+      "signature": "public.cancel_revoked_volunteer_shifts_internal()",
+      "source": "database/functions/activities/volunteer_signup.sql"
+    },
+    "10a1faf884ca16bdf0b5a0bd7d7750fc4a758bf7a055e1c7ee6b05531afe1810": {
+      "signature": "public.can_book_volunteer_shift(bigint)",
+      "source": "database/functions/activities/volunteer_signup.sql"
+    },
+    "fa9159651a957466f84f373f7cdaf4da9b59930e713f160fc723ab4f59191781": {
+      "signature": "public.get_volunteer_signup_admin(bigint)",
+      "source": "database/functions/activities/volunteer_signup.sql"
+    },
+    "c01c42477273591ef7d3c8d23a798eef92d1f468baa792e5d49d0da7997f3f78": {
+      "signature": "public.set_volunteer_signup_settings(bigint,boolean,integer)",
+      "source": "database/functions/activities/volunteer_signup.sql"
+    },
+    "985636bfdf2c3585a2851ca5e5eaed0e9ed69ebadbe4e6d8a8f1ebd3c8ea758b": {
+      "signature": "public.get_public_volunteer_signup(bigint,text,boolean)",
+      "source": "database/functions/activities/volunteer_signup.sql"
+    },
+    "cada935e141a6f16b5b1a180a6b62a6614030aaa51863d4584c6caaa16edcb10": {
+      "signature": "public.change_volunteer_signup(bigint,text,uuid,uuid,boolean,uuid)",
+      "source": "database/functions/activities/volunteer_signup.sql"
     }
   }
 }

@@ -3,6 +3,8 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extension
 DECLARE impacted uuid[]; n int; impacts jsonb;
 BEGIN
  PERFORM public.lock_activity_aggregate_internal_v1(p_occasion);
+ UPDATE public.volunteer_shift_registrations SET cancelled_at=now()
+ WHERE occasion_id=p_occasion AND user_id=ANY(p_users) AND cancelled_at IS NULL;
  SELECT ARRAY(SELECT DISTINCT aa."user" FROM public.activity_assignments aa JOIN public.activities a ON a.id=aa.activity_id WHERE a.occasion=p_occasion) INTO impacted;
  DELETE FROM public.activity_assignments aa USING public.activities a WHERE a.id=aa.activity_id AND a.occasion=p_occasion AND aa."user"=ANY(p_users);
  GET DIAGNOSTICS n=ROW_COUNT;

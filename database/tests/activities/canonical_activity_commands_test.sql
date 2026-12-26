@@ -140,3 +140,82 @@ BEGIN
  ASSERT personal->'assignment_places' @> jsonb_build_array(jsonb_build_object('assignment_id',shift_id,'place_id',place_id));
  ASSERT personal->'assignment_events' @> jsonb_build_array(jsonb_build_object('assignment_id',shift_id,'event_id',event_id));
 END $$;
+
+DO $$
+DECLARE
+ org bigint; un bigint; oc bigint; place_id bigint; editor uuid; member uuid; other uuid;
+ shift uuid:=gen_random_uuid(); activity uuid:=gen_random_uuid(); command uuid:=gen_random_uuid();
+ public_link text:=gen_random_uuid()::text; planned jsonb; graph jsonb; written jsonb; receipt jsonb;
+ registration jsonb; denied boolean:=false;
+BEGIN
+ PERFORM public.create_user_for_test('shift-organizer','shift-organizer@example.invalid');
+ PERFORM public.create_user_for_test('shift-member','shift-member@example.invalid');
+ PERFORM public.create_user_for_test('shift-other','shift-other@example.invalid');
+ editor:=public.get_user_id('shift-organizer'); member:=public.get_user_id('shift-member'); other:=public.get_user_id('shift-other');
+ INSERT INTO public.organizations(title) VALUES('Podzimní slavnosti') RETURNING id INTO org;
+ UPDATE public.user_info SET organization=org WHERE id IN (editor,member,other);
+ INSERT INTO public.units(title,organization) VALUES('Spolek',org) RETURNING id INTO un;
+ INSERT INTO public.occasions(title,organization,unit,link,start_time,end_time,data,is_open,is_hidden)
+ VALUES('Podzimní slavnosti',org,un,gen_random_uuid()::text,now()+interval '1 day',now()+interval '2 days','{"timezone":"Europe/Prague"}',true,false)
+ RETURNING id INTO oc;
+ UPDATE public.occasions SET link=public.reserve_public_link_internal('occasion',oc,public_link) WHERE id=oc;
+ INSERT INTO public.occasion_users(occasion,"user",is_editor,is_editor_view,is_approved,data)
+ VALUES(oc,editor,true,true,true,'{}'),(oc,member,false,false,true,'{"is_volunteer":true}'),(oc,other,false,false,true,'{"is_volunteer":true}');
+ INSERT INTO public.places(title,occasion,is_hidden) VALUES('Nádvoří',oc,false) RETURNING id INTO place_id;
+ planned:=jsonb_build_object('version',1,'placeId',place_id,'description','Připravíte nádvoří.','difficulty','hard',
+  'shifts',jsonb_build_array(jsonb_build_object('id',shift,'startUtc',to_char(now() AT TIME ZONE 'UTC'+interval '1 day','YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+     'endUtc',to_char(now() AT TIME ZONE 'UTC'+interval '25 hours','YYYY-MM-DD"T"HH24:MI:SS"Z"'),'capacity',1,'difficulty','hard')));
+ graph:=jsonb_build_array(jsonb_build_object('id',activity,'title','Příprava','description','Interní poznámka',
+   'type','Technika','order',0,'is_hidden',false,'assignments','[]'::jsonb,
+   'data',jsonb_build_object('volunteerSignup',planned)));
+ PERFORM set_config('request.jwt.claim.sub',editor::text,true);
+ written:=public.save_activity_draft_client_sync_v1(oc,gen_random_uuid(),0,public.activity_graph_history_internal_v1(graph),NULL);
+ ASSERT written->>'status'='applied';
+ ASSERT public.get_public_volunteer_signup(org,public_link) IS NULL,'draft remains private';
+ receipt:=public.publish_activities_client_sync_v1(oc,gen_random_uuid(),0,graph,public.activity_graph_history_internal_v1(graph),NULL);
+ ASSERT receipt->>'status'='applied',receipt::text;
+ PERFORM public.set_volunteer_signup_settings(oc,true,4);
+ ASSERT jsonb_array_length(public.get_public_volunteer_signup(org,public_link)->'shifts')=1;
+ ASSERT public.get_public_volunteer_signup(org+1,public_link) IS NULL;
+ ASSERT public.get_public_volunteer_signup(org,public_link)::text NOT LIKE '%Interní poznámka%';
+
+ PERFORM set_config('request.jwt.claim.sub',member::text,true);
+ ASSERT public.get_volunteer_signup_admin(oc) IS NULL;
+ registration:=public.change_volunteer_signup(org,public_link,shift,command,true);
+ ASSERT registration->>'status'='applied',registration::text;
+ ASSERT public.change_volunteer_signup(org,public_link,shift,command,true)=registration;
+ ASSERT (public.get_public_volunteer_signup(org,public_link)#>>'{shifts,0,points}')::int=2;
+ ASSERT (public.get_public_volunteer_signup(org,public_link)#>>'{shifts,0,mine}')::boolean;
+ ASSERT public.get_my_events_and_activities(oc,true)#>>'{data,activity_assignments,0,activity_id}'=activity::text;
+ ASSERT public.get_my_events_and_activities(oc,true)#>>'{data,assignment_places,0,place_id}'=place_id::text;
+ ASSERT NOT EXISTS(SELECT 1 FROM public.activity_assignments WHERE activity_id=activity);
+
+ PERFORM set_config('request.jwt.claim.sub',other::text,true);
+ ASSERT public.change_volunteer_signup(org,public_link,shift,gen_random_uuid(),true)#>>'{data,reason}'='full';
+ BEGIN
+   PERFORM public.change_volunteer_signup(org+1,public_link,shift,gen_random_uuid(),true);
+ EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
+ ASSERT denied;
+
+ PERFORM set_config('request.jwt.claim.sub',editor::text,true);
+ written:=public.publish_activities_client_sync_v1(oc,gen_random_uuid(),1,'[]',public.activity_graph_history_internal_v1('[]'),(receipt#>>'{data,historyId}')::bigint);
+ ASSERT written#>>'{data,reason}'='occupied_volunteer_offer',written::text;
+ PERFORM public.set_volunteer_signup_settings(oc,false,4);
+ PERFORM set_config('request.jwt.claim.sub',member::text,true);
+ ASSERT public.change_volunteer_signup(org,public_link,shift,gen_random_uuid(),false)->>'status'='applied';
+ ASSERT public.get_my_events_and_activities(oc,true)#>'{data,activity_assignments}'='[]';
+ PERFORM set_config('request.jwt.claim.sub',other::text,true);
+ ASSERT public.change_volunteer_signup(org,public_link,shift,gen_random_uuid(),true)#>>'{data,reason}'='closed';
+ PERFORM set_config('request.jwt.claim.sub',editor::text,true);
+ PERFORM public.set_volunteer_signup_settings(oc,true,4);
+ PERFORM set_config('request.jwt.claim.sub',other::text,true);
+ ASSERT public.change_volunteer_signup(org,public_link,shift,gen_random_uuid(),true)->>'status'='applied';
+ ASSERT public.get_my_events_and_activities(oc,true)#>>'{data,activity_assignments,0,activity_id}'=activity::text;
+ UPDATE public.occasion_users SET data=data-'is_volunteer' WHERE occasion=oc AND "user"=other;
+ ASSERT public.get_my_events_and_activities(oc,true)#>'{data,activity_assignments}'='[]';
+ ASSERT public.get_public_volunteer_signup(org,public_link)#>>'{shifts,0,available}'='1';
+ ASSERT public.get_public_volunteer_signup(org,public_link)->>'eligible'='false';
+ ASSERT (SELECT source_revision FROM public.client_sync_private_scopes
+   WHERE component='private_activity' AND occasion=oc AND user_id=other)>=2;
+
+END $$;
