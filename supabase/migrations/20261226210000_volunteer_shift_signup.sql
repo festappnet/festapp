@@ -54,7 +54,7 @@ CREATE INDEX volunteer_registrations_capacity ON public.volunteer_shift_registra
 ALTER TABLE public.volunteer_signup_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.volunteer_shift_offers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.volunteer_shift_registrations ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.volunteer_signup_settings,public.volunteer_shift_offers,public.volunteer_shift_registrations FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON public.volunteer_signup_settings,public.volunteer_shift_offers,public.volunteer_shift_registrations FROM PUBLIC,anon,authenticated,service_role;
 
 -- Eligibility updates already hold the membership row. Booking takes a shared
 -- lock on that row after the occasion lock; this trigger never takes the occasion lock.
