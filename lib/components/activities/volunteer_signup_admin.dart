@@ -254,6 +254,17 @@ class _VolunteerSignupAdminState extends State<VolunteerSignupAdmin> {
         (id, shift) =>
             MapEntry(id, (shift['participants'] as List).cast<Map>()),
       );
+      final publishedParticipants = {
+        for (final entry
+            in (data['activityParticipants'] as Map? ?? const {}).entries)
+          entry.key as String: {
+            for (final person in (entry.value as List).cast<Map>())
+              person['user'] as String: (
+                name: (person['name'] as String).trim(),
+                registered: person['registered'] == true,
+              ),
+          },
+      };
       final blocked = shifts[widget.blockedShiftId];
       return Column(
         children: [
@@ -388,6 +399,7 @@ class _VolunteerSignupAdminState extends State<VolunteerSignupAdmin> {
               places: widget.places,
               onEdit: widget.onEdit,
               participants: roster,
+              publishedParticipants: publishedParticipants,
               onCancel: enabled
                   ? (shift, person) => cancel(data, shift, person)
                   : null,

@@ -36,6 +36,8 @@ void main() {
           'timeline': 'Časová osa', 'table': 'Tabulka', 'noShifts': 'Bez termínu',
           'all': 'Vše', 'day': 'Den', 'type': 'Typ práce', 'edit': 'Upravit aktivitu',
           'noActivities': 'Žádné aktivity',
+          'participantCount': 'Účastníci: {count}',
+          'assignedParticipant': 'Přiřazení organizátorem',
         },
         'ActivitiesComponentStrings': {
           'buttonPublish': 'Publikovat',
@@ -699,7 +701,7 @@ void main() {
     () => environment,
     'table and timeline share untimed activities and undo',
     (tester) async {
-      final editor = await _pumpEditor(tester, environment, _Server());
+      final editor = await _pumpEditor(tester, environment, _Server(extraUsers: 1));
       final addActivity = find.byTooltip(
         ActivitiesComponentStrings.tooltipAddNewActivity,
       );
@@ -710,6 +712,23 @@ void main() {
       await tester.tap(find.text('Tabulka'));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('activity-table-morning')), findsOneWidget);
+      final night = find.byKey(const ValueKey('activity-table-night'));
+      expect(
+        find.descendant(of: night, matching: find.textContaining('Účastníci: 2')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: night, matching: find.textContaining('Bez termínu')),
+        findsNothing,
+      );
+      await tester.tap(find.descendant(of: night, matching: find.text('Noční služba')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: night, matching: find.text('Jiří Šimek')),
+        findsOneWidget,
+      );
+      await tester.tap(find.descendant(of: night, matching: find.text('Noční služba')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip(ActivitiesComponentStrings.tooltipAddNewActivity));
       await tester.pumpAndSettle();
       final activity = editor.activities.last;

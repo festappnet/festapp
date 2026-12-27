@@ -1,5 +1,10 @@
 {
   "VolunteerSignup": {
+    "participantCount": "Účastníci: {count}",
+    "registrationCount": "Přihlášení: {count}",
+    "assignedParticipant": "Přiřazení organizátorem",
+    "registeredParticipant": "Přihlášení přes odkaz",
+    "unnamedParticipant": "Dobrovolník bez jména",
     "lastPublication": "Naposledy publikováno {date}",
     "status": "Stav",
     "visible": "Viditelné",

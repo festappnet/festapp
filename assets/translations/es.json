@@ -1,5 +1,10 @@
 {
   "VolunteerSignup": {
+    "participantCount": "Participantes: {count}",
+    "registrationCount": "Inscripciones: {count}",
+    "assignedParticipant": "Asignación por el organizador",
+    "registeredParticipant": "Inscripción mediante el enlace",
+    "unnamedParticipant": "Voluntario sin nombre",
     "lastPublication": "Última publicación {date}",
     "status": "Estado",
     "visible": "Visible",
