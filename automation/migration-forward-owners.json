@@ -4996,7 +4996,8 @@
         "sale_opening_notifications/settings.sql",
         "sale_opening_notifications/commands.sql",
         "cron/apply_planned_changes.sql",
-        "others/update_occasion.sql"
+        "others/update_occasion.sql",
+        "others/get_ticket_layout_write_contract_v1.sql"
       ],
       "selectors": {
         "abuse/email.sql": [

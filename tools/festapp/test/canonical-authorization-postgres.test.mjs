@@ -674,6 +674,10 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
       'payment_method_policy_scopes','payment_method_policy_commands','payment_method_policy_unit_preferences']
       .map(name=>['eshop',name]));
     forwardPrivateTables.push(['public','access_invitations']);
+    const firstLoginForward=await readFile(new URL('../../../supabase/migrations/20261227110100_first_login_pending_profiles.sql',import.meta.url),'utf8');
+    const firstLoginTables=[...firstLoginForward.matchAll(/^CREATE TABLE IF NOT EXISTS public\.(\w+)/gm)].map(match=>match[1]);
+    assert.deepEqual(firstLoginTables,['first_login_notification_candidates']);
+    forwardPrivateTables.push(['public','first_login_notification_candidates']);
     const reviewedPrivateSources={
       'activities/volunteer_signup.sql':['public.volunteer_signup_settings','public.volunteer_shift_offers','public.volunteer_shift_registrations'],
       'organization/gmail_account_merges.sql':['public.organization_gmail_account_merges'],
