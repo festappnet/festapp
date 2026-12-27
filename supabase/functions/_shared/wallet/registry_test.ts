@@ -86,3 +86,51 @@ Deno.test('wallet sync keeps method, missing secret, malformed JSON and success 
   assertEquals(await success.json(), {apple: {synced: 3, failed: 0}});
   assertEquals(calls, 1);
 });
+
+import {appleWalletConnector} from './connectors/apple.ts';
+import type {WalletRpc} from './contracts.ts';
+
+Deno.test('shared worker keeps Google running through partial Apple delivery and retry', async () => {
+  const tokens = ['delivered', 'retry', 'invalid'];
+  const pending = new Set(tokens);
+  const attempts: string[] = [];
+  let available = true;
+  let googleRuns = 0;
+  let fail = true;
+  const rpc: WalletRpc = async (name, args) => {
+    switch (name) {
+      case 'claim_apple_ticket_wallet':
+        if (!available) return null;
+        available = false;
+        return {ticketId: 1, lease: 'lease', updateTag: '2', passTypeIdentifier: 'pass.test', teamIdentifier: 'TEST'};
+      case 'apple_wallet_push_targets':
+        return [...pending].map(pushToken => ({pushToken}));
+      case 'finish_apple_wallet_push':
+        assertEquals(args?.p_invalid, args?.p_push_token === 'invalid');
+        pending.delete(String(args?.p_push_token));
+        return true;
+      case 'finish_apple_ticket_wallet':
+        assertEquals(args?.p_ok, !fail);
+        return true;
+      default:
+        throw new Error('unexpected RPC');
+    }
+  };
+  const registry = new WalletRegistry([
+    ['google', () => ({...connector('google'), reconcile: async () => ({synced: ++googleRuns, failed: 0})})],
+    ['apple', () => appleWalletConnector(rpc, async () => ({
+      credentials: {passTypeIdentifier: 'pass.test', teamIdentifier: 'TEST'},
+      push: async token => {
+        attempts.push(token);
+        if (token === 'retry' && fail) throw new Error('temporary provider failure');
+        return token === 'invalid' ? 'invalid' : 'sent';
+      },
+    } as Awaited<ReturnType<typeof import('../appleWallet.ts').configuredAppleWallet>>))],
+  ], 'google');
+  assertEquals(await registry.reconcile(), {google: {synced: 1, failed: 0}, apple: {synced: 0, failed: 1}});
+  fail = false;
+  available = true;
+  assertEquals(await registry.reconcile(), {google: {synced: 2, failed: 0}, apple: {synced: 1, failed: 0}});
+  assertEquals(attempts, ['delivered', 'retry', 'retry', 'invalid']);
+  assertEquals([...pending], []);
+});

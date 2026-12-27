@@ -19,7 +19,8 @@ BEGIN
   WHERE x.ticket=t.id AND (ord.occasion IS DISTINCT FROM t.occasion OR ord.state NOT IN ('paid','sent')))
  AND public.provider_ticket_admission_allowed_internal(t.id)
  AND (c.transfer_id IS NOT NULL OR NOT public.ticket_transfer_completed_internal(t.id)) THEN
-  state:=CASE WHEN o.end_time<=now() OR c.expires_at<=now() THEN 'EXPIRED' WHEN t.state='used' THEN 'COMPLETED' ELSE 'ACTIVE' END;
+  state:=CASE WHEN o.end_time<=now() OR (c.expires_at<=now() AND
+   (c.event_end_at IS NOT DISTINCT FROM o.end_time OR c.reissue_after IS NOT NULL)) THEN 'EXPIRED' WHEN t.state='used' THEN 'COMPLETED' ELSE 'ACTIVE' END;
  END IF;
  RETURN state;
 END $$;

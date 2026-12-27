@@ -1,7 +1,7 @@
 -- Bounded, restartable fanout. A new scope version resets the cursor on its next batch.
 CREATE OR REPLACE FUNCTION public.maintain_ticket_wallet(p_limit integer DEFAULT 100)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE s eshop.ticket_wallet_work; w eshop.ticket_wallet_objects; n integer:=0; last_id bigint; batch_size integer:=greatest(1,least(1000,p_limit));
+DECLARE s eshop.ticket_wallet_work; w eshop.ticket_wallet_objects; n integer:=0; last_id bigint; scope_tickets bigint[]; scope_done boolean; batch_size integer:=greatest(1,least(1000,p_limit));
 BEGIN
  PERFORM public.require_service_role();
  -- Idempotent adoption includes never-synced, deleted and uncertain identities.
@@ -18,16 +18,27 @@ BEGIN
  ORDER BY dirty_since,kind,resource LIMIT 1 FOR UPDATE SKIP LOCKED;
  IF FOUND THEN
   IF s.cursor_version<>s.requested THEN s.cursor_ticket:=0; END IF;
-  last_id:=s.cursor_ticket;
-  FOR w IN SELECT * FROM eshop.ticket_wallet_objects WHERE organization=s.organization
-   AND (s.kind='organization' OR occasion=s.occasion) AND ticket_id>s.cursor_ticket ORDER BY ticket_id LIMIT batch_size LOOP
-   PERFORM public.refresh_ticket_wallet_term_internal(w.ticket_id);
-   PERFORM public.enqueue_wallet_class_internal(w.ticket_id);
-   PERFORM public.enqueue_ticket_wallet_internal(ARRAY[w.ticket_id]);last_id:=w.ticket_id;n:=n+1;
+  SELECT ARRAY(
+   (SELECT ticket_id FROM eshop.ticket_wallet_objects WHERE organization=s.organization
+    AND (s.kind='organization' OR occasion=s.occasion) AND ticket_id>s.cursor_ticket
+    ORDER BY ticket_id LIMIT batch_size+1)
+   UNION
+   (SELECT ticket_id FROM eshop.apple_ticket_wallet_passes WHERE organization=s.organization
+    AND (s.kind='organization' OR occasion=s.occasion) AND ticket_id>s.cursor_ticket
+    ORDER BY ticket_id LIMIT batch_size+1)
+   ORDER BY ticket_id LIMIT batch_size+1
+  ) INTO scope_tickets;
+  scope_done:=cardinality(scope_tickets)<=batch_size;
+  scope_tickets:=scope_tickets[1:batch_size];
+  FOREACH last_id IN ARRAY scope_tickets LOOP
+   PERFORM public.refresh_ticket_wallet_term_internal(last_id);
+   PERFORM public.enqueue_wallet_class_internal(last_id);
   END LOOP;
+  PERFORM public.enqueue_ticket_wallet_internal(scope_tickets);
+  last_id:=coalesce(scope_tickets[cardinality(scope_tickets)],s.cursor_ticket);
+  n:=n+cardinality(scope_tickets);
   UPDATE eshop.ticket_wallet_work SET cursor_ticket=last_id,cursor_version=s.requested,captured=s.requested,
-   applied=CASE WHEN NOT EXISTS(SELECT 1 FROM eshop.ticket_wallet_objects WHERE organization=s.organization AND
-    (s.kind='organization' OR occasion=s.occasion) AND ticket_id>last_id) THEN s.requested ELSE applied END
+   applied=CASE WHEN scope_done THEN s.requested ELSE applied END
    WHERE provider=s.provider AND kind=s.kind AND resource=s.resource;
  END IF;
  -- Class repair is independently fenced; never acquire a class after object work.
