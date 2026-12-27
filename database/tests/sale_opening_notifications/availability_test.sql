@@ -16,15 +16,19 @@ BEGIN
  INSERT INTO eshop.tickets(occasion,state) VALUES(occ,'ordered') RETURNING id INTO ticket;
  INSERT INTO eshop.order_product_ticket("order",ticket) VALUES(oid,ticket);
  UPDATE public.forms SET data=jsonb_set(data,'{schedule,start_time}',to_jsonb(now()-interval '1 minute')) WHERE id=fid;
+ PERFORM public.sync_sale_opening_settings_internal(fid,NULL);
  PERFORM assert_eq(public.get_form_registration_mode_internal(fid),'full','Fixture is full');
  PERFORM public.maintain_sale_opening_notifications(100);
  PERFORM assert_eq((SELECT phase FROM public.sale_opening_campaigns WHERE id=cid),'armed','Full form does not claim launch');
  UPDATE public.forms SET waitlist_enabled=true,waitlist_offer_duration_seconds=3600 WHERE id=fid;
  PERFORM assert_eq(public.get_form_registration_mode_internal(fid),'waitlist','Fixture accepts waiting entries');
+ PERFORM public.sync_sale_opening_settings_internal(fid,NULL);
  PERFORM public.maintain_sale_opening_notifications(100);
  PERFORM assert_eq((SELECT phase FROM public.sale_opening_campaigns WHERE id=cid),'armed','Waitlist is not regular sales');
  UPDATE eshop.tickets SET state='storno' WHERE id=ticket;
  UPDATE eshop.orders SET state='storno' WHERE id=oid;
+ -- Checkout and storno do not wake campaigns. Simulate the next capacity poll.
+ UPDATE public.sale_opening_campaigns SET next_maintenance_at=clock_timestamp() WHERE id=cid;
  PERFORM public.maintain_sale_opening_notifications(100);
  PERFORM assert_eq((SELECT phase FROM public.sale_opening_campaigns WHERE id=cid),'completed','Available form observes first real opening');
  PERFORM assert_eq((SELECT count(*) FROM public.email_messages WHERE occasion=occ AND message_kind='sale_opening_opened'),1::bigint,'Direct subscriber receives one launch after actual opening');

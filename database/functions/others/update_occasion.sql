@@ -27,6 +27,7 @@ SET search_path = public, extensions
      old_features JSONB;
      old_unit bigint;
      old_start_time timestamptz;
+     old_end_time timestamptz;
      old_sync_enabled boolean := false;
      processed_features JSONB;
      feature JSONB;
@@ -107,8 +108,8 @@ SET search_path = public, extensions
          -- This is an UPDATE operation
 
          -- Check for the existence of the occasion and get its current unit
-         SELECT unit, features, start_time, is_order_synchronization_enabled
-         INTO old_unit,old_features,old_start_time,old_sync_enabled
+         SELECT unit, features, start_time, end_time, is_order_synchronization_enabled
+         INTO old_unit,old_features,old_start_time,old_end_time,old_sync_enabled
          FROM public.occasions WHERE id=occ_id FOR UPDATE;
          IF NOT FOUND THEN
              RAISE EXCEPTION 'Occasion with ID % not found', occ_id;
@@ -302,6 +303,13 @@ SET search_path = public, extensions
          -- Saved seat selectors use the plan immediately. Ordinary forms keep
          -- their product choices, capacity and waitlist until that selector is enabled.
          PERFORM public.sync_form_blueprint_internal(id) FROM public.forms WHERE occasion=occ_id ORDER BY id;
+     END IF;
+     IF old_unit IS NOT NULL AND old_end_time IS DISTINCT FROM updated_occ.end_time THEN
+         -- An inherited end date can make even a future campaign due. The
+         -- scope lock serializes this with form saves and the maintenance worker.
+         UPDATE public.sale_opening_campaigns c SET next_maintenance_at=clock_timestamp()
+         FROM public.forms f WHERE f.id=c.form_id AND f.occasion=occ_id
+           AND c.phase<>'cancelled' AND c.closed_at IS NULL AND c.next_maintenance_at>clock_timestamp();
      END IF;
  END;
  $$;

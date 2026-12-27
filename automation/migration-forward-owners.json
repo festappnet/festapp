@@ -4984,6 +4984,62 @@
       "migration": "20261227090000_apple_wallet_change_scheduling.sql",
       "manifest": "apple-wallet-change-scheduling-migration.json",
       "active": true
+    },
+    {
+      "migration": "20261227110000_periodic_database_maintenance.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Rebase closed campaigns on their first remaining contact retention deadline.\nWITH retention AS (\n SELECT campaign_id,min(closed_at)+interval '30 days 1 microsecond' AS due_at\n FROM public.sale_opening_subscriptions WHERE closed_at IS NOT NULL GROUP BY campaign_id\n), deadlines AS (\n SELECT c.id,coalesce(r.due_at,'infinity') AS due_at FROM public.sale_opening_campaigns c\n LEFT JOIN retention r ON r.campaign_id=c.id WHERE c.closed_at IS NOT NULL\n)\nUPDATE public.sale_opening_campaigns c SET next_maintenance_at=d.due_at\nFROM deadlines d WHERE d.id=c.id AND c.closed_at IS NOT NULL AND c.next_maintenance_at IS DISTINCT FROM d.due_at;",
+      "sources": [
+        "abuse/email.sql",
+        "sale_opening_notifications/maintenance.sql",
+        "sale_opening_notifications/settings.sql",
+        "sale_opening_notifications/commands.sql",
+        "cron/apply_planned_changes.sql",
+        "others/update_occasion.sql"
+      ],
+      "selectors": {
+        "abuse/email.sql": [
+          "refresh_abuse_unit_evidence_v1"
+        ],
+        "sale_opening_notifications/settings.sql": [
+          "sync_sale_opening_settings_internal"
+        ],
+        "cron/apply_planned_changes.sql": [
+          "apply_planned_changes_client_sync_v1"
+        ]
+      }
+    },
+    {
+      "migration": "20261227110100_first_login_pending_profiles.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Derived from profiles and receipts. Updating a profile's tenant moves its\n-- candidate with it. GoTrue and its session writes have no dependency on this table.\nCREATE TABLE IF NOT EXISTS public.first_login_notification_candidates (\n  user_id uuid PRIMARY KEY,\n  organization bigint NOT NULL,\n  FOREIGN KEY(user_id,organization) REFERENCES public.user_info(id,organization)\n    ON UPDATE CASCADE ON DELETE CASCADE\n);\nCREATE INDEX IF NOT EXISTS first_login_candidates_organization_idx\n  ON public.first_login_notification_candidates(organization,user_id);\nALTER TABLE public.first_login_notification_candidates ENABLE ROW LEVEL SECURITY;\nREVOKE ALL ON public.first_login_notification_candidates FROM PUBLIC,anon,authenticated,service_role;\n\nINSERT INTO public.first_login_notification_candidates(user_id,organization)\nSELECT ui.id,ui.organization FROM public.user_info ui\nWHERE NOT EXISTS(SELECT 1 FROM public.first_login_notifications n WHERE n.user_id=ui.id)\nON CONFLICT(user_id) DO NOTHING;",
+      "sources": [
+        "users/first_login_notifications.sql",
+        "users/create_user_in_organization_with_data_pure.sql",
+        "users/create_companion_in_organization_internal_v1.sql",
+        "users/import_occasion_users_from_csv.sql",
+        "users/update_user.sql"
+      ],
+      "selectors": {
+        "users/first_login_notifications.sql": [
+          "note_first_login_candidate_internal",
+          "configure_first_login_notifications_v1",
+          "enqueue_first_login_notifications_v1"
+        ],
+        "users/create_user_in_organization_with_data_pure.sql": [
+          "create_user_in_organization_with_data_pure"
+        ],
+        "users/import_occasion_users_from_csv.sql": [
+          "import_occasion_users_from_csv_apply_v1"
+        ]
+      },
+      "privilegeSelectors": {
+        "users/first_login_notifications.sql": [
+          "public.note_first_login_candidate_internal(uuid)"
+        ]
+      }
     }
   ]
 }
