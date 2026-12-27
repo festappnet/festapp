@@ -1,0 +1,40 @@
+{
+  "header": "-- Schedule Apple Wallet checks on explicit changes, time boundaries and bounded repair.",
+  "sources": [
+    "ticket_wallet/apple_worker_schedule_schema.sql",
+    "ticket_wallet/projection.sql",
+    "ticket_wallet/enqueue.sql",
+    "ticket_wallet/capabilities.sql",
+    "ticket_wallet/control.sql",
+    "ticket_wallet/maintenance.sql",
+    "ticket_wallet/apple_updates.sql",
+    "ticket_wallet/worker.sql"
+  ],
+  "selectors": {
+    "ticket_wallet/projection.sql": [
+      "ticket_wallet_state_internal"
+    ],
+    "ticket_wallet/enqueue.sql": [
+      "enqueue_ticket_wallet_internal"
+    ],
+    "ticket_wallet/capabilities.sql": [
+      "ticket_transfer_revoke_wallet_internal"
+    ],
+    "ticket_wallet/control.sql": [
+      "pause_ticket_wallet"
+    ],
+    "ticket_wallet/maintenance.sql": [
+      "maintain_ticket_wallet"
+    ],
+    "ticket_wallet/apple_updates.sql": [
+      "refresh_apple_ticket_wallet_internal",
+      "claim_apple_ticket_wallet",
+      "apple_wallet_push_targets",
+      "finish_apple_ticket_wallet",
+      "list_apple_wallet_updates"
+    ],
+    "ticket_wallet/worker.sql": [
+      "wake_ticket_wallet_worker"
+    ]
+  }
+}

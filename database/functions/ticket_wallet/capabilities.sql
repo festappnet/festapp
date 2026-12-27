@@ -82,7 +82,6 @@ CREATE OR REPLACE FUNCTION public.ticket_transfer_revoke_wallet_internal(p_ticke
 RETURNS void LANGUAGE plpgsql SET search_path=public,extensions AS $$
 BEGIN
  UPDATE eshop.ticket_wallet_capabilities SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE ticket_id=p_ticket;
- UPDATE eshop.apple_ticket_wallet_passes SET next_check=now() WHERE ticket_id=p_ticket AND next_check>now();
  PERFORM public.enqueue_ticket_wallet_internal(ARRAY[p_ticket]);
 END $$;
 REVOKE ALL ON FUNCTION public.ticket_transfer_revoke_wallet_internal(bigint) FROM PUBLIC,anon,authenticated,service_role;

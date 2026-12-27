@@ -264,7 +264,9 @@
     {
       "migration": "20261113190000_apple_ticket_wallet_updates.sql",
       "manifest": "apple-ticket-wallet-updates-migration.json",
-      "active": true
+      "active": false,
+      "checkSources": true,
+      "sha256": "224eca1282ac8a0871aa8bca2f9293412aa8c78154e69b5fe582107c75d74013"
     },
     {
       "migration": "20261114010000_ticket_wallet_collections.sql",
@@ -4977,6 +4979,11 @@
         "notification_center/prepared_wake.sql",
         "seed/crons.sql"
       ]
+    },
+    {
+      "migration": "20261227090000_apple_wallet_change_scheduling.sql",
+      "manifest": "apple-wallet-change-scheduling-migration.json",
+      "active": true
     }
   ]
 }

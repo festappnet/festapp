@@ -23,10 +23,10 @@ Saved passes include the native update service and an independent encrypted
 pass authentication source. Devices register their APNs tokens, poll scoped
 monotonic update tags and fetch signed updates using `ApplePass` authorization.
 Conditional fetch supports ETag and Last-Modified, including multiple changes
-within the same second. The common scheduler checks registered passes every
-minute; changed passes notify devices over certificate-authenticated APNs HTTP/2.
-Failures back off and preserve identity; invalid APNs tokens are removed. A
-phone can remain offline, so the canonical scanner always owns admission.
+within the same second. Changed passes notify devices over
+certificate-authenticated APNs HTTP/2. Failures back off and preserve identity.
+The worker removes invalid APNs tokens. A phone can remain offline, so the
+canonical scanner always owns admission.
 
 See [the shared connector architecture](../architecture/ticket-wallet-connectors.md).
 
@@ -38,8 +38,9 @@ infer deployment from certificate creation or local tests. Use the canonical rel
 one selected tenant, including its exact-main CI gate and protected backend
 restart. The migration is `20261113180000_apple_ticket_wallet.sql`; regenerate via
 `python3 automation/assemble-apple-ticket-wallet-migration.py`. The native update
-service is `20261113190000_apple_ticket_wallet_updates.sql`, regenerated with
-`python3 automation/assemble-apple-ticket-wallet-updates-migration.py`.
+service was installed by `20261113190000_apple_ticket_wallet_updates.sql`.
+The scheduler change below is a separate forward migration. Verify both with
+`python3 automation/assemble-apple-ticket-wallet-updates-migration.py --check`.
 
 1. Create or select a Pass Type ID and its signing certificate in the restored
    Apple Developer membership. An Apple Distribution certificate is insufficient.
@@ -111,3 +112,71 @@ The router proof allowlist must include `apple-wallet` and its shared
 owners. Apply the canonical proof-route patch to the backed-up installed router
 before the guarded Functions configuration migration. Native requests carry
 ApplePass authentication, not a Supabase user JWT.
+
+## Change-driven update rollout
+
+The single shared `festapp_google_ticket_wallet` job runs every 10 seconds.
+Before `20261227090000_apple_wallet_change_scheduling.sql`, Apple passes become
+due again one minute after a successful check. After this migration, ticket and
+order changes wake saved passes through the explicit Wallet producers. The
+existing occasion and organization cursor fans out changes to both providers,
+including Apple-only passes. Native registration, changes detected by native
+reads, imminent expiry, and restoration from pause also schedule work. A clean
+pass gets a repair check 15 minutes after successful completion. The Apple
+service still projects current state on authenticated reads.
+
+During a claim, `next_check` holds the 45-second lease expiry while
+`lease_next_check` holds the time boundary, if any. An explicit invalidation can
+move `next_check` earlier. Completion keeps the earliest of that invalidation,
+the time boundary and remaining device work, repair or retry. A lease without
+`lease_next_check` was issued before migration and gets the previous one-minute
+check after a successful finish. Pending device receipts remain tag-fenced.
+Retry backoff remains 15 seconds to one hour while the provider fails, with
+earlier domain invalidations and actual expiry taking precedence.
+
+1. Complete exact-main validation and use the canonical DB release workflow.
+   Verify the active backend and migration ledger. In the control-plane
+   database, verify exactly one active job calls `wake_ticket_wallet_worker()`
+   for the runtime database at 10 seconds. Sample Apple claim, finish, push
+   target and shared wake counters, WAL, oldest eligible due pass and Google
+   scope/object backlog before rollout. Capture the installed definitions of
+   all changed functions for rollback. Prepare a signed, already registered
+   test pass with an authorized device and an independent Google control pass.
+2. Apply the forward migration and its ledger entry atomically as the canonical
+   database owner. Use a short lock timeout and retry the whole transaction
+   if schema locks are busy. The DDL adds one nullable column without a table
+   backfill. Existing due dates and leases drain naturally, with a staged
+   decline in polling once each pass completes. This SQL release uses the
+   installed Edge worker and its existing request and response contracts.
+3. After the first minute and over several 15-minute repair windows, compare
+   deltas per minute in `pg_stat_statements` and Apple table writes. Compare
+   unchanged intervals against equivalent traffic and retain claim and finish
+   counts, elapsed SQL time and WAL. Check oldest due age, failed/leased rows,
+   APNs errors, and Google backlog and success. Use a controlled change on the
+   test pass and record the time to the new signed pass, the APNs attempt and
+   the device update. Check a void or expiry and a repeated conditional GET.
+4. For rollback, atomically restore the captured pre-migration definitions and
+   shorten only Apple `next_check` values above `now() + interval '1 minute'`
+   to that deadline. Keep the additive column, all pass and device identities,
+   active leases, and the forward ledger. Verify the one-minute poll,
+   updated pass, APNs and Google health. Record the operational rollback and
+   require a reviewed corrective forward before the next release.
+
+Rotate certificates using the existing protected configuration procedure with
+the same pass type, team and environment. Saved passes continue using their
+stored authentication and serial. Pause and resume through
+`pause_ticket_wallet`. If a reviewed integration update is performed directly
+in SQL, enqueue `enqueue_wallet_scope_internal(NULL, organization_id)` in
+the same transaction as the change under the database owner. The worker
+rechecks pause and the stored signing identity before giving out APNs targets.
+Avoid changing the pass type, team or environment of issued passes.
+
+With a healthy worker and capacity for the pass in the next invocation,
+schedule a direct change or an exact time boundary within one cron tick plus
+dispatch and processing. A missed invalidation can wait up to 15 minutes plus
+that tick. An abandoned lease can take up to 45 seconds plus one tick to be
+reclaimed. Bulk scope fanout consumes up to 100 ticket IDs per cron run and the
+Apple connector starts up to 25 claims per invocation and checks a 40-second
+deadline before each claim and push.
+Backlog, provider retries, pauses and outages add to those times. Native
+delivery also depends on APNs and the device.

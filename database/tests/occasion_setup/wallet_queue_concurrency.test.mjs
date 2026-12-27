@@ -60,8 +60,40 @@ try{
   await rpc(b,'pause_ticket_wallet',[org,false]);
   assert(await rpc(a,'claim_ticket_wallet',[ids[1]]));
  });
+ await test('Apple invalidation racing the claim lock stays due after the active lease completes',async()=>{
+  await a.query(`UPDATE eshop.ticket_wallet_integrations SET apple_pass_type_identifier='pass.net.festapp.test',
+   apple_team_identifier='TESTTEAM01',apple_publishing_ready=true WHERE organization=$1`,[org]);
+  await a.query(`INSERT INTO eshop.apple_ticket_wallet_passes(ticket_id,organization,occasion,environment,serial,pass_type,team,auth_hash,auth_sealed,projection,projection_hash)
+   VALUES($1,$2,$3,'concurrency','festapp_concurrent','pass.net.festapp.test','TESTTEAM01',repeat('a',64),'{}','{"state":"INACTIVE"}','old')`,[ids[0],org,occ]);
+  await a.query('BEGIN');
+  const first=await rpc(a,'claim_apple_ticket_wallet');
+  assert.equal(String(first.ticketId),ids[0]);
+  assert.equal(await rpc(b,'claim_apple_ticket_wallet'),null);
+  const invalidate=rpc(b,'enqueue_ticket_wallet_internal',[[ids[0]]]);
+  try {
+   // The invalidator must wait even though its snapshot still sees a due pass.
+   // Checking next_check before taking the lock loses this invalidation.
+   const deadline=Date.now()+2000;
+   let blocked=false;
+   while(!blocked && Date.now()<deadline){
+    blocked=await scalar(a,'SELECT cardinality(pg_blocking_pids($1))>0 v',[b.processID]);
+    if(!blocked)await new Promise(resolve=>setTimeout(resolve,10));
+   }
+   assert.equal(blocked,true);
+  } finally {
+   await a.query('COMMIT');
+   await invalidate;
+  }
+  assert.equal(await rpc(a,'finish_apple_ticket_wallet',[first.ticketId,first.lease,true]),true);
+  const next=await rpc(b,'claim_apple_ticket_wallet');
+  assert.equal(String(next.ticketId),ids[0]);
+  assert.notEqual(next.lease,first.lease);
+  assert.equal(await rpc(a,'finish_apple_ticket_wallet',[first.ticketId,first.lease,true]),false);
+  assert.equal(await rpc(b,'finish_apple_ticket_wallet',[next.ticketId,next.lease,true]),true);
+ });
+
 }finally{
  await a.query('ROLLBACK');
- if(org){await a.query('DELETE FROM eshop.ticket_wallet_work WHERE organization=$1',[org]);await a.query('DELETE FROM eshop.ticket_wallet_objects WHERE organization=$1',[org]);await a.query('DELETE FROM eshop.ticket_wallet_integrations WHERE organization=$1',[org]);await a.query('DELETE FROM eshop.tickets WHERE occasion=$1',[occ]);await a.query('DELETE FROM public.occasions WHERE id=$1',[occ]);await a.query('DELETE FROM public.organizations WHERE id=$1',[org]);}
+ if(org){await a.query('DELETE FROM eshop.apple_ticket_wallet_passes WHERE organization=$1',[org]);await a.query('DELETE FROM eshop.ticket_wallet_work WHERE organization=$1',[org]);await a.query('DELETE FROM eshop.ticket_wallet_objects WHERE organization=$1',[org]);await a.query('DELETE FROM eshop.ticket_wallet_integrations WHERE organization=$1',[org]);await a.query('DELETE FROM eshop.tickets WHERE occasion=$1',[occ]);await a.query('DELETE FROM public.occasions WHERE id=$1',[occ]);await a.query('DELETE FROM public.organizations WHERE id=$1',[org]);}
  for(const c of clients)await c.end();
 }
