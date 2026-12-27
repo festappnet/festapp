@@ -3508,7 +3508,7 @@
     },
     {
       "migration": "20261216184500_email_notification_failure_stages.sql",
-      "active": true,
+      "sha256": "3fa4a6daf60b6293ea9c823019dbf02381db7eca6b46fdedbd58a63f68d8aad9",
       "header": "-- Show whether an email incident happened during preparation, sending, or delivery.",
       "sources": [
         "notification_center/email.sql"
@@ -3517,11 +3517,12 @@
         "notification_center/email.sql": [
           "notification_center_email_internal"
         ]
-      }
+      },
+      "checkSources": true
     },
     {
       "migration": "20261216190000_email_confirmation_checkout_source.sql",
-      "active": true,
+      "sha256": "dd1632835100ab7ac29352228c30a8d16734212ad52ef5598e76aa8a1392aec6",
       "header": "-- Preserve the original checkout identity for repeat confirmations and payment documents.",
       "sources": [
         "eshop/get_order_details_for_email.sql",
@@ -3531,7 +3532,8 @@
         "emails/email_queue.sql": [
           "recover_email_delivery"
         ]
-      }
+      },
+      "checkSources": true
     },
     {
       "migration": "20261216191000_delete_local_cancellation_history_with_order.sql",
@@ -3749,7 +3751,7 @@
     },
     {
       "migration": "20261219160000_buyer_email_history.sql",
-      "active": true,
+      "sha256": "eb6590052a3454c5e7bc46fa31f6ada9aea9ccc3df1a852a01fceb3740e53bf3",
       "header": "-- Show scoped buyer email delivery outcomes and retain the accepted email snapshot for the address retention window.",
       "sources": [
         "buyer_email/history.sql",
@@ -3761,7 +3763,8 @@
       },
       "privilegeSelectors": {
         "buyer_email/commands.sql": ["public.buyer_email_command(uuid,bigint,text,jsonb)"]
-      }
+      },
+      "checkSources": true
     },
     {
       "migration": "20261219160100_webmail_absence.sql",
@@ -4039,7 +4042,7 @@
     },
     {
       "migration": "20261220190000_admin_grid_read_performance.sql",
-      "active": true,
+      "sha256": "7303c6de0bc3ac5504d37b0e53d651bbead69829c608b22f97a765a5ebd788ce",
       "header": "-- Reduce the work and payload needed by the organizer order, ticket, and program grids.\n\nCREATE INDEX IF NOT EXISTS event_users_saved_event_idx ON public.event_users_saved (event);",
       "sources": [
         "payment_providers/builtin.sql",
@@ -4056,7 +4059,8 @@
       },
       "privilegeSelectors": {
         "eshop_orders/get_orders_tab_data.sql": ["public.get_orders_tab_data(text,jsonb)"]
-      }
+      },
+      "checkSources": true
     },
     {
       "migration": "20261220200000_webmail_spam_feedback.sql",
@@ -4084,7 +4088,7 @@
     },
     {
       "migration": "20261220210000_webmail_reuse_clear_spam.sql",
-      "active": true,
+      "sha256": "29b50c03ad4911b51b2e201eda099be223415b6af5f89ff38b31bbe8d5e52656",
       "header": "-- Reuse clear spam verdicts and honor manual corrections before classification.",
       "sources": [
         "webmail/spam_feedback.sql",
@@ -4097,7 +4101,8 @@
         "webmail/transport.sql": [
           "webmail_receive"
         ]
-      }
+      },
+      "checkSources": true
     },
     {
       "migration": "20261220220000_registration_without_organizer_unit.sql",
@@ -4334,7 +4339,7 @@
     },
     {
       "migration": "20261222093000_defer_payment_reminder_admission.sql",
-      "active": true,
+      "sha256": "b170a7ac1097224c06838d036e83a8bd0002028d156c31d32ee491ad7945ec2c",
       "header": "-- Defer automatically scheduled reminders when their transactional rate is temporarily exhausted.\nALTER TABLE public.email_messages ADD COLUMN admission_pending boolean NOT NULL DEFAULT false;",
       "sources": [
         "abuse/budgets.sql",
@@ -4366,7 +4371,8 @@
         "abuse/email.sql": [
           "public.admit_transactional_email_rate_internal(public.email_messages,boolean)"
         ]
-      }
+      },
+      "checkSources": true
     },
     {
       "migration": "20261222120000_webmail_aliases.sql",
