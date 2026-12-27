@@ -1,5 +1,7 @@
 {
   "VolunteerSignup": {
+    "addOffer": "Přidat termín k přihlášení",
+    "noOfferPlaces": "Nejdřív vytvořte viditelné místo v záložce Místa.",
     "editAssignmentTime": "Upravit čas přiřazení",
     "removeManualParticipant": "Odebrat ruční přiřazení z aktivity",
     "participantCount": "Účastníci: {count}",

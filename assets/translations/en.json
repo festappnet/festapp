@@ -1,5 +1,7 @@
 {
   "VolunteerSignup": {
+    "addOffer": "Add a signup time",
+    "noOfferPlaces": "Create a visible venue in the Places tab first.",
     "editAssignmentTime": "Edit assignment time",
     "removeManualParticipant": "Remove manual assignments from this activity",
     "participantCount": "Participants: {count}",
