@@ -39,6 +39,9 @@ void main() {
           'participantCount': 'Účastníci: {count}',
           'differentTimes': 'Různé časy',
           'assignedParticipant': 'Přiřazení organizátorem',
+          'editAssignmentTime': 'Upravit čas přiřazení',
+          'removeManualParticipant': 'Odebrat ruční přiřazení z aktivity',
+          'start': 'Začátek', 'end': 'Konec', 'save': 'Uložit',
         },
         'ActivitiesComponentStrings': {
           'buttonPublish': 'Publikovat',
@@ -724,31 +727,84 @@ void main() {
       );
       await tester.tap(find.descendant(of: night, matching: find.text('Noční služba')));
       await tester.pumpAndSettle();
-      expect(
-        find.descendant(
-          of: night,
-          matching: find.ancestor(
-            of: find.text('Jiří Šimek, Roman Dvořák 0'),
-            matching: find.byType(ListTile),
-          ),
-        ).evaluate().single.widget,
-        isA<ListTile>().having(
-          (tile) => (tile.subtitle as Text).data, 'shared time', contains('1:00'),
-        ),
+      Finder badge(String name) => find.ancestor(
+        of: find.descendant(of: night, matching: find.text(name)),
+        matching: find.byType(InputChip),
       );
-      expect(
-        find.descendant(
-          of: night,
-          matching: find.ancestor(
-            of: find.text('Roman Dvořák 1'),
-            matching: find.byType(ListTile),
-          ),
-        ).evaluate().single.widget,
-        isA<ListTile>().having(
-          (tile) => (tile.subtitle as Text).data, 'shorter time', contains('0:55'),
-        ),
+      Finder timeButton(String time) => find.ancestor(
+        of: find.descendant(of: night, matching: find.textContaining(time)),
+        matching: find.byType(OutlinedButton),
       );
+      expect(badge('Jiří Šimek'), findsOneWidget);
+      expect(badge('Roman Dvořák 0'), findsOneWidget);
+      expect(badge('Roman Dvořák 1'), findsOneWidget);
+      expect(timeButton('0:55'), findsOneWidget);
+      expect(timeButton('1:00'), findsOneWidget);
       expect(find.descendant(of: night, matching: find.textContaining('Různé časy')), findsOneWidget);
+
+      Future<void> shortcut(LogicalKeyboardKey key) async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(key);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+      }
+
+      final beforeIndividualEdit = editor.revision;
+      await tester.tap(find.descendant(
+        of: badge('Jiří Šimek'),
+        matching: find.text('Jiří Šimek'),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Účastníci: 1'), findsOneWidget);
+      await tester.tap(find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byIcon(Icons.close),
+      ));
+      await tester.pumpAndSettle();
+      expect(editor.revision, beforeIndividualEdit);
+
+      await tester.tap(find.descendant(
+        of: badge('Roman Dvořák 1'),
+        matching: find.byTooltip('Odebrat ruční přiřazení z aktivity'),
+      ));
+      await tester.pumpAndSettle();
+      expect(editor.activities.first.assignments, hasLength(2));
+      await shortcut(LogicalKeyboardKey.keyZ);
+      expect(badge('Roman Dvořák 1'), findsOneWidget);
+      await shortcut(LogicalKeyboardKey.keyY);
+      expect(badge('Roman Dvořák 1'), findsNothing);
+      await shortcut(LogicalKeyboardKey.keyZ);
+
+      await tester.tap(timeButton('1:00'));
+      await tester.pumpAndSettle();
+      expect(find.text('Upravit čas přiřazení'), findsOneWidget);
+      expect(find.text('Účastníci: 2'), findsOneWidget);
+      await tester.tap(find.text('Konec'));
+      await tester.pumpAndSettle();
+
+      Future<void> confirmPicker(Type type) async {
+        final picker = find.byType(type);
+        final ok = MaterialLocalizations.of(tester.element(picker)).okButtonLabel;
+        await tester.tap(find.descendant(of: picker, matching: find.text(ok)));
+        await tester.pumpAndSettle();
+      }
+
+      await confirmPicker(DatePickerDialog);
+      await tester.tap(find.byIcon(Icons.keyboard_outlined));
+      await tester.pumpAndSettle();
+      final timeFields = find.descendant(
+        of: find.byType(TimePickerDialog),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(timeFields.last, '05');
+      await confirmPicker(TimePickerDialog);
+      await tester.tap(find.text('Uložit'));
+      await tester.pumpAndSettle();
+      expect(editor.activities.first.assignments!.map((item) => item.endTime!.minute), [5, 5, 55]);
+      await shortcut(LogicalKeyboardKey.keyZ);
+      expect(editor.activities.first.assignments!.map((item) => item.endTime!.minute), [0, 0, 55]);
+      await shortcut(LogicalKeyboardKey.keyY);
+      expect(editor.activities.first.assignments!.map((item) => item.endTime!.minute), [5, 5, 55]);
       await tester.tap(find.descendant(of: night, matching: find.text('Noční služba')));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip(ActivitiesComponentStrings.tooltipAddNewActivity));

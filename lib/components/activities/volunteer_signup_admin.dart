@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 
 import 'activity_model.dart';
 import 'activity_table.dart';
+import 'volunteer_signup.dart';
 
 class VolunteerSignupAdmin extends StatefulWidget {
   const VolunteerSignupAdmin({
@@ -19,6 +20,9 @@ class VolunteerSignupAdmin extends StatefulWidget {
     required this.activities,
     required this.places,
     required this.onEdit,
+    this.onRemoveAssignments,
+    this.onEditTime,
+    this.onEditOffer,
     required this.query,
     this.blockedShiftId,
     required this.dismissBlockedShift,
@@ -32,6 +36,9 @@ class VolunteerSignupAdmin extends StatefulWidget {
   final List<ActivityModel> activities;
   final List<ActivityPlaceModel> places;
   final ValueChanged<ActivityModel>? onEdit;
+  final ValueChanged<List<ActivityAssignmentModel>>? onRemoveAssignments;
+  final EditVolunteerRosterTime? onEditTime;
+  final void Function(ActivityModel, String)? onEditOffer;
 
   @override
   State<VolunteerSignupAdmin> createState() => _VolunteerSignupAdminState();
@@ -411,6 +418,9 @@ class _VolunteerSignupAdminState extends State<VolunteerSignupAdmin> {
               activities: widget.activities,
               places: widget.places,
               onEdit: widget.onEdit,
+              onRemoveAssignments: widget.onRemoveAssignments,
+              onEditTime: widget.onEditTime,
+              onEditOffer: widget.onEditOffer,
               participants: roster,
               publishedParticipants: publishedParticipants,
               onCancel: enabled

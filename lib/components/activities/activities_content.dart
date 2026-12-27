@@ -21,6 +21,7 @@ import 'activities_component_strings.dart';
 import 'activity_editor_session.dart';
 import 'activity_projection.dart';
 import 'activity_table.dart';
+import 'volunteer_signup.dart';
 import 'volunteer_signup_editor.dart';
 import 'volunteer_signup_admin.dart';
 import 'activity_visible_rows.dart';
@@ -462,18 +463,70 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     }
   }
 
-  Future<void> _showSignupEditor(ActivityModel activity) async {
+  void _removeRosterAssignments(List<ActivityAssignmentModel> assignments) {
+    if (_deleteAssignments(assignments)) _timelineFocus.requestFocus();
+  }
+
+  Future<void> _editRosterTime(
+    ActivityModel activity,
+    List<ActivityAssignmentModel> assignments,
+    VolunteerParticipantTime? time,
+  ) async {
+    if (!_canEdit || activity.isHidden == true || assignments.isEmpty) return;
+    final session = _session;
+    final revision = session.revision;
+    final generation = session.planGeneration;
+    bool isCurrent() => mounted && identical(session, _session) &&
+        session.canEdit && session.revision == revision &&
+        session.planGeneration == generation;
+
+    final initial = time ?? await chooseVolunteerAssignmentTime(
+      context,
+      {
+        for (final item in assignments)
+          if (item.startTime case final start?)
+            if (item.endTime case final end? when end.isAfter(start))
+              (start: start, end: end),
+      },
+    );
+    if (!isCurrent() || initial == null) return;
+    final selected = assignments.where((item) =>
+        item.startTime == initial.start && item.endTime == initial.end).toList();
+    if (selected.isEmpty) return;
+    final people = {
+      for (final item in selected) item.userInfo ?? item.user?.id,
+    }.length;
+    final updated = await showVolunteerAssignmentTime(context, initial, people);
+    if (!isCurrent() || updated == null) return;
+    if (session.edit((plan) {
+      var changed = false;
+      for (final assignment in selected) {
+        if (plan.retime(activity.id, assignment.id, updated.start, updated.end)) {
+          changed = true;
+        }
+      }
+      return changed;
+    })) {
+      _timelineFocus.requestFocus();
+    }
+  }
+
+  Future<void> _showSignupEditor(ActivityModel activity, {String? shiftId}) async {
     final session = _session;
     final generation = session.planGeneration;
     final revision = session.revision;
     final result = await showDialog<ActivitySignupEdit>(
       context: context,
-      builder: (_) => VolunteerSignupEditor(activity: activity, places: _allPlaces),
+      builder: (_) => VolunteerSignupEditor(
+        activity: activity, places: _allPlaces, initialShiftId: shiftId,
+      ),
     );
     if (!mounted || result == null || !identical(session, _session) ||
         session.planGeneration != generation || session.revision != revision) return;
-    session.edit((plan) => plan.configureSignup(
-        activity.id, result.title, result.type, result.signup));
+    if (session.edit((plan) => plan.configureSignup(
+        activity.id, result.title, result.type, result.signup))) {
+      _timelineFocus.requestFocus();
+    }
   }
 
   Future<void> _showRenameDialog(ActivityModel a) async {
@@ -1437,6 +1490,11 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                         activities: _session.activities, places: _allPlaces,
                         query: _globalTimelineFilter,
                         onEdit: _canEdit ? _showSignupEditor : null,
+                        onRemoveAssignments: _canEdit ? _removeRosterAssignments : null,
+                        onEditTime: _canEdit ? _editRosterTime : null,
+                        onEditOffer: _canEdit
+                            ? (activity, shiftId) => _showSignupEditor(activity, shiftId: shiftId)
+                            : null,
                       )
                     : VolunteerSignupAdmin(
                         key: ValueKey(widget.occasionId),
@@ -1448,6 +1506,11 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                         query: _globalTimelineFilter,
                         places: _allPlaces,
                         onEdit: _canEdit ? _showSignupEditor : null,
+                        onRemoveAssignments: _canEdit ? _removeRosterAssignments : null,
+                        onEditTime: _canEdit ? _editRosterTime : null,
+                        onEditOffer: _canEdit
+                            ? (activity, shiftId) => _showSignupEditor(activity, shiftId: shiftId)
+                            : null,
                       ),
               )
             else ...[

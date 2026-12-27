@@ -1,5 +1,7 @@
 {
   "VolunteerSignup": {
+    "editAssignmentTime": "Upravit čas přiřazení",
+    "removeManualParticipant": "Odebrat ruční přiřazení z aktivity",
     "participantCount": "Účastníci: {count}",
     "registrationCount": "Přihlášení: {count}",
     "assignedParticipant": "Přiřazení organizátorem",
