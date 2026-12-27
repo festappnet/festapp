@@ -2941,6 +2941,10 @@
       "signature": "public.wake_notification_center()",
       "source": "database/functions/notification_center/prepared_wake.sql"
     },
+    "af7366d743bd92cf4f4e8b7fa2097f31fdff233e4d261fdd0021f7bfb189375b": {
+      "signature": "public.continue_notification_center()",
+      "source": "database/functions/notification_center/prepared_wake.sql"
+    },
     "d41716ad12fefa0725b670924c6ef4dcbf5dfd0b24db74a3044cbd38bf01cb9a": {
       "signature": "public.configure_notification_center_worker(text)",
       "source": "database/functions/notification_center/prepared_wake.sql"
