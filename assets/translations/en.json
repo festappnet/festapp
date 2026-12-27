@@ -1,5 +1,7 @@
 {
   "VolunteerSignup": {
+    "editAssignmentTime": "Edit assignment time",
+    "removeManualParticipant": "Remove manual assignments from this activity",
     "participantCount": "Participants: {count}",
     "registrationCount": "Signups: {count}",
     "assignedParticipant": "Assigned by organizer",

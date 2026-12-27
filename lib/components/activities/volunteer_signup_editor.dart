@@ -18,10 +18,12 @@ class VolunteerSignupEditor extends StatefulWidget {
     super.key,
     required this.activity,
     required this.places,
+    this.initialShiftId,
   });
 
   final ActivityModel activity;
   final List<ActivityPlaceModel> places;
+  final String? initialShiftId;
 
   @override
   State<VolunteerSignupEditor> createState() => _VolunteerSignupEditorState();
@@ -35,6 +37,19 @@ class _VolunteerSignupEditorState extends State<VolunteerSignupEditor> {
   late String description = initial.description;
   late int? placeId = initial.placeId;
   late VolunteerDifficulty difficulty = initial.difficulty;
+
+  @override
+  void initState() {
+    super.initState();
+    final index = shifts.indexWhere(
+      (shift) => shift.id == widget.initialShiftId,
+    );
+    if (index >= 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) editShift(index);
+      });
+    }
+  }
 
   Future<void> editShift([int? index]) async {
     final current = index == null ? null : shifts[index];
@@ -204,7 +219,134 @@ class _ShiftEditorState extends State<_ShiftEditor> {
   late VolunteerDifficulty difficulty =
       widget.current?.difficulty ?? widget.defaultDifficulty;
 
+  @override
+  Widget build(BuildContext context) {
+    final count = capacity;
+    return AppAlertDialog(
+      onClose: () => Navigator.pop(context),
+      title: Text('VolunteerSignup.shift'.tr()),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _VolunteerTimeFields(
+            value: (start: start, end: end),
+            onChanged: (value) => setState(() {
+              start = value.start;
+              end = value.end;
+            }),
+          ),
+          TextFormField(
+            initialValue: '${widget.current?.capacity ?? 1}',
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: 'VolunteerSignup.capacityLabel'.tr(),
+            ),
+            onChanged: (value) =>
+                setState(() => capacity = int.tryParse(value)),
+          ),
+          _DifficultyField(
+            value: difficulty,
+            onChanged: (value) => setState(() => difficulty = value),
+          ),
+        ],
+      ),
+      actions: [
+        FilledButton(
+          onPressed:
+              count == null || count < 1 || count > 10000 || !end.isAfter(start)
+              ? null
+              : () => Navigator.pop(
+                  context,
+                  VolunteerShift(
+                    id: widget.current?.id ?? const Uuid().v4(),
+                    start: start,
+                    end: end,
+                    capacity: count,
+                    difficulty: difficulty,
+                  ),
+                ),
+          child: Text('VolunteerSignup.save'.tr()),
+        ),
+      ],
+    );
+  }
+}
+
+Future<VolunteerParticipantTime?> chooseVolunteerAssignmentTime(
+  BuildContext context,
+  Set<VolunteerParticipantTime> times,
+) async {
+  if (times.length <= 1) return times.firstOrNull;
+  final ordered = times.toList()..sort((a, b) => a.start.compareTo(b.start));
+  final format = DateFormat.yMMMd(context.locale.toString()).add_Hm();
+  return showDialog<VolunteerParticipantTime>(
+    context: context,
+    builder: (context) => AppSimpleDialog(
+      title: Text('VolunteerSignup.editAssignmentTime'.tr()),
+      children: [
+        for (final time in ordered)
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, time),
+            child: Text(
+              '${format.format(time.start)} – ${format.format(time.end)}',
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+Future<VolunteerParticipantTime?> showVolunteerAssignmentTime(
+  BuildContext context,
+  VolunteerParticipantTime initial,
+  int people,
+) {
+  var value = initial;
+  return showDialog<VolunteerParticipantTime>(
+    context: context,
+    builder: (_) => StatefulBuilder(
+      builder: (context, update) => AppAlertDialog(
+        title: Text('VolunteerSignup.editAssignmentTime'.tr()),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'VolunteerSignup.participantCount'.tr(
+                namedArgs: {'count': '$people'},
+              ),
+            ),
+            _VolunteerTimeFields(
+              value: value,
+              onChanged: (next) => update(() => value = next),
+            ),
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: value != initial && value.end.isAfter(value.start)
+                ? () => Navigator.pop(context, value)
+                : null,
+            child: Text('VolunteerSignup.save'.tr()),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _VolunteerTimeFields extends StatefulWidget {
+  const _VolunteerTimeFields({required this.value, required this.onChanged});
+
+  final VolunteerParticipantTime value;
+  final ValueChanged<VolunteerParticipantTime> onChanged;
+
+  @override
+  State<_VolunteerTimeFields> createState() => _VolunteerTimeFieldsState();
+}
+
+class _VolunteerTimeFieldsState extends State<_VolunteerTimeFields> {
   Future<void> pick(bool isStart) async {
+    final (:start, :end) = widget.value;
     final current = isStart ? start : end;
     final day = await showDatePicker(
       context: context,
@@ -252,68 +394,31 @@ class _ShiftEditorState extends State<_ShiftEditor> {
             ),
           );
     if (!mounted || picked == null) return;
-    setState(() {
-      if (isStart) {
-        final duration = end.difference(start);
-        start = picked;
-        if (!end.isAfter(start)) end = start.add(duration);
-      } else {
-        end = picked;
-      }
-    });
+    if (isStart) {
+      widget.onChanged((
+        start: picked,
+        end: end.isAfter(picked) ? end : picked.add(end.difference(start)),
+      ));
+    } else {
+      widget.onChanged((start: start, end: picked));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final format = DateFormat.yMMMd(context.locale.toString()).add_Hm();
-    final count = capacity;
-    return AppAlertDialog(
-      onClose: () => Navigator.pop(context),
-      title: Text('VolunteerSignup.shift'.tr()),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            title: Text('VolunteerSignup.start'.tr()),
-            subtitle: Text(format.format(start)),
-            onTap: () => pick(true),
-          ),
-          ListTile(
-            title: Text('VolunteerSignup.end'.tr()),
-            subtitle: Text(format.format(end)),
-            onTap: () => pick(false),
-          ),
-          TextFormField(
-            initialValue: '${widget.current?.capacity ?? 1}',
-            keyboardType: TextInputType.number,
-            decoration: InputDecoration(
-              labelText: 'VolunteerSignup.capacityLabel'.tr(),
-            ),
-            onChanged: (value) =>
-                setState(() => capacity = int.tryParse(value)),
-          ),
-          _DifficultyField(
-            value: difficulty,
-            onChanged: (value) => setState(() => difficulty = value),
-          ),
-        ],
-      ),
-      actions: [
-        FilledButton(
-          onPressed:
-              count == null || count < 1 || count > 10000 || !end.isAfter(start)
-              ? null
-              : () => Navigator.pop(
-                  context,
-                  VolunteerShift(
-                    id: widget.current?.id ?? const Uuid().v4(),
-                    start: start,
-                    end: end,
-                    capacity: count,
-                    difficulty: difficulty,
-                  ),
-                ),
-          child: Text('VolunteerSignup.save'.tr()),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ListTile(
+          title: Text('VolunteerSignup.start'.tr()),
+          subtitle: Text(format.format(widget.value.start)),
+          onTap: () => pick(true),
+        ),
+        ListTile(
+          title: Text('VolunteerSignup.end'.tr()),
+          subtitle: Text(format.format(widget.value.end)),
+          onTap: () => pick(false),
         ),
       ],
     );

@@ -1,5 +1,7 @@
 {
   "VolunteerSignup": {
+    "editAssignmentTime": "Editar horario de la asignación",
+    "removeManualParticipant": "Quitar las asignaciones manuales de esta actividad",
     "participantCount": "Participantes: {count}",
     "registrationCount": "Inscripciones: {count}",
     "assignedParticipant": "Asignación por el organizador",

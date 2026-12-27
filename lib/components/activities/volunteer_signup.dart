@@ -4,6 +4,8 @@ import 'package:fstapp/services/time_helper.dart';
 
 import 'activity_model.dart';
 
+typedef VolunteerParticipantTime = ({DateTime start, DateTime end});
+
 enum VolunteerDifficulty {
   light(1),
   hard(2);

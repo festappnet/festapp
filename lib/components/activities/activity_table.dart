@@ -3,9 +3,14 @@ import 'package:material_ui/material_ui.dart';
 
 import 'activity_model.dart';
 import 'activity_projection.dart';
+import 'constants.dart';
 import 'volunteer_signup.dart';
 
-typedef VolunteerParticipantTime = ({DateTime start, DateTime end});
+typedef EditVolunteerRosterTime = void Function(
+  ActivityModel activity,
+  List<ActivityAssignmentModel> assignments,
+  VolunteerParticipantTime? time,
+);
 typedef PublishedActivityParticipant = ({
   String name,
   bool registered,
@@ -22,6 +27,9 @@ class ActivityTable extends StatefulWidget {
     this.participants = const {},
     this.publishedParticipants = const {},
     this.onCancel,
+    this.onRemoveAssignments,
+    this.onEditTime,
+    this.onEditOffer,
   });
 
   final List<ActivityModel> activities;
@@ -32,6 +40,9 @@ class ActivityTable extends StatefulWidget {
   final Map<String, Map<String, PublishedActivityParticipant>>
   publishedParticipants;
   final void Function(String shift, Map participant)? onCancel;
+  final ValueChanged<List<ActivityAssignmentModel>>? onRemoveAssignments;
+  final EditVolunteerRosterTime? onEditTime;
+  final void Function(ActivityModel, String)? onEditOffer;
 
   @override
   State<ActivityTable> createState() => _ActivityTableState();
@@ -242,16 +253,26 @@ class _ActivityTableState extends State<ActivityTable> {
                               '${term.start.microsecondsSinceEpoch}:${term.end.microsecondsSinceEpoch}',
                         )
                         .join(',');
-                    String withTimes(
-                      String source,
-                      List<VolunteerParticipantTime> times,
-                    ) => [
-                      'VolunteerSignup.$source'.tr(),
-                      for (final term in times)
-                        formatTerm(term.start, term.end),
-                    ].join(' · ');
+                    final assignmentsByPerson =
+                        <String, List<ActivityAssignmentModel>>{};
+                    for (final item
+                        in activity.assignments ??
+                            const <ActivityAssignmentModel>[]) {
+                      final id = item.userInfo ?? item.user?.id;
+                      if (id != null)
+                        (assignmentsByPerson[id] ??= []).add(item);
+                    }
                     final peopleBySchedule =
-                        <String, ({List<String> names, String detail})>{};
+                        <
+                          String,
+                          ({
+                            List<MapEntry<String, String>> people,
+                            List<VolunteerParticipantTime> manual,
+                            List<VolunteerParticipantTime> bookings,
+                            bool assigned,
+                            bool registered,
+                          })
+                        >{};
                     for (final person in people) {
                       final manual = ordered(
                         manualTimes[person.key] ?? const {},
@@ -264,20 +285,16 @@ class _ActivityTableState extends State<ActivityTable> {
                       final key =
                           '$isAssigned/${timeKey(manual)}/$isRegistered/${timeKey(bookings)}';
                       final group = peopleBySchedule[key] ??= (
-                        names: [],
-                        detail: [
-                          if (isAssigned)
-                            withTimes('assignedParticipant', manual),
-                          if (isRegistered)
-                            withTimes('registeredParticipant', bookings),
-                        ].join('\n'),
+                        people: [],
+                        manual: manual,
+                        bookings: bookings,
+                        assigned: isAssigned,
+                        registered: isRegistered,
                       );
-                      group.names.add(
-                        person.value.isEmpty
-                            ? 'VolunteerSignup.unnamedParticipant'.tr()
-                            : person.value,
-                      );
+                      group.people.add(person);
                     }
+                    final colors = Theme.of(context).colorScheme;
+                    final timeStyle = Theme.of(context).textTheme.titleMedium;
                     final summary = [
                       if (activity.type case final type? when type.isNotEmpty)
                         type,
@@ -311,10 +328,119 @@ class _ActivityTableState extends State<ActivityTable> {
                       ),
                       children: [
                         for (final group in peopleBySchedule.values)
-                          ListTile(
-                            dense: true,
-                            title: Text(group.names.join(', ')),
-                            subtitle: Text(group.detail),
+                          Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: colors.surfaceContainerLow,
+                              border: Border.all(color: colors.outlineVariant),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (group.assigned) ...[
+                                  Text(
+                                    'VolunteerSignup.assignedParticipant'.tr(),
+                                  ),
+                                  if (group.manual.isEmpty)
+                                    Text(
+                                      'VolunteerSignup.noShifts'.tr(),
+                                      style: timeStyle,
+                                    ),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 4,
+                                    children: [
+                                      for (final term in group.manual)
+                                        if (widget.onEditTime != null &&
+                                            activity.isHidden != true)
+                                          OutlinedButton.icon(
+                                            icon: const Icon(
+                                              Icons.schedule,
+                                              size: 18,
+                                            ),
+                                            label: Text(
+                                              formatTerm(term.start, term.end),
+                                              style: timeStyle,
+                                            ),
+                                            onPressed: () => widget.onEditTime!(
+                                              activity,
+                                              [
+                                                for (final person
+                                                    in group.people)
+                                                  for (final item
+                                                      in assignmentsByPerson[person
+                                                              .key] ??
+                                                          const <
+                                                            ActivityAssignmentModel
+                                                          >[])
+                                                    if (item.startTime ==
+                                                            term.start &&
+                                                        item.endTime ==
+                                                            term.end)
+                                                      item,
+                                              ],
+                                              term,
+                                            ),
+                                          )
+                                        else
+                                          Text(
+                                            formatTerm(term.start, term.end),
+                                            style: timeStyle,
+                                          ),
+                                    ],
+                                  ),
+                                ],
+                                if (group.registered) ...[
+                                  if (group.assigned) const SizedBox(height: 8),
+                                  Text(
+                                    'VolunteerSignup.registeredParticipant'
+                                        .tr(),
+                                  ),
+                                  for (final term in group.bookings)
+                                    Text(
+                                      formatTerm(term.start, term.end),
+                                      style: timeStyle,
+                                    ),
+                                ],
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    for (final person in group.people)
+                                      _RosterBadge(
+                                        id: person.key,
+                                        name: person.value,
+                                        onPressed:
+                                            group.manual.isNotEmpty &&
+                                                widget.onEditTime != null &&
+                                                activity.isHidden != true
+                                            ? () => widget.onEditTime!(
+                                                activity,
+                                                assignmentsByPerson[person
+                                                    .key]!,
+                                                null,
+                                              )
+                                            : null,
+                                        deleteTooltip: 'VolunteerSignup.removeManualParticipant'
+                                            .tr(),
+                                        onDelete:
+                                            group.assigned &&
+                                                widget.onRemoveAssignments !=
+                                                    null
+                                            ? () => widget.onRemoveAssignments!(
+                                                assignmentsByPerson[person
+                                                    .key]!,
+                                              )
+                                            : null,
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         if (signup.shifts.isEmpty && widget.onEdit != null)
                           TextButton.icon(
@@ -324,31 +450,66 @@ class _ActivityTableState extends State<ActivityTable> {
                           ),
                         for (final shift in signup.shifts)
                           ExpansionTile(
-                            title: Text(formatTerm(shift.start, shift.end)),
+                            title: Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child:
+                                  widget.onEditOffer != null &&
+                                      (widget.participants[shift.id]?.isEmpty ??
+                                          true)
+                                  ? TextButton.icon(
+                                      icon: const Icon(
+                                        Icons.schedule,
+                                        size: 18,
+                                      ),
+                                      label: Text(
+                                        formatTerm(shift.start, shift.end),
+                                        style: timeStyle,
+                                      ),
+                                      onPressed: () => widget.onEditOffer!(
+                                        activity,
+                                        shift.id,
+                                      ),
+                                    )
+                                  : Text(
+                                      formatTerm(shift.start, shift.end),
+                                      style: timeStyle,
+                                    ),
+                            ),
                             subtitle: Text(
                               '${shift.difficulty.label} · '
                               '${'VolunteerSignup.points'.tr(namedArgs: {'count': '${shift.difficulty.points}'})} · '
                               '${widget.participants[shift.id]?.length ?? 0}/${shift.capacity}',
                             ),
                             children: [
-                              for (final person
-                                  in widget.participants[shift.id] ??
-                                      const <Map>[])
-                                ListTile(
-                                  title: Text(person['name'] as String),
-                                  trailing: IconButton(
-                                    tooltip: 'VolunteerSignup.cancel'.tr(),
-                                    onPressed: widget.onCancel == null
-                                        ? null
-                                        : () => widget.onCancel!(
-                                            shift.id,
-                                            person,
-                                          ),
-                                    icon: const Icon(
-                                      Icons.person_remove_outlined,
-                                    ),
-                                  ),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  0,
+                                  16,
+                                  12,
                                 ),
+                                child: Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    for (final person
+                                        in widget.participants[shift.id] ??
+                                            const <Map>[])
+                                      _RosterBadge(
+                                        id: person['user'] as String,
+                                        name: person['name'] as String,
+                                        deleteTooltip: 'VolunteerSignup.cancel'
+                                            .tr(),
+                                        onDelete: widget.onCancel == null
+                                            ? null
+                                            : () => widget.onCancel!(
+                                                shift.id,
+                                                person,
+                                              ),
+                                      ),
+                                  ],
+                                ),
+                              ),
                             ],
                           ),
                       ],
@@ -357,6 +518,56 @@ class _ActivityTableState extends State<ActivityTable> {
                 ),
         ),
       ],
+    );
+  }
+}
+
+class _RosterBadge extends StatelessWidget {
+  const _RosterBadge({
+    required this.id,
+    required this.name,
+    required this.deleteTooltip,
+    this.onDelete,
+    this.onPressed,
+  });
+
+  final String id;
+  final String name;
+  final String deleteTooltip;
+  final VoidCallback? onDelete;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final displayName = name.isEmpty
+        ? 'VolunteerSignup.unnamedParticipant'.tr()
+        : name;
+    final initials = ActivityUserInfoModel(id: id, name: name).getInitials();
+    final colors = ActivityConstants.darkUserColors;
+    return InputChip(
+      label: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 200),
+        child: Text(displayName, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+      tooltip: displayName,
+      avatar: CircleAvatar(
+        backgroundColor: colors[id.hashCode % colors.length],
+        foregroundColor: Colors.white,
+        child: initials.isEmpty
+            ? const Icon(Icons.person, size: 12)
+            : Text(
+                initials,
+                maxLines: 1,
+                softWrap: false,
+                style: const TextStyle(
+                  fontSize: 9,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+      ),
+      onPressed: onPressed,
+      onDeleted: onDelete,
+      deleteButtonTooltipMessage: deleteTooltip,
     );
   }
 }
