@@ -36,6 +36,12 @@ Volbou **Zpět na zprávu** se vrátíte ke zprávě, kterou jste otevřeli.
 
 Prázdnou novou zprávu zavřete ikonou koše bez potvrzení. Pokud už zpráva obsahuje příjemce, předmět, text nebo přílohu, Pošta se před zahozením zeptá.
 
+Tlačítko **HTML** v záhlaví rozepsané zprávy přepne tělo do úpravy zdrojového
+kódu. Pošta ukládá podporované formátování, tabulky, vybrané styly a vložené
+obrázky připojené k této zprávě. Stejným tlačítkem se vrátíte do vizuálního
+editoru, pokud umí formátování zachovat. Koncept s tabulkou nebo styly můžete
+otevřít a odeslat přímo v režimu HTML.
+
 Po kliknutí na **Odeslat** se zobrazí oznámení **Odesílá se…**. Jakmile
 služba přijme zprávu k odeslání všem příjemcům, stejné oznámení se změní
 na **Zpráva byla odeslána.** Doručení do schránek příjemců může nastat
@@ -46,6 +52,8 @@ a čas dalšího pokusu, pokud jej lze určit.
 
 V **Odeslané poště** vidí skryté příjemce každý, kdo má přístup ke schránce.
 Při doručení e-mailu se seznam skrytých příjemců ostatním příjemcům nezobrazí.
+V seznamech **Odeslané** a **Koncepty** ukazuje sloupec **Komu** adresáty
+z pole Komu. Když je pole prázdné, seznam to uvede u zprávy.
 
 Pokud vaše organizace používá automatickou klasifikaci spamu, Pošta může
 vyhodnotit domény a další znaky odkazů ve zprávě. Kvůli klasifikaci tyto

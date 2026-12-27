@@ -366,8 +366,9 @@ textarea { min-height: 80px; resize: vertical; }
 .mail-direction svg { width: 14px; height: 14px; }
 .own-message-mark {
   align-items: center; justify-content: center; inline-size: 22px; block-size: 22px;
-  border: 1px solid var(--control-line); border-radius: 6px;
+  color: var(--ink); border: 1px solid var(--control-line); border-radius: 6px;
 }
+.own-message-mark svg { stroke-width: 2.2; }
 .sender-profile ul { margin: 0; padding-inline-start: 1.25em; }
 .reader-recipients {
   display: flex; align-items: center; gap: 4px; max-width: 100%; min-height: 30px;
@@ -610,6 +611,8 @@ form.mailbox-settings {
 .compose-controls { display: flex; gap: 2px; flex: none; }
 .compose-controls button { display: grid; place-items: center; padding: 0; min-width: 40px; min-height: 40px; }
 .compose-controls .quiet { color: inherit; }
+.compose-controls .compose-html-toggle { font-size: 12px; font-weight: 650; }
+.compose-controls .compose-html-toggle[aria-pressed="true"] { background: var(--selected); }
 .compose-heading :focus-visible { outline-color: currentColor; }
 .compose-body { min-height: 0; overscroll-behavior: contain; grid-area: 2 / 1; display: grid; gap: 8px; padding: 12px 16px; overflow: auto; }
 .compose-fields { display: grid; gap: 8px; min-width: 0; padding: 0; margin: 0; border: 0; }
@@ -693,6 +696,14 @@ form.mailbox-settings {
 .editor-shell { border: 1px solid var(--control-line); border-radius: 8px; overflow: hidden; }
 .editor-shell:has(.tiptap:focus-visible) { outline: 2px solid var(--focus); outline-offset: 3px; }
 .editor-shell .tiptap:focus-visible { outline: none; }
+.compose-html-source { display: grid; flex: 1 0 auto; gap: 8px; padding: 10px; }
+.compose-html-source p { color: var(--muted); font-size: 13px; }
+.compose-html-source textarea {
+  width: 100%; min-height: 160px; resize: vertical; padding: 8px; background: var(--surface);
+  border: 1px solid var(--control-line); border-radius: 6px; font: 16px/1.5 ui-monospace, monospace;
+}
+.compose-html-source textarea:focus-visible { outline-offset: -2px; }
+.compose-html-source .compose-html-image { justify-self: start; min-height: 44px; }
 .toolbar { display: flex; flex-wrap: wrap; background: var(--secondary-surface); padding: 4px; border-bottom: 1px solid var(--line); }
 .toolbar[hidden] { display: none; }
 .toolbar button { font-size: 12px; border-color: transparent; background: transparent; padding: 5px; }
@@ -1231,6 +1242,8 @@ button.thread-summary:hover:not(:disabled) { background: transparent; }
   .thread-reading-controls > button, .thread-page-control button { min-height: 44px; }
 }
 @media (max-width: 360px) {
+  .compose-modal .draft-window:not(.minimized) .compose-controls { display: grid; grid-template-columns: repeat(2, 44px); }
+  .compose-modal .compose-html-toggle { grid-row: 2; grid-column: 1 / -1; }
   .messages-inbox .message-filters { gap: 4px; }
   .messages-inbox .message-filters > button,
   .messages-inbox .filter-period > button { padding-inline: 5px; }

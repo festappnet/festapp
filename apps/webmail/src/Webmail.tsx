@@ -937,6 +937,8 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
   }
   function searchMail(event: FormEvent) { event.preventDefault(); setView('mail'); setError(); setQuery(search.trim()); changePage(0); }
   const filtered = Boolean(query || after || before || filters.unread || filters.hasAttachments);
+  const listShowsRecipients = !query && (folder === 'sent' || folder === 'drafts');
+  const recipientLabel = (to: string[]) => to.join(', ') || m.toFieldEmpty();
   const labelsFor = (mailbox?: Mailbox) => new Map<string, string>([...folders(), ...(mailbox?.folders ?? []).map((name) => [name, name] as const)]);
   const folderLabels = labelsFor(mailbox);
   const mailboxRows = rows.filter((item) => globalSearch ? byId.has(item.mailboxId) : item.mailboxId === mailboxId);
@@ -1059,18 +1061,19 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
           {(mailboxRows.length > 0 || recovered.length > 0) && <table className={`message-list${inboxReadingMode ? ' message-list-inbox' : ''}`} aria-label={m.messagesList()}>
             <thead><tr>
               <th className="message-control" scope="col" colSpan={globalSearch ? 1 : 2}><span className={globalSearch || inboxReadingMode ? 'mail-sr-only' : undefined}>{globalSearch ? m.searchStarColumn() : m.select()}</span></th>
-              <th className="message-sender" scope="col"><span className={inboxReadingMode ? 'mail-sr-only' : undefined}>{m.from()}</span></th>
+              <th className="message-sender" scope="col"><span className={inboxReadingMode ? 'mail-sr-only' : undefined}>{listShowsRecipients ? m.to() : m.from()}</span></th>
               <th scope="col"><span className={inboxReadingMode ? 'mail-sr-only' : undefined}>{m.subject()}</span></th>
               <th className="message-date" scope="col"><span className={inboxReadingMode ? 'mail-sr-only' : undefined}>{m.messageDate()}</span></th>
             </tr></thead>
-            <tbody>{recovered.map((row) => <tr key={row.id}><td colSpan={5}><button className="message-open" onClick={() => compose(row)}><strong>{row.subject || m.noSubject()}</strong><span>{m.recoveredDraft()}</span></button></td></tr>)}
+            <tbody>{recovered.map((row) => <tr key={row.id}><td colSpan={5}><button className="message-open" onClick={() => compose(row)}>
+              <strong>{row.subject || m.noSubject()}</strong><span>{row.to.length > 0 && <>{m.to()} </>}{recipientLabel(row.to)}</span><span>{m.recoveredDraft()}</span>
+            </button></td></tr>)}
             {mailboxRows.map((row) => {
               const senders = [row, ...(row.threadParticipants ?? []).filter((sender) =>
                 sender.from.toLowerCase() !== row.from.toLowerCase() ||
                 Boolean(sender.sentByViewer) !== Boolean(row.sentByViewer))].slice(0, 3);
-              const isSentList = folder === 'sent' && !query;
-              const correspondent = isSentList ? row.to.join(', ') : senders.map(senderLabel).join(', ');
-              const correspondentDetails = isSentList ? correspondent : senders.map(senderDetails).join(', ');
+              const correspondent = listShowsRecipients ? recipientLabel(row.to) : senders.map(senderLabel).join(', ');
+              const correspondentDetails = listShowsRecipients ? correspondent : senders.map(senderDetails).join(', ');
               const read = row.conversationRead ?? row.read;
               const fullDate = date(row.date);
               const rowDate = fullDate && <time dateTime={row.date} title={fullDate} aria-label={fullDate}>{date(row.date, true)}</time>;
@@ -1090,7 +1093,7 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
                     const next = event.key === 'ArrowDown' ? current?.nextElementSibling : current?.previousElementSibling;
                     event.preventDefault();
                     next?.querySelector<HTMLButtonElement>('.message-open')?.focus();
-                  }} onClick={() => void open(row)}><span className="mobile-correspondent"><span dir="auto" title={correspondentDetails}>{correspondent}</span>{rowDate}</span>
+                  }} onClick={() => void open(row)}><span className="mobile-correspondent"><span dir="auto" title={correspondentDetails}>{listShowsRecipients && row.to.length > 0 && <span className="mail-sr-only">{m.to()} </span>}{correspondent}</span>{rowDate}</span>
                   {!read && <span className="mail-sr-only">{m.unread()}</span>}
                   {resultAddress && <span className="result-mailbox" title={resultAddress}>{resultAddress}</span>}
                   {row.folder === 'drafts' && !row.archivedSource &&
