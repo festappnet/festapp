@@ -9,7 +9,7 @@ const baseline = JSON.parse(fs.readFileSync(new URL('supabase/baseline/manifest.
 const covered = history.files.filter(entry => entry.path.startsWith('supabase/migrations/') && entry.path.split('/').at(-1).slice(0,14) > baseline.compactedForwardsAfter);
 
 test('covered original bytes remain readable without active files or Git', async () => {
-  assert.equal(covered.length, 506);
+  assert.equal(covered.length, 682);
   for (const entry of covered) {
     const file = new URL(entry.path, root);
     assert.equal(fs.existsSync(file), false);

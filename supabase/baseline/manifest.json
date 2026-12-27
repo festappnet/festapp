@@ -1,21 +1,21 @@
 {
   "formatVersion": 1,
-  "coveredThrough": "20261201150000",
+  "coveredThrough": "20261227110100",
   "schema": {
-    "path": "supabase/baseline/20261201150000_schema.sql",
-    "sha256": "9578eae60dcdaf0f46b13ff291dc5e7376f65ffa54020ef35d25c00a7ab0c175"
+    "path": "supabase/baseline/20261227110100_schema.sql",
+    "sha256": "b683872adec7dd713c62649cc56b57675703a785075ea1b8097bc28ccb297a6f"
   },
   "bootstrap": {
     "path": "supabase/baseline/bootstrap.sql",
     "sha256": "f42df6bb885b6bfff3cc1c1b7776987600dd2ff976dc894ac5bb7755e4bcd985"
   },
   "referenceSeed": {
-    "path": "supabase/baseline/20261201150000_reference_seed.sql",
-    "sha256": "33815760a5928cd69c2e9fbb2627c32fd44efa05363091a26c4f3b93701a656f"
+    "path": "supabase/baseline/20261227110100_reference_seed.sql",
+    "sha256": "907db3d302bde33ec24fed49f3c28fcd7733e2136a51b20e6b929c5b41246d90"
   },
   "historicalSources": {
     "path": "automation/historical-sql-manifest.json",
-    "sha256": "6416093c0232712a6387d0eb66efdb02cfe202084400011d34b71b250b9db64f"
+    "sha256": "5a8154fa4923ea14b3da0a16b650f617339d688dce1fe763fb21f90baf799876"
   },
   "referenceTables": [
     "cron.job",
@@ -34,6 +34,7 @@
     "public.notification_center_organizations",
     "public.notification_runtime",
     "public.organizations",
+    "public.sign_in_email_rule_domains",
     "public.ticket_font_assets",
     "public.ticket_font_families",
     "public.wix_billing_activation"
