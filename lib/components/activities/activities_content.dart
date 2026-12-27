@@ -1241,40 +1241,56 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     ),
                   if (!_isTimelineFullscreen) ...[
                     const SizedBox(width: 8),
-                    SegmentedButton<bool>(
-                      style: const ButtonStyle(
-                        minimumSize: WidgetStatePropertyAll(Size(36, 36)),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        visualDensity: VisualDensity.compact,
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: MediaQuery.textScalerOf(context).scale(205),
                       ),
-                      showSelectedIcon: false,
-                      segments: [
-                        ButtonSegment(
-                          value: false,
-                          icon: const Icon(Icons.timeline, size: 18),
-                          tooltip: 'VolunteerSignup.timeline'.tr(),
-                          label: vpWidth >= 540
-                              ? Text('VolunteerSignup.timeline'.tr())
-                              : null,
+                      child: SegmentedButton<bool>(
+                        style: const ButtonStyle(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          visualDensity: VisualDensity(horizontal: -2, vertical: -3),
+                          padding: WidgetStatePropertyAll(
+                            EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          ),
+                          textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12)),
                         ),
-                        ButtonSegment(
-                          value: true,
-                          icon: const Icon(Icons.table_rows_outlined, size: 18),
-                          tooltip: 'VolunteerSignup.table'.tr(),
-                          label: vpWidth >= 540
-                              ? Text('VolunteerSignup.table'.tr())
-                              : null,
-                        ),
-                      ],
-                      selected: {_showActivityTable},
-                      onSelectionChanged: (value) {
-                        _hideAssignmentDetailOverlay();
-                        _animationController.stop();
-                        setState(() {
-                          _clearTimelineGesture();
-                          _showActivityTable = value.single;
-                        });
-                      },
+                        showSelectedIcon: false,
+                        segments: [
+                          for (final (isTable, icon, key) in const [
+                            (false, Icons.timeline, 'VolunteerSignup.timeline'),
+                            (true, Icons.table_rows_outlined, 'VolunteerSignup.table'),
+                          ])
+                            ButtonSegment(
+                              value: isTable,
+                              tooltip: key.tr(),
+                              label: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(icon, size: 14),
+                                  if (vpWidth >= 540) ...[
+                                    const SizedBox(width: 5),
+                                    Flexible(
+                                      child: Text(
+                                        key.tr(),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                        ],
+                        selected: {_showActivityTable},
+                        onSelectionChanged: (value) {
+                          _hideAssignmentDetailOverlay();
+                          _animationController.stop();
+                          setState(() {
+                            _clearTimelineGesture();
+                            _showActivityTable = value.single;
+                          });
+                        },
+                      ),
                     ),
                     const Spacer(),
                   ] else

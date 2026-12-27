@@ -715,6 +715,9 @@ void main() {
         tester.getCenter(find.text('Tabulka')).dy,
         closeTo(tester.getCenter(addActivity).dy, 1),
       );
+      final switchSize = tester.getSize(find.byType(SegmentedButton<bool>));
+      expect(switchSize.height, lessThan(tester.getSize(addActivity).height));
+      expect(switchSize.width, lessThanOrEqualTo(205));
       await tester.tap(find.text('Tabulka'));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('activity-table-morning')), findsOneWidget);
