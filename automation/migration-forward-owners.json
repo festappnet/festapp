@@ -5047,6 +5047,51 @@
           "public.note_first_login_candidate_internal(uuid)"
         ]
       }
+    },
+    {
+      "migration": "20261228090000_event_webhook_storage.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Event-owned webhook audit and worker identity storage, outside webhook table locks.\nSET LOCAL lock_timeout='2s';",
+      "sources": [
+        "integration_webhooks/event_webhook_storage.sql"
+      ]
+    },
+    {
+      "migration": "20261228090100_event_webhooks.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Event-owned payment routing and private delivery core.\nSET LOCAL lock_timeout='2s';\nSET LOCAL statement_timeout='15s';\nLOCK TABLE public.integration_webhook_subscriptions,public.integration_webhook_events,public.integration_webhook_deliveries,public.integration_webhook_commands IN ACCESS EXCLUSIVE MODE NOWAIT;\nALTER TABLE public.integration_webhook_subscriptions\n ALTER COLUMN actor DROP NOT NULL, ALTER COLUMN binding DROP NOT NULL, ALTER COLUMN expires_at DROP NOT NULL,\n ADD COLUMN IF NOT EXISTS owner text NOT NULL DEFAULT 'grant', ADD COLUMN IF NOT EXISTS label text,\n ADD COLUMN IF NOT EXISTS destination_host text, ADD COLUMN IF NOT EXISTS vault_secret uuid,\n ADD COLUMN IF NOT EXISTS last_served_at timestamptz;\nALTER TABLE public.integration_webhook_deliveries ADD COLUMN IF NOT EXISTS lease_authorized boolean NOT NULL DEFAULT false;\nDO $$ BEGIN\n IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.integration_webhook_subscriptions'::regclass AND conname='integration_webhook_owner_shape') THEN\n  ALTER TABLE public.integration_webhook_subscriptions ADD CONSTRAINT integration_webhook_owner_shape CHECK(\n   (owner='grant' AND actor IS NOT NULL AND binding IS NOT NULL AND expires_at IS NOT NULL\n    AND label IS NULL AND destination_host IS NULL AND vault_secret IS NULL AND last_served_at IS NULL)\n   OR (owner='occasion' AND actor IS NULL AND binding IS NULL AND unit IS NULL AND label IS NOT NULL AND destination_host IS NOT NULL\n    AND event_types=ARRAY['net.festapp.order.payment_received.v1']::text[]\n    AND ((state='deleted' AND expires_at IS NOT NULL AND vault_secret IS NULL)\n      OR (state<>'deleted' AND expires_at IS NULL AND vault_secret IS NOT NULL))));\n END IF;\nEND $$;\nCREATE INDEX IF NOT EXISTS integration_webhook_occasion_claim ON public.integration_webhook_subscriptions(last_served_at NULLS FIRST,id)\n WHERE owner='occasion' AND state='active';\nCREATE INDEX IF NOT EXISTS integration_webhook_activity ON public.integration_webhook_deliveries(subscription,created_at DESC,id DESC);",
+      "sources": [
+        "user_permissions/operation_rules.sql",
+        "user_permissions/webhook_operations.sql",
+        "user_permissions/context_capabilities.sql",
+        "others/get_ticket_layout_write_contract_v1.sql",
+        "integration_webhooks/event_webhook_admin.sql",
+        "integration_webhooks/webhooks.sql",
+        "integration_webhooks/event_webhook_worker.sql",
+        "integration_webhooks/payment_received.sql"
+      ],
+      "selectors": {
+        "integration_webhooks/webhooks.sql": [
+          "webhook_subscription_dto_internal",
+          "emit_order_webhook_internal",
+          "materialize_webhook_payment_internal",
+          "webhook_delivery_internal",
+          "integration_webhook_api_v1",
+          "purge_integration_webhooks_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "integration_webhooks/webhooks.sql": [
+          "public.webhook_subscription_dto_internal(uuid)",
+          "public.emit_order_webhook_internal(bigint)",
+          "public.materialize_webhook_payment_internal(public.integration_webhook_subscriptions,timestamptz)",
+          "public.webhook_delivery_internal(text,uuid,text,jsonb)",
+          "public.integration_webhook_api_v1(bigint,bigint,bigint,text,text,jsonb)",
+          "public.purge_integration_webhooks_internal()"
+        ]
+      }
     }
   ]
 }

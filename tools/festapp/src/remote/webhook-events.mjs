@@ -28,9 +28,10 @@ export const webhookEventSchemas=Object.freeze({
 });
 /** The SQL snapshot is validated against this allowlist immediately before
  * dispatch. Extra future SQL fields cannot silently become public disclosures. */
-export function validateWebhookEvent(event,occasionId){
+export function validateWebhookEvent(event,occasionId,{strict=false}={}){
  const result=webhookEventSchemas[event?.type]?.parse(event);
  if(!result||result.data.occasionId!==occasionId||
+   strict&&(result.type===WEBHOOK_TYPES.orderCreated||Object.values(result.data.customer??{}).some(v=>v!==null))||
    isOrderWebhookType(result.type)&&result.subject!==`orders/${result.data.orderId}`)
   throw new Error('INVALID_WEBHOOK_EVENT');
  return result;

@@ -4068,6 +4068,42 @@
     "cada935e141a6f16b5b1a180a6b62a6614030aaa51863d4584c6caaa16edcb10": {
       "signature": "public.change_volunteer_signup(bigint,text,uuid,uuid,boolean,uuid)",
       "source": "database/functions/activities/volunteer_signup.sql"
+    },
+    "ab7ada0f5a05f0667391dcdca13956731507c859a3821d35d54e8bceb8b656f0": {
+      "signature": "public.can_manage_event_webhooks(bigint)",
+      "source": "database/functions/user_permissions/webhook_operations.sql"
+    },
+    "b3b1b22e21aa10f5d6325a78ede621eeb4f6ed49108130bd1598bf10b04b3579": {
+      "signature": "public.event_webhook_worker_v1(text,text,jsonb)",
+      "source": "database/functions/integration_webhooks/event_webhook_worker.sql"
+    },
+    "03a3eb7051b8275aa2dc9d7c6adab9c432b9f4d6f078071fcf5bf57eb559deb2": {
+      "signature": "public.get_event_webhooks(bigint)",
+      "source": "database/functions/integration_webhooks/event_webhook_admin.sql"
+    },
+    "b17d7407541722804dd183c8d441d8b017813f855750211050210997fb44ada5": {
+      "signature": "public.create_event_webhook(bigint,uuid,uuid,text,text,bigint)",
+      "source": "database/functions/integration_webhooks/event_webhook_admin.sql"
+    },
+    "9dda3db40c6eb6dd2543aeb668bc31529b59a0e2ae45c99507166045389224b9": {
+      "signature": "public.set_event_webhook_state(bigint,uuid,uuid,integer,text)",
+      "source": "database/functions/integration_webhooks/event_webhook_admin.sql"
+    },
+    "4559a56d7fb6b7ae27486c34cc5eb23c21c0ff91afca876f7ae4eb95fe41cb87": {
+      "signature": "public.rotate_event_webhook_secret(bigint,uuid,uuid,integer)",
+      "source": "database/functions/integration_webhooks/event_webhook_admin.sql"
+    },
+    "2a8ce5ab044050e67fb6651f3c74375831857e11e34714563de4c31d9cc6ca24": {
+      "signature": "public.delete_event_webhook(bigint,uuid,uuid,integer)",
+      "source": "database/functions/integration_webhooks/event_webhook_admin.sql"
+    },
+    "547e8ceba3d57bbf2fb0c5e71b520fb2c7f0a5a3e3a2a8fd96bb81a96bfd2e4d": {
+      "signature": "public.test_event_webhook(bigint,uuid,uuid)",
+      "source": "database/functions/integration_webhooks/event_webhook_admin.sql"
+    },
+    "e8586b2ad63969b3653fecaad4c166ce78390e6500d89fe4a5ed7d80f9fca087": {
+      "signature": "public.get_event_webhook_activity(bigint,uuid,jsonb)",
+      "source": "database/functions/integration_webhooks/event_webhook_admin.sql"
     }
   }
 }
