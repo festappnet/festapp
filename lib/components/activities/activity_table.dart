@@ -6,6 +6,13 @@ import 'activity_projection.dart';
 import 'constants.dart';
 import 'volunteer_signup.dart';
 
+const _compactAction = ButtonStyle(
+  minimumSize: WidgetStatePropertyAll(Size(28, 28)),
+  padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
+  visualDensity: VisualDensity.compact,
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+);
+
 typedef EditVolunteerRosterTime = void Function(
   ActivityModel activity,
   List<ActivityAssignmentModel> assignments,
@@ -30,6 +37,7 @@ class ActivityTable extends StatefulWidget {
     this.onRemoveAssignments,
     this.onEditTime,
     this.onEditOffer,
+    this.onAddOffer,
   });
 
   final List<ActivityModel> activities;
@@ -43,6 +51,7 @@ class ActivityTable extends StatefulWidget {
   final ValueChanged<List<ActivityAssignmentModel>>? onRemoveAssignments;
   final EditVolunteerRosterTime? onEditTime;
   final void Function(ActivityModel, String)? onEditOffer;
+  final ValueChanged<ActivityModel>? onAddOffer;
 
   @override
   State<ActivityTable> createState() => _ActivityTableState();
@@ -126,10 +135,11 @@ class _ActivityTableState extends State<ActivityTable> {
       ValueChanged<String?> onChanged,
     ) {
       return DropdownButton<String>(
+        isDense: true,
         value: selected,
         hint: Text('VolunteerSignup.$key'.tr()),
         items: [
-          DropdownMenuItem(child: Text('VolunteerSignup.all'.tr())),
+          DropdownMenuItem(child: Text('VolunteerSignup.$key'.tr())),
           for (final option in options)
             DropdownMenuItem(value: option, child: Text(option)),
         ],
@@ -138,6 +148,7 @@ class _ActivityTableState extends State<ActivityTable> {
     }
 
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -161,10 +172,11 @@ class _ActivityTableState extends State<ActivityTable> {
                 (value) => setState(() => type = value),
               ),
               DropdownButton<bool>(
+                isDense: true,
                 value: hidden,
                 hint: Text('VolunteerSignup.status'.tr()),
                 items: [
-                  DropdownMenuItem(child: Text('VolunteerSignup.all'.tr())),
+                  DropdownMenuItem(child: Text('VolunteerSignup.status'.tr())),
                   DropdownMenuItem(
                     value: false,
                     child: Text('VolunteerSignup.visible'.tr()),
@@ -177,6 +189,8 @@ class _ActivityTableState extends State<ActivityTable> {
                 onChanged: (value) => setState(() => hidden = value),
               ),
               FilterChip(
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 label: Text('VolunteerSignup.noShifts'.tr()),
                 selected: noTerms,
                 onSelected: (value) => setState(() {
@@ -294,7 +308,7 @@ class _ActivityTableState extends State<ActivityTable> {
                       group.people.add(person);
                     }
                     final colors = Theme.of(context).colorScheme;
-                    final timeStyle = Theme.of(context).textTheme.titleMedium;
+                    final timeStyle = Theme.of(context).textTheme.titleSmall;
                     final summary = [
                       if (activity.type case final type? when type.isNotEmpty)
                         type,
@@ -315,51 +329,89 @@ class _ActivityTableState extends State<ActivityTable> {
                       'VolunteerSignup.${activity.isHidden == true ? 'hidden' : 'visible'}'
                           .tr(),
                     ].join(' · ');
+                    final canAddOffer =
+                        widget.onAddOffer != null &&
+                        activity.isHidden != true &&
+                        signup.shifts.length < 100;
+                    final addLabel = 'VolunteerSignup.addOffer'.tr();
                     return ExpansionTile(
                       key: ValueKey('activity-table-${activity.id}'),
-                      title: Text(title),
+                      dense: true,
+                      visualDensity: VisualDensity.compact,
+                      minTileHeight: 40,
+                      title: Row(
+                        children: [
+                          Expanded(child: Text(title)),
+                          if (canAddOffer)
+                            if (MediaQuery.sizeOf(context).width >= 600)
+                              TextButton.icon(
+                                style: _compactAction,
+                                onPressed: () => widget.onAddOffer!(activity),
+                                icon: const Icon(Icons.add, size: 16),
+                                label: Text(addLabel),
+                              )
+                            else
+                              IconButton(
+                                tooltip: addLabel,
+                                style: _compactAction,
+                                onPressed: () => widget.onAddOffer!(activity),
+                                icon: const Icon(Icons.add, size: 16),
+                              ),
+                        ],
+                      ),
                       subtitle: Text(summary),
                       leading: IconButton(
                         tooltip: 'VolunteerSignup.edit'.tr(),
+                        style: _compactAction,
                         onPressed: widget.onEdit == null
                             ? null
                             : () => widget.onEdit!(activity),
-                        icon: const Icon(Icons.edit_outlined),
+                        icon: const Icon(Icons.edit_outlined, size: 18),
                       ),
                       children: [
                         for (final group in peopleBySchedule.values)
                           Container(
                             width: double.infinity,
-                            margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                            padding: const EdgeInsets.all(14),
+                            margin: const EdgeInsets.fromLTRB(8, 2, 8, 4),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 6,
+                            ),
                             decoration: BoxDecoration(
                               color: colors.surfaceContainerLow,
                               border: Border.all(color: colors.outlineVariant),
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(8),
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                if (group.assigned) ...[
-                                  Text(
-                                    'VolunteerSignup.assignedParticipant'.tr(),
-                                  ),
-                                  if (group.manual.isEmpty)
-                                    Text(
-                                      'VolunteerSignup.noShifts'.tr(),
-                                      style: timeStyle,
-                                    ),
+                                if (group.assigned)
                                   Wrap(
-                                    spacing: 8,
-                                    runSpacing: 4,
+                                    spacing: 6,
+                                    runSpacing: 2,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
                                     children: [
+                                      Text(
+                                        'VolunteerSignup.assignedParticipant'
+                                            .tr(),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall,
+                                      ),
+                                      if (group.manual.isEmpty)
+                                        Text(
+                                          'VolunteerSignup.noShifts'.tr(),
+                                          style: timeStyle,
+                                        ),
                                       for (final term in group.manual)
                                         if (widget.onEditTime != null &&
                                             activity.isHidden != true)
                                           OutlinedButton.icon(
+                                            style: _compactAction,
                                             icon: const Icon(
                                               Icons.schedule,
-                                              size: 18,
+                                              size: 16,
                                             ),
                                             label: Text(
                                               formatTerm(term.start, term.end),
@@ -392,23 +444,31 @@ class _ActivityTableState extends State<ActivityTable> {
                                           ),
                                     ],
                                   ),
-                                ],
-                                if (group.registered) ...[
-                                  if (group.assigned) const SizedBox(height: 8),
-                                  Text(
-                                    'VolunteerSignup.registeredParticipant'
-                                        .tr(),
+                                if (group.registered)
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 2,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        'VolunteerSignup.registeredParticipant'
+                                            .tr(),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall,
+                                      ),
+                                      for (final term in group.bookings)
+                                        Text(
+                                          formatTerm(term.start, term.end),
+                                          style: timeStyle,
+                                        ),
+                                    ],
                                   ),
-                                  for (final term in group.bookings)
-                                    Text(
-                                      formatTerm(term.start, term.end),
-                                      style: timeStyle,
-                                    ),
-                                ],
-                                const SizedBox(height: 8),
+                                const SizedBox(height: 4),
                                 Wrap(
-                                  spacing: 8,
-                                  runSpacing: 6,
+                                  spacing: 6,
+                                  runSpacing: 2,
                                   children: [
                                     for (final person in group.people)
                                       _RosterBadge(
@@ -442,14 +502,11 @@ class _ActivityTableState extends State<ActivityTable> {
                               ],
                             ),
                           ),
-                        if (signup.shifts.isEmpty && widget.onEdit != null)
-                          TextButton.icon(
-                            icon: const Icon(Icons.add),
-                            label: Text('VolunteerSignup.addShift'.tr()),
-                            onPressed: () => widget.onEdit!(activity),
-                          ),
                         for (final shift in signup.shifts)
                           ExpansionTile(
+                            dense: true,
+                            visualDensity: VisualDensity.compact,
+                            minTileHeight: 40,
                             title: Align(
                               alignment: AlignmentDirectional.centerStart,
                               child:
@@ -457,6 +514,7 @@ class _ActivityTableState extends State<ActivityTable> {
                                       (widget.participants[shift.id]?.isEmpty ??
                                           true)
                                   ? TextButton.icon(
+                                      style: _compactAction,
                                       icon: const Icon(
                                         Icons.schedule,
                                         size: 18,
@@ -489,8 +547,8 @@ class _ActivityTableState extends State<ActivityTable> {
                                   12,
                                 ),
                                 child: Wrap(
-                                  spacing: 8,
-                                  runSpacing: 6,
+                                  spacing: 6,
+                                  runSpacing: 2,
                                   children: [
                                     for (final person
                                         in widget.participants[shift.id] ??
@@ -545,6 +603,20 @@ class _RosterBadge extends StatelessWidget {
     final initials = ActivityUserInfoModel(id: id, name: name).getInitials();
     final colors = ActivityConstants.darkUserColors;
     return InputChip(
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      padding: EdgeInsets.zero,
+      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+      avatarBoxConstraints: const BoxConstraints.tightFor(
+        width: 18,
+        height: 18,
+      ),
+      deleteIconBoxConstraints: const BoxConstraints.tightFor(
+        width: 18,
+        height: 18,
+      ),
+      deleteIcon: const Icon(Icons.close, size: 14),
+      labelStyle: Theme.of(context).textTheme.bodySmall,
       label: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 200),
         child: Text(displayName, maxLines: 1, overflow: TextOverflow.ellipsis),

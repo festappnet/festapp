@@ -36,6 +36,8 @@ void main() {
           'timeline': 'Časová osa', 'table': 'Tabulka', 'noShifts': 'Bez termínu',
           'all': 'Vše', 'day': 'Den', 'type': 'Typ práce', 'edit': 'Upravit aktivitu',
           'noActivities': 'Žádné aktivity',
+          'addOffer': 'Přidat termín k přihlášení',
+          'capacityLabel': 'Počet míst',
           'participantCount': 'Účastníci: {count}',
           'differentTimes': 'Různé časy',
           'assignedParticipant': 'Přiřazení organizátorem',
@@ -736,6 +738,7 @@ void main() {
         matching: find.byType(OutlinedButton),
       );
       expect(badge('Jiří Šimek'), findsOneWidget);
+      expect(tester.getSize(badge('Jiří Šimek')).height, lessThanOrEqualTo(32));
       expect(badge('Roman Dvořák 0'), findsOneWidget);
       expect(badge('Roman Dvořák 1'), findsOneWidget);
       expect(timeButton('0:55'), findsOneWidget);
@@ -811,6 +814,26 @@ void main() {
       await tester.pumpAndSettle();
       final activity = editor.activities.last;
       expect(find.byKey(ValueKey('activity-table-${activity.id}')), findsOneWidget);
+      final newRow = find.byKey(ValueKey('activity-table-${activity.id}'));
+      await tester.tap(find.descendant(
+        of: newRow,
+        matching: find.text('Přidat termín k přihlášení'),
+      ));
+      await tester.pumpAndSettle();
+      final offerDialog = find.byType(AlertDialog);
+      expect(find.descendant(of: offerDialog, matching: find.text('Počet míst')), findsOneWidget);
+      await tester.enterText(
+        find.descendant(of: offerDialog, matching: find.byType(TextFormField)),
+        '8',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of: offerDialog, matching: find.text('Uložit')));
+      await tester.pumpAndSettle();
+      final offer = (editor.activities.last.data!['volunteerSignup'] as Map);
+      expect(((offer['shifts'] as List).single as Map)['capacity'], 8);
+      expect(offer['placeId'], 1);
+      await shortcut(LogicalKeyboardKey.keyZ);
+      expect(editor.activities.last.data?['volunteerSignup'], isNull);
       final revision = editor.revision;
       await tester.tap(find.text('Časová osa'));
       await tester.pumpAndSettle();

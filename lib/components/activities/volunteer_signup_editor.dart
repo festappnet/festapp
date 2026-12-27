@@ -53,17 +53,17 @@ class _VolunteerSignupEditorState extends State<VolunteerSignupEditor> {
 
   Future<void> editShift([int? index]) async {
     final current = index == null ? null : shifts[index];
-    final shift = await showDialog<VolunteerShift>(
+    final edited = await showDialog<_VolunteerShiftEdit>(
       context: context,
       builder: (_) =>
           _ShiftEditor(current: current, defaultDifficulty: difficulty),
     );
-    if (!mounted || shift == null) return;
+    if (!mounted || edited == null) return;
     setState(() {
       if (index == null) {
-        shifts.add(shift);
+        shifts.add(edited.shift);
       } else {
-        shifts[index] = shift;
+        shifts[index] = edited.shift;
       }
     });
   }
@@ -200,11 +200,68 @@ class _DifficultyField extends StatelessWidget {
       );
 }
 
+typedef _VolunteerShiftEdit = ({VolunteerShift shift, int? placeId});
+
+Future<VolunteerSignup?> showAddVolunteerOffer(
+  BuildContext context,
+  ActivityModel activity,
+  List<ActivityPlaceModel> places,
+) async {
+  final signup = VolunteerSignup.fromActivity(activity);
+  final visiblePlaces = places
+      .where((place) => !place.isHidden && place.id != null)
+      .toList();
+  final savedPlace = visiblePlaces.any((place) => place.id == signup.placeId)
+      ? signup.placeId
+      : null;
+  final now = TimeHelper.now();
+  final futureTimes = <VolunteerParticipantTime>{
+    for (final assignment
+        in activity.assignments ?? const <ActivityAssignmentModel>[])
+      if (assignment.startTime case final start? when start.isAfter(now))
+        if (assignment.endTime case final end? when end.isAfter(start))
+          (start: start, end: end),
+  };
+  final edited = await showDialog<_VolunteerShiftEdit>(
+    context: context,
+    builder: (_) => _ShiftEditor(
+      current: null,
+      defaultDifficulty: signup.difficulty,
+      suggestedTime: futureTimes.length == 1 ? futureTimes.single : null,
+      offerPlaces: signup.shifts.isEmpty || savedPlace == null
+          ? visiblePlaces
+          : null,
+      offerPlaceId:
+          savedPlace ??
+          (visiblePlaces.length == 1 ? visiblePlaces.single.id : null),
+      addingOffer: true,
+    ),
+  );
+  if (edited == null || edited.placeId == null) return null;
+  return VolunteerSignup(
+    placeId: edited.placeId,
+    description: signup.description,
+    difficulty: signup.difficulty,
+    shifts: [...signup.shifts, edited.shift],
+  );
+}
+
 class _ShiftEditor extends StatefulWidget {
-  const _ShiftEditor({required this.current, required this.defaultDifficulty});
+  const _ShiftEditor({
+    required this.current,
+    required this.defaultDifficulty,
+    this.suggestedTime,
+    this.offerPlaces,
+    this.offerPlaceId,
+    this.addingOffer = false,
+  });
 
   final VolunteerShift? current;
   final VolunteerDifficulty defaultDifficulty;
+  final VolunteerParticipantTime? suggestedTime;
+  final List<ActivityPlaceModel>? offerPlaces;
+  final int? offerPlaceId;
+  final bool addingOffer;
 
   @override
   State<_ShiftEditor> createState() => _ShiftEditorState();
@@ -212,9 +269,14 @@ class _ShiftEditor extends StatefulWidget {
 
 class _ShiftEditorState extends State<_ShiftEditor> {
   late DateTime start =
-      widget.current?.start ?? TimeHelper.now().add(const Duration(hours: 1));
+      widget.current?.start ??
+      widget.suggestedTime?.start ??
+      TimeHelper.now().add(const Duration(hours: 1));
   late DateTime end =
-      widget.current?.end ?? start.add(const Duration(hours: 1));
+      widget.current?.end ??
+      widget.suggestedTime?.end ??
+      start.add(const Duration(hours: 1));
+  late int? placeId = widget.offerPlaceId;
   late int? capacity = widget.current?.capacity ?? 1;
   late VolunteerDifficulty difficulty =
       widget.current?.difficulty ?? widget.defaultDifficulty;
@@ -224,7 +286,12 @@ class _ShiftEditorState extends State<_ShiftEditor> {
     final count = capacity;
     return AppAlertDialog(
       onClose: () => Navigator.pop(context),
-      title: Text('VolunteerSignup.shift'.tr()),
+      title: Text(
+        widget.addingOffer
+            ? 'VolunteerSignup.addOffer'.tr()
+            : 'VolunteerSignup.shift'.tr(),
+      ),
+      scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -235,6 +302,24 @@ class _ShiftEditorState extends State<_ShiftEditor> {
               end = value.end;
             }),
           ),
+          if (widget.offerPlaces case final places?)
+            DropdownButtonFormField<int>(
+              initialValue: placeId,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: 'VolunteerSignup.place'.tr(),
+              ),
+              items: [
+                for (final place in places)
+                  DropdownMenuItem(
+                    value: place.id,
+                    child: Text(place.title ?? ''),
+                  ),
+              ],
+              onChanged: (value) => setState(() => placeId = value),
+            ),
+          if (widget.offerPlaces?.isEmpty == true)
+            Text('VolunteerSignup.noOfferPlaces'.tr()),
           TextFormField(
             initialValue: '${widget.current?.capacity ?? 1}',
             keyboardType: TextInputType.number,
@@ -253,18 +338,22 @@ class _ShiftEditorState extends State<_ShiftEditor> {
       actions: [
         FilledButton(
           onPressed:
-              count == null || count < 1 || count > 10000 || !end.isAfter(start)
+              count == null ||
+                  count < 1 ||
+                  count > 10000 ||
+                  !end.isAfter(start) ||
+                  (widget.addingOffer && placeId == null)
               ? null
-              : () => Navigator.pop(
-                  context,
-                  VolunteerShift(
+              : () => Navigator.pop(context, (
+                  shift: VolunteerShift(
                     id: widget.current?.id ?? const Uuid().v4(),
                     start: start,
                     end: end,
                     capacity: count,
                     difficulty: difficulty,
                   ),
-                ),
+                  placeId: placeId,
+                )),
           child: Text('VolunteerSignup.save'.tr()),
         ),
       ],

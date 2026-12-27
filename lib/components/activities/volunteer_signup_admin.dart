@@ -20,6 +20,7 @@ class VolunteerSignupAdmin extends StatefulWidget {
     required this.activities,
     required this.places,
     required this.onEdit,
+    this.onAddOffer,
     this.onRemoveAssignments,
     this.onEditTime,
     this.onEditOffer,
@@ -36,6 +37,7 @@ class VolunteerSignupAdmin extends StatefulWidget {
   final List<ActivityModel> activities;
   final List<ActivityPlaceModel> places;
   final ValueChanged<ActivityModel>? onEdit;
+  final ValueChanged<ActivityModel>? onAddOffer;
   final ValueChanged<List<ActivityAssignmentModel>>? onRemoveAssignments;
   final EditVolunteerRosterTime? onEditTime;
   final void Function(ActivityModel, String)? onEditOffer;
@@ -287,9 +289,10 @@ class _VolunteerSignupAdminState extends State<VolunteerSignupAdmin> {
       };
       final blocked = shifts[widget.blockedShiftId];
       return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             child: Wrap(
               spacing: 10,
               runSpacing: 4,
@@ -418,6 +421,7 @@ class _VolunteerSignupAdminState extends State<VolunteerSignupAdmin> {
               activities: widget.activities,
               places: widget.places,
               onEdit: widget.onEdit,
+              onAddOffer: widget.onAddOffer,
               onRemoveAssignments: widget.onRemoveAssignments,
               onEditTime: widget.onEditTime,
               onEditOffer: widget.onEditOffer,

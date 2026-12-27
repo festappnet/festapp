@@ -511,6 +511,20 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     }
   }
 
+  Future<void> _addSignupOffer(ActivityModel activity) async {
+    if (!_canEdit || activity.isHidden == true) return;
+    final session = _session;
+    final revision = session.revision;
+    final generation = session.planGeneration;
+    final signup = await showAddVolunteerOffer(context, activity, _allPlaces);
+    if (!mounted || signup == null || !identical(session, _session) ||
+        session.revision != revision || session.planGeneration != generation) return;
+    if (session.edit((plan) => plan.configureSignup(
+        activity.id, activity.title ?? '', activity.type ?? '', signup))) {
+      _timelineFocus.requestFocus();
+    }
+  }
+
   Future<void> _showSignupEditor(ActivityModel activity, {String? shiftId}) async {
     final session = _session;
     final generation = session.planGeneration;
@@ -1490,6 +1504,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                         activities: _session.activities, places: _allPlaces,
                         query: _globalTimelineFilter,
                         onEdit: _canEdit ? _showSignupEditor : null,
+                        onAddOffer: _canEdit ? _addSignupOffer : null,
                         onRemoveAssignments: _canEdit ? _removeRosterAssignments : null,
                         onEditTime: _canEdit ? _editRosterTime : null,
                         onEditOffer: _canEdit
@@ -1506,6 +1521,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                         query: _globalTimelineFilter,
                         places: _allPlaces,
                         onEdit: _canEdit ? _showSignupEditor : null,
+                        onAddOffer: _canEdit ? _addSignupOffer : null,
                         onRemoveAssignments: _canEdit ? _removeRosterAssignments : null,
                         onEditTime: _canEdit ? _editRosterTime : null,
                         onEditOffer: _canEdit
