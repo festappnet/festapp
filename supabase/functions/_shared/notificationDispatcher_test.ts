@@ -137,7 +137,7 @@ Deno.test("malformed SQL receipts fail closed; a bounded nonidle drain re-wakes 
     return name === "project_notification_center" ? 1 : 0;
   }, { maxCalls: 1 });
   assertEquals(result.idle, false);
-  assertEquals(calls.at(-1), "wake_notification_center");
+  assertEquals(calls.at(-1), "continue_notification_center");
 });
 Deno.test("work is attached to runtime lifetime independently of the pg_net response connection", async () => {
   let attached = false;

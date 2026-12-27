@@ -86,7 +86,7 @@ export async function drainNotifications(
       break;
     }
   }
-  if (!idle) await rpc("wake_notification_center");
+  if (!idle) await rpc("continue_notification_center");
   return {
     delivered,
     prepared,

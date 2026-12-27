@@ -4967,6 +4967,16 @@
           "public.webmail_thread_page_internal(uuid,uuid,uuid,jsonb)"
         ]
       }
+    },
+    {
+      "migration": "20261227020000_notification_center_wake_deadlines.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Recover notification work using indexed deadlines and bounded discovery.",
+      "sources": [
+        "notification_center/prepared_wake.sql",
+        "seed/crons.sql"
+      ]
     }
   ]
 }

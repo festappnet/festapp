@@ -3050,6 +3050,11 @@
       "authenticated": false,
       "service_role": true
     },
+    "public.continue_notification_center()": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
     "public.configure_notification_center_worker(text)": {
       "anon": false,
       "authenticated": false,
