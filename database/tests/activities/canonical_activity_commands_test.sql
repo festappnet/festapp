@@ -223,4 +223,47 @@ BEGIN
  UPDATE auth.users SET banned_until=now()+interval '1 hour' WHERE id=other;
  ASSERT public.get_public_volunteer_signup(org,public_link)->>'eligible'='false';
 
+ -- One activity, two signups, and one person also manually assigned at another time.
+ UPDATE auth.users SET banned_until=NULL WHERE id=other;
+ graph:=jsonb_set(graph,'{0,data,volunteerSignup,shifts,0,capacity}','2');
+ graph:=jsonb_set(graph,'{0,assignments}',jsonb_build_array(jsonb_build_object(
+   'id',gen_random_uuid(),'user',member,
+   'start_time',now()+interval '27 hours','end_time',now()+interval '28 hours',
+   'linked_place_ids','[]'::jsonb,'linked_event_ids','[]'::jsonb)));
+ PERFORM set_config('request.jwt.claim.sub',editor::text,true);
+ written:=public.publish_activities_client_sync_v1(oc,gen_random_uuid(),1,graph,
+   public.activity_graph_history_internal_v1(graph),(receipt#>>'{data,historyId}')::bigint);
+ ASSERT written->>'status'='applied',written::text;
+ ASSERT public.get_volunteer_signup_admin(oc)->'activityParticipants'->activity::text @>
+   jsonb_build_array(jsonb_build_object('user',member,'assigned',true,'registered',false));
+
+ PERFORM set_config('request.jwt.claim.sub',member::text,true);
+ ASSERT public.change_volunteer_signup(org,public_link,shift,gen_random_uuid(),true)->>'status'='applied';
+ PERFORM set_config('request.jwt.claim.sub',other::text,true);
+ ASSERT public.change_volunteer_signup(org,public_link,shift,gen_random_uuid(),true)->>'status'='applied';
+ ASSERT public.get_volunteer_signup_admin(oc) IS NULL;
+ ASSERT NOT (public.get_public_volunteer_signup(org,public_link) ? 'activityParticipants');
+ PERFORM set_config('request.jwt.claim.sub',editor::text,true);
+ registration:=public.get_volunteer_signup_admin(oc)->'activityParticipants'->activity::text;
+ ASSERT jsonb_array_length(registration)=2;
+ ASSERT registration @> jsonb_build_array(
+   jsonb_build_object('user',member,'assigned',true,'registered',true),
+   jsonb_build_object('user',other,'assigned',false,'registered',true));
+ ASSERT (SELECT person->'registrationTimes' FROM jsonb_array_elements(registration) person
+   WHERE person->>'user'=member::text) =
+   jsonb_build_array(jsonb_build_array(
+     (planned#>>'{shifts,0,startUtc}')::timestamptz,
+     (planned#>>'{shifts,0,endUtc}')::timestamptz
+   ));
+
+
+ PERFORM set_config('request.jwt.claim.sub',member::text,true);
+ ASSERT public.change_volunteer_signup(org,public_link,shift,gen_random_uuid(),false)->>'status'='applied';
+ PERFORM set_config('request.jwt.claim.sub',editor::text,true);
+ registration:=public.get_volunteer_signup_admin(oc)->'activityParticipants'->activity::text;
+ ASSERT jsonb_array_length(registration)=2;
+ ASSERT registration @> jsonb_build_array(
+   jsonb_build_object('user',member,'assigned',true,'registered',false),
+   jsonb_build_object('user',other,'registered',true));
+
 END $$;
