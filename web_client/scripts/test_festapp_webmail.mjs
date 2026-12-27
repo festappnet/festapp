@@ -944,6 +944,7 @@ try {
     await skeleton.waitFor({ state: 'hidden' });
     const searchCount = page.locator('.pagination').getByText(/^1 - [1-9]\d* z [1-9]\d*$/);
     await searchCount.waitFor();
+    assert.equal(await page.locator('.message-list th.message-sender').textContent(), 'Od');
     const matchingMessages = await page.locator('.message-row').count();
     assert.equal(await searchCount.textContent(), `1 - ${matchingMessages} z ${matchingMessages}`);
     const crossResult = page.getByRole('button', { name: /Program registrací/ });
@@ -1501,9 +1502,14 @@ try {
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
     await page.locator('.mail-meta').getByRole('button', { name: 'Odpovědět', exact: true }).click();
     await inlineEditor.waitFor();
+    const replyHtmlToggle = reply.getByRole('button', { name: 'Upravit HTML zprávy', exact: true });
+    await replyHtmlToggle.click();
+    const replySource = reply.getByRole('textbox', { name: 'HTML zprávy', exact: true });
+    assert.doesNotMatch(await replySource.inputValue(), /Důležité informace/);
     await quote.locator('summary').click();
     await quote.getByRole('button', { name: 'Odstranit citaci', exact: true }).click();
     await quote.waitFor({ state: 'hidden' });
+    await replyHtmlToggle.click();
     await replyEditor.fill('Děkuji, potvrzeno.');
     await reply.getByText('Uloženo', { exact: true }).waitFor();
     const unquoted = [...drafts.values()].find((item) => item.subject === 'Re: Podklady k programu' && item.folder === 'drafts');
@@ -1801,6 +1807,24 @@ try {
     await page.getByText('Uloženo', { exact: true }).waitFor();
     await page.getByLabel('Předmět', { exact: true }).click();
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    const htmlToggle = activeEditor.getByRole('button', { name: 'Upravit HTML zprávy', exact: true });
+    const htmlEditor = activeEditor.getByRole('textbox', { name: 'HTML zprávy', exact: true });
+    if (!desktop) {
+      await page.setViewportSize({ width: 320, height: 760 });
+      assert.ok(await activeEditor.evaluate((window) => {
+        const { left, right } = window.getBoundingClientRect();
+        return Array.from(window.querySelectorAll('.compose-controls button, .compose-footer-row button')).every((button) => {
+          const box = button.getBoundingClientRect();
+          return !box.width || (box.left >= left - 1 && box.right <= right + 1);
+        });
+      }));
+    }
+    await htmlToggle.click();
+    assert.ok((await htmlEditor.inputValue()).includes(`cid:${uploads.at(-1).attachment.cid}`));
+    await htmlEditor.fill(`${await htmlEditor.inputValue()}<p>Pozvánka pro účastníky.</p>`);
+    await htmlToggle.click();
+    await body.getByText('Pozvánka pro účastníky.', { exact: true }).waitFor();
+    await body.locator('img[src^="data:image/png"]').waitFor();
     await page.getByRole('button', { name: 'Zavřít' }).click();
     await chooseMailbox(first);
     await chooseMailbox(second);
@@ -1820,6 +1844,36 @@ try {
     await page.keyboard.type('Aktualizace: ');
     releasePreview.resolve();
     await body.locator('img[src^="data:image/png"]').waitFor();
+    const originalCid = uploads.at(-1).attachment.cid;
+    await htmlToggle.click();
+    await htmlEditor.fill(`${await htmlEditor.inputValue()}
+      <div>Program dne<p>Podrobnosti</p></div>
+      <span style="display: none">Nezobrazovat</span>
+      <table>
+        <tr><th colspan="2" style="text-align: left; unknown-property: example">Program</th></tr>
+        <tr>
+          <th>Začátek</th>
+          <td rowspan="2" style="color: #124578; position: fixed">14.00</td>
+        </tr>
+        <tr><th>Setkání</th></tr>
+      </table><img src="https://example.org/nepripojeno.png" alt="Nepřipojený obrázek">`);
+    await htmlEditor.evaluate(textarea => textarea.setSelectionRange(textarea.value.length, textarea.value.length));
+    const inlineChooser = page.waitForEvent('filechooser');
+    await activeEditor.getByRole('button', { name: 'Obrázek', exact: true }).click();
+    await (await inlineChooser).setFiles({ name: 'mapa.png', mimeType: 'image/png', buffer: Buffer.from(preview, 'base64') });
+    await activeEditor.getByRole('button', { name: 'Odebrat mapa.png', exact: true }).waitFor();
+    assert.ok((await htmlEditor.inputValue()).includes(`cid:${uploads.at(-1).attachment.cid}`));
+    await htmlToggle.click();
+    assert.equal(await htmlEditor.isVisible(), true);
+    await activeEditor.getByRole('status').filter({ hasText: /obsahuje formátování/ }).waitFor();
+    await page.getByRole('button', { name: 'Zavřít' }).click();
+    await activeEditor.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: /Program na Velehradě/ }).click();
+    await htmlEditor.waitFor();
+    const savedSource = await htmlEditor.inputValue();
+    assert.match(savedSource, /<table>.*Začátek.*14\.00.*<\/table>/s);
+    assert.match(savedSource, /colspan="2".*rowspan="2"/s);
+    assert.doesNotMatch(savedSource, /position: fixed|unknown-property|nepripojeno\.png/);
     await page.getByRole('button', { name: 'Odeslat', exact: true }).click();
     await activeEditor.waitFor({ state: 'hidden' });
     assert.equal(sends.at(-1).from, second.address);
@@ -1829,8 +1883,14 @@ try {
     assert.deepEqual(sends.at(-1).bcc, ['karel@example.org']);
     assert.match(sends.at(-1).html, /<strong>/);
     assert.match(sends.at(-1).html, /Aktualizace/);
+    assert.match(sends.at(-1).html, /color: rgb\(18, 69, 120\)/);
+    assert.match(sends.at(-1).text, /Začátek\t14\.00/);
+    assert.match(sends.at(-1).text, /Program dne\nPodrobnosti/);
+    assert.doesNotMatch(sends.at(-1).text, /Nezobrazovat/);
+    assert.ok(sends.at(-1).html.includes(`cid:${originalCid}`));
     assert.ok(sends.at(-1).html.includes(`cid:${uploads.at(-1).attachment.cid}`));
     assert.equal(uploads.at(-1).target, second.id);
+    if (!desktop) await page.setViewportSize(viewport);
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
     await page.getByRole('button', { name: 'Napsat zprávu' }).click();
     const scheduleToggle = activeEditor.getByRole('button', { name: 'Odeslat později' });
@@ -1981,6 +2041,8 @@ try {
     await to.fill('jana@example.org');
     await to.press('Enter');
     await activeEditor.getByLabel('Předmět').fill('Potvrzení programu');
+    await htmlToggle.click();
+    assert.match(await htmlEditor.inputValue(), /src="data:image\/png/);
     rejectNextSend = true;
     await activeEditor.getByRole('button', { name: 'Odeslat', exact: true }).click();
     await activeEditor.getByRole('alert').filter({ hasText: 'Operaci se nepodařilo dokončit.' }).waitFor();
@@ -2528,6 +2590,24 @@ async function assertThreadReading(page, desktop) {
   await page.locator('html').evaluate((html) => { html.style.zoom = '125%'; });
   assert.equal(await page.locator('.workspace').evaluate((pane) => pane.scrollWidth <= pane.clientWidth + 1), true);
   await page.locator('html').evaluate((html) => { html.style.zoom = ''; });
+  const sent = create(211, 'Produkce festivalu', { folder: 'sent', status: 'sent', to: [firstRecipient, secondRecipient], bcc: ['skryta-kopie@example.org'] });
+  const draft = create(212, 'Produkce festivalu', { folder: 'drafts', status: 'draft', to: [firstRecipient] });
+  const draftWithoutTo = create(213, 'Produkce festivalu', { folder: 'drafts', status: 'draft', to: [], cc: [copyRecipient] });
+  readingFixture.push(sent, draft, draftWithoutTo);
+  for (const [folder, messages] of [
+    ['sent', [[sent, `${firstRecipient}, ${secondRecipient}`]]],
+    ['drafts', [[draft, firstRecipient], [draftWithoutTo, 'Pole Komu je prázdné']]],
+  ]) {
+    await page.goto(`${loopback(server)}/#mail/8/${second.id}/${folder}`);
+    for (const [message, recipients] of messages) {
+      await row(message.id).waitFor();
+      assert.equal(await page.locator('.message-list th.message-sender').textContent(), 'Komu');
+      const messageRow = page.locator('.message-row').filter({ has: row(message.id) });
+      const correspondent = messageRow.locator(desktop ? '.message-sender > span' : '.mobile-correspondent > span');
+      assert.equal(await correspondent.isVisible(), true);
+      assert.equal(await correspondent.getAttribute('title'), recipients);
+    }
+  }
   console.log(`Thread reading, exact target, 208 messages, retry and refresh passed (${desktop ? 'desktop' : '320/390 px'})`);
 }
 
