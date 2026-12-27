@@ -84,8 +84,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.allow_apple_wallet_request(text)') AND md5(btrim(prosrc,E' \n\r\t'))='8ba1697a7754eb3e99ff8061ba38f386'),'current SQL source parity: public.allow_apple_wallet_request(text)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.analyze_new_order_spots(bigint[])') AND md5(btrim(prosrc,E' \n\r\t'))='d243fd9c8e32dc2acd9ea2a7f2d62012'),'current SQL source parity: public.analyze_new_order_spots(bigint[])');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.apple_wallet_push_targets(bigint,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='67348adc7fdc7db134bd4f7b8a56d073'),'current SQL source parity: public.apple_wallet_push_targets(bigint,uuid)');
+-- supabase/migrations/20261227090000_apple_wallet_change_scheduling.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.apple_wallet_push_targets(bigint,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='4bc474c49e556580fe6ab80453792ae8'),'current SQL source parity: public.apple_wallet_push_targets(bigint,uuid)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.apply_blueprint_seat_order_internal(bigint[],jsonb,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='0e76cd775a10a82495af125d79e23902'),'current SQL source parity: public.apply_blueprint_seat_order_internal(bigint[],jsonb,uuid)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -598,8 +598,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.checkpoint_stripe_session_lookup_internal(uuid,uuid,text,text)') AND md5(btrim(prosrc,E' \n\r\t'))='8b7f20b30133ba635524a3465a9a826b'),'current SQL source parity: public.checkpoint_stripe_session_lookup_internal(uuid,uuid,text,text)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.claim_account_deletion(text)') AND md5(btrim(prosrc,E' \n\r\t'))='cf21c91b3e858554ef9b014de9bf781c'),'current SQL source parity: public.claim_account_deletion(text)');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.claim_apple_ticket_wallet()') AND md5(btrim(prosrc,E' \n\r\t'))='72d25bc7ce3024b91227d37c58ed38f1'),'current SQL source parity: public.claim_apple_ticket_wallet()');
+-- supabase/migrations/20261227090000_apple_wallet_change_scheduling.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.claim_apple_ticket_wallet()') AND md5(btrim(prosrc,E' \n\r\t'))='ab89de3335d908d83b3857af1f302e15'),'current SQL source parity: public.claim_apple_ticket_wallet()');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.claim_bank_sync_operation(uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='2300f59056c070ce51ccc39a7fc6920f'),'current SQL source parity: public.claim_bank_sync_operation(uuid)');
 -- supabase/migrations/20261222150000_order_challenge_delivery.sql
@@ -1058,8 +1058,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.enqueue_sign_in_code_v1(uuid,text,bigint,jsonb,text,text,timestamp with time zone)') AND md5(btrim(prosrc,E' \n\r\t'))='5173910831165a67701a9c0814dd7415'),'current SQL source parity: public.enqueue_sign_in_code_v1(uuid,text,bigint,jsonb,text,text,timestamp with time zone)');
 -- supabase/migrations/20261204150000_product_buyer_fields.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.enqueue_ticket_order_confirmation_v1(uuid,bigint,jsonb,text)') AND md5(btrim(prosrc,E' \n\r\t'))='3b1e64c274dddb1769436cb8967efb52'),'current SQL source parity: public.enqueue_ticket_order_confirmation_v1(uuid,bigint,jsonb,text)');
--- supabase/migrations/20261203090000_ticket_transfer_domain.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.enqueue_ticket_wallet_internal(bigint[])') AND md5(btrim(prosrc,E' \n\r\t'))='a6042cc66ce03a55e1174b872af111b6'),'current SQL source parity: public.enqueue_ticket_wallet_internal(bigint[])');
+-- supabase/migrations/20261227090000_apple_wallet_change_scheduling.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.enqueue_ticket_wallet_internal(bigint[])') AND md5(btrim(prosrc,E' \n\r\t'))='59efc90527538b75208acbe6a1db7671'),'current SQL source parity: public.enqueue_ticket_wallet_internal(bigint[])');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.enqueue_waitlist_email_internal(bigint,uuid,uuid,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='64bfae9cb86ecdca4293b3d14f9b4da7'),'current SQL source parity: public.enqueue_waitlist_email_internal(bigint,uuid,uuid,jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -1100,8 +1100,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.find_bank_sync_email_targets_v1(bigint,jsonb,text)') AND md5(btrim(prosrc,E' \n\r\t'))='7b736c8e6d0c21667bb49a36ff941f2a'),'current SQL source parity: public.find_bank_sync_email_targets_v1(bigint,jsonb,text)');
 -- supabase/migrations/20261208120000_organization_gmail_account_merges.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.find_organization_gmail_accounts_v1(bigint,text)') AND md5(btrim(prosrc,E' \n\r\t'))='3e41bdaca807ef090c98544a3b3b04fd'),'current SQL source parity: public.find_organization_gmail_accounts_v1(bigint,text)');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.finish_apple_ticket_wallet(bigint,uuid,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='730af6daf02c193fe391ecaeb282ea17'),'current SQL source parity: public.finish_apple_ticket_wallet(bigint,uuid,boolean)');
+-- supabase/migrations/20261227090000_apple_wallet_change_scheduling.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.finish_apple_ticket_wallet(bigint,uuid,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='aa9860be5c97a8536477bcb9b09f28bf'),'current SQL source parity: public.finish_apple_ticket_wallet(bigint,uuid,boolean)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.finish_apple_wallet_push(bigint,uuid,text,bigint,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='08daf740d25871be66b9b84deabd06fc'),'current SQL source parity: public.finish_apple_wallet_push(bigint,uuid,text,bigint,boolean)');
 -- supabase/migrations/20261212150000_newsletter_delivery.sql
@@ -1782,8 +1782,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.link_bank_account_to_unit(bigint,bigint,integer,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='4a9fbce07183b360f071f9f41de672ad'),'current SQL source parity: public.link_bank_account_to_unit(bigint,bigint,integer,boolean)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.list_activity_history(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='6fab1c63c2ef5eb60f4d627e51a14419'),'current SQL source parity: public.list_activity_history(bigint)');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.list_apple_wallet_updates(text,text,text)') AND md5(btrim(prosrc,E' \n\r\t'))='07286dc94ca9aea2511ad8c13251fa05'),'current SQL source parity: public.list_apple_wallet_updates(text,text,text)');
+-- supabase/migrations/20261227090000_apple_wallet_change_scheduling.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.list_apple_wallet_updates(text,text,text)') AND md5(btrim(prosrc,E' \n\r\t'))='188d46dfd3ce23199624183751dbc1fb'),'current SQL source parity: public.list_apple_wallet_updates(text,text,text)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.list_discount_codes(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='15cfb1ddc71ec82074394a10a902ea1e'),'current SQL source parity: public.list_discount_codes(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -1846,8 +1846,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.maintain_notification_center(integer)') AND md5(btrim(prosrc,E' \n\r\t'))='fa69a7261a8a13217575926932e294dc'),'current SQL source parity: public.maintain_notification_center(integer)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.maintain_sale_opening_notifications(integer)') AND md5(btrim(prosrc,E' \n\r\t'))='15537a97f39da3a2a6c1bc5e01293c18'),'current SQL source parity: public.maintain_sale_opening_notifications(integer)');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.maintain_ticket_wallet(integer)') AND md5(btrim(prosrc,E' \n\r\t'))='80cd80568c5ad1b92618928854e38b26'),'current SQL source parity: public.maintain_ticket_wallet(integer)');
+-- supabase/migrations/20261227090000_apple_wallet_change_scheduling.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.maintain_ticket_wallet(integer)') AND md5(btrim(prosrc,E' \n\r\t'))='6da2051b40f629075842067636f232a5'),'current SQL source parity: public.maintain_ticket_wallet(integer)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.manage_bank_authoring(bigint,bigint,text,jsonb,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='590a9b9eb4d1a963323080e299389a8d'),'current SQL source parity: public.manage_bank_authoring(bigint,bigint,text,jsonb,uuid)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -2204,8 +2204,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.participant_manage_rule(boolean,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='2ddebfa1df2bdd7becf910d5b619a3c0'),'current SQL source parity: public.participant_manage_rule(boolean,boolean)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.password_verification_attempt_v1(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='c2675a597edfb913dfb7a73f37a74a24'),'current SQL source parity: public.password_verification_attempt_v1(jsonb)');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.pause_ticket_wallet(bigint,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='9c8010164857c1a1bf987e5918922075'),'current SQL source parity: public.pause_ticket_wallet(bigint,boolean)');
+-- supabase/migrations/20261227090000_apple_wallet_change_scheduling.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.pause_ticket_wallet(bigint,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='c7ebb496f02bb9462be3876a54ada16c'),'current SQL source parity: public.pause_ticket_wallet(bigint,boolean)');
 -- supabase/migrations/20261215120000_cancellation_settlement.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.payment_collection_action_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='7b129e3153d1b14a0ae4c6fcf738ee15'),'current SQL source parity: public.payment_collection_action_internal(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -2440,8 +2440,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.redact_product_buyer_data_internal(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='b492178208b92ac0913955db043cfa8d'),'current SQL source parity: public.redact_product_buyer_data_internal(jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.refresh_abuse_unit_evidence_v1()') AND md5(btrim(prosrc,E' \n\r\t'))='84a487806eca7c74e19f5927fabc3f25'),'current SQL source parity: public.refresh_abuse_unit_evidence_v1()');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.refresh_apple_ticket_wallet_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='32f927d5bfdabd3c63aa0ebcb344963c'),'current SQL source parity: public.refresh_apple_ticket_wallet_internal(bigint)');
+-- supabase/migrations/20261227090000_apple_wallet_change_scheduling.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.refresh_apple_ticket_wallet_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='4bec85324a378ac91c961eb475fda666'),'current SQL source parity: public.refresh_apple_ticket_wallet_internal(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.refresh_email_quota(text,text,numeric,numeric,numeric)') AND md5(btrim(prosrc,E' \n\r\t'))='d0c5f4b9aa93e55ba962ae1f97a8743d'),'current SQL source parity: public.refresh_email_quota(text,text,numeric,numeric,numeric)');
 -- absent from the effective release
@@ -2832,8 +2832,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.ticket_layout_uses_product_type(bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='dddc7962230734dd5835601b455d8bb4'),'current SQL source parity: public.ticket_layout_uses_product_type(bigint,bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.ticket_resend_scopes_internal_v1(public.email_messages)') AND md5(btrim(prosrc,E' \n\r\t'))='ddd3180b28340284b8ecc3bdcb2a12c5'),'current SQL source parity: public.ticket_resend_scopes_internal_v1(public.email_messages)');
--- supabase/migrations/20261203090000_ticket_transfer_domain.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.ticket_transfer_revoke_wallet_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='2ef08b193fdf2c044010de6fb579b7cf'),'current SQL source parity: public.ticket_transfer_revoke_wallet_internal(bigint)');
+-- supabase/migrations/20261227090000_apple_wallet_change_scheduling.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.ticket_transfer_revoke_wallet_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='7c7e9fcfb2b4db55ece3ab22e32418c5'),'current SQL source parity: public.ticket_transfer_revoke_wallet_internal(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.ticket_wallet_enabled(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='ccbb73fd52b030315763e2be50b8e7a7'),'current SQL source parity: public.ticket_wallet_enabled(jsonb)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -2846,8 +2846,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.ticket_wallet_ready(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='25dc8cba98b32f00f8f0980b207fa197'),'current SQL source parity: public.ticket_wallet_ready(bigint)');
 -- supabase/migrations/20261203090000_ticket_transfer_domain.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.ticket_wallet_scope_internal(text)') AND md5(btrim(prosrc,E' \n\r\t'))='7ae37502835fd6d0a12d79b27bbcfc89'),'current SQL source parity: public.ticket_wallet_scope_internal(text)');
--- supabase/migrations/20261203090000_ticket_transfer_domain.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.ticket_wallet_state_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='fd395cf2662c045b9d8c0e92273766ee'),'current SQL source parity: public.ticket_wallet_state_internal(bigint)');
+-- supabase/migrations/20261227090000_apple_wallet_change_scheduling.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.ticket_wallet_state_internal(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='f1cfd5752815b0dd6855cce4c4a82555'),'current SQL source parity: public.ticket_wallet_state_internal(bigint)');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.unassign_existing_companion_client_sync_v1(bigint,uuid,uuid,uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='577e6f8530d69aee33e1c7d48b724157'),'current SQL source parity: public.unassign_existing_companion_client_sync_v1(bigint,uuid,uuid,uuid)');
 -- supabase/baseline/20261201150000_schema.sql
@@ -3026,8 +3026,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.wake_meta_purchase_worker()') AND md5(btrim(prosrc,E' \n\r\t'))='4904673c236b1e3441c9ece01de98f10'),'current SQL source parity: public.wake_meta_purchase_worker()');
 -- supabase/migrations/20261227020000_notification_center_wake_deadlines.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.wake_notification_center()') AND md5(btrim(prosrc,E' \n\r\t'))='401323f2e3ae275d7bb2738613ec61b5'),'current SQL source parity: public.wake_notification_center()');
--- supabase/baseline/20261201150000_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.wake_ticket_wallet_worker()') AND md5(btrim(prosrc,E' \n\r\t'))='c7cc682f3fe123c80d90c27c2b6f4e76'),'current SQL source parity: public.wake_ticket_wallet_worker()');
+-- supabase/migrations/20261227090000_apple_wallet_change_scheduling.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.wake_ticket_wallet_worker()') AND md5(btrim(prosrc,E' \n\r\t'))='6313f84989f5225158fd72f3d1b2563b'),'current SQL source parity: public.wake_ticket_wallet_worker()');
 -- supabase/baseline/20261201150000_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.webhook_subscription_dto_internal(uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='cd97614e4625bbd0ed87dbdecc2b7e48'),'current SQL source parity: public.webhook_subscription_dto_internal(uuid)');
 -- supabase/baseline/20261201150000_schema.sql

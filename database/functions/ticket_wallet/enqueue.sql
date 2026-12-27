@@ -1,19 +1,25 @@
 -- Private invokers inherit only the existing authorized domain definer.
 CREATE OR REPLACE FUNCTION public.enqueue_ticket_wallet_internal(p_tickets bigint[])
 RETURNS void LANGUAGE plpgsql SET search_path=public,extensions AS $$
-DECLARE w eshop.ticket_wallet_objects;
+DECLARE w eshop.ticket_wallet_objects; affected bigint[]; apple_ticket bigint;
 BEGIN
- FOR w IN SELECT * FROM eshop.ticket_wallet_objects WHERE ticket_id IN(
+ SELECT ARRAY(
   SELECT unnest(p_tickets)
   UNION
   SELECT c.ticket_id FROM eshop.ticket_transfers r JOIN eshop.ticket_wallet_capabilities c ON c.transfer_id=r.id
   WHERE r.ticket_id=ANY(p_tickets) AND r.state='completed'
- ) ORDER BY ticket_id LOOP
+ ) INTO affected;
+ FOR w IN SELECT * FROM eshop.ticket_wallet_objects WHERE ticket_id=ANY(affected) ORDER BY ticket_id LOOP
   INSERT INTO eshop.ticket_wallet_work(kind,resource,organization,occasion,ticket_id)
   VALUES('object',w.object_id,w.organization,w.occasion,w.ticket_id)
   ON CONFLICT(provider,kind,resource) DO UPDATE SET requested=ticket_wallet_work.requested+1,
    due_at=least(ticket_wallet_work.due_at,now()),
    dirty_since=CASE WHEN ticket_wallet_work.requested=ticket_wallet_work.applied THEN now() ELSE ticket_wallet_work.dirty_since END;
+ END LOOP;
+ -- Same source IDs, including transferred passes. Lock in ticket order.
+ FOR apple_ticket IN SELECT ticket_id FROM eshop.apple_ticket_wallet_passes
+  WHERE ticket_id=ANY(affected) ORDER BY ticket_id FOR UPDATE LOOP
+  UPDATE eshop.apple_ticket_wallet_passes SET next_check=now() WHERE ticket_id=apple_ticket AND next_check>now();
  END LOOP;
 END $$;
 CREATE OR REPLACE FUNCTION public.enqueue_order_wallet_internal(p_order bigint)
