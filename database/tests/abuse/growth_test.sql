@@ -1,9 +1,10 @@
 -- Growth must come from bank-backed orders, not traffic, capacity or manual paid state.
 DO $$
-DECLARE org bigint; un bigint; occ bigint; bank bigint; pi bigint; txn bigint; i integer;
+DECLARE org bigint; un bigint; empty_unit bigint; occ bigint; bank bigint; pi bigint; txn bigint; refund bigint; wrong_currency bigint; i integer;
 BEGIN
  INSERT INTO public.organizations(title) VALUES('Growth fixture') RETURNING id INTO org;
  INSERT INTO public.units(title,organization) VALUES('Growth Unit',org) RETURNING id INTO un;
+ INSERT INTO public.units(title,organization) VALUES('Unit without orders',org) RETURNING id INTO empty_unit;
  INSERT INTO public.occasions(title,organization,unit,link,start_time,end_time)
  VALUES('Growth occasion',org,un,gen_random_uuid()::text,now(),now()+interval '1 day') RETURNING id INTO occ;
  INSERT INTO eshop.bank_accounts(title,type,account_number,supported_currencies)
@@ -30,9 +31,34 @@ BEGIN
  PERFORM public.refresh_abuse_unit_evidence_v1();
  PERFORM assert_eq((SELECT verified_orders FROM public.abuse_unit_evidence WHERE unit=un),0::bigint,'partial bank payment and manual paid state earn no growth');
  UPDATE eshop.transactions SET amount=100 WHERE id=txn;
- UPDATE public.abuse_unit_evidence SET measured_at=now()-interval '1 hour' WHERE unit=un;
+ UPDATE public.abuse_unit_evidence SET measured_at=now()-interval '1 hour' WHERE unit IN (un,empty_unit);
  PERFORM public.refresh_abuse_unit_evidence_v1();
  PERFORM assert_eq((SELECT verified_orders FROM public.abuse_unit_evidence WHERE unit=un),1::bigint,'one actual order counts once despite multiple transaction identities');
+ PERFORM assert_eq((SELECT verified_orders FROM public.abuse_unit_evidence WHERE unit=empty_unit),0::bigint,'A unit refreshed in the same batch does not share evidence');
+ PERFORM assert_true((SELECT measured_at=statement_timestamp() FROM public.abuse_unit_evidence WHERE unit=empty_unit),'The empty unit was processed');
+ INSERT INTO eshop.transactions(date,amount,currency,bank_account_id,payment_info,transaction_id,ingest_source)
+ VALUES(now(),-40,'CZK',bank,pi,99123002,'fio_api') RETURNING id INTO refund;
+ INSERT INTO eshop.transactions(date,amount,currency,bank_account_id,payment_info,transaction_id,ingest_source)
+ VALUES(now(),100,'EUR',bank,pi,99123003,'fio_api') RETURNING id INTO wrong_currency;
+ INSERT INTO eshop.bank_transaction_identities(instance_id,provider,physical_account,identity_kind,identity_value,transaction_id)
+ VALUES('growth-test','FIO','99123/2010','movement','refund',refund),
+  ('growth-test','FIO','99123/2010','movement','foreign',wrong_currency);
+ UPDATE public.abuse_unit_evidence SET measured_at=now()-interval '1 hour' WHERE unit=un;
+ PERFORM public.refresh_abuse_unit_evidence_v1();
+ PERFORM assert_eq((SELECT verified_orders FROM public.abuse_unit_evidence WHERE unit=un),0::bigint,'A refund reduces evidence and another currency cannot offset it');
+ UPDATE eshop.transactions SET payment_info=NULL WHERE id=refund;
+ UPDATE eshop.orders SET state='storno' WHERE occasion=occ;
+ UPDATE public.abuse_unit_evidence SET measured_at=now()-interval '1 hour' WHERE unit=un;
+ PERFORM public.refresh_abuse_unit_evidence_v1();
+ PERFORM assert_eq((SELECT verified_orders FROM public.abuse_unit_evidence WHERE unit=un),0::bigint,'Cancelled order earns no evidence after a bank matching correction');
+ UPDATE eshop.orders SET state='sent' WHERE occasion=occ;
+ UPDATE public.abuse_unit_evidence SET measured_at=now()-interval '1 hour' WHERE unit=un;
+ PERFORM public.refresh_abuse_unit_evidence_v1();
+ PERFORM assert_eq((SELECT verified_orders FROM public.abuse_unit_evidence WHERE unit=un),1::bigint,'Restoring a sent order and correcting matching restores the original evidence');
+ UPDATE public.abuse_policy_rules SET base_limit=1,hard_cap=1 WHERE rule_key='email.ordinary.unit.day';
+ UPDATE public.abuse_unit_evidence SET measured_at=now()-interval '1 hour' WHERE unit=un;
+ PERFORM public.refresh_abuse_unit_evidence_v1();
+ PERFORM assert_eq((SELECT verified_orders FROM public.abuse_unit_evidence WHERE unit=un),1::bigint,'The capped path returns the same bank-backed proof');
  UPDATE public.abuse_policy_rules SET base_limit=1,hard_cap=4 WHERE rule_key='email.ordinary.unit.day';
  FOR i IN 1..4 LOOP
   PERFORM public.enqueue_email('custom',jsonb_build_object('organization',org,'occasion',occ),

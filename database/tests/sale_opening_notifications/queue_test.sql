@@ -28,6 +28,7 @@ BEGIN
  uh:=repeat('e',64);
  PERFORM assert_eq((SELECT count(*) FROM public.email_messages WHERE occasion=occ),0::bigint,'Resubscription still queues no email');
  UPDATE public.forms SET data=jsonb_set(data,'{schedule,start_time}',to_jsonb(now()-interval '1 minute')) WHERE id=fid;
+ PERFORM public.sync_sale_opening_settings_internal(fid,NULL);
  PERFORM public.maintain_sale_opening_notifications(100);
  PERFORM public.maintain_sale_opening_notifications(100);
  PERFORM assert_eq((SELECT count(*) FROM public.email_messages WHERE data->>'subscription_id'=sid::text AND message_kind='sale_opening_opened'),1::bigint,'Repeated fanout creates one launch');
