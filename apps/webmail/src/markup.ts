@@ -2,7 +2,7 @@ import DOMPurify from 'dompurify';
 import { decodeHTMLStrict } from 'entities/decode';
 import { webmailPreviewText } from '../../../supabase/functions/_shared/webmailPreviewText';
 import type { Attachment } from './api';
-import { readerImage } from './readerImages';
+import { contentId, readerImage } from './readerImages';
 import { signatureImage, signatureImageAttribute, type SignatureProfile, type SignatureTemplate } from './signature';
 import { filterReaderStyle, hasReaderPalette, readerMedia, readerStylesheet, type ReaderScheme } from './readerStyles';
 
@@ -11,7 +11,7 @@ const allow = {
     'ol', 'ul', 'li', 'pre', 'code', 'hr', 'h1', 'h2', 'h3', 'h4', 'table', 'thead', 'tbody', 'tr', 'td', 'th', 'img'],
   ALLOWED_ATTR: ['src', 'alt', 'href', 'title', 'colspan', 'rowspan', 'data-attachment-id'],
   ALLOW_DATA_ATTR: false,
-  ADD_URI_SAFE_ATTR: ['data-attachment-id'],
+  ADD_URI_SAFE_ATTR: ['data-attachment-id', 'colspan', 'rowspan'],
   ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|cid):)/i,
 };
 const pendingImage = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -291,9 +291,21 @@ export function readerDocument(html: string, text: string, imageUrls: ReadonlyMa
   return { source: '<!doctype html>' + blocked.outerHTML, page, remote, hasQuote };
 }
 
-export function composedMarkup(html: string, attachments: Attachment[]) {
-  const fragment = DOMPurify.sanitize(inertBody(html), { ...draftAllow, RETURN_DOM_FRAGMENT: true });
-  if (!fragment) return '';
+function filterInlineStyles(fragment: DocumentFragment) {
+  for (const element of fragment.querySelectorAll<HTMLElement>('[style]')) {
+    filterReaderStyle(element.style);
+    const style = element.style.cssText;
+    if (style) element.setAttribute('style', style);
+    else element.removeAttribute('style');
+  }
+}
+
+function composedFragment(html: string, attachments: Attachment[], source = false) {
+  const fragment = DOMPurify.sanitize(inertBody(html), {
+    ...draftAllow, ADD_ATTR: source ? [...draftAllow.ADD_ATTR, 'style'] : draftAllow.ADD_ATTR, RETURN_DOM_FRAGMENT: true,
+  });
+  if (!fragment) return document.createDocumentFragment();
+  if (source) filterInlineStyles(fragment);
   let hasSignatureImage = false;
   for (const image of fragment.querySelectorAll('img')) {
     checkImageWidth(image);
@@ -302,18 +314,87 @@ export function composedMarkup(html: string, attachments: Attachment[]) {
       continue;
     }
     image.removeAttribute(signatureImageAttribute);
-    const attachment = attachments.find((item) => item.id === image.getAttribute('data-attachment-id'));
+    const id = image.getAttribute('data-attachment-id');
+    const cid = source ? image.getAttribute('src')?.match(/^cid:(.+)$/i)?.[1] : undefined;
+    const attachment = cid ? attachments.find((item) => item.cid === contentId(cid)) : attachments.find((item) => item.id === id);
     if (!attachment?.cid) image.remove();
-    else image.setAttribute('src', `cid:${attachment.cid}`);
+    else {
+      image.setAttribute('src', `cid:${attachment.cid}`);
+      image.setAttribute('data-attachment-id', attachment.id);
+    }
   }
-  const root = document.createElement('div');
-  root.append(fragment);
-  return root.innerHTML;
+  return fragment;
+}
+
+export function composedMarkup(html: string, attachments: Attachment[]) {
+  return fragmentMarkup(composedFragment(html, attachments));
+}
+
+export function composedHtmlSource(source: string, attachments: Attachment[]) {
+  const fragment = composedFragment(source, attachments, true);
+  const text = sourcePlainText(fragment);
+  return { html: fragmentMarkup(fragment), text };
+}
+
+function sourcePlainText(root: ParentNode) {
+  const parts: string[] = [];
+  let separator = '';
+  function append(text: string) {
+    if (!text) return;
+    if (parts.length) parts.push(separator);
+    parts.push(text);
+    separator = '';
+  }
+  function visit(node: Node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const text = node.textContent ?? '';
+      if (!separator && /^\s/u.test(text)) separator = ' ';
+      append(text.trim().replace(/\s+/gu, ' '));
+      if (!separator && /\s$/u.test(text)) separator = ' ';
+    } else if (node instanceof Element) {
+      if (node.matches('[aria-hidden="true" i]') || (node instanceof HTMLElement &&
+        (node.style.display === 'none' || node.style.visibility === 'hidden'))) return;
+      const block = node.matches('br, p, div, li, pre, blockquote, h1, h2, h3, h4, tr');
+      if (block) separator = '\n';
+      if (node.matches('pre')) append(node.textContent ?? '');
+      else if (node.matches('tr')) append(Array.from(node.children, sourcePlainText).join('\t'));
+      else node.childNodes.forEach(visit);
+      if (block) separator = '\n';
+    }
+  }
+  root.childNodes.forEach(visit);
+  return parts.join('');
+}
+
+export function htmlSourceImage(attachment: Attachment) {
+  const image = document.createElement('img');
+  image.setAttribute('src', `cid:${attachment.cid}`);
+  image.setAttribute('alt', attachment.name);
+  return image.outerHTML;
+}
+
+export function needsHtmlSource(html: string) {
+  return Boolean(html && inertBody(html).querySelector('table, [style], [title]:not(img)'));
+}
+
+export function hasHtmlSourceContent(html: string) {
+  return Boolean(html && inertBody(html).querySelector('img, table, hr'));
+}
+
+export function bindHtmlSourceSignature(html: string, attachment: Attachment) {
+  const body = inertBody(html);
+  const image = body.querySelector(`img[${signatureImageAttribute}="1"]`);
+  if (!image || !attachment.cid) return null;
+  image.removeAttribute(signatureImageAttribute);
+  image.setAttribute('src', `cid:${attachment.cid}`);
+  image.setAttribute('data-attachment-id', attachment.id);
+  return body.innerHTML;
 }
 
 export function copyMailMarkup(html: string, originals: Attachment[], copies: ReadonlyMap<string, Attachment>) {
-  const fragment = DOMPurify.sanitize(inertBody(html), { ...allow, RETURN_DOM_FRAGMENT: true });
+  const fragment = DOMPurify.sanitize(inertBody(html), { ...allow, ADD_ATTR: ['style'], RETURN_DOM_FRAGMENT: true });
   if (!fragment) return '';
+  filterInlineStyles(fragment);
   const byCid = new Map(originals.filter((file) => file.cid).map((file) => [file.cid, copies.get(file.id)]));
   for (const image of fragment.querySelectorAll('img')) {
     const cid = image.getAttribute('src')?.match(/^cid:(.+)$/i)?.[1]?.replace(/^<|>$/g, '');
