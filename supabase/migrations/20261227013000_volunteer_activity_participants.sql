@@ -16,20 +16,24 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,extens
    ),'[]'),
    'activityParticipants',coalesce((
      WITH participation AS (
-       SELECT a.id AS activity_id,x."user" AS user_id,false AS registered,true AS assigned
+       SELECT a.id AS activity_id,x."user" AS user_id,false AS registered,true AS assigned,
+         NULL::timestamptz AS starts_at,NULL::timestamptz AS ends_at
        FROM public.activities a JOIN public.activity_assignments x ON x.activity_id=a.id
        WHERE a.occasion=o.id
        UNION ALL
-       SELECT s.activity_id,r.user_id,true,false
+       SELECT s.activity_id,r.user_id,true,false,s.starts_at,s.ends_at
        FROM public.volunteer_shift_offers s JOIN public.volunteer_shift_registrations r
          ON r.occasion_id=s.occasion_id AND r.shift_id=s.id
        WHERE s.occasion_id=o.id AND s.active AND r.cancelled_at IS NULL
      ), people AS (
-       SELECT activity_id,user_id,bool_or(registered) AS registered,bool_or(assigned) AS assigned
+       SELECT activity_id,user_id,bool_or(registered) AS registered,bool_or(assigned) AS assigned,
+         coalesce(jsonb_agg(DISTINCT jsonb_build_array(starts_at,ends_at))
+           FILTER (WHERE registered),'[]') AS registration_times
        FROM participation GROUP BY activity_id,user_id
      ), rosters AS (
        SELECT p.activity_id,jsonb_agg(jsonb_build_object('user',p.user_id,
-         'name',concat_ws(' ',u.name,u.surname),'registered',p.registered,'assigned',p.assigned)
+         'name',concat_ws(' ',u.name,u.surname),'registered',p.registered,'assigned',p.assigned,
+         'registrationTimes',p.registration_times)
          ORDER BY u.surname,u.name,p.user_id) AS participants
        FROM people p JOIN public.user_info u ON u.id=p.user_id GROUP BY p.activity_id
      )

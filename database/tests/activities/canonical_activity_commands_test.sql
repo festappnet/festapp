@@ -249,6 +249,13 @@ BEGIN
  ASSERT registration @> jsonb_build_array(
    jsonb_build_object('user',member,'assigned',true,'registered',true),
    jsonb_build_object('user',other,'assigned',false,'registered',true));
+ ASSERT (SELECT person->'registrationTimes' FROM jsonb_array_elements(registration) person
+   WHERE person->>'user'=member::text) =
+   jsonb_build_array(jsonb_build_array(
+     (planned#>>'{shifts,0,startUtc}')::timestamptz,
+     (planned#>>'{shifts,0,endUtc}')::timestamptz
+   ));
+
 
  PERFORM set_config('request.jwt.claim.sub',member::text,true);
  ASSERT public.change_volunteer_signup(org,public_link,shift,gen_random_uuid(),false)->>'status'='applied';

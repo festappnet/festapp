@@ -37,6 +37,7 @@ void main() {
           'all': 'Vše', 'day': 'Den', 'type': 'Typ práce', 'edit': 'Upravit aktivitu',
           'noActivities': 'Žádné aktivity',
           'participantCount': 'Účastníci: {count}',
+          'differentTimes': 'Různé časy',
           'assignedParticipant': 'Přiřazení organizátorem',
         },
         'ActivitiesComponentStrings': {
@@ -701,7 +702,7 @@ void main() {
     () => environment,
     'table and timeline share untimed activities and undo',
     (tester) async {
-      final editor = await _pumpEditor(tester, environment, _Server(extraUsers: 1));
+      final editor = await _pumpEditor(tester, environment, _Server(extraUsers: 2, variedActivityEnd: true));
       final addActivity = find.byTooltip(
         ActivitiesComponentStrings.tooltipAddNewActivity,
       );
@@ -714,7 +715,7 @@ void main() {
       expect(find.byKey(const ValueKey('activity-table-morning')), findsOneWidget);
       final night = find.byKey(const ValueKey('activity-table-night'));
       expect(
-        find.descendant(of: night, matching: find.textContaining('Účastníci: 2')),
+        find.descendant(of: night, matching: find.textContaining('Účastníci: 3')),
         findsOneWidget,
       );
       expect(
@@ -724,9 +725,30 @@ void main() {
       await tester.tap(find.descendant(of: night, matching: find.text('Noční služba')));
       await tester.pumpAndSettle();
       expect(
-        find.descendant(of: night, matching: find.text('Jiří Šimek')),
-        findsOneWidget,
+        find.descendant(
+          of: night,
+          matching: find.ancestor(
+            of: find.text('Jiří Šimek, Roman Dvořák 0'),
+            matching: find.byType(ListTile),
+          ),
+        ).evaluate().single.widget,
+        isA<ListTile>().having(
+          (tile) => (tile.subtitle as Text).data, 'shared time', contains('1:00'),
+        ),
       );
+      expect(
+        find.descendant(
+          of: night,
+          matching: find.ancestor(
+            of: find.text('Roman Dvořák 1'),
+            matching: find.byType(ListTile),
+          ),
+        ).evaluate().single.widget,
+        isA<ListTile>().having(
+          (tile) => (tile.subtitle as Text).data, 'shorter time', contains('0:55'),
+        ),
+      );
+      expect(find.descendant(of: night, matching: find.textContaining('Různé časy')), findsOneWidget);
       await tester.tap(find.descendant(of: night, matching: find.text('Noční služba')));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip(ActivitiesComponentStrings.tooltipAddNewActivity));
@@ -805,9 +827,10 @@ Future<VolunteerEditorSession> _pumpEditor(
 }
 
 class _Server implements ActivityCommands {
-  _Server({this.extraUsers = 0});
+  _Server({this.extraUsers = 0, this.variedActivityEnd = false});
 
   final int extraUsers;
+  final bool variedActivityEnd;
   String actor = 'organizer';
   int version = 3;
   int? draftId;
@@ -897,8 +920,10 @@ class _Server implements ActivityCommands {
                 activityId: 'night',
                 user: user,
                 userInfo: user.id,
-                startTime: at(25, 10),
-                endTime: at(25, 12),
+                startTime: variedActivityEnd ? at(24, 23) : at(25, 10),
+                endTime: variedActivityEnd
+                    ? at(25, 1).subtract(Duration(minutes: user.id == 'roman-1' ? 5 : 0))
+                    : at(25, 12),
               ),
           ],
         ),

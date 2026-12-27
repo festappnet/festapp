@@ -20,7 +20,7 @@
     "edit": "Editar actividad",
     "noActivities": "Sin actividades",
     "noShifts": "Sin horario",
-    "shiftCount": "Horarios: {count}",
+    "differentTimes": "Horarios distintos",
     "hidden": "Oculto",
     "title": "Nombre de la actividad",
     "type": "Tipo de tarea",

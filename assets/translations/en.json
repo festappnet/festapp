@@ -20,7 +20,7 @@
     "edit": "Edit activity",
     "noActivities": "No activities",
     "noShifts": "No scheduled times",
-    "shiftCount": "Times: {count}",
+    "differentTimes": "Times vary",
     "hidden": "Hidden",
     "title": "Activity name",
     "type": "Type of work",

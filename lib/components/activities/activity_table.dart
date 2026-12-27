@@ -5,7 +5,12 @@ import 'activity_model.dart';
 import 'activity_projection.dart';
 import 'volunteer_signup.dart';
 
-typedef PublishedActivityParticipant = ({String name, bool registered});
+typedef VolunteerParticipantTime = ({DateTime start, DateTime end});
+typedef PublishedActivityParticipant = ({
+  String name,
+  bool registered,
+  List<VolunteerParticipantTime> registrationTimes,
+});
 
 class ActivityTable extends StatefulWidget {
   const ActivityTable({
@@ -46,15 +51,32 @@ class _ActivityTableState extends State<ActivityTable> {
     final dayFormat = DateFormat.yMMMd(context.locale.toString());
     final rows = widget.activities.map((activity) {
       final signup = VolunteerSignup.fromActivity(activity);
-      final terms = {
+      final terms = <VolunteerParticipantTime>{
         for (final shift in signup.shifts) (start: shift.start, end: shift.end),
-        for (final assignment
-            in activity.assignments ?? const <ActivityAssignmentModel>[])
-          if (assignment.startTime case final start?)
-            if (assignment.endTime case final end? when end.isAfter(start))
-              (start: start, end: end),
       };
-      return (activity: activity, signup: signup, terms: terms);
+      final manualTimes = <String, Set<VolunteerParticipantTime>>{};
+      for (final assignment
+          in activity.assignments ?? const <ActivityAssignmentModel>[]) {
+        final start = assignment.startTime;
+        final end = assignment.endTime;
+        if (start == null || end == null || !end.isAfter(start)) continue;
+        final term = (start: start, end: end);
+        terms.add(term);
+        final id = assignment.userInfo ?? assignment.user?.id;
+        if (id != null) (manualTimes[id] ??= {}).add(term);
+      }
+      final published = widget.publishedParticipants[activity.id];
+      if (published != null) {
+        terms.addAll(
+          published.values.expand((person) => person.registrationTimes),
+        );
+      }
+      return (
+        activity: activity,
+        signup: signup,
+        terms: terms,
+        manualTimes: manualTimes,
+      );
     }).toList();
     final types = {
       for (final row in rows)
@@ -166,7 +188,8 @@ class _ActivityTableState extends State<ActivityTable> {
                   itemCount: visible.length,
                   separatorBuilder: (_, _) => const Divider(height: 1),
                   itemBuilder: (_, index) {
-                    final (:activity, :signup, :terms) = visible[index];
+                    final (:activity, :signup, :terms, :manualTimes) =
+                        visible[index];
                     final title = activity.title ?? '';
                     final place = names[signup.placeId];
                     final published = widget.publishedParticipants[activity.id];
@@ -202,6 +225,59 @@ class _ActivityTableState extends State<ActivityTable> {
                     String formatTerm(DateTime start, DateTime end) =>
                         '${date.format(start)} – '
                         '${DateUtils.isSameDay(start, end) ? time.format(end) : date.format(end)}';
+                    List<VolunteerParticipantTime> ordered(
+                      Iterable<VolunteerParticipantTime> times,
+                    ) => times.toList()
+                      ..sort((first, second) {
+                        final byStart = first.start.compareTo(second.start);
+                        return byStart == 0
+                            ? first.end.compareTo(second.end)
+                            : byStart;
+                      });
+                    String timeKey(
+                      List<VolunteerParticipantTime> times,
+                    ) => times
+                        .map(
+                          (term) =>
+                              '${term.start.microsecondsSinceEpoch}:${term.end.microsecondsSinceEpoch}',
+                        )
+                        .join(',');
+                    String withTimes(
+                      String source,
+                      List<VolunteerParticipantTime> times,
+                    ) => [
+                      'VolunteerSignup.$source'.tr(),
+                      for (final term in times)
+                        formatTerm(term.start, term.end),
+                    ].join(' · ');
+                    final peopleBySchedule =
+                        <String, ({List<String> names, String detail})>{};
+                    for (final person in people) {
+                      final manual = ordered(
+                        manualTimes[person.key] ?? const {},
+                      );
+                      final bookings = ordered(
+                        published?[person.key]?.registrationTimes ?? const [],
+                      );
+                      final isAssigned = assigned.containsKey(person.key);
+                      final isRegistered = registered.containsKey(person.key);
+                      final key =
+                          '$isAssigned/${timeKey(manual)}/$isRegistered/${timeKey(bookings)}';
+                      final group = peopleBySchedule[key] ??= (
+                        names: [],
+                        detail: [
+                          if (isAssigned)
+                            withTimes('assignedParticipant', manual),
+                          if (isRegistered)
+                            withTimes('registeredParticipant', bookings),
+                        ].join('\n'),
+                      );
+                      group.names.add(
+                        person.value.isEmpty
+                            ? 'VolunteerSignup.unnamedParticipant'.tr()
+                            : person.value,
+                      );
+                    }
                     final summary = [
                       if (activity.type case final type? when type.isNotEmpty)
                         type,
@@ -211,9 +287,7 @@ class _ActivityTableState extends State<ActivityTable> {
                       else if (terms.length == 1)
                         formatTerm(terms.single.start, terms.single.end)
                       else
-                        'VolunteerSignup.shiftCount'.tr(
-                          namedArgs: {'count': '${terms.length}'},
-                        ),
+                        'VolunteerSignup.differentTimes'.tr(),
                       'VolunteerSignup.participantCount'.tr(
                         namedArgs: {'count': '${people.length}'},
                       ),
@@ -236,22 +310,11 @@ class _ActivityTableState extends State<ActivityTable> {
                         icon: const Icon(Icons.edit_outlined),
                       ),
                       children: [
-                        for (final person in people)
+                        for (final group in peopleBySchedule.values)
                           ListTile(
                             dense: true,
-                            title: Text(
-                              person.value.isEmpty
-                                  ? 'VolunteerSignup.unnamedParticipant'.tr()
-                                  : person.value,
-                            ),
-                            subtitle: Text(
-                              [
-                                if (assigned.containsKey(person.key))
-                                  'VolunteerSignup.assignedParticipant'.tr(),
-                                if (registered.containsKey(person.key))
-                                  'VolunteerSignup.registeredParticipant'.tr(),
-                              ].join(' · '),
-                            ),
+                            title: Text(group.names.join(', ')),
+                            subtitle: Text(group.detail),
                           ),
                         if (signup.shifts.isEmpty && widget.onEdit != null)
                           TextButton.icon(
