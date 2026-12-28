@@ -277,13 +277,15 @@ at enqueue. The worker rechecks consent, priority, rate and quota before
 delivery. The original snapshot stays available while admission is pending.
 
 The initial batch admits at most 1000 recipients. The existing minute job
-`festapp_canonical_process_email_queue` calls `recover_email_delivery()` even
-when no messages are due. Before acquiring the global send gate it tries one
-due campaign in due-time order, at most 100 recipients per tick. The campaign
-row lock and nonblocking bulk lock serialize work until commit. A rollback
+`festapp_canonical_process_email_queue` calls `run_email_delivery_recovery()`
+even when no messages are due. Its producer transaction tries one due campaign
+in due-time order, at most 100 recipients per tick. The campaign row lock and
+nonblocking bulk lock serialize work until commit, before the next transaction
+runs `recover_email_delivery()`. A rollback
 leaves the waiting rows intact. A mailbox limit defers that recipient. An
 unexpected error rolls back the continuation, logs the campaign ID and SQLSTATE,
-and delays retry for five minutes while ordinary recovery continues.
+and delays retry for five minutes while ordinary recovery continues. See the
+[email maintenance rollout](../../docs/operations/email-queue-maintenance.md).
 
 Each admitted batch has its own 24-hour run and message expiry. The rolling
 organization budget counts only linked recipients in unexpired runs, including

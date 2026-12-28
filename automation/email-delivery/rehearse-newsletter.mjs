@@ -72,7 +72,10 @@ try {
       // Expire the first rolling allowance in the disposable database.
       await db.query("UPDATE public.newsletter_runs SET expires_at=now()-interval '25 hours' WHERE campaign_id=$1", [campaignId]);
       await db.query("UPDATE public.newsletter_campaigns SET next_batch_at='-infinity' WHERE id=$1", [campaignId]);
-      await rpc('recover_email_delivery', '');
+      // Keep the send-rate check deterministic inside this single test transaction.
+      await db.query(`UPDATE public.email_attempts a SET began_at=now()-interval '2 seconds'
+        FROM public.newsletter_recipients r WHERE r.campaign_id=$1 AND r.message_id=a.message_id`, [campaignId]);
+      await rpc('recover_scheduled_emails', '');
     }
     await db.query('UPDATE public.email_capacity SET next_send_at=now()');
     const row = await rpc('claim_email', '');
