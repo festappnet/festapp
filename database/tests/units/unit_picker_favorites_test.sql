@@ -17,8 +17,8 @@ BEGIN
   INSERT INTO public.organizations(title) VALUES ('Foreign fixture') RETURNING id INTO foreign_org;
   INSERT INTO auth.users(id) VALUES (owner_id), (other_id);
   INSERT INTO public.user_info(id, organization) VALUES (owner_id, org), (other_id, org);
-  INSERT INTO public.units(title, organization) VALUES ('First', org) RETURNING id INTO first_unit;
-  INSERT INTO public.units(title, organization) VALUES ('Second', org) RETURNING id INTO second_unit;
+  INSERT INTO public.units(title, organization) VALUES ('Shared name', org) RETURNING id INTO first_unit;
+  INSERT INTO public.units(title, organization) VALUES ('Shared name', org) RETURNING id INTO second_unit;
   INSERT INTO public.units(title, organization) VALUES ('Restricted', org) RETURNING id INTO hidden_unit;
   INSERT INTO public.units(title, organization) VALUES ('Foreign', foreign_org) RETURNING id INTO foreign_unit;
   INSERT INTO public.unit_users(unit, "user", is_editor_view)
@@ -41,6 +41,13 @@ BEGIN
 
   SET LOCAL ROLE authenticated;
   PERFORM set_config('request.jwt.claim.sub', owner_id::text, true);
+  IF public.get_app_config_v219(payload)#>'{user_info,units}' IS DISTINCT FROM
+     jsonb_build_array(
+       jsonb_build_object('id', first_unit, 'title', 'Shared name'),
+       jsonb_build_object('id', second_unit, 'title', 'Shared name')
+     ) THEN
+    RAISE EXCEPTION 'App context must order organizations with the same title by ID';
+  END IF;
   PERFORM public.set_unit_picker_favorite(owner_id, first_unit, true);
   PERFORM public.set_unit_picker_favorite(owner_id, second_unit, true);
   PERFORM public.set_unit_picker_favorite(owner_id, first_unit, true);
