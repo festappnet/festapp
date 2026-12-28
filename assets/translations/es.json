@@ -3,7 +3,7 @@
     "addOffer": "Añadir horario para inscripciones",
     "noOfferPlaces": "Cree primero un lugar visible en la pestaña Lugares.",
     "editAssignmentTime": "Editar horario de la asignación",
-    "removeManualParticipant": "Quitar las asignaciones manuales de esta actividad",
+    "removeManualParticipant": "Quitar la asignación manual de este horario",
     "participantCount": "Participantes: {count}",
     "registrationCount": "Inscripciones: {count}",
     "assignedParticipant": "Asignación por el organizador",
