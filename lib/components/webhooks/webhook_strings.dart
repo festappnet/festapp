@@ -9,6 +9,7 @@ class WebhookStrings {
   static String get name => 'Webhooks.name'.tr();
   static String get url => 'Webhooks.url'.tr();
   static String get urlHint => 'Webhooks.urlHint'.tr();
+  static String get eventTypes => 'Webhooks.eventTypes'.tr();
   static String get form => 'Webhooks.form'.tr();
   static String get allForms => 'Webhooks.allForms'.tr();
   static String get queued => 'Webhooks.queued'.tr();

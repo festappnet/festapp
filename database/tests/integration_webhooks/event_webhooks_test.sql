@@ -17,12 +17,12 @@ CREATE FUNCTION pg_temp.event_complete(c jsonb,status integer DEFAULT 200) RETUR
  SELECT public.event_webhook_worker_v1(repeat('k',43),'complete',jsonb_build_object('deliveryId',c->'id','lease',c->'lease',
   'state',CASE WHEN status=200 THEN 'succeeded' ELSE 'blocked' END,'httpStatus',status,'errorCategory',CASE WHEN status=200 THEN NULL ELSE 'http' END));
 $$;
-CREATE FUNCTION pg_temp.event_claim(sid uuid) RETURNS jsonb LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.event_claim(sid uuid,supports_order_created boolean DEFAULT true) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE c jsonb;
 BEGIN
  -- Isolate this transaction's other fixtures without changing recipient ownership.
  UPDATE public.integration_webhook_subscriptions SET state='paused' WHERE owner='occasion' AND id<>sid AND state='active';
- c:=public.event_webhook_worker_v1(repeat('k',43),'claim');
+ c:=public.event_webhook_worker_v1(repeat('k',43),'claim',jsonb_build_object('orderCreated',supports_order_created));
  RETURN c;
 END $$;
 CREATE FUNCTION pg_temp.event_denied(oc bigint) RETURNS void LANGUAGE plpgsql AS $$
@@ -437,10 +437,24 @@ END $$;
 
 DO $$
 DECLARE x jsonb:=pg_temp.event_fixture(); oc bigint:=(x->>'occasion')::bigint; org bigint:=(x->>'organization')::bigint;
- legacy uuid:=gen_random_uuid(); event_hook uuid:=gen_random_uuid(); target_order bigint:=(x->>'order')::bigint;
+ legacy uuid:=gen_random_uuid(); event_hook uuid:=gen_random_uuid(); payment_hook uuid:=gen_random_uuid();
+ target_order bigint; f bigint:=(x->>'form')::bigint; form_key uuid; c jsonb; checkout jsonb;
+ event_type constant text:='net.festapp.order.created.v1';
 BEGIN
- PERFORM pg_temp.event_create(x,event_hook);
- PERFORM public.test_event_webhook(oc,gen_random_uuid(),event_hook);
+ BEGIN
+  PERFORM public.create_event_webhook_v2(oc,gen_random_uuid(),event_hook,'Orders','https://receiver.example',f,ARRAY[event_type,event_type]);
+  RAISE EXCEPTION 'duplicate event types accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ UPDATE public.event_webhook_worker_keys SET order_created_seen_at=NULL;
+ BEGIN
+  PERFORM public.create_event_webhook_v2(oc,gen_random_uuid(),event_hook,'Orders','https://receiver.example',f,ARRAY[event_type]);
+  RAISE EXCEPTION 'order creation enabled without a compatible worker';
+ EXCEPTION WHEN SQLSTATE '55000' THEN NULL; END;
+ PERFORM public.event_webhook_worker_v1(repeat('k',43),'claim','{"orderCreated":true}');
+ PERFORM assert_eq(public.create_event_webhook_v2(oc,gen_random_uuid(),event_hook,'Orders','https://receiver.example',f,
+  ARRAY[event_type])#>'{webhook,eventTypes}',to_jsonb(ARRAY[event_type]),'selected event type returned');
+ PERFORM pg_temp.event_create(x,payment_hook);
+ PERFORM public.test_event_webhook(oc,gen_random_uuid(),payment_hook);
  INSERT INTO public.integration_webhook_subscriptions(id,actor,organization,occasion,unit,binding,expires_at)
  SELECT legacy,(x->>'actor')::uuid,org,oc,unit,repeat('b',64),clock_timestamp()+interval '1 day' FROM public.occasions WHERE id=oc;
  WITH backlog AS (
@@ -449,10 +463,27 @@ BEGIN
   RETURNING id
  )
  INSERT INTO public.integration_webhook_deliveries(subscription,event) SELECT legacy,id FROM backlog;
- PERFORM public.emit_order_webhook_internal(target_order);
+ SELECT key INTO form_key FROM public.forms WHERE id=f;
+ SET LOCAL ROLE authenticated;
+ checkout:=public.create_ticket_order_client_sync_v1(jsonb_build_object(
+  'form',form_key,'email','buyer@example.invalid','ticket',jsonb_build_array(
+   jsonb_build_object('fields',jsonb_build_array(jsonb_build_object('product_type',(x->>'product')::bigint))))),
+  gen_random_uuid(),gen_random_uuid());
+ RESET ROLE;
+ PERFORM assert_eq(checkout->>'status','applied','checkout commits with saturated legacy backlog');
+ target_order:=(checkout#>>'{data,order,id}')::bigint;
  PERFORM assert_true(EXISTS(SELECT 1 FROM public.integration_webhook_events e
-  WHERE e.pending_recipients=ARRAY[pg_temp.webhook_route(legacy)] AND e.order_id=target_order AND e.event_type='net.festapp.order.created.v1'),
-  'legacy backlog and event-owned tests do not prevent an order-created receipt');
+  WHERE e.pending_recipients @> ARRAY[pg_temp.webhook_route(legacy),pg_temp.webhook_route(event_hook)]
+   AND cardinality(e.pending_recipients)=2 AND e.order_id=target_order AND e.event_type='net.festapp.order.created.v1'
+   AND e.body::jsonb#>>'{data,customer,email}'='buyer@example.invalid'),
+  'only subscribed destinations get the order, legacy snapshot retains its contract');
+ PERFORM assert_eq(pg_temp.event_claim(event_hook,false),'{}'::jsonb,'old worker cannot claim order webhook');
+ c:=pg_temp.event_claim(event_hook);
+ PERFORM assert_eq((c->>'body')::jsonb->'data',jsonb_build_object('orderId',target_order,'occasionId',oc,'formId',f),
+  'worker sees only order identifiers even when legacy destination receives contacts');
+ PERFORM assert_eq(pg_temp.event_authorize(c)->'authorized','true'::jsonb,'claim authorizes for sending');
+ PERFORM assert_eq(pg_temp.event_complete(c)->'completed','true'::jsonb,'worker completes order delivery');
+ PERFORM assert_eq(public.get_event_webhook_activity(oc,event_hook)#>>'{deliveries,0,type}','orderCreated','history identifies the order event');
 END $$;
 
 DO $$
