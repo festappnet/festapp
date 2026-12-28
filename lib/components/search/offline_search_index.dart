@@ -23,11 +23,11 @@ class OfflineSearchDocument {
 
 class OfflineSearchIndexCache {
   final Future<List<OfflineSearchDocument>> Function() loadDocuments;
-  final int Function() readEpoch;
+  final Object Function() readEpoch;
   final int limit;
 
   List<_IndexedDocument> _index = const [];
-  int? _builtEpoch;
+  Object? _builtEpoch;
   Future<void>? _rebuildInFlight;
 
   OfflineSearchIndexCache({
@@ -79,7 +79,7 @@ class OfflineSearchIndexCache {
     }
   }
 
-  Future<void> _load(int targetEpoch) async {
+  Future<void> _load(Object targetEpoch) async {
     final documents = await loadDocuments();
     _index = documents
         .map((document) => _IndexedDocument(

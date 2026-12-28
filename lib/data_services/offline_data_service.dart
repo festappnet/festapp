@@ -6,7 +6,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:core';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:fstapp/components/map/db_places.dart';
 import 'package:fstapp/components/map/public_map_catalog.dart';
 import 'package:fstapp/data_services/rights_service.dart';
@@ -245,8 +244,24 @@ class OfflineDataService {
           ? ClientSyncProjection.news()
           : getAllOffline(NewsModel.newsOffline, NewsModel.fromJson);
 
-  static Future<void> saveAllPlaces(List<PlaceModel> toSave) =>
-      saveAllOffline(PlaceModel.placesOffline, toSave);
+  static String? _restrictedPlacesKey(OccasionModel? occasion) {
+    final id = occasion?.id;
+    if (id == null ||
+        occasion?.organization != AppConfig.organization ||
+        RightsService.currentOccasionId() != id) {
+      return null;
+    }
+    final owner = AuthService.privateCacheOwner;
+    return owner == null ? null : _privateKey(owner, 'occasion/$id/places');
+  }
+
+  static Future<void> refreshRestrictedPlaces(OccasionModel? occasion) async {
+    final key = _restrictedPlacesKey(occasion);
+    if (key == null) return;
+    final places = await DbPlaces.getMapPlaces(occasionId: occasion!.id);
+    if (key != _restrictedPlacesKey(occasion)) return;
+    await saveAllOffline(key, places);
+  }
 
   static Future<void> saveAllPathGroups(List<PathGroupsModel> toSave) =>
       saveAllOffline(PathGroupsModel.pathsOffline, toSave);
@@ -258,23 +273,35 @@ class OfflineDataService {
       saveAllOffline(PlaceTypeModel.placeTypesOffline, toSave);
 
   static Future<List<PlaceModel>> getAllPlaces() async {
-    if (ClientSyncRuntime.isV1Selected) return ClientSyncProjection.places();
-    final scope = publicMapCatalogScope(
-      RightsService.currentOccasion(),
-      AppConfig.organization,
-    );
-    if (!kIsWeb && scope != null) {
-      final catalog = await DbPlaces.publicCatalog.read(scope);
-      final currentScope = publicMapCatalogScope(
-        RightsService.currentOccasion(),
-        AppConfig.organization,
-      );
-      if (scope != currentScope) {
-        return [];
-      }
-      if (catalog != null) return catalog.places;
+    final occasion = RightsService.currentOccasion();
+    final organization = AppConfig.organization;
+    final occasionId = occasion?.id;
+    if (occasionId == null || occasion?.organization != organization) return [];
+    final useClientSync = ClientSyncRuntime.isV1Selected;
+    final scope = useClientSync
+        ? (organization: organization, occasion: occasionId)
+        : publicMapCatalogScope(occasion, organization);
+    if (scope != null) {
+      final catalog = await DbPlaces.readPublicCatalog(scope);
+      return occasionId == RightsService.currentOccasionId() &&
+              organization == AppConfig.organization &&
+              useClientSync == ClientSyncRuntime.isV1Selected &&
+              (useClientSync ||
+                  scope ==
+                      publicMapCatalogScope(
+                        RightsService.currentOccasion(),
+                        AppConfig.organization,
+                      ))
+          ? catalog?.places ?? []
+          : [];
     }
-    return getAllOffline(PlaceModel.placesOffline, PlaceModel.fromJson);
+    final key = _restrictedPlacesKey(occasion);
+    if (key == null) return [];
+    final places = await getAllOffline(key, PlaceModel.fromJson);
+    return key == _restrictedPlacesKey(RightsService.currentOccasion()) &&
+            !ClientSyncRuntime.isV1Selected
+        ? places
+        : [];
   }
 
   static Future<List<PathGroupsModel>> getAllPathGroups() => ClientSyncRuntime

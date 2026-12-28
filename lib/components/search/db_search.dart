@@ -1,8 +1,11 @@
+import 'package:fstapp/app_config.dart';
 import 'package:fstapp/components/features/feature_constants.dart';
 import 'package:fstapp/components/features/feature_service.dart';
 import 'package:fstapp/components/information/information_model.dart';
+import 'package:fstapp/components/map/db_places.dart';
 import 'package:fstapp/components/search/offline_search_index.dart';
 import 'package:fstapp/components/search/search_result_model.dart';
+import 'package:fstapp/data_services/auth_service.dart';
 import 'package:fstapp/data_services/client_sync/client_sync_runtime.dart';
 import 'package:fstapp/data_services/offline_data_service.dart';
 import 'package:fstapp/data_services/rights_service.dart';
@@ -11,14 +14,25 @@ import 'package:fstapp/services/app_logger.dart';
 /// Data access for the GlobalSearch feature.
 ///
 /// Queries always use local cached projections. The index lazily rebuilds on
-/// first use and whenever [ClientSyncRuntime.searchProjectionEpoch] changes.
-/// Per-user and live-state changes do not invalidate searchable text.
+/// first use and when its occasion or searchable projections change.
 class DbSearch {
   static const int _limit = 50;
   static final OfflineSearchIndexCache _offlineIndex = OfflineSearchIndexCache(
     loadDocuments: _loadDocuments,
-    readEpoch: () => ClientSyncRuntime.searchProjectionEpoch.value,
+    readEpoch: () => (
+      _context,
+      ClientSyncRuntime.searchProjectionEpoch.value,
+      DbPlaces.publicCatalog.revision,
+    ),
     limit: _limit,
+  );
+
+  static Object get _context => (
+    AppConfig.organization,
+    RightsService.occasionLinkModel,
+    RightsService.currentOccasion()?.isOpen == false
+        ? AuthService.privateCacheOwner
+        : null,
   );
 
   static Future<List<SearchResultModel>> search(String query) async {
@@ -30,7 +44,9 @@ class DbSearch {
     final occasionId = RightsService.currentOccasionId();
     if (occasionId == null) return [];
 
-    return _offlineIndex.search(q);
+    final context = _context;
+    final results = await _offlineIndex.search(q);
+    return context == _context ? results : [];
   }
 
   /// Rebuilds the offline search index from cached events / places / news.

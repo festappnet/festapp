@@ -26,7 +26,6 @@ class PlaceModel {
   static const String latitudeKey = 'lat';
   static const String longitudeKey = 'lng';
 
-  static const String placesOffline = "places";
   static const String placeObjectColumn = "placeObject";
 
   double getLat() => latLng[latitudeKey];
