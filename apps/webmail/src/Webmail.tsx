@@ -22,7 +22,7 @@ import { initials, MessageHeader, ReaderToolbar, ReplyActions, senderDetails, se
 import { contentId } from './readerImages';
 import { useMailImagePreferences, type MailImageSettings } from './mailImagePreferences';
 import { MessageFrame } from './MessageFrame';
-import { festappSession, FestappSessionDenied, tokenIdentity } from './festappSession';
+import { festappSession, FestappSessionDenied, initialLoginPlatform, tokenIdentity } from './festappSession';
 import { mailTheme, type MailColorMode } from './theme';
 import { ChangeMailAppearance, mailAppearanceKey, MailAppearance, readMailAppearance, writeMailAppearance } from './mailAppearance';
 import { clearMessageFilters, MessageFilters, type MessageFilterState } from './MessageFilters';
@@ -126,15 +126,15 @@ async function download(api: MailApi, mail: Pick<Message, 'id' | 'mailboxId'>, a
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-function Desk({ api, connection, userId, signOut, tenant, configuredOrganizations, offlineImages }: {
+function Desk({ api, connection, userId, signOut, tenant, loginPlatform, configuredOrganizations, offlineImages }: {
   connection: Connection;
   api: MailApi; userId: string; signOut: () => void; tenant?: number; configuredOrganizations: LoginOrganization[];
-  offlineImages?: boolean;
+  loginPlatform?: number; offlineImages?: boolean;
 }) {
   const link = useMemo(() => new URLSearchParams(location.search), []);
   const imageSettings = useMailImagePreferences(userId);
   const [context, setContext] = useState<Context | null>(null);
-  const requestedOrganization = (tenant ?? Number(link.get('organization'))) || null;
+  const requestedOrganization = (tenant ?? loginPlatform ?? Number(link.get('organization'))) || null;
   const [initialRoute] = useState(() => readMailRoute(userId, requestedOrganization ?? undefined));
   const notificationReply = !initialRoute && link.get('action') === 'reply' && link.get('festapp') === '1' && !!mobileFestapp();
   const [organizationId, setOrganizationId] = useState<number | null>(initialRoute?.organization ?? requestedOrganization);
@@ -1475,9 +1475,19 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
   const [checked, setChecked] = useState<{ token: string; decision: string; organization?: number }>();
   const token = session?.access_token;
   const params = new URLSearchParams(location.search);
-  const scope = connection.tenant?.id ?? positiveId(params.get('organization'));
-  const scopedTenant = connection.organizations.find(({ id }) => id === scope);
-  const newsletterOrganization = scopedTenant && (scopedTenant.newsletterOnly || params.get('view') === 'newsletters')
+  const requestedPlatform = connection.organizations.find(({ id }) => id === positiveId(params.get('organization')));
+  const [loginPlatform, setLoginPlatform] = useState<number>();
+  const initialPlatform = initialLoginPlatform(connection.organizations, callback?.organization || requestedPlatform?.id,
+    document.referrer, location.origin);
+  const loginOrganization = connection.tenant?.id ?? loginPlatform ?? initialPlatform ?? 0;
+  const accountPlatform = connection.shared
+    ? connection.organizations.find(({ id }) => session?.user.email?.startsWith(id + '+'))
+    : undefined;
+  const scope = loginPlatform ?? requestedPlatform?.id ?? accountPlatform?.id;
+  const scopedTenant = connection.tenant ?? connection.organizations.find(({ id }) => id === scope);
+  const newsletterLink = params.get('view') === 'newsletters' &&
+    (connection.tenant || !requestedPlatform || requestedPlatform.id === scopedTenant?.id);
+  const newsletterOrganization = scopedTenant && (scopedTenant.newsletterOnly || newsletterLink)
     ? scopedTenant.id : undefined;
   const organization = newsletterOrganization ?? connection.tenant?.id;
   const currentIdentity = token && tokenIdentity(token);
@@ -1508,11 +1518,21 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
 
   function signOut() {
     if (session) { clearRecoveries(session.user.id); clearDraftWorkspace(session.user.id); }
-    void connection?.client.auth.signOut({ scope: 'local' });
+    setLoginPlatform(undefined);
+    void connection.client.auth.signOut({ scope: 'local' });
+  }
+
+  function selectLoginPlatform(id: number) {
+    if (connection.shared && id !== loginOrganization) {
+      // A link to a mailbox or campaign belongs to the platform it opened.
+      history.replaceState(history.state, '', '/?organization=' + id);
+    }
+    setLoginPlatform(id);
   }
 
   if (session === undefined) return <SessionStatus message={m.verifying()} />;
-  if (!session) return <Login connection={connection} callback={callbackUsed.current ? null : callback} />;
+  if (!session) return <Login connection={connection} callback={callbackUsed.current ? null : callback}
+    organizationId={loginOrganization} setOrganizationId={selectLoginPlatform} />;
   if (assurance === 'passkey_enrollment_required') return <PasskeyEnrollment connection={connection} email={session.user.email ?? ''} signOut={signOut} />;
   if (assurance === 'passkey_required') return <PasskeyVerification connection={connection} userId={session.user.id} email={session.user.email ?? ''} signOut={signOut} />;
   if (assurance === 'mfa_required' || assurance === 'proof_required') return <Verification connection={connection} signOut={signOut} />;
@@ -1526,7 +1546,7 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
     {checkingSameSession && <SessionStatus message={m.verifying()} />}
     <div hidden={checkingSameSession} style={{ display: checkingSameSession ? 'none' : 'contents' }}>
       <Desk key={currentIdentity || session.user.id} api={api} connection={connection} userId={session.user.id} tenant={connection.tenant?.id}
-        configuredOrganizations={connection.organizations} signOut={signOut} />
+        loginPlatform={connection.shared ? loginPlatform : undefined} configuredOrganizations={connection.organizations} signOut={signOut} />
     </div>
   </>;
 }

@@ -123,7 +123,7 @@ test('profile menu checks organization administration and mailbox grants indepen
     assert.equal(mailAction.querySelector('span').textContent, 'Pošta');
     assert.equal(header.querySelector('.settings-icon-btn.webmail-link'), null);
     mailAction.click();
-    assert.deepEqual(opened, [{ url: 'https://mail.example.test/?festapp=1', target: '_blank' }]);
+    assert.deepEqual(opened, [{ url: 'https://mail.example.test/?festapp=1&organization=3', target: '_blank' }]);
     assert.equal(header.querySelector('#user-popover-wrapper'), null);
 
     contextResponse = new Promise(resolve => { complete = resolve; });

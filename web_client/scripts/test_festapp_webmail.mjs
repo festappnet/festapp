@@ -3170,6 +3170,29 @@ async function assertNewsletters(browser, signedIn) {
 }
 
 async function assertWebmailOrigins(browser) {
+  const shared = await browser.newPage({ colorScheme: 'light' });
+  await shared.route('**/mail-api/config', route => route.fulfill({ json: {
+    url: loopback(server), anonKey: 'fixture', shared: true, organizations: [
+      { id: 8, name: 'Absolventský Velehrad', appOrigin: loopback(festappSource), mailOrigin: 'https://mail.absolventskyvelehrad.cz' },
+      { id: 3, name: 'vstupenky.online', mailOrigin: loopback(server), brandName: 'Vstupenky Pošta', newsletterOnly: true },
+    ],
+  } }));
+  await shared.goto(loopback(server));
+  const sharedLogin = shared.getByRole('dialog', { name: 'Přihlášení' });
+  await sharedLogin.getByText('Festapp Pošta', { exact: true }).waitFor();
+  const platform = sharedLogin.getByRole('combobox', { name: 'Platforma' });
+  assert.equal(await platform.innerText(), 'vstupenky.online');
+  await shared.goto(loopback(server) + '/?organization=8');
+  await platform.getByText('Absolventský Velehrad', { exact: true }).waitFor();
+  await pickOption(platform, 'vstupenky.online');
+  await shared.route('**/auth/v1/token?grant_type=password', route => route.fulfill({ status: 400, json: { message: 'Invalid credentials' } }));
+  const passwordRequest = shared.waitForRequest(request => request.url().includes('/auth/v1/token?grant_type=password'));
+  await sharedLogin.getByLabel('E-mail').fill('tester@example.org');
+  await sharedLogin.getByLabel('Heslo').fill('example-password');
+  await sharedLogin.getByRole('button', { name: 'Přihlásit se', exact: true }).click();
+  assert.equal((await passwordRequest).postDataJSON().email, '3+tester@example.org');
+  await shared.close();
+
   dedicatedOrigin = true;
   const direct = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'light', isMobile: true, hasTouch: true });
   await direct.goto(loopback(server));
@@ -3183,7 +3206,7 @@ async function assertWebmailOrigins(browser) {
   assert.deepEqual((await recoveryLink.getAttribute('rel')).split(/\s+/).sort(), ['noopener', 'noreferrer']);
   assert.equal(await direct.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mail-primary').trim()), tenantPalette.primary);
   if (screenshotDir) await direct.screenshot({ path: join(screenshotDir, 'webmail-velehrad-prihlaseni.png'), fullPage: true });
-  assert.equal(await login.getByRole('combobox', { name: 'Organizace' }).count(), 0);
+  assert.equal(await login.getByRole('combobox', { name: 'Platforma' }).count(), 0);
   assert.equal(await direct.evaluate(() => document.activeElement?.getAttribute('name')), 'email');
   await direct.keyboard.press('Escape');
   assert.equal(await login.isVisible(), true);
