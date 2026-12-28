@@ -262,6 +262,33 @@ test('a saturated delivery backlog leaves checkout and payment commits independe
  t.diagnostic('100000-row backlog fixture and independent commits: '+Math.round(performance.now()-start)+' ms');
 });
 
+test('a later test delivery cannot overtake the oldest eligible order receipt',options,async t=>{
+ const s=await setup(t),{db,remote,call}=s;
+ const {subscription:{id:sid}}=(await call('create',creation(s))).data;
+ const health=async()=>(await db.query(readFileSync(new URL('../../../automation/webhooks/payment-delivery-health.sql',import.meta.url),'utf8'))).rows[0];
+ await db.query('RESET ROLE');
+ const before=await health();
+ await db.query('SET LOCAL ROLE authenticated');
+ const order=await checkout(s),orderId=Number(order.data.order.id);
+ await db.query('RESET ROLE');
+ await db.query("update integration_webhook_events set created_at=clock_timestamp()-interval '5 seconds' where order_id=$1",[orderId]);
+ const pending=await health();
+ assert.equal(pending.eligible_routes,before.eligible_routes,'the existing payment metrics remain payment-only');
+ assert.equal(Number(pending.order_created_eligible_routes),Number(before.order_created_eligible_routes)+1);
+ assert.ok(Number(pending.order_created_oldest_eligible_receipt_seconds)>=5);
+ await db.query('SET LOCAL ROLE authenticated');
+ await call('test',{subscriptionId:sid,commandId:randomUUID()});
+ const received=[];
+ const worker=createWebhookWorker({config:remote.config,storage:remote.storage,fetchImpl:remote.owner.fetch,send:async request=>{
+  await request.beforeSend();received.push(JSON.parse(request.body));return {status:204};
+ }});
+ try{await worker.drain();await worker.drain();}finally{await worker.close();}
+ assert.deepEqual(received.map(event=>event.type),[WEBHOOK_TYPES.orderCreated,WEBHOOK_TYPES.test]);
+ assert.equal(received[0].data.orderId,orderId);
+ await db.query('RESET ROLE');
+ assert.equal((await health()).order_created_eligible_routes,before.order_created_eligible_routes);
+});
+
 test('idle dispatch avoids per-tick cleanup and paused/expired subscriptions make no backend calls',options,async t=>{
  const s=await setup(t),created=(await s.call('create',creation(s))).data,sid=created.subscription.id;
  const calls=[];

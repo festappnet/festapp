@@ -126,7 +126,14 @@ another form. Recreate a filtered subscription explicitly when replacing a form.
 ### Runtime rollout and operations
 
 Apply migration A (`20261228090000_event_webhook_storage.sql`) and then B
-(`20261228090100_event_webhooks.sql`). Add a random 32-byte base64url
+(`20261228090100_event_webhooks.sql`). Apply the forward outbox migration
+(`20261228220000_order_created_webhook_outbox.sql`) after B. It keeps existing
+deliveries and queued payment routes intact. The migration fails atomically if
+its short lock is unavailable, so retry during a quieter interval. After the
+migration, use the updated `automation/webhooks/payment-delivery-health.sql`
+to monitor unclaimed routes, age and terminal outcomes for both event types.
+
+Add a random 32-byte base64url
 `eventWebhookWorkerKey` (43 characters) to the protected runtime secrets file;
 `secrets init` includes it for new installations. Never put the key in SQL or
 logs. Obtain only its SHA-256 digest with:
@@ -167,7 +174,7 @@ both keys stops further event-owned authorization. Rotate receiver signing keys
 separately in event administration.
 
 For rollback, stop the event-owned runtime or remove its optional key and restart;
-revoke its provisioning UUID if necessary. Keep both database migrations in
+revoke its provisioning UUID if necessary. Keep the database migrations in
 place: old runtimes ignore occasion-owned rows and OAuth continues. Pausing
 subscriptions before rollback also prevents new receipts from accumulating;
 retention continues while dispatch is stopped. Resume with a valid provisioned

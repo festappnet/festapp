@@ -40,7 +40,7 @@ BEGIN
  VALUES(ev,org,o.occasion,o.id,o.form,typ,body_text,recipients)
  ON CONFLICT(event_type,order_id,payment_movement) DO NOTHING;
 END $$;
-CREATE OR REPLACE FUNCTION public.materialize_webhook_delivery_internal(s public.integration_webhook_subscriptions,n timestamptz,p_include_payment boolean)
+CREATE OR REPLACE FUNCTION public.materialize_webhook_delivery_internal(s public.integration_webhook_subscriptions,n timestamptz,p_include_payment boolean,p_before timestamptz)
 RETURNS public.integration_webhook_deliveries LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE delivery public.integration_webhook_deliveries; recipient uuid:=coalesce(s.route_key,s.id);
 BEGIN
@@ -54,14 +54,15 @@ BEGIN
      AND e.created_at>n-interval '7 days' AND e.organization=s.organization AND e.occasion=s.occasion
      AND (s.form IS NULL OR e.form=s.form) AND e.event_type=ANY(s.event_types)
      AND (p_include_payment OR e.payment_movement='')
+     AND (p_before IS NULL OR e.created_at<=p_before)
    ORDER BY e.created_at,e.id LIMIT 1 FOR NO KEY UPDATE SKIP LOCKED
  ), routed AS (
    UPDATE public.integration_webhook_events e
    SET pending_recipients=nullif(array_remove(e.pending_recipients,recipient),'{}'::uuid[])
-   FROM next_event WHERE e.id=next_event.id RETURNING e.id,e.body='' AS oversized
+   FROM next_event WHERE e.id=next_event.id RETURNING e.id,e.created_at,e.body='' AS oversized
  )
  INSERT INTO public.integration_webhook_deliveries(subscription,event,next_due,state,error_category)
- SELECT s.id,id,n,CASE WHEN oversized THEN 'exhausted' ELSE 'pending' END,
+ SELECT s.id,id,created_at,CASE WHEN oversized THEN 'exhausted' ELSE 'pending' END,
    CASE WHEN oversized THEN 'payload_too_large' END
  FROM routed ON CONFLICT(subscription,event) DO NOTHING RETURNING * INTO delivery;
  RETURN delivery;
@@ -69,7 +70,7 @@ END $$;
 CREATE OR REPLACE FUNCTION public.webhook_delivery_internal(p_owner text,sid uuid,p_action text,p_input jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE s public.integration_webhook_subscriptions; d public.integration_webhook_deliveries; receipt public.integration_webhook_events;
- n timestamptz; payload text; v_state text; secrets jsonb; valid_scope boolean;
+ routed public.integration_webhook_deliveries; n timestamptz; payload text; v_state text; secrets jsonb; valid_scope boolean;
 BEGIN
  SELECT * INTO s FROM public.integration_webhook_subscriptions WHERE id=sid AND owner=p_owner FOR NO KEY UPDATE;
  IF NOT FOUND THEN RAISE insufficient_privilege USING MESSAGE='webhook subscription unavailable'; END IF;
@@ -82,10 +83,10 @@ BEGIN
    SELECT * INTO d FROM public.integration_webhook_deliveries WHERE subscription=sid
     AND ((state='pending' AND next_due<=n) OR (state='leased' AND lease_until<=n))
     ORDER BY next_due,id LIMIT 1 FOR UPDATE SKIP LOCKED;
-   IF NOT FOUND THEN
-    d:=public.materialize_webhook_delivery_internal(s,n,true);
-    IF d.id IS NULL THEN RETURN '{}'; END IF;
-    IF d.state='exhausted' THEN RETURN '{"skipped":true}'; END IF;
+   routed:=public.materialize_webhook_delivery_internal(s,n,true,d.next_due);
+   IF routed.state='pending' THEN d:=routed; END IF;
+   IF d.id IS NULL THEN
+    RETURN CASE WHEN routed.id IS NULL THEN '{}'::jsonb ELSE '{"skipped":true}'::jsonb END;
    END IF;
   ELSE
    SELECT * INTO d FROM public.integration_webhook_deliveries WHERE id=(p_input->>'deliveryId')::uuid AND subscription=sid
@@ -153,10 +154,11 @@ BEGIN
    WHERE q.subscription=sid AND ((q.state='pending' AND q.next_due<=n) OR (q.state='leased' AND q.lease_until<=n))
      AND (p_action='claim_typed' OR EXISTS(SELECT 1 FROM public.integration_webhook_events e WHERE e.id=q.event AND e.payment_movement=''))
    ORDER BY q.next_due,q.id LIMIT 1 FOR UPDATE OF q SKIP LOCKED;
-   IF NOT FOUND THEN
-     d:=public.materialize_webhook_delivery_internal(s,n,p_action='claim_typed');
-     IF d.id IS NULL OR d.state='exhausted' THEN RETURN '{}'; END IF;
-   END IF;
+   -- An unmaterialized receipt is eligible from capture time. Compare it
+   -- with existing due work so later tests and retries cannot starve it.
+   routed:=public.materialize_webhook_delivery_internal(s,n,p_action='claim_typed',d.next_due);
+   IF routed.state='pending' THEN d:=routed; END IF;
+   IF d.id IS NULL THEN RETURN '{}'; END IF;
    IF d.attempts>=16 OR d.first_attempt_at<=n-interval '72 hours' OR NOT EXISTS(SELECT 1 FROM public.integration_webhook_events e WHERE e.id=d.event AND e.body<>'' AND e.created_at>n-interval '7 days') THEN
      UPDATE public.integration_webhook_deliveries SET state='exhausted',lease=NULL,lease_until=NULL WHERE id=d.id;
      RETURN '{}'::jsonb;
@@ -360,7 +362,7 @@ BEGIN
  DELETE FROM public.integration_webhook_subscriptions WHERE expires_at<clock_timestamp()-interval '30 days';
 END $$;
 REVOKE ALL ON FUNCTION public.emit_order_webhook_internal(bigint) FROM PUBLIC,anon,authenticated,service_role;
-REVOKE ALL ON FUNCTION public.materialize_webhook_delivery_internal(public.integration_webhook_subscriptions,timestamptz,boolean) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.materialize_webhook_delivery_internal(public.integration_webhook_subscriptions,timestamptz,boolean,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.webhook_delivery_internal(text,uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.integration_webhook_api_v1(bigint,bigint,bigint,text,text,jsonb) FROM PUBLIC,anon,service_role;
 GRANT EXECUTE ON FUNCTION public.integration_webhook_api_v1(bigint,bigint,bigint,text,text,jsonb) TO authenticated;

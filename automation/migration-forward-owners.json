@@ -5234,7 +5234,20 @@
       "sha256": "5c5511e0c4aaaa462c0fba7e19838af6f45e2c460ff01de2dfd03290fc7ba520"
     },
     {
-      "migration": "20261228180000_order_created_webhook_outbox.sql",
+      "migration": "20261228215000_organization_picker_stable_order.sql",
+      "active": true,
+      "header": "-- Sort organizations with the same title by ID in app context.",
+      "sources": [
+        "others/get_app_config.sql"
+      ],
+      "selectors": {
+        "others/get_app_config.sql": [
+          "get_app_config_v218"
+        ]
+      }
+    },
+    {
+      "migration": "20261228220000_order_created_webhook_outbox.sql",
       "active": true,
       "checkSources": true,
       "header": "-- Route order-created events through the shared deferred webhook outbox.\nSET LOCAL lock_timeout='2s';\nSET LOCAL statement_timeout='15s';\nLOCK TABLE public.integration_webhook_subscriptions,public.integration_webhook_events IN ACCESS EXCLUSIVE MODE NOWAIT;\nALTER TABLE public.integration_webhook_subscriptions ADD COLUMN route_key uuid;\nALTER TABLE public.integration_webhook_subscriptions ALTER COLUMN route_key SET DEFAULT gen_random_uuid();\nCREATE UNIQUE INDEX integration_webhook_subscription_route\n ON public.integration_webhook_subscriptions(coalesce(route_key,id));\nALTER TABLE public.integration_webhook_events RENAME COLUMN payment_recipients TO pending_recipients;\nALTER INDEX public.integration_webhook_payment_recipients RENAME TO integration_webhook_pending_recipients;\nDROP FUNCTION public.materialize_webhook_payment_internal(public.integration_webhook_subscriptions,timestamptz);",
@@ -5265,7 +5278,7 @@
       "privilegeSelectors": {
         "integration_webhooks/webhooks.sql": [
           "public.emit_order_webhook_internal(bigint)",
-          "public.materialize_webhook_delivery_internal(public.integration_webhook_subscriptions,timestamptz,boolean)",
+          "public.materialize_webhook_delivery_internal(public.integration_webhook_subscriptions,timestamptz,boolean,timestamptz)",
           "public.webhook_delivery_internal(text,uuid,text,jsonb)",
           "public.integration_webhook_api_v1(bigint,bigint,bigint,text,text,jsonb)",
           "public.purge_integration_webhooks_internal()"
@@ -5278,19 +5291,6 @@
         ],
         "integration_webhooks/event_webhook_worker.sql": [
           "public.event_webhook_worker_v1(text,text,jsonb)"
-        ]
-      }
-    },
-    {
-      "migration": "20261228215000_organization_picker_stable_order.sql",
-      "active": true,
-      "header": "-- Sort organizations with the same title by ID in app context.",
-      "sources": [
-        "others/get_app_config.sql"
-      ],
-      "selectors": {
-        "others/get_app_config.sql": [
-          "get_app_config_v218"
         ]
       }
     }

@@ -26232,7 +26232,7 @@
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/webhooks.sql",
-          "line": 298,
+          "line": 300,
           "arguments": "p_occasion bigint,p_organization bigint,p_unit bigint,p_binding text,p_action text,p_input jsonb DEFAULT '{}'"
         }
       ]
@@ -27417,7 +27417,7 @@
           "schema": "public",
           "file": "database/functions/integration_webhooks/webhooks.sql",
           "line": 131,
-          "arguments": "s public.integration_webhook_subscriptions,n timestamptz,p_include_payment boolean"
+          "arguments": "s public.integration_webhook_subscriptions,n timestamptz,p_include_payment boolean,p_before timestamptz"
         }
       ]
     },
@@ -30827,7 +30827,7 @@
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/webhooks.sql",
-          "line": 424,
+          "line": 426,
           "arguments": ""
         }
       ]
@@ -35895,7 +35895,7 @@
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/webhooks.sql",
-          "line": 159,
+          "line": 160,
           "arguments": "p_owner text,sid uuid,p_action text,p_input jsonb"
         }
       ]

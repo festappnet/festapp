@@ -84,17 +84,31 @@ try{
   }
   process.stderr.write(`Benchmark block ${block+1}/6 complete\n`);
  }
- async function idlePoll(){
+ async function workerPoll(subscriptionId,{repeatClaim=false}={}){
   const values=[];
   await db.query(original);
-  await db.query("update integration_webhook_subscriptions set state='active' where id=$1",[subscriptions[1]]);
+  await db.query("update integration_webhook_subscriptions set state='active' where id=$1",[subscriptionId]);
+  const args=[f.occasion,f.org,f.unit,'a'.repeat(64),{subscriptionId}];
+  const claimSql="SELECT integration_webhook_api_v1($1,$2,$3,$4,'claim',$5) job";
+  if(repeatClaim){
+   await db.query('SAVEPOINT proof_claim');
+   const {job}=(await db.query(claimSql,args)).rows[0];
+   assert.ok(job.id,'The matching fixture must create and lease a delivery');
+   await db.query('ROLLBACK TO SAVEPOINT proof_claim');
+   await db.query('RELEASE SAVEPOINT proof_claim');
+  }
   for(let i=0;i<80;i++){
-   const value=(await db.query(`EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) SELECT integration_webhook_api_v1($1,$2,$3,$4,'claim',$5)`,[f.occasion,f.org,f.unit,'a'.repeat(64),{subscriptionId:subscriptions[1]}])).rows[0]['QUERY PLAN'][0]['Execution Time'];
+   if(repeatClaim)await db.query('SAVEPOINT measured_claim');
+   const value=(await db.query(`EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) ${claimSql}`,args)).rows[0]['QUERY PLAN'][0]['Execution Time'];
+   if(repeatClaim){
+    await db.query('ROLLBACK TO SAVEPOINT measured_claim');
+    await db.query('RELEASE SAVEPOINT measured_claim');
+   }
    if(i>=8)values.push(value);
   }
   return summarize(values);
  }
- const idleNormal=await idlePoll();
+ const idleNormal=await workerPoll(subscriptions[1]);
  await db.query("insert into integration_webhook_events(organization,occasion,event_type,body) select $1,$2,'net.festapp.webhook.test.v1','{}' from generate_series(1,10000)",[f.org,f.occasion]);
  await db.query('insert into integration_webhook_deliveries(subscription,event,state) select $1,id,\'pending\' from integration_webhook_events where organization=$2',[subscriptions[0],f.org]);
  await db.query("update integration_webhook_subscriptions set state='paused' where organization=$1",[f.org]);
@@ -112,7 +126,13 @@ try{
   }
   blocks[c.id].push(percentile(timings,.5));
  }
- const idleBacklog=await idlePoll();
+ // Exercise the new indexed outbox separately from queued delivery rows.
+ await db.query(`insert into integration_webhook_events(organization,occasion,form,event_type,body,pending_recipients)
+  select $1,$2,s.form,'net.festapp.order.created.v1','{}',array[coalesce(s.route_key,s.id)]
+  from integration_webhook_subscriptions s cross join generate_series(1,10000) where s.id=$3`,
+  [f.org,f.occasion,subscriptions[2]]);
+ const idleBacklog=await workerPoll(subscriptions[1]);
+ const matchingBacklog=await workerPoll(subscriptions[2],{repeatClaim:true});
 
  for(const c of cases){
   const stats=summarize(samples[c.id]);
@@ -125,7 +145,8 @@ try{
  }
  receipt={measuredAt:new Date().toISOString(),environment:{platform:platform(),arch:arch(),node:process.version,postgres:(await db.query('select version() value')).rows[0].value,project:process.env.FESTAPP_LOCAL_DB_PROJECT_ID},
   method:{metric:'PostgreSQL EXPLAIN ANALYZE server execution time, successful canonical anonymous paid single-ticket checkout',blocks:6,samplesPerCase:72,warmupPerBlock:3,orderPrice:'100.00 CZK',fixture:'Same organization/form/input across modes; each successful checkout is validated then rolled back; baseline removes only the producer call in the transaction-local function definition.',cache:'Warm; rotated block order; no benchmark-generated concurrent load; ordinary workstation background load was not controlled',limits:'Does not measure total database CPU utilization, commit/fsync latency, GoTrue refresh work, outbound network or lock contention. No production data or configuration was used.'},
-  scenarios:outcomes,idleWorkerSqlPoll:{normal:idleNormal,backlog10000:idleBacklog,description:'One empty SQL claim per selected active subscription tick; retention uses the existing cron job. Excludes upstream Auth refresh.'}};
+  scenarios:outcomes,idleWorkerSqlPoll:{normal:idleNormal,backlog10000:idleBacklog,description:'One empty SQL claim per selected active subscription tick; retention uses the existing cron job. Excludes upstream Auth refresh.'},
+  matchingWorkerSqlPoll:{outbox10000:matchingBacklog,description:'One claim with 10,000 indexed routes for the subscription. Each claim is rolled back outside the measured statement.'}};
 }finally{for(const fn of cleanup.reverse())await fn();}
 const file=process.argv[2];assert(file,'Output receipt path is required');await writeFile(file,JSON.stringify(receipt,null,2)+'\n');
 process.stdout.write(JSON.stringify({receipt:file,scenarios:receipt.scenarios.map(({id,medianMs,deltaMedianMs,deltaMedianPct})=>({id,medianMs,deltaMedianMs,deltaMedianPct})),idlePollMedianMs:receipt.idleWorkerSqlPoll.normal.medianMs})+'\n');

@@ -25,7 +25,7 @@ test('storage foreign keys precede the bounded NOWAIT webhook migration',()=>{
 });
 
 test('outbox migration preserves existing route keys without a backfill',()=>{
- const sql=read('supabase/migrations/20261228180000_order_created_webhook_outbox.sql');
+ const sql=read('supabase/migrations/20261228220000_order_created_webhook_outbox.sql');
  const ddl=sql.split('-- SOURCE:')[0];
  assert.match(ddl,/NOWAIT;[\s\S]*?ADD COLUMN route_key uuid;/);
  assert.match(ddl,/ALTER COLUMN route_key SET DEFAULT gen_random_uuid\(\);/);

@@ -144,7 +144,9 @@ Treat saved inbox content as personal data and manage its access/retention.
   does not prevent checkout or payment commits. Existing delivery rows stay
   claimable. New subscriptions get independent routing keys so a removed
   subscription's queued snapshots cannot attach to its replacement. Delivery
-  history shows each route after claim or expiry. Leases recover on restart
+  history shows each route after claim or expiry. The worker compares capture
+  time for unclaimed receipts with the next attempt time for existing deliveries,
+  so newer test messages cannot starve an older order. Leases recover on restart
   and retries keep their event and delivery IDs.
 - The outbox retains payloads for seven days. The scheduled purge retains
   delivery metadata for 30 days and records expiry even when the worker never
@@ -152,7 +154,7 @@ Treat saved inbox content as personal data and manage its access/retention.
   private snapshots through foreign keys.
 - An order-created snapshot over 256 KiB leaves the order intact and records
   `payload_too_large` in delivery history without sending a partial payload.
-  Retrying cannot recreate the omitted snapshot. Monitor the payment backlog
+  Retrying cannot recreate the omitted snapshot. Monitor order and payment backlogs
   with `automation/webhooks/payment-delivery-health.sql` through the approved
   database operator connection.
 - The runtime's existing encrypted SQLite owner retains signing keys and
