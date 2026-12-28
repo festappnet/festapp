@@ -21,6 +21,7 @@ class VolunteerSignupAdmin extends StatefulWidget {
     required this.places,
     required this.onEdit,
     this.onAddOffer,
+    this.onAddParticipant,
     this.onRemoveAssignments,
     this.onEditTime,
     this.onEditOffer,
@@ -38,6 +39,7 @@ class VolunteerSignupAdmin extends StatefulWidget {
   final List<ActivityPlaceModel> places;
   final ValueChanged<ActivityModel>? onEdit;
   final ValueChanged<ActivityModel>? onAddOffer;
+  final AddVolunteerToTerm? onAddParticipant;
   final ValueChanged<List<ActivityAssignmentModel>>? onRemoveAssignments;
   final EditVolunteerRosterTime? onEditTime;
   final void Function(ActivityModel, String)? onEditOffer;
@@ -422,6 +424,7 @@ class _VolunteerSignupAdminState extends State<VolunteerSignupAdmin> {
               places: widget.places,
               onEdit: widget.onEdit,
               onAddOffer: widget.onAddOffer,
+              onAddParticipant: enabled ? widget.onAddParticipant : null,
               onRemoveAssignments: widget.onRemoveAssignments,
               onEditTime: widget.onEditTime,
               onEditOffer: widget.onEditOffer,

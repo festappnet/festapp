@@ -14,6 +14,11 @@ const _compactAction = ButtonStyle(
   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
 );
 
+typedef AddVolunteerToTerm = void Function(
+  ActivityModel activity,
+  VolunteerParticipantTime time,
+);
+
 typedef EditVolunteerRosterTime = void Function(
   ActivityModel activity,
   List<ActivityAssignmentModel> assignments,
@@ -39,6 +44,7 @@ class ActivityTable extends StatefulWidget {
     this.onEditTime,
     this.onEditOffer,
     this.onAddOffer,
+    this.onAddParticipant,
   });
 
   final List<ActivityModel> activities;
@@ -53,6 +59,7 @@ class ActivityTable extends StatefulWidget {
   final EditVolunteerRosterTime? onEditTime;
   final void Function(ActivityModel, String)? onEditOffer;
   final ValueChanged<ActivityModel>? onAddOffer;
+  final AddVolunteerToTerm? onAddParticipant;
 
   @override
   State<ActivityTable> createState() => _ActivityTableState();
@@ -319,6 +326,12 @@ class _ActivityTableState extends State<ActivityTable> {
                       final editOfferLabel = 'VolunteerSignup.shift'.tr();
                       return _TermRoster(
                         key: PageStorageKey((activity.id, term)),
+                        onAdd:
+                            term == null ||
+                                activity.isHidden == true ||
+                                widget.onAddParticipant == null
+                            ? null
+                            : () => widget.onAddParticipant!(activity, term),
                         title: formatTerm(term),
                         summaries: [
                           for (final offer in group.offers) offerLabel(offer),
@@ -518,6 +531,7 @@ class _TermRoster extends StatelessWidget {
     required this.badges,
     this.editTooltip,
     this.onEdit,
+    this.onAdd,
   });
 
   final String title;
@@ -527,6 +541,7 @@ class _TermRoster extends StatelessWidget {
   final List<Widget> Function() badges;
   final String? editTooltip;
   final VoidCallback? onEdit;
+  final VoidCallback? onAdd;
 
   @override
   Widget build(BuildContext context) {
@@ -551,14 +566,27 @@ class _TermRoster extends StatelessWidget {
             for (final summary in summaries) Text(summary),
           ],
         ),
-        leading: onEdit == null
-            ? const Icon(Icons.schedule, size: 18)
-            : IconButton(
+        leading: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (onEdit != null)
+              IconButton(
                 tooltip: editTooltip,
                 style: _compactAction,
                 icon: const Icon(Icons.edit_outlined, size: 18),
                 onPressed: onEdit,
+              )
+            else if (onAdd == null)
+              const Icon(Icons.schedule, size: 18),
+            if (onAdd != null)
+              IconButton(
+                tooltip: 'VolunteerSignup.addParticipant'.tr(),
+                style: _compactAction,
+                icon: const Icon(Icons.add, size: 18),
+                onPressed: onAdd,
               ),
+          ],
+        ),
         children: [
           if (offerActions.isNotEmpty)
             Align(

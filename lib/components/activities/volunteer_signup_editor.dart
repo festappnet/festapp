@@ -35,6 +35,7 @@ class _VolunteerSignupEditorState extends State<VolunteerSignupEditor> {
   late final shifts = initial.shifts.toList();
   late String title = widget.activity.title ?? '';
   late String type = widget.activity.type ?? '';
+  bool showType = false;
   late String description = initial.description;
   late int? placeId = initial.placeId;
   late VolunteerDifficulty difficulty = initial.difficulty;
@@ -92,13 +93,23 @@ class _VolunteerSignupEditorState extends State<VolunteerSignupEditor> {
                   labelText: 'VolunteerSignup.title'.tr(),
                 ),
               ),
-              TextFormField(
-                initialValue: type,
-                onChanged: (value) => type = value,
-                decoration: InputDecoration(
-                  labelText: 'VolunteerSignup.type'.tr(),
+              if (showType)
+                TextFormField(
+                  initialValue: type,
+                  onChanged: (value) => type = value,
+                  decoration: InputDecoration(
+                    labelText: 'VolunteerSignup.type'.tr(),
+                  ),
+                )
+              else
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: () => setState(() => showType = true),
+                    icon: const Icon(Icons.expand_more),
+                    label: Text('VolunteerSignup.type'.tr()),
+                  ),
                 ),
-              ),
               TextFormField(
                 initialValue: description,
                 onChanged: (value) => description = value,

@@ -37,9 +37,11 @@ void main() {
       translations: const {
         'VolunteerSignup': {
           'timeline': 'Časová osa', 'table': 'Tabulka', 'noShifts': 'Bez termínu',
-          'all': 'Vše', 'day': 'Den', 'type': 'Typ práce', 'edit': 'Upravit aktivitu',
+          'all': 'Vše', 'day': 'Den', 'type': 'Typ aktivity', 'edit': 'Upravit aktivitu',
           'noActivities': 'Žádné aktivity',
           'addOffer': 'Přidat termín k přihlášení',
+          'addParticipant': 'Přidat dobrovolníka',
+          'noMatchingParticipants': 'Žádní odpovídající dobrovolníci.',
           'capacityLabel': 'Počet míst',
           'participantCount': 'Účastníci: {count}',
           'registrationCount': 'Přihlášení: {count}',
@@ -53,7 +55,7 @@ void main() {
           'differentTimes': 'Různé časy',
           'assignedParticipant': 'Přiřazení organizátorem',
           'editAssignmentTime': 'Upravit čas přiřazení',
-          'removeManualParticipant': 'Odebrat ruční přiřazení z termínu',
+          'removeManualParticipant': 'Odebrat z termínu',
           'start': 'Začátek', 'end': 'Konec', 'save': 'Uložit',
         },
         'Common': {
@@ -843,7 +845,7 @@ void main() {
       await tester.tap(
         find.descendant(
           of: badge('Roman Dvořák 1', within: roster('0:55')),
-          matching: find.byTooltip('Odebrat ruční přiřazení z termínu'),
+          matching: find.byTooltip('Odebrat z termínu'),
         ),
       );
       await tester.pumpAndSettle();
@@ -1110,7 +1112,7 @@ void main() {
       expect(find.text(name), findsOneWidget);
       await tester.tap(find.byTooltip('Odebrat účastníka'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Odebrat ruční přiřazení z termínu'));
+      await tester.tap(find.text('Odebrat z termínu'));
       await tester.pumpAndSettle();
       expect(removed, ['manual']);
       expect(cancelled, isEmpty);
@@ -1120,6 +1122,96 @@ void main() {
       await tester.pumpAndSettle();
       expect(removed, ['manual']);
       expect(cancelled, [(offerId, id)]);
+    },
+  );
+
+  testWidgetsWithEnvironment(
+    () => environment,
+    'term plus assigns a volunteer after debounced search and activity type starts collapsed',
+    (tester) async {
+      final editor = await _pumpEditor(
+        tester,
+        environment,
+        _Server(extraUsers: 1),
+      );
+      await tester.tap(find.text('Tabulka'));
+      await tester.pumpAndSettle();
+      final row = find.byKey(const ValueKey('activity-table-night'));
+      await tester.tap(
+        find.descendant(of: row, matching: find.text('Noční služba')),
+      );
+      await tester.pumpAndSettle();
+      final term = find.ancestor(
+        of: find.descendant(of: row, matching: find.textContaining('1:00')),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is ExpansionTile && widget.title is Text,
+        ),
+      );
+      final plus = find.descendant(
+        of: term,
+        matching: find.byTooltip('Přidat dobrovolníka'),
+      );
+      await tester.tap(plus);
+      await tester.pumpAndSettle();
+      final dialog = find.byType(AlertDialog);
+      Finder within(Finder finder) =>
+          find.descendant(of: dialog, matching: finder);
+      final search = within(find.byType(TextField));
+      expect(within(find.text('Jiří Šimek')), findsNothing);
+      expect(within(find.text('Tereza Novotná')), findsOneWidget);
+      await tester.enterText(search, 'dvorak');
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(within(find.text('Tereza Novotná')), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(within(find.text('Tereza Novotná')), findsNothing);
+      await tester.tap(within(find.text('Roman Dvořák 0')));
+      await tester.pumpAndSettle();
+
+      final assignments = editor.activities.first.assignments!;
+      final original = assignments.first;
+      final added = assignments.last;
+      expect(
+        (added.userInfo, added.startTime, added.endTime),
+        ('roman-0', original.startTime, original.endTime),
+      );
+      await tester.tap(plus);
+      await tester.pumpAndSettle();
+      expect(within(find.text('Roman Dvořák 0')), findsNothing);
+      await tester.enterText(search, 'nikdo takovy');
+      await tester.pump(const Duration(milliseconds: 180));
+      expect(
+        within(find.text('Žádní odpovídající dobrovolníci.')),
+        findsOneWidget,
+      );
+      await tester.tap(within(find.byIcon(Icons.close)));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(
+        editor.activities.first.assignments!.any((item) => item.id == added.id),
+        isFalse,
+      );
+
+      await tester.tap(
+        find.descendant(of: row, matching: find.byTooltip('Upravit aktivitu')),
+      );
+      await tester.pumpAndSettle();
+      final typeField = within(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is TextField &&
+              widget.decoration?.labelText == 'Typ aktivity',
+        ),
+      );
+      expect(typeField, findsNothing);
+      await tester.tap(within(find.text('Typ aktivity')));
+      await tester.pumpAndSettle();
+      await tester.enterText(typeField, 'Organizace');
+      await tester.tap(within(find.text('Uložit')));
+      await tester.pumpAndSettle();
+      expect(editor.activities.first.type, 'Organizace');
     },
   );
 
