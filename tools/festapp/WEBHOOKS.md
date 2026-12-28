@@ -138,21 +138,23 @@ Treat saved inbox content as personal data and manage its access/retention.
   jitters 75-125%, and caps at 6 hours. Retry-After is honored within that deadline.
   Unsafe destinations block a delivery. All other non-2xx responses retry except
   410, which disables the endpoint.
-- Checkout stores its event and delivery rows atomically. Payment processing
-  stores the event and pending recipient IDs. The worker creates payment
-  delivery rows independently. Leases recover on restart and retries keep their
-  original event and delivery IDs.
-- Snapshot reads stop after 7 days. Existing pg_cron purges payloads on a bounded
-  ten-minute schedule even after consent expiry. Safe delivery metadata lasts
-  30 days. Order/form/occasion deletion removes associated private snapshots
-  through foreign keys. Order creation counts pending order-created and
-  synthetic deliveries against the 100,000-delivery organization cap. Payment
-  delivery is outside that cap.
-  Monitor its aggregate unclaimed route count, oldest eligible receipt and
-  expiry outcomes with `automation/webhooks/payment-delivery-health.sql`
-  through the approved database operator connection. At one claim per
-  subscription per worker tick, a sustained backlog can hit retention before
-  the first delivery attempt.
+- Checkout and payment processing each store one event and its eligible
+  recipient IDs in the source transaction. The worker creates delivery rows
+  when claiming a receipt. A delivery backlog can delay notifications but
+  does not prevent checkout or payment commits. Existing delivery rows stay
+  claimable. New subscriptions get independent routing keys so a removed
+  subscription's queued snapshots cannot attach to its replacement. Delivery
+  history shows each route after claim or expiry. Leases recover on restart
+  and retries keep their event and delivery IDs.
+- The outbox retains payloads for seven days. The scheduled purge retains
+  delivery metadata for 30 days and records expiry even when the worker never
+  made a first attempt. Order, form or occasion deletion removes associated
+  private snapshots through foreign keys.
+- An order-created snapshot over 256 KiB leaves the order intact and records
+  `payload_too_large` in delivery history without sending a partial payload.
+  Retrying cannot recreate the omitted snapshot. Monitor the payment backlog
+  with `automation/webhooks/payment-delivery-health.sql` through the approved
+  database operator connection.
 - The runtime's existing encrypted SQLite owner retains signing keys and
   command intents. Keys are persisted before SQL registration, so lost responses
   reconcile the same subscription/key. No new service/process is installed.

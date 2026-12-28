@@ -12,6 +12,12 @@ ALTER TABLE public.integration_webhook_subscriptions
  ADD COLUMN IF NOT EXISTS owner text NOT NULL DEFAULT 'grant', ADD COLUMN IF NOT EXISTS label text,
  ADD COLUMN IF NOT EXISTS destination_host text, ADD COLUMN IF NOT EXISTS vault_secret uuid,
  ADD COLUMN IF NOT EXISTS last_served_at timestamptz;
+-- Existing routes refer to the original subscription ID. New subscriptions
+-- use a fresh internal key, even when a caller reuses a removed subscription ID.
+ALTER TABLE public.integration_webhook_subscriptions ADD COLUMN IF NOT EXISTS route_key uuid;
+ALTER TABLE public.integration_webhook_subscriptions ALTER COLUMN route_key SET DEFAULT gen_random_uuid();
+CREATE UNIQUE INDEX IF NOT EXISTS integration_webhook_subscription_route
+ ON public.integration_webhook_subscriptions(coalesce(route_key,id));
 CREATE TABLE IF NOT EXISTS public.integration_webhook_events (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization bigint NOT NULL,
  occasion bigint NOT NULL REFERENCES public.occasions(id) ON DELETE CASCADE,
@@ -31,10 +37,10 @@ DO $$ BEGIN
  END IF;
 END $$;
 ALTER TABLE public.integration_webhook_events ADD COLUMN IF NOT EXISTS payment_movement text NOT NULL DEFAULT '';
-ALTER TABLE public.integration_webhook_events ADD COLUMN IF NOT EXISTS payment_recipients uuid[];
-CREATE INDEX IF NOT EXISTS integration_webhook_payment_recipients
- ON public.integration_webhook_events USING gin(payment_recipients)
- WHERE body IS NOT NULL AND payment_recipients IS NOT NULL;
+ALTER TABLE public.integration_webhook_events ADD COLUMN IF NOT EXISTS pending_recipients uuid[];
+CREATE INDEX IF NOT EXISTS integration_webhook_pending_recipients
+ ON public.integration_webhook_events USING gin(pending_recipients)
+ WHERE body IS NOT NULL AND pending_recipients IS NOT NULL;
 ALTER TABLE public.integration_webhook_events DROP CONSTRAINT IF EXISTS integration_webhook_events_event_type_order_id_key;
 DO $$ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.integration_webhook_events'::regclass AND conname='integration_webhook_event_movement_key') THEN
@@ -89,24 +95,21 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extens
 $$;
 REVOKE ALL ON FUNCTION public.webhook_subscription_dto_internal(uuid) FROM PUBLIC,anon,authenticated,service_role;
 
--- Called only from the initial-order owner AFTER successful finalization. The
--- same order transaction owns both the immutable event and every recipient row.
+-- Snapshot the order and its recipients atomically. Delivery admission and
+-- backlog processing belong to the worker, outside the order transaction.
 CREATE OR REPLACE FUNCTION public.emit_order_webhook_internal(p_order bigint)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE o eshop.orders%ROWTYPE; org bigint; ev uuid:=gen_random_uuid(); payload jsonb; body_text text;
+ recipients uuid[]; typ constant text:='net.festapp.order.created.v1';
 BEGIN
  SELECT * INTO o FROM eshop.orders WHERE id=p_order;
  IF NOT FOUND THEN RAISE invalid_parameter_value USING MESSAGE='webhook order missing'; END IF;
  SELECT organization INTO org FROM public.occasions WHERE id=o.occasion;
- PERFORM pg_advisory_xact_lock(hashtextextended('integration-webhooks:'||org,0));
- IF NOT EXISTS(SELECT 1 FROM public.integration_webhook_subscriptions s WHERE s.occasion=o.occasion AND s.organization=org
-   AND (s.form IS NULL OR s.form=o.form) AND 'net.festapp.order.created.v1'=ANY(s.event_types) AND s.state='active' AND s.expires_at>clock_timestamp()) THEN RETURN; END IF;
- IF EXISTS(SELECT 1 FROM public.integration_webhook_events WHERE event_type='net.festapp.order.created.v1' AND order_id=p_order) THEN RETURN; END IF;
- -- A bounded durable backlog never silently drops a committed occurrence.
- IF (SELECT count(*) FROM public.integration_webhook_deliveries d JOIN public.integration_webhook_subscriptions s ON s.id=d.subscription
-     WHERE s.organization=org AND s.owner='grant' AND d.state IN ('pending','leased')
-       AND EXISTS(SELECT 1 FROM public.integration_webhook_events e WHERE e.id=d.event AND e.payment_movement=''))+(SELECT count(*) FROM public.integration_webhook_subscriptions s WHERE s.occasion=o.occasion AND s.organization=org AND (s.form IS NULL OR s.form=o.form) AND 'net.festapp.order.created.v1'=ANY(s.event_types) AND s.state='active' AND s.expires_at>clock_timestamp())>100000 THEN
-   RAISE program_limit_exceeded USING MESSAGE='webhook backlog capacity exhausted'; END IF;
+ SELECT array_agg(coalesce(s.route_key,s.id)) INTO recipients FROM public.integration_webhook_subscriptions s
+ WHERE s.occasion=o.occasion AND s.organization=org AND s.owner='grant'
+   AND (s.form IS NULL OR s.form=o.form) AND typ=ANY(s.event_types) AND s.state='active' AND s.expires_at>clock_timestamp();
+ IF recipients IS NULL THEN RETURN; END IF;
+ IF EXISTS(SELECT 1 FROM public.integration_webhook_events WHERE event_type=typ AND order_id=p_order AND payment_movement='') THEN RETURN; END IF;
  payload:=jsonb_build_object('specversion','1.0','id',ev,'source','https://api.festapp.net/integrations/organizations/'||org,
    'type','net.festapp.order.created.v1','subject','orders/'||o.id,'time',to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
    'datacontenttype','application/json','data',jsonb_build_object('orderId',o.id,'occasionId',o.occasion,'formId',o.form,
@@ -116,18 +119,18 @@ BEGIN
    'tickets',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',t.id,'responses',public.extract_ticket_answers_internal(o.form,jsonb_build_object('fields',t.data->'fields'))->'fields') ORDER BY t.id),'[]')
      FROM eshop.tickets t WHERE t.id IN(SELECT ticket FROM eshop.order_product_ticket WHERE "order"=o.id))));
  body_text:=payload::text;
- INSERT INTO public.integration_webhook_events(id,organization,occasion,order_id,form,event_type,body)
- VALUES(ev,org,o.occasion,o.id,o.form,'net.festapp.order.created.v1',body_text)
+ -- An empty body marks an oversized snapshot without storing buyer data. The
+ -- worker records a terminal outcome for each recipient without an HTTP attempt.
+ IF octet_length(body_text)>262144 THEN body_text:=''; END IF;
+ INSERT INTO public.integration_webhook_events(id,organization,occasion,order_id,form,event_type,body,pending_recipients)
+ VALUES(ev,org,o.occasion,o.id,o.form,typ,body_text,recipients)
  ON CONFLICT(event_type,order_id,payment_movement) DO NOTHING;
- IF NOT FOUND THEN RETURN; END IF;
- INSERT INTO public.integration_webhook_deliveries(subscription,event)
- SELECT s.id,ev FROM public.integration_webhook_subscriptions s WHERE s.occasion=o.occasion AND s.organization=org
- AND (s.form IS NULL OR s.form=o.form) AND 'net.festapp.order.created.v1'=ANY(s.event_types) AND s.state='active' AND s.expires_at>clock_timestamp();
 END $$;
 REVOKE ALL ON FUNCTION public.emit_order_webhook_internal(bigint) FROM PUBLIC,anon,authenticated,service_role;
 
-CREATE OR REPLACE FUNCTION public.materialize_webhook_payment_internal(s public.integration_webhook_subscriptions,n timestamptz)
-RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$
+CREATE OR REPLACE FUNCTION public.materialize_webhook_delivery_internal(s public.integration_webhook_subscriptions,n timestamptz,p_include_payment boolean)
+RETURNS public.integration_webhook_deliveries LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$
+DECLARE delivery public.integration_webhook_deliveries; recipient uuid:=coalesce(s.route_key,s.id);
 BEGIN
  -- A retry in backoff does not stop a newer receipt from getting its first
  -- attempt. The subscription lock serializes materialization and the unique
@@ -135,19 +138,23 @@ BEGIN
  -- route removes it from the pending-recipient index in the same transaction.
  WITH next_event AS (
    SELECT e.id FROM public.integration_webhook_events e
-   WHERE e.payment_recipients IS NOT NULL AND e.payment_recipients @> ARRAY[s.id] AND e.body IS NOT NULL
+   WHERE e.pending_recipients IS NOT NULL AND e.pending_recipients @> ARRAY[recipient] AND e.body IS NOT NULL
      AND e.created_at>n-interval '7 days' AND e.organization=s.organization AND e.occasion=s.occasion
-     AND (s.form IS NULL OR e.form=s.form)
+     AND (s.form IS NULL OR e.form=s.form) AND e.event_type=ANY(s.event_types)
+     AND (p_include_payment OR e.payment_movement='')
    ORDER BY e.created_at,e.id LIMIT 1 FOR NO KEY UPDATE SKIP LOCKED
  ), routed AS (
    UPDATE public.integration_webhook_events e
-   SET payment_recipients=nullif(array_remove(e.payment_recipients,s.id),'{}'::uuid[])
-   FROM next_event WHERE e.id=next_event.id RETURNING e.id
+   SET pending_recipients=nullif(array_remove(e.pending_recipients,recipient),'{}'::uuid[])
+   FROM next_event WHERE e.id=next_event.id RETURNING e.id,e.body='' AS oversized
  )
- INSERT INTO public.integration_webhook_deliveries(subscription,event,next_due)
- SELECT s.id,id,n FROM routed ON CONFLICT(subscription,event) DO NOTHING;
+ INSERT INTO public.integration_webhook_deliveries(subscription,event,next_due,state,error_category)
+ SELECT s.id,id,n,CASE WHEN oversized THEN 'exhausted' ELSE 'pending' END,
+   CASE WHEN oversized THEN 'payload_too_large' END
+ FROM routed ON CONFLICT(subscription,event) DO NOTHING RETURNING * INTO delivery;
+ RETURN delivery;
 END $$;
-REVOKE ALL ON FUNCTION public.materialize_webhook_payment_internal(public.integration_webhook_subscriptions,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.materialize_webhook_delivery_internal(public.integration_webhook_subscriptions,timestamptz,boolean) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION public.webhook_delivery_internal(p_owner text,sid uuid,p_action text,p_input jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$
@@ -162,14 +169,14 @@ BEGIN
   IF p_action='claim_typed' THEN
    IF s.state<>'active' OR NOT EXISTS(SELECT 1 FROM public.occasions o WHERE o.id=s.occasion AND o.organization=s.organization)
     OR EXISTS(SELECT 1 FROM public.integration_webhook_deliveries WHERE subscription=sid AND state='leased' AND lease_until>n) THEN RETURN '{}'; END IF;
-   IF NOT EXISTS(SELECT 1 FROM public.integration_webhook_deliveries WHERE subscription=sid
-     AND ((state='pending' AND next_due<=n) OR (state='leased' AND lease_until<=n))) THEN
-    PERFORM public.materialize_webhook_payment_internal(s,n);
-   END IF;
    SELECT * INTO d FROM public.integration_webhook_deliveries WHERE subscription=sid
     AND ((state='pending' AND next_due<=n) OR (state='leased' AND lease_until<=n))
     ORDER BY next_due,id LIMIT 1 FOR UPDATE SKIP LOCKED;
-   IF NOT FOUND THEN RETURN '{}'; END IF;
+   IF NOT FOUND THEN
+    d:=public.materialize_webhook_delivery_internal(s,n,true);
+    IF d.id IS NULL THEN RETURN '{}'; END IF;
+    IF d.state='exhausted' THEN RETURN '{"skipped":true}'; END IF;
+   END IF;
   ELSE
    SELECT * INTO d FROM public.integration_webhook_deliveries WHERE id=(p_input->>'deliveryId')::uuid AND subscription=sid
     AND state='leased' AND lease=(p_input->>'lease')::uuid FOR UPDATE;
@@ -232,19 +239,15 @@ BEGIN
  IF p_action IN ('claim','claim_typed') THEN
    IF s.state<>'active' THEN RETURN '{}'::jsonb; END IF;
    IF EXISTS(SELECT 1 FROM public.integration_webhook_deliveries WHERE subscription=sid AND state='leased' AND lease_until>n) THEN RETURN '{}'::jsonb; END IF;
-   IF p_action='claim_typed' AND 'net.festapp.order.payment_received.v1'=ANY(s.event_types) AND NOT EXISTS(
-     SELECT 1 FROM public.integration_webhook_deliveries q JOIN public.integration_webhook_events e ON e.id=q.event
-     WHERE q.subscription=sid AND e.payment_movement<>''
-       AND ((q.state='pending' AND q.next_due<=n) OR (q.state='leased' AND q.lease_until<=n))
-   ) THEN
-     PERFORM public.materialize_webhook_payment_internal(s,n);
-   END IF;
    SELECT q.* INTO d FROM public.integration_webhook_deliveries q
    WHERE q.subscription=sid AND ((q.state='pending' AND q.next_due<=n) OR (q.state='leased' AND q.lease_until<=n))
      AND (p_action='claim_typed' OR EXISTS(SELECT 1 FROM public.integration_webhook_events e WHERE e.id=q.event AND e.payment_movement=''))
    ORDER BY q.next_due,q.id LIMIT 1 FOR UPDATE OF q SKIP LOCKED;
-   IF NOT FOUND THEN RETURN '{}'::jsonb; END IF;
-   IF d.attempts>=16 OR d.first_attempt_at<=n-interval '72 hours' OR NOT EXISTS(SELECT 1 FROM public.integration_webhook_events e WHERE e.id=d.event AND e.body IS NOT NULL AND e.created_at>n-interval '7 days') THEN
+   IF NOT FOUND THEN
+     d:=public.materialize_webhook_delivery_internal(s,n,p_action='claim_typed');
+     IF d.id IS NULL OR d.state='exhausted' THEN RETURN '{}'; END IF;
+   END IF;
+   IF d.attempts>=16 OR d.first_attempt_at<=n-interval '72 hours' OR NOT EXISTS(SELECT 1 FROM public.integration_webhook_events e WHERE e.id=d.event AND e.body<>'' AND e.created_at>n-interval '7 days') THEN
      UPDATE public.integration_webhook_deliveries SET state='exhausted',lease=NULL,lease_until=NULL WHERE id=d.id;
      RETURN '{}'::jsonb;
    END IF;
@@ -262,7 +265,7 @@ BEGIN
    IF s.state<>'active' OR s.version IS DISTINCT FROM (p_input->>'expectedVersion')::integer THEN RAISE insufficient_privilege USING MESSAGE='dispatch binding changed'; END IF;
    IF NOT EXISTS(SELECT 1 FROM public.integration_webhook_deliveries q JOIN public.integration_webhook_events e ON e.id=q.event
      WHERE q.id=(p_input->>'deliveryId')::uuid AND q.subscription=sid AND q.lease=(p_input->>'lease')::uuid AND q.state='leased' AND q.lease_until>n
-     AND e.body IS NOT NULL AND e.created_at>n-interval '7 days' AND e.occasion=s.occasion AND e.organization=s.organization AND (s.form IS NULL OR e.form=s.form)
+     AND e.body<>'' AND e.created_at>n-interval '7 days' AND e.occasion=s.occasion AND e.organization=s.organization AND (s.form IS NULL OR e.form=s.form)
      AND (e.event_type='net.festapp.webhook.test.v1' OR e.event_type=ANY(s.event_types))
      AND (e.order_id IS NULL OR EXISTS(SELECT 1 FROM eshop.orders o WHERE o.id=e.order_id AND o.occasion=e.occasion AND o.form IS NOT DISTINCT FROM e.form))) THEN
      RAISE insufficient_privilege USING MESSAGE='dispatch lease expired'; END IF;
@@ -395,7 +398,7 @@ BEGIN
    IF s.state<>'active' THEN RAISE invalid_parameter_value USING MESSAGE='subscription inactive'; END IF;
    UPDATE public.integration_webhook_deliveries x SET state='pending',attempts=0,series=series+1,first_attempt_at=NULL,next_due=n,lease=NULL,lease_until=NULL
    WHERE x.id=(p_input->>'deliveryId')::uuid AND x.subscription=sid AND x.state IN ('succeeded','exhausted')
-     AND EXISTS(SELECT 1 FROM public.integration_webhook_events e WHERE e.id=x.event AND e.body IS NOT NULL AND e.created_at>n-interval '7 days')
+     AND EXISTS(SELECT 1 FROM public.integration_webhook_events e WHERE e.id=x.event AND e.body<>'' AND e.created_at>n-interval '7 days')
    RETURNING * INTO d;
    IF NOT FOUND THEN RAISE invalid_parameter_value USING MESSAGE='delivery not redeliverable'; END IF;
    result:=jsonb_build_object('deliveryId',d.id);
@@ -424,17 +427,19 @@ BEGIN
  -- Preserve delivery diagnostics for receipts that expired before the worker
  -- could claim them. A body past retention can never be dispatched or recovered.
  WITH expiring AS MATERIALIZED (
-   SELECT id,payment_recipients FROM public.integration_webhook_events
+   SELECT id,organization,occasion,form,event_type,body,pending_recipients FROM public.integration_webhook_events
    WHERE body IS NOT NULL AND created_at<clock_timestamp()-interval '7 days'
    ORDER BY created_at,id LIMIT 10000 FOR UPDATE SKIP LOCKED
  ), expired_deliveries AS (
    INSERT INTO public.integration_webhook_deliveries(subscription,event,state,error_category)
-   SELECT s.id,e.id,'exhausted','expired'
-   FROM expiring e CROSS JOIN LATERAL unnest(e.payment_recipients) recipient(id)
-   JOIN public.integration_webhook_subscriptions s ON s.id=recipient.id AND s.state<>'deleted'
+   SELECT s.id,e.id,'exhausted',CASE WHEN e.body='' THEN 'payload_too_large' ELSE 'expired' END
+   FROM expiring e CROSS JOIN LATERAL unnest(e.pending_recipients) recipient(id)
+   JOIN public.integration_webhook_subscriptions s ON coalesce(s.route_key,s.id)=recipient.id
+     AND s.organization=e.organization AND s.occasion=e.occasion AND (s.form IS NULL OR e.form=s.form)
+     AND e.event_type=ANY(s.event_types) AND s.state<>'deleted'
    ON CONFLICT(subscription,event) DO NOTHING
  )
- UPDATE public.integration_webhook_events SET body=NULL,payment_recipients=NULL WHERE id IN(SELECT id FROM expiring);
+ UPDATE public.integration_webhook_events SET body=NULL,pending_recipients=NULL WHERE id IN(SELECT id FROM expiring);
  UPDATE public.integration_webhook_deliveries SET state='blocked',lease=NULL,lease_until=NULL WHERE id IN(
    SELECT d.id FROM public.integration_webhook_deliveries d JOIN public.integration_webhook_subscriptions s ON s.id=d.subscription
    WHERE d.state IN ('pending','leased') AND (s.expires_at<=clock_timestamp() OR s.state='deleted') LIMIT 10000);
@@ -443,7 +448,7 @@ BEGIN
    WHERE d.state IN ('pending','leased') AND (d.state='pending' OR d.lease_until<=clock_timestamp())
      AND (e.body IS NULL OR d.first_attempt_at<=clock_timestamp()-interval '72 hours') LIMIT 10000);
  DELETE FROM public.integration_webhook_deliveries WHERE id IN(SELECT id FROM public.integration_webhook_deliveries WHERE created_at<clock_timestamp()-interval '30 days' LIMIT 10000);
- DELETE FROM public.integration_webhook_events WHERE id IN(SELECT e.id FROM public.integration_webhook_events e WHERE e.body IS NULL AND e.payment_recipients IS NULL AND e.created_at<clock_timestamp()-interval '7 days' AND NOT EXISTS(SELECT 1 FROM public.integration_webhook_deliveries d WHERE d.event=e.id) LIMIT 10000);
+ DELETE FROM public.integration_webhook_events WHERE id IN(SELECT e.id FROM public.integration_webhook_events e WHERE e.body IS NULL AND e.pending_recipients IS NULL AND e.created_at<clock_timestamp()-interval '7 days' AND NOT EXISTS(SELECT 1 FROM public.integration_webhook_deliveries d WHERE d.event=e.id) LIMIT 10000);
  DELETE FROM vault.secrets WHERE id IN(SELECT v.id FROM vault.secrets v
   WHERE v.name ~ '^event_webhook:[a-f0-9-]{36}$'
    AND NOT EXISTS(SELECT 1 FROM public.integration_webhook_subscriptions s WHERE s.owner='occasion' AND s.vault_secret=v.id AND s.state<>'deleted')

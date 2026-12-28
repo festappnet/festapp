@@ -5197,7 +5197,7 @@
     },
     {
       "migration": "20261228090100_event_webhooks.sql",
-      "active": true,
+      "active": false,
       "checkSources": true,
       "header": "-- Event-owned payment routing and private delivery core.\nSET LOCAL lock_timeout='2s';\nSET LOCAL statement_timeout='15s';\nLOCK TABLE public.integration_webhook_subscriptions,public.integration_webhook_events,public.integration_webhook_deliveries,public.integration_webhook_commands IN ACCESS EXCLUSIVE MODE NOWAIT;\nALTER TABLE public.integration_webhook_subscriptions\n ALTER COLUMN actor DROP NOT NULL, ALTER COLUMN binding DROP NOT NULL, ALTER COLUMN expires_at DROP NOT NULL,\n ADD COLUMN IF NOT EXISTS owner text NOT NULL DEFAULT 'grant', ADD COLUMN IF NOT EXISTS label text,\n ADD COLUMN IF NOT EXISTS destination_host text, ADD COLUMN IF NOT EXISTS vault_secret uuid,\n ADD COLUMN IF NOT EXISTS last_served_at timestamptz;\nALTER TABLE public.integration_webhook_deliveries ADD COLUMN IF NOT EXISTS lease_authorized boolean NOT NULL DEFAULT false;\nDO $$ BEGIN\n IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.integration_webhook_subscriptions'::regclass AND conname='integration_webhook_owner_shape') THEN\n  ALTER TABLE public.integration_webhook_subscriptions ADD CONSTRAINT integration_webhook_owner_shape CHECK(\n   (owner='grant' AND actor IS NOT NULL AND binding IS NOT NULL AND expires_at IS NOT NULL\n    AND label IS NULL AND destination_host IS NULL AND vault_secret IS NULL AND last_served_at IS NULL)\n   OR (owner='occasion' AND actor IS NULL AND binding IS NULL AND unit IS NULL AND label IS NOT NULL AND destination_host IS NOT NULL\n    AND event_types=ARRAY['net.festapp.order.payment_received.v1']::text[]\n    AND ((state='deleted' AND expires_at IS NOT NULL AND vault_secret IS NULL)\n      OR (state<>'deleted' AND expires_at IS NULL AND vault_secret IS NOT NULL))));\n END IF;\nEND $$;\nCREATE INDEX IF NOT EXISTS integration_webhook_occasion_claim ON public.integration_webhook_subscriptions(last_served_at NULLS FIRST,id)\n WHERE owner='occasion' AND state='active';\nCREATE INDEX IF NOT EXISTS integration_webhook_activity ON public.integration_webhook_deliveries(subscription,created_at DESC,id DESC);",
       "sources": [
@@ -5228,6 +5228,55 @@
           "public.webhook_delivery_internal(text,uuid,text,jsonb)",
           "public.integration_webhook_api_v1(bigint,bigint,bigint,text,text,jsonb)",
           "public.purge_integration_webhooks_internal()"
+        ]
+      },
+      "sha256": "5c5511e0c4aaaa462c0fba7e19838af6f45e2c460ff01de2dfd03290fc7ba520"
+    },
+    {
+      "migration": "20261228180000_order_created_webhook_outbox.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Route order-created events through the shared deferred webhook outbox.\nSET LOCAL lock_timeout='2s';\nSET LOCAL statement_timeout='15s';\nLOCK TABLE public.integration_webhook_subscriptions,public.integration_webhook_events IN ACCESS EXCLUSIVE MODE NOWAIT;\nALTER TABLE public.integration_webhook_subscriptions ADD COLUMN route_key uuid;\nALTER TABLE public.integration_webhook_subscriptions ALTER COLUMN route_key SET DEFAULT gen_random_uuid();\nCREATE UNIQUE INDEX integration_webhook_subscription_route\n ON public.integration_webhook_subscriptions(coalesce(route_key,id));\nALTER TABLE public.integration_webhook_events RENAME COLUMN payment_recipients TO pending_recipients;\nALTER INDEX public.integration_webhook_payment_recipients RENAME TO integration_webhook_pending_recipients;\nDROP FUNCTION public.materialize_webhook_payment_internal(public.integration_webhook_subscriptions,timestamptz);",
+      "sources": [
+        "integration_webhooks/webhooks.sql",
+        "integration_webhooks/payment_received.sql",
+        "integration_webhooks/event_webhook_admin.sql",
+        "integration_webhooks/event_webhook_worker.sql"
+      ],
+      "selectors": {
+        "integration_webhooks/webhooks.sql": [
+          "emit_order_webhook_internal",
+          "materialize_webhook_delivery_internal",
+          "webhook_delivery_internal",
+          "integration_webhook_api_v1",
+          "purge_integration_webhooks_internal"
+        ],
+        "integration_webhooks/payment_received.sql": [
+          "emit_payment_received_webhook_internal"
+        ],
+        "integration_webhooks/event_webhook_admin.sql": [
+          "event_webhook_queued_internal"
+        ],
+        "integration_webhooks/event_webhook_worker.sql": [
+          "event_webhook_worker_v1"
+        ]
+      },
+      "privilegeSelectors": {
+        "integration_webhooks/webhooks.sql": [
+          "public.emit_order_webhook_internal(bigint)",
+          "public.materialize_webhook_delivery_internal(public.integration_webhook_subscriptions,timestamptz,boolean)",
+          "public.webhook_delivery_internal(text,uuid,text,jsonb)",
+          "public.integration_webhook_api_v1(bigint,bigint,bigint,text,text,jsonb)",
+          "public.purge_integration_webhooks_internal()"
+        ],
+        "integration_webhooks/payment_received.sql": [
+          "public.emit_payment_received_webhook_internal(bigint,text,text,numeric,text,timestamptz,boolean,boolean)"
+        ],
+        "integration_webhooks/event_webhook_admin.sql": [
+          "public.event_webhook_queued_internal(uuid)"
+        ],
+        "integration_webhooks/event_webhook_worker.sql": [
+          "public.event_webhook_worker_v1(text,text,jsonb)"
         ]
       }
     }

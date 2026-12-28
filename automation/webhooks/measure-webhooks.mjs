@@ -32,13 +32,13 @@ try{
  assert.notEqual(original,baseline,'Canonical producer hook must be found exactly');
  assert(!baseline.includes('emit_order_webhook_internal'));
  const cases=[
-  {id:'before_webhooks',hook:false,active:1,backlog:0,deliveries:0},
-  {id:'no_active_subscription',hook:true,active:0,backlog:0,deliveries:0},
-  {id:'other_form_only',hook:true,active:0,other:true,backlog:0,deliveries:0},
-  {id:'one_matching',hook:true,active:1,backlog:0,deliveries:1},
-  {id:'ten_matching',hook:true,active:10,backlog:0,deliveries:10},
-  {id:'before_webhooks_backlog_10000',hook:false,active:1,backlog:10000,deliveries:0},
-  {id:'one_matching_backlog_10000',hook:true,active:1,backlog:10000,deliveries:1},
+  {id:'before_webhooks',hook:false,active:1,backlog:0,recipients:0},
+  {id:'no_active_subscription',hook:true,active:0,backlog:0,recipients:0},
+  {id:'other_form_only',hook:true,active:0,other:true,backlog:0,recipients:0},
+  {id:'one_matching',hook:true,active:1,backlog:0,recipients:1},
+  {id:'ten_matching',hook:true,active:10,backlog:0,recipients:10},
+  {id:'before_webhooks_backlog_10000',hook:false,active:1,backlog:10000,recipients:0},
+  {id:'one_matching_backlog_10000',hook:true,active:1,backlog:10000,recipients:1},
  ];
  const samples=Object.fromEntries(cases.map(c=>[c.id,[]]));
  const buffers=Object.fromEntries(cases.map(c=>[c.id,[]]));
@@ -55,9 +55,13 @@ try{
        ELSE ('CHECKOUT_FAILED_'||coalesce(response->>'code','NULL')||'_'||coalesce(response#>>'{data,message}',''))::bigint::text END FROM created`,[payload,randomUUID(),randomUUID()]);
    const plan=result.rows[0]['QUERY PLAN'][0];
    await db.query('RESET ROLE');
-   const check=(await db.query('select o.id,(select count(*) from integration_webhook_events e join integration_webhook_deliveries d on d.event=e.id where e.order_id=o.id) deliveries from eshop.orders o where o.form=$1',[made.formId])).rows;
+   const check=(await db.query(`select o.id,
+    coalesce((select cardinality(e.pending_recipients) from integration_webhook_events e where e.order_id=o.id and e.event_type='net.festapp.order.created.v1'),0) recipients,
+    (select count(*) from integration_webhook_events e join integration_webhook_deliveries d on d.event=e.id where e.order_id=o.id) deliveries
+    from eshop.orders o where o.form=$1`,[made.formId])).rows;
    assert.equal(check.length,1,'Every timed call must create one real order');
-   assert.equal(Number(check[0].deliveries),c.deliveries,'Fanout must match the selected event/form scope');
+   assert.equal(Number(check[0].recipients),c.recipients,'The receipt must capture the selected event/form scope');
+   assert.equal(Number(check[0].deliveries),0,'Checkout must leave delivery creation to the worker');
    return {ms:plan['Execution Time'],hits:plan.Plan['Shared Hit Blocks']??0,reads:plan.Plan['Shared Read Blocks']??0,walBytes:plan.Plan['WAL Bytes']??0};
   }finally{await db.query('ROLLBACK TO SAVEPOINT measurement');await db.query('RELEASE SAVEPOINT measurement');}
  }

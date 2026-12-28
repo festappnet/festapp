@@ -642,7 +642,7 @@ Includes forwarding wrappers whose callers may already be listed. A dynamic-site
 | [lib/components/unit/views/unit_recovery.dart:69](../../../lib/components/unit/views/unit_recovery.dart#L69) | rpc | `unit` via `rpc` |
 | [lib/components/users/companion/companion_commands.dart:57](../../../lib/components/users/companion/companion_commands.dart#L57) | rpc | `name` via `invoke` |
 | [lib/components/users/profile_commands.dart:145](../../../lib/components/users/profile_commands.dart#L145) | rpc | `name` via `invoke` |
-| [lib/components/webhooks/webhook_service.dart:27](../../../lib/components/webhooks/webhook_service.dart#L27) | rpc | `operation` via `rpc` |
+| [lib/components/webhooks/webhook_service.dart:29](../../../lib/components/webhooks/webhook_service.dart#L29) | rpc | `operation` via `rpc` |
 | [lib/data_services/client_sync/client_command_transport.dart:37](../../../lib/data_services/client_sync/client_command_transport.dart#L37) | rpc | `functionName` via `rpc` |
 | [lib/data_services/synchro_service.dart:149](../../../lib/data_services/synchro_service.dart#L149) | rpc | `functionName` via `rpc` |
 | [lib/services/google_auth_service.dart:135](../../../lib/services/google_auth_service.dart#L135) | edge | `nonliteral-string` via `invoke` |

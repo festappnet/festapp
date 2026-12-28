@@ -24,6 +24,13 @@ Retry backoff for one event leaves other events eligible. After the seven-day
 body-retention window, an undelivered receipt appears as expired in delivery
 history.
 
+For OAuth `order.created.v1`, checkout also captures the snapshot and eligible
+recipients in the same transaction. The worker materializes deliveries from
+those routes and continues processing delivery rows created before the upgrade.
+Delivery capacity does not limit order creation. If the order snapshot exceeds
+256 KiB, checkout still succeeds and delivery history reports
+`payload_too_large` with zero attempts. The oversized payload is discarded.
+
 Create subscriptions with a non-empty, duplicate-free `eventTypes` list containing
 `net.festapp.order.created.v1`, `net.festapp.order.payment_received.v1`, or both.
 Existing subscriptions retain only the created type. Event selection is immutable:
