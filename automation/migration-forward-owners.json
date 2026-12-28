@@ -3219,12 +3219,20 @@
         "webmail/push.sql"
       ],
       "selectors": {
-        "webmail/rpc.sql": ["webmail"],
-        "webmail/push.sql": ["admit_webmail_push_internal"]
+        "webmail/rpc.sql": [
+          "webmail"
+        ],
+        "webmail/push.sql": [
+          "admit_webmail_push_internal"
+        ]
       },
       "privilegeSelectors": {
-        "webmail/rpc.sql": ["public.webmail(text,jsonb)"],
-        "webmail/push.sql": ["public.admit_webmail_push_internal(public.log_notifications)"]
+        "webmail/rpc.sql": [
+          "public.webmail(text,jsonb)"
+        ],
+        "webmail/push.sql": [
+          "public.admit_webmail_push_internal(public.log_notifications)"
+        ]
       }
     },
     {
@@ -3238,8 +3246,12 @@
         "cancellation_settlement/preview.sql"
       ],
       "selectors": {
-        "cancellation_settlement/calculation.sql": ["calculate_cancellation_internal"],
-        "cancellation_settlement/preview.sql": ["get_cancellation_context"]
+        "cancellation_settlement/calculation.sql": [
+          "calculate_cancellation_internal"
+        ],
+        "cancellation_settlement/preview.sql": [
+          "get_cancellation_context"
+        ]
       }
     },
     {
@@ -3248,7 +3260,9 @@
       "sha256": "5d7b0b7848273bcba244eae7aff164e41d4c50eba80f237dd671f21df55cc22f",
       "checkSources": true,
       "header": "-- Resolve organizer, occasion and form cancellation conditions for new purchases.",
-      "sources": ["cancellation_settlement/policy.sql"]
+      "sources": [
+        "cancellation_settlement/policy.sql"
+      ]
     },
     {
       "migration": "20261215190000_cancellation_existing_bookings.sql",
@@ -3272,9 +3286,15 @@
         "cancellation_settlement/commands.sql"
       ],
       "selectors": {
-        "cancellation_settlement/calculation.sql": ["calculate_cancellation_internal"],
-        "cancellation_settlement/preview.sql": ["preview_cancellation_internal"],
-        "cancellation_settlement/commands.sql": ["enqueue_cancellation_settlement_internal"]
+        "cancellation_settlement/calculation.sql": [
+          "calculate_cancellation_internal"
+        ],
+        "cancellation_settlement/preview.sql": [
+          "preview_cancellation_internal"
+        ],
+        "cancellation_settlement/commands.sql": [
+          "enqueue_cancellation_settlement_internal"
+        ]
       }
     },
     {
@@ -3289,10 +3309,22 @@
         "cancellation_settlement/commands.sql"
       ],
       "selectors": {
-        "cancellation_settlement/calculation.sql": ["calculate_cancellation_internal"],
-        "cancellation_settlement/preview.sql": ["cancellation_movements_internal", "preview_cancellation_internal", "get_cancellation_context"],
-        "cancellation_settlement/finance.sql": ["cancellation_case_balance_internal"],
-        "cancellation_settlement/commands.sql": ["enqueue_cancellation_settlement_internal", "confirm_cancellation_settlement", "save_cancellation_review"]
+        "cancellation_settlement/calculation.sql": [
+          "calculate_cancellation_internal"
+        ],
+        "cancellation_settlement/preview.sql": [
+          "cancellation_movements_internal",
+          "preview_cancellation_internal",
+          "get_cancellation_context"
+        ],
+        "cancellation_settlement/finance.sql": [
+          "cancellation_case_balance_internal"
+        ],
+        "cancellation_settlement/commands.sql": [
+          "enqueue_cancellation_settlement_internal",
+          "confirm_cancellation_settlement",
+          "save_cancellation_review"
+        ]
       }
     },
     {
@@ -3300,14 +3332,26 @@
       "active": false,
       "sha256": "221aaabe81181f7e5304948d9e817e455e63b391836eae07f46e78facae8373c",
       "header": "-- Opt-in Cloudflare mail classification with a per-organization USD budget.",
-      "sources": ["webmail/classification.sql", "webmail/manage.sql", "webmail/transport.sql"],
+      "sources": [
+        "webmail/classification.sql",
+        "webmail/manage.sql",
+        "webmail/transport.sql"
+      ],
       "selectors": {
-        "webmail/manage.sql": ["webmail_admin_internal"],
-        "webmail/transport.sql": ["webmail_receive"]
+        "webmail/manage.sql": [
+          "webmail_admin_internal"
+        ],
+        "webmail/transport.sql": [
+          "webmail_receive"
+        ]
       },
       "privilegeSelectors": {
-        "webmail/manage.sql": ["public.webmail_admin_internal(text,jsonb)"],
-        "webmail/transport.sql": ["public.webmail_resolve_recipient(text),public.webmail_register_upload(jsonb),\n public.webmail_receive(jsonb),public.webmail_verify_domain(bigint,text,boolean,boolean)"]
+        "webmail/manage.sql": [
+          "public.webmail_admin_internal(text,jsonb)"
+        ],
+        "webmail/transport.sql": [
+          "public.webmail_resolve_recipient(text),public.webmail_register_upload(jsonb),\n public.webmail_receive(jsonb),public.webmail_verify_domain(bigint,text,boolean,boolean)"
+        ]
       }
     },
     {
@@ -3328,22 +3372,61 @@
         "payment_providers/operations.sql"
       ],
       "selectors": {
-        "cancellation_settlement/contracts.sql": ["cancellation_capture_onsite_internal"],
-        "cancellation_settlement/policy.sql": ["capture_cancellation_contract_internal"],
-        "cancellation_settlement/backfill.sql": ["cancellation_backfill_plan_internal"],
-        "cancellation_settlement/calculation.sql": ["calculate_cancellation_internal"],
-        "cancellation_settlement/instructions.sql": ["cancellation_creditor_internal", "issue_cancellation_payment_internal"],
-        "cancellation_settlement/finance.sql": ["cancellation_case_balance_internal", "cancellation_additional_refund_limit_internal", "check_cancellation_refund_internal"],
-        "cancellation_settlement/preview.sql": ["cancellation_movements_internal", "cancellation_refund_accounts_internal", "preview_cancellation_internal", "cancellation_email_snapshot_internal", "preview_cancellation_settlement", "get_cancellation_context"],
-        "cancellation_settlement/commands.sql": ["enqueue_cancellation_settlement_internal", "confirm_cancellation_settlement", "save_cancellation_review"],
-        "payment_providers/operation_contexts.sql": ["payment_method_contexts_internal"],
-        "payment_providers/operations.sql": ["preview_payment_operation"]
+        "cancellation_settlement/contracts.sql": [
+          "cancellation_capture_onsite_internal"
+        ],
+        "cancellation_settlement/policy.sql": [
+          "capture_cancellation_contract_internal"
+        ],
+        "cancellation_settlement/backfill.sql": [
+          "cancellation_backfill_plan_internal"
+        ],
+        "cancellation_settlement/calculation.sql": [
+          "calculate_cancellation_internal"
+        ],
+        "cancellation_settlement/instructions.sql": [
+          "cancellation_creditor_internal",
+          "issue_cancellation_payment_internal"
+        ],
+        "cancellation_settlement/finance.sql": [
+          "cancellation_case_balance_internal",
+          "cancellation_additional_refund_limit_internal",
+          "check_cancellation_refund_internal"
+        ],
+        "cancellation_settlement/preview.sql": [
+          "cancellation_movements_internal",
+          "cancellation_refund_accounts_internal",
+          "preview_cancellation_internal",
+          "cancellation_email_snapshot_internal",
+          "preview_cancellation_settlement",
+          "get_cancellation_context"
+        ],
+        "cancellation_settlement/commands.sql": [
+          "enqueue_cancellation_settlement_internal",
+          "confirm_cancellation_settlement",
+          "save_cancellation_review"
+        ],
+        "payment_providers/operation_contexts.sql": [
+          "payment_method_contexts_internal"
+        ],
+        "payment_providers/operations.sql": [
+          "preview_payment_operation"
+        ]
       },
       "privilegeSelectors": {
-        "cancellation_settlement/contracts.sql": ["public.cancellation_capture_onsite_internal(jsonb,jsonb,jsonb)"],
-        "cancellation_settlement/instructions.sql": ["public.cancellation_creditor_internal(bigint,text)"],
-        "cancellation_settlement/finance.sql": ["public.cancellation_additional_refund_limit_internal(bigint)"],
-        "cancellation_settlement/preview.sql": ["public.cancellation_refund_accounts_internal(bigint,uuid,text,jsonb)", "public.cancellation_email_snapshot_internal(jsonb,uuid,text,jsonb)"]
+        "cancellation_settlement/contracts.sql": [
+          "public.cancellation_capture_onsite_internal(jsonb,jsonb,jsonb)"
+        ],
+        "cancellation_settlement/instructions.sql": [
+          "public.cancellation_creditor_internal(bigint,text)"
+        ],
+        "cancellation_settlement/finance.sql": [
+          "public.cancellation_additional_refund_limit_internal(bigint)"
+        ],
+        "cancellation_settlement/preview.sql": [
+          "public.cancellation_refund_accounts_internal(bigint,uuid,text,jsonb)",
+          "public.cancellation_email_snapshot_internal(jsonb,uuid,text,jsonb)"
+        ]
       }
     },
     {
@@ -3374,9 +3457,13 @@
       "checkSources": true,
       "sha256": "db7c957b8e772dc5850184c63cf5e379922208fa7ea76d4565c4f8344b77da1e",
       "header": "-- Protect authenticated allowlisted mail from automatic filing to Spam.",
-      "sources": ["webmail/transport.sql"],
+      "sources": [
+        "webmail/transport.sql"
+      ],
       "selectors": {
-        "webmail/transport.sql": ["webmail_receive"]
+        "webmail/transport.sql": [
+          "webmail_receive"
+        ]
       }
     },
     {
@@ -3448,9 +3535,13 @@
       "migration": "20261216133000_cancellation_invoice_email_attachment.sql",
       "active": true,
       "header": "-- Bind the issued Fakturoid PDF to its confirmed cancellation notice.",
-      "sources": ["cancellation_settlement/commands.sql"],
+      "sources": [
+        "cancellation_settlement/commands.sql"
+      ],
       "selectors": {
-        "cancellation_settlement/commands.sql": ["enqueue_cancellation_settlement_internal"]
+        "cancellation_settlement/commands.sql": [
+          "enqueue_cancellation_settlement_internal"
+        ]
       }
     },
     {
@@ -3501,9 +3592,13 @@
       "migration": "20261216182000_cancellation_model_only_context.sql",
       "active": true,
       "header": "-- Expose the booked policy mode without changing settlement previews or fingerprints.",
-      "sources": ["cancellation_settlement/preview.sql"],
+      "sources": [
+        "cancellation_settlement/preview.sql"
+      ],
       "selectors": {
-        "cancellation_settlement/preview.sql": ["get_cancellation_context"]
+        "cancellation_settlement/preview.sql": [
+          "get_cancellation_context"
+        ]
       }
     },
     {
@@ -3546,9 +3641,15 @@
         "eshop_orders/delete_order.sql"
       ],
       "selectors": {
-        "eshop_transactions/payment_totals.sql": ["check_order_refund_delete_internal"],
-        "eshop_orders/get_order_deletion_context_v1.sql": ["get_order_deletion_context_v1"],
-        "eshop_orders/delete_order.sql": ["delete_order_internal_v1"]
+        "eshop_transactions/payment_totals.sql": [
+          "check_order_refund_delete_internal"
+        ],
+        "eshop_orders/get_order_deletion_context_v1.sql": [
+          "get_order_deletion_context_v1"
+        ],
+        "eshop_orders/delete_order.sql": [
+          "delete_order_internal_v1"
+        ]
       }
     },
     {
@@ -3759,10 +3860,14 @@
         "buyer_email/maintenance.sql"
       ],
       "selectors": {
-        "buyer_email/commands.sql": ["buyer_email_command"]
+        "buyer_email/commands.sql": [
+          "buyer_email_command"
+        ]
       },
       "privilegeSelectors": {
-        "buyer_email/commands.sql": ["public.buyer_email_command(uuid,bigint,text,jsonb)"]
+        "buyer_email/commands.sql": [
+          "public.buyer_email_command(uuid,bigint,text,jsonb)"
+        ]
       },
       "checkSources": true
     },
@@ -3778,9 +3883,15 @@
         "webmail/transport.sql"
       ],
       "selectors": {
-        "webmail/projections.sql": ["webmail_box_internal"],
-        "webmail/rpc.sql": ["webmail"],
-        "webmail/transport.sql": ["webmail_receive"]
+        "webmail/projections.sql": [
+          "webmail_box_internal"
+        ],
+        "webmail/rpc.sql": [
+          "webmail"
+        ],
+        "webmail/transport.sql": [
+          "webmail_receive"
+        ]
       }
     },
     {
@@ -3980,9 +4091,15 @@
         "webmail/rpc.sql"
       ],
       "selectors": {
-        "webmail/classification.sql": ["webmail_settle_classification_internal"],
-        "webmail/transport.sql": ["webmail_receive"],
-        "webmail/rpc.sql": ["webmail"]
+        "webmail/classification.sql": [
+          "webmail_settle_classification_internal"
+        ],
+        "webmail/transport.sql": [
+          "webmail_receive"
+        ],
+        "webmail/rpc.sql": [
+          "webmail"
+        ]
       }
     },
     {
@@ -4053,12 +4170,20 @@
         "eshop_orders/get_orders_tab_data.sql"
       ],
       "selectors": {
-        "payment_providers/builtin.sql": ["bank_payment_provider_internal"],
-        "emails/email_reporting.sql": ["order_email_current_issues_bulk"],
-        "eshop_orders/get_orders_tab_data.sql": ["get_orders_tab_data"]
+        "payment_providers/builtin.sql": [
+          "bank_payment_provider_internal"
+        ],
+        "emails/email_reporting.sql": [
+          "order_email_current_issues_bulk"
+        ],
+        "eshop_orders/get_orders_tab_data.sql": [
+          "get_orders_tab_data"
+        ]
       },
       "privilegeSelectors": {
-        "eshop_orders/get_orders_tab_data.sql": ["public.get_orders_tab_data(text,jsonb)"]
+        "eshop_orders/get_orders_tab_data.sql": [
+          "public.get_orders_tab_data(text,jsonb)"
+        ]
       },
       "checkSources": true
     },
@@ -5045,6 +5170,19 @@
       "privilegeSelectors": {
         "users/first_login_notifications.sql": [
           "public.note_first_login_candidate_internal(uuid)"
+        ]
+      }
+    },
+    {
+      "migration": "20261227203000_attach_form_group_variant_removal.sql",
+      "active": true,
+      "header": "-- Save a new form product group and its variant removals atomically.",
+      "sources": [
+        "eshop_forms/update_form.sql"
+      ],
+      "selectors": {
+        "eshop_forms/update_form.sql": [
+          "update_form_internal_v1"
         ]
       }
     },

@@ -4,6 +4,7 @@ DECLARE
   actor uuid; org bigint; unit_id bigint; occ bigint; form_id bigint; other_form bigint;
   answered bigint; unused bigint; late_field bigint; group_field bigint;
   pt bigint; prod bigint; order_id bigint; spot_id bigint;
+  shirt_group bigint; small_shirt bigint; large_shirt bigint; shirt_field jsonb; shirt_payload jsonb;
   pool_id bigint; context_id bigint;
   result jsonb; payload jsonb; field_json jsonb;
   link text := 'delete-test-' || gen_random_uuid();
@@ -96,6 +97,34 @@ BEGIN
   result := public.update_form_internal_v1(payload);
   PERFORM assert_eq(result->>'code','200','Older/partial payload still works');
   PERFORM assert_true(EXISTS(SELECT 1 FROM public.form_fields WHERE id=late_field),'Omitted fields are never implicit deletions');
+  -- A catalog group can exist before a form attaches it. The editor allows
+  -- attaching it and removing a variant in one draft.
+  INSERT INTO eshop.product_types(occasion,title,type) VALUES (occ,'Festival shirts','other') RETURNING id INTO shirt_group;
+  INSERT INTO eshop.products(occasion,product_type,title,price) VALUES (occ,shirt_group,'S',200) RETURNING id INTO small_shirt;
+  INSERT INTO eshop.products(occasion,product_type,title,price) VALUES (occ,shirt_group,'L',200) RETURNING id INTO large_shirt;
+  SELECT jsonb_build_object('type','product_type','is_ticket_field',true,'product_type',
+    jsonb_build_object('id',shirt_group,'title','Festival shirts','type','other','products',
+      jsonb_build_array(jsonb_build_object('id',large_shirt,'title','L','price',220,'currency_code','CZK'))))
+  INTO shirt_field;
+  shirt_payload:=payload||jsonb_build_object('deleted_product_ids',jsonb_build_array(small_shirt),
+    'expected_aggregate_version',0,
+    'expected_product_versions',jsonb_build_object(small_shirt::text,0,large_shirt::text,0),
+    'expected_product_type_versions',jsonb_build_object(shirt_group::text,0));
+  result:=public.update_form_client_sync_v1(shirt_payload,gen_random_uuid());
+  PERFORM assert_eq(result#>>'{data,message}','FORM_DELETE_changed','Unlinked catalog variants cannot be deleted without attaching their group');
+
+  shirt_payload:=shirt_payload||jsonb_build_object('form_fields',jsonb_build_array(shirt_field));
+  INSERT INTO public.form_fields(form,type,product_type) VALUES (other_form,'product_type',shirt_group);
+  result:=public.update_form_client_sync_v1(shirt_payload,gen_random_uuid());
+  PERFORM assert_eq(result#>>'{data,message}','FORM_DELETE_changed','Attaching a group cannot delete a variant used by another form');
+  DELETE FROM public.form_fields WHERE form=other_form AND product_type=shirt_group;
+
+  result:=public.update_form_client_sync_v1(shirt_payload,gen_random_uuid());
+  PERFORM assert_eq(result->>'code','200','Attaching a group, removing S and editing L can be saved together');
+  PERFORM assert_true(EXISTS(SELECT 1 FROM public.form_fields WHERE form=form_id AND product_type=shirt_group),'Group attached');
+  PERFORM assert_false(EXISTS(SELECT 1 FROM eshop.products WHERE id=small_shirt),'Removed variant deleted');
+  PERFORM assert_true((SELECT price=220 FROM eshop.products WHERE id=large_shirt),'Remaining variant updated');
+
   UPDATE public.occasion_users SET is_editor=false,is_editor_order=false WHERE occasion=occ AND "user"=actor;
   BEGIN
     PERFORM public.update_form_internal_v1(payload || jsonb_build_object('title','Unauthorized'));
