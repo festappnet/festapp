@@ -190,7 +190,10 @@
       "nová objednávka",
       "automatizace",
       "podpis zprávy",
-      "vlastní aplikace"
+      "vlastní aplikace",
+      "přijatá platba",
+      "pozastavit webhook",
+      "výměna klíče"
     ],
     "customer-self-service": [
       "samoobsluha",
@@ -373,7 +376,10 @@
       "new order",
       "automation",
       "message signature",
-      "custom application"
+      "custom application",
+      "payment received",
+      "pause webhook",
+      "rotate key"
     ],
     "customer-self-service": [
       "self service",
@@ -560,7 +566,10 @@
       "nová objednávka",
       "automatizácia",
       "podpis správy",
-      "vlastná aplikácia"
+      "vlastná aplikácia",
+      "prijatá platba",
+      "pozastaviť webhook",
+      "výmena kľúča"
     ],
     "orders": [
       "nedoručené vstupenky",

@@ -173,3 +173,64 @@ scheduler and targets the active application database through
 `cron.schedule_in_database`. Application schema migrations never schedule local
 cron jobs; the application database deliberately disables that scheduler.
 Verify the installer's job readback before enabling the new integration runtime.
+
+## Event-owned subscriptions
+
+Organizers can configure Payment received in event Settings → Advanced →
+Webhooks with event-settings and order-management permissions. These
+subscriptions belong to the event and survive their creator losing access.
+They optionally filter one form; deleting that form deletes its subscriptions.
+Deleting the event removes all its subscriptions. OAuth subscriptions retain
+all grant-based expiration and revocation rules described above.
+
+The same payment envelope, HTTPS protections, signatures and retry protocol
+apply. Event-owned `customer` fields (`name`, `surname`, `email`, `phone`) are
+always null; no buyer answers are sent. Tests are synthetic. Expect duplicate
+and out-of-order deliveries: deduplicate by `webhook-id` and reconcile separate
+payment movements independently. Destination changes require a new subscription
+and signing secret. Rotate keys in administration; the previous key remains
+valid for one hour. HTTP 410 disables delivery and an organizer may resume it.
+
+Pause excludes new payments from fanout and keeps existing work queued. Resume
+can deliver retained work; the seven-day body retention and 72-hour retry
+window continue during pause. Pause, rotation and deletion stop attempts before
+final authorization; an authorized request may still arrive. Delivery history
+is retained for 30 days and audit for two years. Delete removes destination and
+keys immediately. A filtered subscription never becomes unfiltered after form
+deletion.
+
+Claims rotate between subscriptions. If one subscription's Vault secret cannot
+be read, its delivery is postponed by five minutes without using an attempt and
+other events continue to be served.
+
+Runtime rollout is DB A (`20261228090000_event_webhook_storage.sql`), DB B
+(`20261228090100_event_webhooks.sql`), provision the worker-key hash, then deploy
+the runtime. The optional protected `eventWebhookWorkerKey` is a random 32-byte
+base64url value (43 characters); `secrets init` generates it. Print only its
+SHA-256 digest with:
+
+```sh
+node src/remote/main.mjs secrets webhook-worker-hash /protected/runtime-secrets.json
+```
+
+Provision as postgres with `provision_event_webhook_worker_internal(hash)`.
+Keep the returned UUID. The worker calls `event_webhook_worker_v1` using the
+backend profile's public key and POST, never a service-role credential. Its
+contract has only claim, authorize and complete; authorize supplies signing keys
+and retry counters, and `authorized:false` sends nothing and never completes.
+Transport and validation failures before authorization still require an authorized
+attempt before recording a blocked destination or normal retry backoff. Denied
+authorization never completes; shutdown aborts leave the lease for recovery.
+Readiness requires a heartbeat in the last five minutes. Without a runtime key,
+only OAuth runs. Each distinct backend polls once every five seconds while idle
+(720 calls/hour/runtime); shared contexts do not multiply polling. Busy cycles
+have four parallel sends and at most 16 deliveries. Missing SQL or invalid key
+backs off to 60 seconds with sanitized audit. OAuth runs independently.
+
+Rotate by provisioning a second hash, replacing the protected runtime key,
+restarting and verifying delivery, then revoking the old UUID with
+`revoke_event_webhook_worker_internal(uuid)`. At most two keys can be unrevoked.
+For rollback stop the worker or remove its optional key and restart, optionally
+revoking its UUID. Keep DB A/B installed so old OAuth runtimes remain compatible;
+pause subscriptions to stop accumulating new receipts during rollback. See the
+[full event-owned contract and operational guide](../../docs/integrations/order-payment-webhooks.md#event-owned-payment-webhooks).

@@ -3,18 +3,18 @@
 WITH observed AS (
  SELECT statement_timestamp() AS checked_at
 ), routes AS (
- SELECT e.created_at,s.state,s.expires_at,observed.checked_at
+ SELECT e.created_at,s.state,s.owner,s.expires_at,observed.checked_at
  FROM observed
  CROSS JOIN public.integration_webhook_events e
  CROSS JOIN LATERAL unnest(e.payment_recipients) recipient(id)
  JOIN public.integration_webhook_subscriptions s ON s.id=recipient.id
  WHERE e.body IS NOT NULL AND e.payment_recipients IS NOT NULL AND s.state<>'deleted'
 ), summary AS (
- SELECT count(*) FILTER(WHERE state='active' AND expires_at>checked_at
+ SELECT count(*) FILTER(WHERE state='active' AND (owner='occasion' OR expires_at>checked_at)
           AND created_at>checked_at-interval '7 days') AS eligible_routes,
-        min(created_at) FILTER(WHERE state='active' AND expires_at>checked_at
+        min(created_at) FILTER(WHERE state='active' AND (owner='occasion' OR expires_at>checked_at)
           AND created_at>checked_at-interval '7 days') AS oldest_eligible_at,
-        count(*) FILTER(WHERE state<>'active' AND expires_at>checked_at
+        count(*) FILTER(WHERE state<>'active' AND (owner='occasion' OR expires_at>checked_at)
           AND created_at>checked_at-interval '7 days') AS inactive_routes,
         count(*) FILTER(WHERE created_at<=checked_at-interval '7 days') AS routes_awaiting_expiry_cleanup
  FROM routes

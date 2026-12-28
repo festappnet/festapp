@@ -4579,6 +4579,116 @@
       "anon": false,
       "authenticated": true,
       "service_role": false
+    },
+    "public.can_manage_event_webhooks(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.provision_event_webhook_worker_internal(text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.revoke_event_webhook_worker_internal(uuid)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.event_webhook_worker_v1(text,text,jsonb)": {
+      "anon": true,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.webhook_subscription_dto_internal(uuid)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.emit_order_webhook_internal(bigint)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.webhook_delivery_internal(text,uuid,text,jsonb)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.purge_integration_webhooks_internal()": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.event_webhook_url_host_internal(text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.event_webhook_vault_internal(text,uuid,jsonb,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.event_webhook_ready_internal()": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.event_webhook_queued_internal(uuid)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.event_webhook_dto_internal(uuid)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.get_event_webhooks(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.event_webhook_command_internal(bigint,uuid,uuid,text,jsonb)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.create_event_webhook(bigint,uuid,uuid,text,text,bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.set_event_webhook_state(bigint,uuid,uuid,integer,text)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.rotate_event_webhook_secret(bigint,uuid,uuid,integer)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.delete_event_webhook(bigint,uuid,uuid,integer)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.test_event_webhook(bigint,uuid,uuid)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.get_event_webhook_activity(bigint,uuid,jsonb)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.materialize_webhook_payment_internal(public.integration_webhook_subscriptions,timestamptz)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
     }
   },
   "extension_client_execute": {

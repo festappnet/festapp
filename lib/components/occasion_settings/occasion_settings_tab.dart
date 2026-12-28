@@ -1,3 +1,4 @@
+import '../webhooks/webhook_section.dart';
 import '../ticket_layout/ticket_layout_service.dart';
 import 'occasion_features_controller.dart';
 import 'occasion_feature_draft.dart';
@@ -957,6 +958,7 @@ class _OccasionSettingsTabState extends State<OccasionSettingsTab> {
                         _linkValue = val;
                       },
                     ),
+                    WebhookSection(occasionId: occasion!.id!),
                   ],
                 ),
                 features: OccasionFeaturesSection(
