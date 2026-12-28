@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -36,6 +37,7 @@ class _MapLibreMapSurfaceState extends State<MapLibreMapSurface> {
   ml.MapController? _controller;
   MapLibreViewportController? _viewportAdapter;
   MapLibreSceneController? _sceneController;
+  Future<void> _sceneUpdates = Future.value();
   final Map<String, int> _registeredIconVersions = {};
   final MapLibreStyleLoadWatchdog _styleLoadWatchdog =
       MapLibreStyleLoadWatchdog();
@@ -60,7 +62,7 @@ class _MapLibreMapSurfaceState extends State<MapLibreMapSurface> {
     }
     if (oldWidget.model.scene != widget.model.scene ||
         oldWidget.model.icons != widget.model.icons) {
-      _updateSceneAndIcons();
+      unawaited(_updateSceneAndIcons().catchError(_logDecorationError));
     }
   }
 
@@ -93,24 +95,21 @@ class _MapLibreMapSurfaceState extends State<MapLibreMapSurface> {
   }
 
   Future<void> _onStyleLoaded(ml.StyleController style) async {
-    if (!mounted || !identical(_controller?.style, style)) return;
+    if (!mounted ||
+        !identical(_controller?.style, style) ||
+        identical(_sceneController?.style, style)) {
+      return;
+    }
+    _sceneController = MapLibreSceneController(style);
+    _registeredIconVersions.clear();
     _styleLoadWatchdog.cancel();
     widget.onStyleLoadSuccess?.call();
     await completeMapLibreStyleLoad(
       // The native style is already usable. Optional marker registration must
       // never leave the whole map hidden behind an infinite loading overlay.
       revealBaseMap: _revealBaseMap,
-      decorateStyle: () async {
-        _registeredIconVersions.clear();
-        await _registerIcons(style);
-        if (!mounted || !identical(_controller?.style, style)) return;
-        final sceneController = MapLibreSceneController(style);
-        _sceneController = sceneController;
-        await sceneController.register(widget.model.scene);
-      },
-      onDecorationError: (error, stackTrace) => AppLogger.error(
-        'MapLibre scene decoration failed: $error\n$stackTrace',
-      ),
+      decorateStyle: _updateSceneAndIcons,
+      onDecorationError: _logDecorationError,
       markCameraReady: () {
         if (!mounted || !identical(_controller?.style, style)) return;
         widget.model.onZoomChanged?.call(_controller?.getCamera().zoom ?? 0);
@@ -155,14 +154,17 @@ class _MapLibreMapSurfaceState extends State<MapLibreMapSurface> {
     }
   }
 
-  Future<void> _registerIcons(ml.StyleController style) async {
+  Future<void> _registerIcons(
+    ml.StyleController style,
+    MapSurfaceModel model,
+  ) async {
     if (!mounted || !identical(_controller?.style, style)) return;
     final iconsToRegister = <String, _MapImageRegistration>{};
-    for (final place in widget.model.scene.places) {
+    for (final place in model.scene.places) {
       final color = Color(place.pinColorValue);
       final svg = MapLocationPinHelper.resolveIconData(
         place.place,
-        widget.model.icons,
+        model.icons,
       );
       final registration = _MapImageRegistration(
         widget: Icon(
@@ -181,7 +183,7 @@ class _MapLibreMapSurfaceState extends State<MapLibreMapSurface> {
       }
       iconsToRegister[place.iconKey] = registration;
     }
-    for (final direction in widget.model.scene.directions) {
+    for (final direction in model.scene.directions) {
       final registration = _MapImageRegistration(
         widget: MapDirectionMarker(
           color: Color(direction.colorValue),
@@ -234,6 +236,7 @@ class _MapLibreMapSurfaceState extends State<MapLibreMapSurface> {
         } else {
           await _addWidgetImage(style, icon.key, registration);
         }
+        if (!mounted || !identical(_controller?.style, style)) return;
         _registeredIconVersions[icon.key] = registration.version;
       }
     } finally {
@@ -256,12 +259,29 @@ class _MapLibreMapSurfaceState extends State<MapLibreMapSurface> {
 
   double get _imageRasterScale => MediaQuery.devicePixelRatioOf(context);
 
-  Future<void> _updateSceneAndIcons() async {
-    final style = _controller?.style;
+  Future<void> _updateSceneAndIcons() {
     final sceneController = _sceneController;
-    if (style == null || sceneController == null) return;
-    await _registerIcons(style);
-    await sceneController.update(widget.model.scene);
+    if (sceneController == null) return Future.value();
+    final style = sceneController.style;
+    bool isCurrent() =>
+        mounted &&
+        identical(_sceneController, sceneController) &&
+        identical(_controller?.style, style);
+
+    // Registration and later writes touch the same native style. Serialize
+    // them so a refreshed catalog cannot register sources a second time.
+    final update = _sceneUpdates.then((_) async {
+      if (!isCurrent()) return;
+      final model = widget.model;
+      await _registerIcons(style, model);
+      if (isCurrent()) await sceneController.update(model.scene);
+    });
+    _sceneUpdates = update.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return update;
+  }
+
+  void _logDecorationError(Object error, StackTrace stackTrace) {
+    AppLogger.error('MapLibre scene decoration failed: $error\n$stackTrace');
   }
 
   void _onCameraChanged() {

@@ -21,11 +21,7 @@ class MapLibreSceneController {
 
   MapLibreSceneController(this.style);
 
-  Future<void> register(MapScene scene) async {
-    if (_registered) {
-      await update(scene);
-      return;
-    }
+  Future<void> _register(MapScene scene) async {
     await style.sources.add(
       GeoJsonSource.data(
         id: pathSourceId,
@@ -124,7 +120,7 @@ class MapLibreSceneController {
 
   Future<void> update(MapScene scene) async {
     if (!_registered) {
-      await register(scene);
+      await _register(scene);
       return;
     }
     await Future.wait([
