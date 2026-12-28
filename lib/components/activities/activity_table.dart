@@ -1,4 +1,5 @@
 import 'package:easy_localization/easy_localization.dart';
+import 'package:fstapp/widgets/app_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'activity_model.dart';
@@ -205,143 +206,40 @@ class _ActivityTableState extends State<ActivityTable> {
                     final title = activity.title ?? '';
                     final place = names[signup.placeId];
                     final published = widget.publishedParticipants[activity.id];
-                    final people = <String>{};
+                    final rosters = <VolunteerParticipantTime?, _TermPeople>{};
                     final registered = <String>{};
-                    final manual =
-                        <
-                          VolunteerParticipantTime?,
-                          Map<String, List<ActivityAssignmentModel>>
-                        >{};
+                    final offered = <(String, VolunteerParticipantTime)>{};
                     for (final assignment
                         in activity.assignments ??
                             const <ActivityAssignmentModel>[]) {
                       final id = assignment.userInfo ?? assignment.user?.id;
                       if (id == null) continue;
-                      people.add(id);
-                      final roster = manual[_assignmentTime(assignment)] ??= {};
-                      (roster[id] ??= []).add(assignment);
+                      final group = rosters[_assignmentTime(assignment)] ??=
+                          _TermPeople();
+                      (group.assignments[id] ??= []).add(assignment);
+                      group.names[id] =
+                          published?[id]?.name ??
+                          assignment.user?.toFullNameString() ??
+                          '';
                     }
-
-                    String formatTerm(VolunteerParticipantTime? term) {
-                      if (term == null) return 'VolunteerSignup.noShifts'.tr();
-                      final (:start, :end) = term;
-                      return '${date.format(start)} – '
-                          '${DateUtils.isSameDay(start, end) ? time.format(end) : date.format(end)}';
-                    }
-
-                    final termRows = <(VolunteerParticipantTime?, Widget)>[];
-                    for (final MapEntry(key: term, value: roster)
-                        in manual.entries) {
-                      final onEditTime = widget.onEditTime;
-                      final editTime =
-                          term == null ||
-                              onEditTime == null ||
-                              activity.isHidden == true
-                          ? null
-                          : (List<ActivityAssignmentModel> assignments) =>
-                                onEditTime(activity, assignments, term);
-                      final names = {
-                        for (final entry in roster.entries)
-                          entry.key:
-                              published?[entry.key]?.name ??
-                              entry.value.first.user?.toFullNameString() ??
-                              '',
-                      };
-                      termRows.add((
-                        term,
-                        _TermRoster(
-                          key: PageStorageKey((activity.id, 'manual', term)),
-                          title: formatTerm(term),
-                          subtitle: 'VolunteerSignup.assignedParticipant'.tr(),
-                          count: 'VolunteerSignup.participantCount'.tr(
-                            namedArgs: {'count': '${roster.length}'},
-                          ),
-                          editTooltip: 'VolunteerSignup.editAssignmentTime'
-                              .tr(),
-                          onEdit: editTime == null
-                              ? null
-                              : () => editTime(
-                                  roster.values
-                                      .expand((items) => items)
-                                      .toList(),
-                                ),
-                          badges: () => [
-                            for (final person in _sortPeople(names))
-                              _RosterBadge(
-                                id: person.key,
-                                name: person.value,
-                                onPressed: editTime == null
-                                    ? null
-                                    : () => editTime(roster[person.key]!),
-                                deleteTooltip:
-                                    'VolunteerSignup.removeManualParticipant'
-                                        .tr(),
-                                onDelete: widget.onRemoveAssignments == null
-                                    ? null
-                                    : () => widget.onRemoveAssignments!(
-                                        roster[person.key]!,
-                                      ),
-                              ),
-                          ],
-                        ),
-                      ));
-                    }
-
-                    final offeredRegistrations =
-                        <(String, VolunteerParticipantTime)>{};
                     for (final shift in signup.shifts) {
                       final term = (start: shift.start, end: shift.end);
-                      final roster = <String, Map>{
+                      final group = rosters[term] ??= _TermPeople();
+                      final participants = <String, Map>{
                         for (final person
                             in widget.participants[shift.id] ?? const <Map>[])
                           person['user'] as String: person,
                       };
-                      registered.addAll(roster.keys);
-                      offeredRegistrations.addAll(
-                        roster.keys.map((id) => (id, term)),
-                      );
-                      final count = '${roster.length}/${shift.capacity}';
-                      termRows.add((
-                        term,
-                        _TermRoster(
-                          key: PageStorageKey((activity.id, 'offer', shift.id)),
-                          title: formatTerm(term),
-                          subtitle:
-                              '${'VolunteerSignup.registeredParticipant'.tr()} · '
-                              '${shift.difficulty.label} · '
-                              '${'VolunteerSignup.points'.tr(namedArgs: {'count': '${shift.difficulty.points}'})}',
-                          count: 'VolunteerSignup.registrationCount'.tr(
-                            namedArgs: {'count': count},
-                          ),
-                          editTooltip: 'VolunteerSignup.edit'.tr(),
-                          onEdit: widget.onEditOffer != null && roster.isEmpty
-                              ? () => widget.onEditOffer!(activity, shift.id)
-                              : null,
-                          badges: () => [
-                            for (final person in _sortPeople(
-                              roster.map(
-                                (id, data) =>
-                                    MapEntry(id, data['name'] as String),
-                              ),
-                            ))
-                              _RosterBadge(
-                                id: person.key,
-                                name: person.value,
-                                deleteTooltip: 'VolunteerSignup.cancel'.tr(),
-                                onDelete: widget.onCancel == null
-                                    ? null
-                                    : () => widget.onCancel!(
-                                        shift.id,
-                                        roster[person.key]!,
-                                      ),
-                              ),
-                          ],
-                        ),
+                      group.offers.add((
+                        shift: shift,
+                        participants: participants,
                       ));
+                      for (final entry in participants.entries) {
+                        registered.add(entry.key);
+                        offered.add((entry.key, term));
+                        group.names[entry.key] = entry.value['name'] as String;
+                      }
                     }
-
-                    final otherRegistrations =
-                        <VolunteerParticipantTime?, Map<String, String>>{};
                     for (final entry
                         in published?.entries ??
                             const <
@@ -353,45 +251,154 @@ class _ActivityTableState extends State<ActivityTable> {
                       final times = entry.value.registrationTimes;
                       if (times.isEmpty && hasOffer) continue;
                       for (final term in times.isEmpty ? [null] : times) {
-                        if (term != null &&
-                            offeredRegistrations.contains((entry.key, term)))
+                        if (term != null && offered.contains((entry.key, term)))
                           continue;
-                        (otherRegistrations[term] ??= {})[entry.key] =
-                            entry.value.name;
+                        final group = rosters[term] ??= _TermPeople();
+                        group.names[entry.key] = entry.value.name;
                       }
                     }
-                    for (final MapEntry(key: term, value: roster)
-                        in otherRegistrations.entries) {
-                      termRows.add((
-                        term,
-                        _TermRoster(
-                          key: PageStorageKey((activity.id, 'published', term)),
-                          title: formatTerm(term),
-                          subtitle: 'VolunteerSignup.registeredParticipant'
-                              .tr(),
-                          count: 'VolunteerSignup.registrationCount'.tr(
-                            namedArgs: {'count': '${roster.length}'},
-                          ),
-                          badges: () => [
-                            for (final person in _sortPeople(roster))
-                              _RosterBadge(
-                                id: person.key,
-                                name: person.value,
-                                deleteTooltip: 'VolunteerSignup.cancel'.tr(),
-                              ),
-                          ],
-                        ),
-                      ));
+                    final people = {
+                      for (final group in rosters.values) ...group.names.keys,
+                    };
+                    String formatTerm(VolunteerParticipantTime? term) {
+                      if (term == null) return 'VolunteerSignup.noShifts'.tr();
+                      final (:start, :end) = term;
+                      return '${date.format(start)} – '
+                          '${DateUtils.isSameDay(start, end) ? time.format(end) : date.format(end)}';
                     }
-                    people.addAll(registered);
-                    termRows.sort((first, second) {
-                      final a = first.$1;
-                      final b = second.$1;
-                      if (a == null) return b == null ? 0 : 1;
-                      if (b == null) return -1;
-                      final start = a.start.compareTo(b.start);
-                      return start == 0 ? a.end.compareTo(b.end) : start;
-                    });
+
+                    final orderedTerms = rosters.keys.toList()
+                      ..sort((a, b) {
+                        if (a == null) return b == null ? 0 : 1;
+                        if (b == null) return -1;
+                        final start = a.start.compareTo(b.start);
+                        return start == 0 ? a.end.compareTo(b.end) : start;
+                      });
+                    String offerLabel(_TermOffer offer) => [
+                      'VolunteerSignup.registrationCount'.tr(
+                        namedArgs: {
+                          'count':
+                              '${offer.participants.length}/${offer.shift.capacity}',
+                        },
+                      ),
+                      offer.shift.difficulty.label,
+                      'VolunteerSignup.points'.tr(
+                        namedArgs: {
+                          'count': '${offer.shift.difficulty.points}',
+                        },
+                      ),
+                    ].join(' · ');
+                    String numberedOffer(int index, _TermOffer offer) =>
+                        '${index + 1}. ${offerLabel(offer)}';
+
+                    Widget termRow(
+                      VolunteerParticipantTime? term,
+                      _TermPeople group,
+                    ) {
+                      final onEditTime = widget.onEditTime;
+                      final editTime =
+                          term == null ||
+                              onEditTime == null ||
+                              activity.isHidden == true ||
+                              group.assignments.isEmpty
+                          ? null
+                          : (List<ActivityAssignmentModel> assignments) =>
+                                onEditTime(activity, assignments, term);
+                      final editableOffers = [
+                        for (final (index, offer) in group.offers.indexed)
+                          if (widget.onEditOffer != null &&
+                              offer.participants.isEmpty)
+                            (index, offer),
+                      ];
+                      final editSingleOffer =
+                          editTime == null &&
+                          group.offers.length == 1 &&
+                          editableOffers.isNotEmpty;
+                      final editTimeLabel = 'VolunteerSignup.editAssignmentTime'
+                          .tr();
+                      final editOfferLabel = 'VolunteerSignup.shift'.tr();
+                      return _TermRoster(
+                        key: PageStorageKey((activity.id, term)),
+                        title: formatTerm(term),
+                        summaries: [
+                          for (final offer in group.offers) offerLabel(offer),
+                        ],
+                        count: 'VolunteerSignup.participantCount'.tr(
+                          namedArgs: {'count': '${group.names.length}'},
+                        ),
+                        editTooltip: editSingleOffer
+                            ? editOfferLabel
+                            : editTimeLabel,
+                        onEdit: editTime != null
+                            ? () => editTime(
+                                group.assignments.values
+                                    .expand((items) => items)
+                                    .toList(),
+                              )
+                            : editSingleOffer
+                            ? () => widget.onEditOffer!(
+                                activity,
+                                editableOffers.single.$2.shift.id,
+                              )
+                            : null,
+                        offerActions: [
+                          if (!editSingleOffer)
+                            for (final (index, offer) in editableOffers)
+                              TextButton.icon(
+                                style: _compactAction,
+                                onPressed: () => widget.onEditOffer!(
+                                  activity,
+                                  offer.shift.id,
+                                ),
+                                icon: const Icon(Icons.edit_outlined, size: 16),
+                                label: Text(
+                                  '$editOfferLabel · ${group.offers.length == 1 ? offerLabel(offer) : numberedOffer(index, offer)}',
+                                ),
+                              ),
+                        ],
+                        badges: () => [
+                          for (final person in _sortPeople(group.names))
+                            _RosterBadge(
+                              id: person.key,
+                              name: person.value,
+                              onPressed:
+                                  editTime == null ||
+                                      !group.assignments.containsKey(person.key)
+                                  ? null
+                                  : () => editTime(
+                                      group.assignments[person.key]!,
+                                    ),
+                              removalActions: [
+                                if (widget.onRemoveAssignments != null &&
+                                    group.assignments.containsKey(person.key))
+                                  (
+                                    'VolunteerSignup.removeManualParticipant'
+                                        .tr(),
+                                    () => widget.onRemoveAssignments!(
+                                      group.assignments[person.key]!,
+                                    ),
+                                  ),
+                                for (final (index, offer)
+                                    in group.offers.indexed)
+                                  if (widget.onCancel != null &&
+                                      offer.participants.containsKey(
+                                        person.key,
+                                      ))
+                                    (
+                                      group.offers.length == 1
+                                          ? 'VolunteerSignup.cancel'.tr()
+                                          : '${'VolunteerSignup.cancel'.tr()} · ${numberedOffer(index, offer)}',
+                                      () => widget.onCancel!(
+                                        offer.shift.id,
+                                        offer.participants[person.key]!,
+                                      ),
+                                    ),
+                              ],
+                            ),
+                        ],
+                      );
+                    }
+
                     final summary = [
                       if (activity.type case final type? when type.isNotEmpty)
                         type,
@@ -451,7 +458,12 @@ class _ActivityTableState extends State<ActivityTable> {
                             : () => widget.onEdit!(activity),
                         icon: const Icon(Icons.edit_outlined, size: 18),
                       ),
-                      children: [for (final (_, row) in termRows) row],
+                      children: [
+                        if (orderedTerms.isEmpty)
+                          _RosterMessage('VolunteerSignup.emptyActivity'.tr()),
+                        for (final term in orderedTerms)
+                          termRow(term, rosters[term]!),
+                      ],
                     );
                   },
                 ),
@@ -473,11 +485,35 @@ List<MapEntry<String, String>> _sortPeople(Map<String, String> people) =>
     people.entries.toList()
       ..sort((first, second) => first.value.compareTo(second.value));
 
+typedef _TermOffer = ({VolunteerShift shift, Map<String, Map> participants});
+
+class _TermPeople {
+  final names = <String, String>{};
+  final assignments = <String, List<ActivityAssignmentModel>>{};
+  final offers = <_TermOffer>[];
+}
+
+class _RosterMessage extends StatelessWidget {
+  const _RosterMessage(this.message);
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: AlignmentDirectional.centerStart,
+    child: Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 8),
+      child: Text(message, style: Theme.of(context).textTheme.bodySmall),
+    ),
+  );
+}
+
 class _TermRoster extends StatelessWidget {
   const _TermRoster({
     super.key,
     required this.title,
-    required this.subtitle,
+    required this.summaries,
+    required this.offerActions,
     required this.count,
     required this.badges,
     this.editTooltip,
@@ -485,7 +521,8 @@ class _TermRoster extends StatelessWidget {
   });
 
   final String title;
-  final String subtitle;
+  final List<String> summaries;
+  final List<Widget> offerActions;
   final String count;
   final List<Widget> Function() badges;
   final String? editTooltip;
@@ -511,7 +548,7 @@ class _TermRoster extends StatelessWidget {
           spacing: 10,
           children: [
             Text(count, style: const TextStyle(fontWeight: FontWeight.w600)),
-            Text(subtitle),
+            for (final summary in summaries) Text(summary),
           ],
         ),
         leading: onEdit == null
@@ -523,10 +560,17 @@ class _TermRoster extends StatelessWidget {
                 onPressed: onEdit,
               ),
         children: [
+          if (offerActions.isNotEmpty)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Wrap(children: offerActions),
+            ),
           Builder(
             builder: (context) {
               final people = badges();
-              if (people.isEmpty) return const SizedBox.shrink();
+              if (people.isEmpty) {
+                return _RosterMessage('VolunteerSignup.emptyRoster'.tr());
+              }
               return Container(
                 color: theme.colorScheme.surfaceContainerLow,
                 width: double.infinity,
@@ -548,15 +592,13 @@ class _RosterBadge extends StatelessWidget {
   const _RosterBadge({
     required this.id,
     required this.name,
-    required this.deleteTooltip,
-    this.onDelete,
+    required this.removalActions,
     this.onPressed,
   });
 
   final String id;
   final String name;
-  final String deleteTooltip;
-  final VoidCallback? onDelete;
+  final List<(String, VoidCallback)> removalActions;
   final VoidCallback? onPressed;
 
   @override
@@ -569,11 +611,11 @@ class _RosterBadge extends StatelessWidget {
     return InputChip(
       visualDensity: VisualDensity.compact,
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      padding: EdgeInsets.zero,
+      padding: const EdgeInsetsDirectional.only(start: 4),
       labelPadding: const EdgeInsets.symmetric(horizontal: 4),
       avatarBoxConstraints: const BoxConstraints.tightFor(
-        width: 18,
-        height: 18,
+        width: 20,
+        height: 20,
       ),
       deleteIconBoxConstraints: const BoxConstraints.tightFor(
         width: 18,
@@ -591,19 +633,48 @@ class _RosterBadge extends StatelessWidget {
         foregroundColor: Colors.white,
         child: initials.isEmpty
             ? const Icon(Icons.person, size: 12)
-            : Text(
-                initials,
-                maxLines: 1,
-                softWrap: false,
-                style: const TextStyle(
-                  fontSize: 9,
-                  fontWeight: FontWeight.w700,
+            : Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    initials,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: const TextStyle(
+                      fontSize: 10,
+                      height: 1,
+                      letterSpacing: 0,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
               ),
       ),
       onPressed: onPressed,
-      onDeleted: onDelete,
-      deleteButtonTooltipMessage: deleteTooltip,
+      onDeleted: removalActions.isEmpty
+          ? null
+          : removalActions.length == 1
+          ? removalActions.single.$2
+          : () async {
+              final action = await showDialog<VoidCallback>(
+                context: context,
+                builder: (context) => AppSimpleDialog(
+                  title: Text(displayName),
+                  children: [
+                    for (final (label, action) in removalActions)
+                      SimpleDialogOption(
+                        onPressed: () => Navigator.pop(context, action),
+                        child: Text(label),
+                      ),
+                  ],
+                ),
+              );
+              if (context.mounted) action?.call();
+            },
+      deleteButtonTooltipMessage: removalActions.length == 1
+          ? removalActions.single.$1
+          : 'VolunteerSignup.removeParticipant'.tr(),
     );
   }
 }

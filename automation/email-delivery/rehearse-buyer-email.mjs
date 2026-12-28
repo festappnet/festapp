@@ -116,16 +116,16 @@ try {
   await assert.rejects(command('status', { batchId: batch.id }), { code: 'PT403' });
   assert.deepEqual(await scalar('select public.buyer_email_counts_internal($1) value', [batch.id]), { delivered: 1, skipped: 1 });
   assert.deepEqual(await scalar('select public.buyer_email_counts_internal($1) value', [test.id]), { accepted: 1 });
-  await rpc('recover_email_delivery', '');
+  await rpc('maintain_buyer_email', '');
   assert.equal(await scalar('select count(*)::int value from public.buyer_email_batches where content is not null'), 0);
   // A sibling's unresolved attempt must not retain this resolved address.
   await db.query("UPDATE public.buyer_email_batches SET expires_at=now()-interval '31 days' WHERE id=$1", [batch.id]);
   await db.query("UPDATE public.email_messages SET workflow_state='unknown' WHERE buyer_email_batch_id=$1 AND recipient=$2", [batch.id, willSkip]);
-  await rpc('recover_email_delivery', '');
+  await rpc('maintain_buyer_email', '');
   assert.equal(await scalar('select count(*)::int value from public.email_messages where buyer_email_batch_id=$1 and recipient is not null', [batch.id]), 1);
   assert.deepEqual(await scalar('select public.buyer_email_counts_internal($1) value', [batch.id]), { delivered: 1, unknown: 1 });
   await db.query("UPDATE public.email_messages SET workflow_state='cancelled' WHERE buyer_email_batch_id=$1 AND workflow_state='unknown'", [batch.id]);
-  await rpc('recover_email_delivery', '');
+  await rpc('maintain_buyer_email', '');
   assert.equal(await scalar('select count(*)::int value from public.email_messages where buyer_email_batch_id=$1 and recipient is not null', [batch.id]), 0);
   const lateBounce = { ...delivered, key: randomUUID(), type: 'bounce', hard_bounce: true };
   await rpc('record_email_events', '$1', [JSON.stringify([lateBounce, delivered])]);

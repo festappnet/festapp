@@ -1,5 +1,8 @@
 {
   "VolunteerSignup": {
+    "emptyActivity": "No times scheduled yet.",
+    "emptyRoster": "No participants yet.",
+    "removeParticipant": "Remove participant",
     "addOffer": "Add a signup time",
     "noOfferPlaces": "Create a visible venue in the Places tab first.",
     "editAssignmentTime": "Edit assignment time",
