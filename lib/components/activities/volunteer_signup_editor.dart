@@ -1,6 +1,7 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:fstapp/services/time_helper.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
+import 'package:fstapp/widgets/time_data_range_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
@@ -372,6 +373,7 @@ Future<VolunteerParticipantTime?> showVolunteerAssignmentTime(
     builder: (_) => StatefulBuilder(
       builder: (context, update) => AppAlertDialog(
         title: Text('VolunteerSignup.editAssignmentTime'.tr()),
+        scrollable: true,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -399,93 +401,64 @@ Future<VolunteerParticipantTime?> showVolunteerAssignmentTime(
   );
 }
 
-class _VolunteerTimeFields extends StatefulWidget {
+class _VolunteerTimeFields extends StatelessWidget {
   const _VolunteerTimeFields({required this.value, required this.onChanged});
 
   final VolunteerParticipantTime value;
   final ValueChanged<VolunteerParticipantTime> onChanged;
 
-  @override
-  State<_VolunteerTimeFields> createState() => _VolunteerTimeFieldsState();
-}
-
-class _VolunteerTimeFieldsState extends State<_VolunteerTimeFields> {
-  Future<void> pick(bool isStart) async {
-    final (:start, :end) = widget.value;
-    final current = isStart ? start : end;
-    final day = await showDatePicker(
-      context: context,
-      initialDate: current,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
-    );
-    if (!mounted || day == null) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(current),
-    );
-    if (!mounted || time == null) return;
+  static Future<DateTime?> _resolveWallTime(
+    BuildContext context,
+    DateTime wallTime,
+  ) async {
     final zone = TimeHelper.eventTime;
     final options = zone
-        .instantsForWallTime(
-          DateTime.utc(day.year, day.month, day.day, time.hour, time.minute),
-        )
+        .instantsForWallTime(wallTime)
         .map(zone.atInstant)
         .toList();
     if (options.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('VolunteerSignup.missingWallTime'.tr())),
       );
-      return;
+      return null;
     }
-    final picked = options.length == 1
-        ? options.single
-        : await showDialog<DateTime>(
-            context: context,
-            builder: (context) => AppAlertDialog(
-              title: Text('VolunteerSignup.repeatedWallTime'.tr()),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final option in options)
-                    TextButton(
-                      onPressed: () => Navigator.pop(context, option),
-                      child: Text(
-                        '${DateFormat.Hm(context.locale.toString()).format(option)} ${option.timeZoneName}',
-                      ),
-                    ),
-                ],
+    if (options.length == 1) return options.single;
+    final format = DateFormat.Hm(context.locale.toString());
+    return showDialog<DateTime>(
+      context: context,
+      builder: (context) => AppAlertDialog(
+        title: Text('VolunteerSignup.repeatedWallTime'.tr()),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final option in options)
+              TextButton(
+                onPressed: () => Navigator.pop(context, option),
+                child: Text('${format.format(option)} ${option.timeZoneName}'),
               ),
-            ),
-          );
-    if (!mounted || picked == null) return;
-    if (isStart) {
-      widget.onChanged((
-        start: picked,
-        end: end.isAfter(picked) ? end : picked.add(end.difference(start)),
-      ));
-    } else {
-      widget.onChanged((start: start, end: picked));
-    }
+          ],
+        ),
+      ),
+    );
   }
 
   @override
-  Widget build(BuildContext context) {
-    final format = DateFormat.yMMMd(context.locale.toString()).add_Hm();
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ListTile(
-          title: Text('VolunteerSignup.start'.tr()),
-          subtitle: Text(format.format(widget.value.start)),
-          onTap: () => pick(true),
-        ),
-        ListTile(
-          title: Text('VolunteerSignup.end'.tr()),
-          subtitle: Text(format.format(widget.value.end)),
-          onTap: () => pick(false),
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => TimeDateRangePicker(
+    start: value.start,
+    end: value.end,
+    minDate: DateTime(2000),
+    maxDate: DateTime(2100),
+    resolveWallTime: _resolveWallTime,
+    onStartChanged: (picked) {
+      if (picked == null) return;
+      final (:start, :end) = value;
+      onChanged((
+        start: picked,
+        end: end.isAfter(picked) ? end : picked.add(end.difference(start)),
+      ));
+    },
+    onEndChanged: (picked) {
+      if (picked != null) onChanged((start: value.start, end: picked));
+    },
+  );
 }

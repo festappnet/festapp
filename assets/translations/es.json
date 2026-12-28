@@ -1,5 +1,8 @@
 {
   "VolunteerSignup": {
+    "emptyActivity": "Aún no hay horarios.",
+    "emptyRoster": "Aún no hay participantes.",
+    "removeParticipant": "Quitar participante",
     "addOffer": "Añadir horario para inscripciones",
     "noOfferPlaces": "Cree primero un lugar visible en la pestaña Lugares.",
     "editAssignmentTime": "Editar horario de la asignación",
