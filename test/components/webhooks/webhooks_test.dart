@@ -22,6 +22,7 @@ import '../../support/fixtures/widget_environment_fixture.dart';
 
 class Backend {
   bool lostCreate = false;
+  bool supportsOrderCreated = false;
   bool ready = true, created = false, conflict = false, network = false;
   String? rejection;
   Completer<void>? rotation;
@@ -50,6 +51,11 @@ class Backend {
       return {
         'ready': ready,
         'limit': 10,
+        if (supportsOrderCreated)
+          'supportedEventTypes': [
+            'net.festapp.order.payment_received.v1',
+            'net.festapp.order.created.v1',
+          ],
         'forms': [
           {'id': 12, 'title': 'Ball tickets'},
         ],
@@ -117,8 +123,9 @@ class Backend {
         code: 'PT409',
       );
     }
-    if (op == 'create_event_webhook') {
+    if (op == 'create_event_webhook' || op == 'create_event_webhook_v2') {
       created = true;
+      row['eventTypes'] = input['p_event_types'];
       return {'webhook': row, 'signingSecret': 'whsec_new'};
     }
     if (op == 'set_event_webhook_state') {
@@ -297,6 +304,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Ball accounting'), findsNothing);
     expect(find.text(WebhookStrings.forbidden), findsOneWidget);
+  });
+  testWidgets('organizer can subscribe to order creation alone', (
+    tester,
+  ) async {
+    final b = Backend()..supportsOrderCreated = true;
+    await draft(tester, b);
+    await tap(tester, WebhookStrings.value('payment'));
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, WebhookStrings.create),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tap(tester, WebhookStrings.value('orderCreated'));
+    await tap(tester, WebhookStrings.create);
+    expect(b.writes('create_event_webhook_v2').single['p_event_types'], [
+      'net.festapp.order.created.v1',
+    ]);
+    await tap(tester, WebhookStrings.saved);
+    await tap(tester, 'Ball accounting');
+    expect(find.text(WebhookStrings.value('orderCreated')), findsOneWidget);
   });
   testWidgets('create retry preserves command and subscription ids', (
     tester,

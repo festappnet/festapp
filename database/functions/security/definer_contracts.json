@@ -4120,6 +4120,10 @@
     "1f0f99d6a1b2b2f9f3a11598b2ae1628de0f9c2c8e006a89c3865e5a67955cd2": {
       "signature": "public.maintain_email_feedback_history()",
       "source": "database/functions/emails/maintenance.sql"
+    },
+    "88e67ec915c76a634fa641235b97ace0f122c3fbe39f49488198929848af3be1": {
+      "signature": "public.create_event_webhook_v2(bigint,uuid,uuid,text,text,bigint,text[])",
+      "source": "database/functions/integration_webhooks/event_webhook_admin.sql"
     }
   }
 }

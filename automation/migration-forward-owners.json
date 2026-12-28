@@ -5248,7 +5248,7 @@
     },
     {
       "migration": "20261228220000_order_created_webhook_outbox.sql",
-      "active": true,
+      "active": false,
       "checkSources": true,
       "header": "-- Route order-created events through the shared deferred webhook outbox.\nSET LOCAL lock_timeout='2s';\nSET LOCAL statement_timeout='15s';\nLOCK TABLE public.integration_webhook_subscriptions,public.integration_webhook_events IN ACCESS EXCLUSIVE MODE NOWAIT;\nALTER TABLE public.integration_webhook_subscriptions ADD COLUMN route_key uuid;\nALTER TABLE public.integration_webhook_subscriptions ALTER COLUMN route_key SET DEFAULT gen_random_uuid();\nCREATE UNIQUE INDEX integration_webhook_subscription_route\n ON public.integration_webhook_subscriptions(coalesce(route_key,id));\nALTER TABLE public.integration_webhook_events RENAME COLUMN payment_recipients TO pending_recipients;\nALTER INDEX public.integration_webhook_payment_recipients RENAME TO integration_webhook_pending_recipients;\nDROP FUNCTION public.materialize_webhook_payment_internal(public.integration_webhook_subscriptions,timestamptz);",
       "sources": [
@@ -5288,6 +5288,56 @@
         ],
         "integration_webhooks/event_webhook_admin.sql": [
           "public.event_webhook_queued_internal(uuid)"
+        ],
+        "integration_webhooks/event_webhook_worker.sql": [
+          "public.event_webhook_worker_v1(text,text,jsonb)"
+        ]
+      },
+      "sha256": "4d5a2dd942c18aab0deaae99a2cce52db5f2a234bdbf2efe32ea75d64810b735"
+    },
+    {
+      "migration": "20261229090000_occasion_order_created_webhooks.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Enable redacted order creation for event-owned webhook subscriptions.\nSET LOCAL lock_timeout='2s';\nSET LOCAL statement_timeout='15s';\nLOCK TABLE public.integration_webhook_subscriptions,public.integration_webhook_events,public.event_webhook_worker_keys IN ACCESS EXCLUSIVE MODE NOWAIT;\nALTER TABLE public.integration_webhook_events ADD COLUMN occasion_body text;\nALTER TABLE public.event_webhook_worker_keys ADD COLUMN order_created_seen_at timestamptz;\nALTER TABLE public.integration_webhook_subscriptions DROP CONSTRAINT integration_webhook_owner_shape;\nALTER TABLE public.integration_webhook_subscriptions ADD CONSTRAINT integration_webhook_owner_shape CHECK(\n   (owner='grant' AND actor IS NOT NULL AND binding IS NOT NULL AND expires_at IS NOT NULL\n    AND label IS NULL AND destination_host IS NULL AND vault_secret IS NULL AND last_served_at IS NULL)\n   OR (owner='occasion' AND actor IS NULL AND binding IS NULL AND unit IS NULL AND label IS NOT NULL AND destination_host IS NOT NULL\n    AND ((state='deleted' AND expires_at IS NOT NULL AND vault_secret IS NULL)\n      OR (state<>'deleted' AND expires_at IS NULL AND vault_secret IS NOT NULL))));",
+      "sources": [
+        "integration_webhooks/webhooks.sql",
+        "integration_webhooks/event_webhook_admin.sql",
+        "integration_webhooks/event_webhook_worker.sql"
+      ],
+      "selectors": {
+        "integration_webhooks/webhooks.sql": [
+          "emit_order_webhook_internal",
+          "materialize_webhook_delivery_internal",
+          "webhook_delivery_internal",
+          "purge_integration_webhooks_internal"
+        ],
+        "integration_webhooks/event_webhook_admin.sql": [
+          "event_webhook_order_created_ready_internal",
+          "event_webhook_dto_internal",
+          "get_event_webhooks",
+          "event_webhook_command_internal",
+          "create_event_webhook_v2",
+          "get_event_webhook_activity"
+        ],
+        "integration_webhooks/event_webhook_worker.sql": [
+          "event_webhook_worker_v1"
+        ]
+      },
+      "privilegeSelectors": {
+        "integration_webhooks/webhooks.sql": [
+          "public.emit_order_webhook_internal(bigint)",
+          "public.materialize_webhook_delivery_internal(public.integration_webhook_subscriptions,timestamptz,boolean,timestamptz)",
+          "public.webhook_delivery_internal(text,uuid,text,jsonb)",
+          "public.purge_integration_webhooks_internal()"
+        ],
+        "integration_webhooks/event_webhook_admin.sql": [
+          "public.event_webhook_order_created_ready_internal()",
+          "public.event_webhook_dto_internal(uuid)",
+          "public.get_event_webhooks(bigint)",
+          "public.event_webhook_command_internal(bigint,uuid,uuid,text,jsonb)",
+          "public.create_event_webhook_v2(bigint,uuid,uuid,text,text,bigint,text[])",
+          "public.get_event_webhook_activity(bigint,uuid,jsonb)"
         ],
         "integration_webhooks/event_webhook_worker.sql": [
           "public.event_webhook_worker_v1(text,text,jsonb)"

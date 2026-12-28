@@ -20,7 +20,8 @@ test('storage foreign keys precede the bounded NOWAIT webhook migration',()=>{
  const subscriptions=canonical.indexOf('ALTER TABLE public.integration_webhook_subscriptions\n');
  const deliveries=canonical.indexOf('ALTER TABLE public.integration_webhook_deliveries ADD COLUMN');
  assert(routing.header.includes(canonical.slice(subscriptions,canonical.indexOf(';',subscriptions)+1)));
- assert(routing.header.includes(canonical.slice(deliveries,canonical.indexOf('CREATE TABLE IF NOT EXISTS',deliveries)).trim()));
+ assert(routing.header.replace("    AND event_types=ARRAY['net.festapp.order.payment_received.v1']::text[]\n",'')
+  .includes(canonical.slice(deliveries,canonical.indexOf('CREATE TABLE IF NOT EXISTS',deliveries)).trim()));
  execFileSync('python3',['automation/assemble-event-webhooks-migration.py','--check']);
 });
 
@@ -32,6 +33,7 @@ test('outbox migration preserves existing route keys without a backfill',()=>{
  assert.match(ddl,/RENAME COLUMN payment_recipients TO pending_recipients;/);
  assert.doesNotMatch(ddl,/\b(?:UPDATE|INSERT|DELETE)\b/);
  execFileSync('python3',['automation/assemble-order-created-webhook-outbox-migration.py','--check']);
+ execFileSync('python3',['automation/assemble-occasion-order-created-webhooks-migration.py','--check']);
 });
 
 test('the financial writer adds no delivery locks or secret dependencies',()=>{
@@ -46,7 +48,7 @@ test('the key-authenticated worker has only the three delivery operations and fe
  const worker=read(sources+'event_webhook_worker.sql');
  assert.match(worker,/p_action NOT IN \('claim','authorize','complete'\)/);
  assert.equal([...worker.matchAll(/x.owner='occasion'/g)].length,2);
- assert.match(worker,/last_seen_at<n-interval '60 seconds'\) FOR UPDATE SKIP LOCKED/);
+ assert.match(worker,/last_seen_at<n-interval '60 seconds'[\s\S]*?order_created_seen_at<n-interval '60 seconds'[\s\S]*?FOR UPDATE SKIP LOCKED/);
  assert.match(worker,/ORDER BY x.last_served_at NULLS FIRST,x.id LIMIT 1 FOR NO KEY UPDATE OF x SKIP LOCKED/);
  const core=read(sources+'webhooks.sql');
  assert.match(core,/id=sid AND owner=p_owner FOR NO KEY UPDATE;[\s\S]*?n:=clock_timestamp\(\)/);

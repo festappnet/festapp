@@ -3,7 +3,9 @@
 WITH observed AS (
  SELECT statement_timestamp() AS checked_at
 ), routes AS (
- SELECT e.event_type,e.created_at,e.body,s.state,s.owner,s.expires_at,observed.checked_at
+ SELECT e.event_type,e.created_at,s.state,s.owner,s.expires_at,observed.checked_at,
+  CASE WHEN s.owner='occasion' AND e.event_type='net.festapp.order.created.v1' THEN e.occasion_body
+       ELSE e.body END AS body
  FROM observed
  CROSS JOIN public.integration_webhook_events e
  CROSS JOIN LATERAL unnest(e.pending_recipients) recipient(id)
