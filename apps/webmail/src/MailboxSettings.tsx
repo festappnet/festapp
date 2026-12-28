@@ -1,6 +1,7 @@
+import { MailSelect } from './MailSelect';
 import { absenceDraft, absenceFields } from './absence';
 import { AbsenceSettings } from './AbsencePanel';
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { defaultSender, type Connection, type MailApi, type Mailbox, type ReplySenderMode, type Rule } from './api';
@@ -19,8 +20,6 @@ export function MailboxSettings({ conversations, changeReadingMode, api, connect
   conversations: boolean; changeReadingMode: (next: boolean) => void;
   section: MailboxSettingsSection; selectSection: (section: MailboxSettingsSection) => void; connection: Connection; api: MailApi; mailbox: Mailbox; change: () => Promise<void>; imageSettings: MailImageSettings;
 }) {
-  const readingModeLabel = useId();
-  const imagePreferenceLabel = useId();
   const scrollArea = useRef<HTMLDivElement>(null);
   const [signature, setSignature] = useState<SignatureDraft>(() => ({
     text: mailbox.signature ?? '', html: mailbox.signatureHtml ?? null, photo: mailbox.signaturePhoto ?? null,
@@ -140,10 +139,11 @@ export function MailboxSettings({ conversations, changeReadingMode, api, connect
           {mailbox.sendAs.length === 1 && mailbox.sendAs.includes(sender)
             ? <p className="mail-address"><strong>{m.defaultSenderAddress()}</strong> {sender}</p>
             : <label>{m.defaultSenderAddress()}
-              <select value={sender} onChange={(event) => setSenderChoice(event.currentTarget.value)}>
-                {!mailbox.sendAs.includes(sender) && <option value={sender} disabled>{m.senderUnavailable()}</option>}
-                {mailbox.sendAs.map((email) => <option key={email}>{email}</option>)}
-              </select>
+              <MailSelect label={m.defaultSenderAddress()} value={sender} onChange={setSenderChoice}
+                options={[
+                  ...(!mailbox.sendAs.includes(sender) ? [{ value: sender, label: m.senderUnavailable(), disabled: true }] : []),
+                  ...mailbox.sendAs.map((email) => ({ value: email, label: email })),
+                ]} />
             </label>}
           <fieldset><legend>{m.replySenderLabel()}</legend>
             <label className="check"><input type="radio" name="reply-sender" value="default"
@@ -155,27 +155,25 @@ export function MailboxSettings({ conversations, changeReadingMode, api, connect
         </>}
         {aliasesAvailable && <button type="button" onClick={() => openSection('aliases')}>{m.manageMailboxAliases()}</button>}
       </fieldset>
-      <label><span id={readingModeLabel}>{m.readingMode()}</span>
-        <select aria-labelledby={readingModeLabel} value={conversations ? 'conversations' : 'messages'} onChange={(event) => {
-          event.stopPropagation();
-          changeReadingMode(event.currentTarget.value === 'conversations');
-        }}>
-          <option value="conversations">{m.conversationMode()}</option>
-          <option value="messages">{m.singleMessageMode()}</option>
-        </select>
+      <label><span>{m.readingMode()}</span>
+        <MailSelect label={m.readingMode()} value={conversations ? 'conversations' : 'messages'}
+          onChange={(value) => changeReadingMode(value === 'conversations')}
+          options={[
+            { value: 'conversations', label: m.conversationMode() },
+            { value: 'messages', label: m.singleMessageMode() },
+          ]} />
       </label>
       <p className="help">{m.readingModeScope()}</p>
 
       <fieldset><legend>{m.remoteImages()}</legend>
-        <label><span id={imagePreferenceLabel}>{m.remoteImageLoading()}</span>
-          <select aria-labelledby={imagePreferenceLabel} value={imageSettings.preference} onChange={(event) => {
-            event.stopPropagation();
-            imageSettings.change(event.currentTarget.value as RemoteImagePreference);
-          }}>
-            <option value="ask">{m.askBeforeLoadingImages()}</option>
-            <option value="always">{m.alwaysLoadImages()}</option>
-            <option value="never">{m.neverLoadImages()}</option>
-          </select>
+        <label><span>{m.remoteImageLoading()}</span>
+          <MailSelect label={m.remoteImageLoading()} value={imageSettings.preference}
+            onChange={(value) => imageSettings.change(value as RemoteImagePreference)}
+            options={[
+              { value: 'ask', label: m.askBeforeLoadingImages() },
+              { value: 'always', label: m.alwaysLoadImages() },
+              { value: 'never', label: m.neverLoadImages() },
+            ]} />
         </label>
         <p className="help">{m.remoteImagePreferenceScope()} {m.remoteImagePrivacy()}</p>
       </fieldset>
@@ -202,7 +200,9 @@ export function MailboxSettings({ conversations, changeReadingMode, api, connect
       </div>
       <fieldset><legend>{m.rules()}</legend>{rules.map((rule, index) => {
         const changeRule = (replacement: Partial<Rule>) => setRules(rules.map((item, at) => at === index ? { ...item, ...replacement } : item));
-        return <div key={index} className="rule"><label>{m.field()}<select value={rule.field} onChange={(event) => changeRule({ field: event.target.value as Rule['field'] })}><option value="from">{m.from()}</option><option value="subject">{m.subject()}</option></select></label>
+        return <div key={index} className="rule"><label>{m.field()}<MailSelect label={m.field()} value={rule.field}
+          onChange={(value) => changeRule({ field: value as Rule['field'] })}
+          options={[{ value: 'from', label: m.from() }, { value: 'subject', label: m.subject() }]} /></label>
           <label>{m.contains()}<input value={rule.contains} onChange={(event) => changeRule({ contains: event.target.value })} /></label>
           <label>{m.moveTo()}<input value={rule.folder ?? ''} onChange={(event) => changeRule({ folder: event.target.value })} /></label>
           <label>{m.addLabel()}<input value={rule.label ?? ''} onChange={(event) => changeRule({ label: event.target.value })} /></label>

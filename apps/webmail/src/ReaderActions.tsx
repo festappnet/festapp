@@ -1,3 +1,4 @@
+import { MailSelect } from './MailSelect';
 import { messagePreview } from './markup';
 import type { Check, Delivery } from './delivery';
 import { useEffect, useId, useRef, useState, type ComponentProps } from 'react';
@@ -71,26 +72,18 @@ export function ReaderToolbar({ mail, mailbox, folders, close, update, multiple 
             <MailIcon name="spam" />{m.moveToSpam()}</button>}
           {canReportPhishing && <a href="https://abuse.cloudflare.com/" target="_blank" rel="noopener noreferrer" onClick={collapse}>
             <MailIcon name="spam" />{m.reportPhishingOnCloudflare()}</a>}
-          {targets.length > 0 && <select aria-label={m.moveToFolder()} value=""
-            onChange={(event) => { if (event.target.value) move(event.target.value); }}>
-            <option value="">{m.moveToFolder()}</option>
-            {targets.map(([key, title]) => <option key={key} value={key}>{title}</option>)}
-          </select>}
-          {(availableLabels.length > 0 || mail.labels.length > 0) && <select aria-label={m.messageLabels()} value="" onChange={(event) => {
-            const label = event.target.value;
+          {targets.length > 0 && <MailSelect label={m.moveToFolder()} value="" onChange={move}
+            options={targets.map(([value, label]) => ({ value, label }))} />}
+          {(availableLabels.length > 0 || mail.labels.length > 0) && <MailSelect label={m.messageLabels()} value="" onChange={(label) => {
             if (!label) return;
             collapse();
             const labels = mail.labels.includes(label) ? mail.labels.filter((item) => item !== label) : [...mail.labels, label];
             void update([mail.id], { labels });
-          }}>
-            <option value="">{m.messageLabels()}</option>
-            {availableLabels.length > 0 && <optgroup label={m.addLabel()}>
-              {availableLabels.map((label) => <option key={label}>{label}</option>)}
-            </optgroup>}
-            {mail.labels.length > 0 && <optgroup label={m.removeMessageLabel()}>
-              {mail.labels.map((label) => <option key={label}>{label}</option>)}
-            </optgroup>}
-          </select>}
+          }} options={[
+            ...availableLabels.map((label) => ({ value: label, label, group: m.addLabel() })),
+            ...mail.labels.map((label) => ({ value: label, label, group: m.removeMessageLabel() })),
+          ]} />}
+
         </div>
       </div>}
     </div>

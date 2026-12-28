@@ -1,3 +1,4 @@
+import { MailSelect } from './MailSelect';
 import { useId, useRef, useState } from 'react';
 import { type MailApi, type Mailbox } from './api';
 import { dialogBackdrop } from './dialogBackdrop';
@@ -31,9 +32,8 @@ export function AddMailboxAlias({ domains, count, limit, busy, add }: {
           <div className="actions">
             <label>{m.aliasLocalPart()}<input ref={input} value={local} onChange={(event) => setLocal(event.currentTarget.value)}
               autoCapitalize="none" spellCheck={false} maxLength={64} required /></label>
-            <label>{m.mailDomain()}<select value={domain} onChange={(event) => setDomain(event.currentTarget.value)}>
-              {domains.map((name) => <option key={name}>{name}</option>)}
-            </select></label>
+            <label>{m.mailDomain()}<MailSelect label={m.mailDomain()} value={domain} onChange={setDomain}
+              options={domains.map((name) => ({ value: name, label: name }))} /></label>
           </div>
           {preview && <p className="mail-address">{m.aliasPreview({ address: preview })}</p>}
           <button type="submit">{m.addAlias()}</button>

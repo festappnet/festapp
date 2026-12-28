@@ -35,10 +35,19 @@ opened. Your Inbox view is saved for your account in this browser.
 
 Use the trash icon to close an empty new message immediately. Mail asks you to confirm if you added recipients, a subject, a message body or an attachment.
 
+Open **Message formatting** and select **HTML** in the toolbar above the
+message body to edit the source. Select **HTML** again to return to the visual
+editor when it can preserve the formatting.
+
+If the mailbox has multiple sending addresses, select **From** to choose
+one. In this and other dropdowns, use the arrow keys to navigate, Enter to
+confirm, or Escape to close the list.
+
 After you select **Send**, the notification shows **Sending…**. It changes
 to **Message sent.** once the sending service accepts the message for all
 recipients. Delivery to their inboxes may take longer. **Schedule send**
-confirms scheduling separately.
+confirms scheduling separately. Click outside **Send later** to close the
+panel and continue editing your draft.
 
 If you reach a sending limit, the message stays in Drafts. Mail explains the
 limit and shows when to try again if a retry time is available.
