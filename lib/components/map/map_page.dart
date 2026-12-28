@@ -231,7 +231,9 @@ class _MapPageState extends State<MapPage>
   bool isOnlyEditMode = false;
 
   LatLng? _mapCenter;
-  late final MapFeature _mapFeature;
+  late MapFeature _mapFeature;
+  int? _mapOccasionId;
+  bool _catalogRefreshPending = false;
   bool _dependenciesInitialized = false;
 
   bool _useOffline = false;
@@ -301,6 +303,8 @@ class _MapPageState extends State<MapPage>
     _useOffline = kIsWeb && ConnectivityService.isOfflineNotifier.value;
     _locateCoordinator = MapLocateCoordinator(viewport: _viewportController);
     ConnectivityService.isOfflineNotifier.addListener(_onConnectivityChanged);
+    RightsService.occasionLinkModelNotifier
+        .addListener(_onOccasionContextChanged);
     _iconScrollController = ScrollController();
   }
 
@@ -308,6 +312,8 @@ class _MapPageState extends State<MapPage>
   void dispose() {
     ConnectivityService.isOfflineNotifier
         .removeListener(_onConnectivityChanged);
+    RightsService.occasionLinkModelNotifier
+        .removeListener(_onOccasionContextChanged);
     final session = _mapSession;
     session?.detachHost(this);
     if (_isDrawingPath) {
@@ -318,6 +324,48 @@ class _MapPageState extends State<MapPage>
     unawaited(_userLocationSubscription?.cancel());
     _currentUserLocation.dispose();
     super.dispose();
+  }
+
+  void _onOccasionContextChanged() {
+    if (!mounted || !_dependenciesInitialized) return;
+    final occasion = RightsService.currentOccasion();
+    final occasionId = occasion?.id;
+    if (occasionId == null ||
+        (_mapOccasionId != null && _mapOccasionId != occasionId)) {
+      return;
+    }
+
+    final gainedOccasion = _mapOccasionId == null;
+    _mapOccasionId = occasionId;
+    final feature = FeatureService.getFeatureDetails(
+      FeatureConstants.map,
+      features: occasion!.features,
+    );
+    final offlineLayer = (feature is MapFeature)
+        ? feature.offlineMapLayer
+        : null;
+    final gainedOfflineMap =
+        offlineLayer != null &&
+        _offlineConfiguration.selectedContract == null &&
+        OfflineMapConfiguration.fromLayer(offlineLayer).selectedContract !=
+            null;
+    if (feature is MapFeature && (gainedOccasion || gainedOfflineMap)) {
+      setState(() {
+        _mapFeature = feature;
+        if (widget.place == null) {
+          _mapCenter = LatLng(
+            feature.defaultMapLocation.lat,
+            feature.defaultMapLocation.lng,
+          );
+        }
+      });
+      if (!kIsWeb) unawaited(_initOfflineMap());
+    }
+
+    if (_catalogRefreshPending) {
+      _catalogRefreshPending = false;
+      unawaited(loadData(loadOtherGroups: _isShowingGroupsInEditMode));
+    }
   }
 
   void _onConnectivityChanged() {
@@ -366,6 +414,7 @@ class _MapPageState extends State<MapPage>
     // so it must only start once for this page instance.
     if (_dependenciesInitialized) return;
     _dependenciesInitialized = true;
+    _mapOccasionId = RightsService.currentOccasionId();
 
     // Hide the occasion shell's bottom navigation bar while drawing a path.
     // Deferred to after the frame so we never notify listeners mid-build.
@@ -549,6 +598,12 @@ class _MapPageState extends State<MapPage>
   }
 
   Future<void> _retryMapLibreBundle() async {
+    if (_offlineConfiguration.selectedContract == null) {
+      setState(
+        () => _offlineMapError = MapStrings.mapLibreManifestNotConfigured,
+      );
+      return;
+    }
     _mapLibreRecovery.resetForManualRetry();
     setState(() => _mapLibreSurfaceGeneration++);
     await _downloadOfflinePackage(forceRefresh: true);
@@ -1709,26 +1764,47 @@ class _MapPageState extends State<MapPage>
       return;
     }
 
-    if (!mounted) return;
+    final occasionId = _mapOccasionId;
+    // The map stays mounted while navigation refreshes the current context.
+    // Keep the cached map visible and resume the catalog when its occasion returns.
+    bool hasMapContext() {
+      if (!mounted) return false;
+      if (occasionId != null &&
+          RightsService.currentOccasionId() == occasionId) {
+        return true;
+      }
+      _catalogRefreshPending = true;
+      return false;
+    }
+
+    if (!hasMapContext()) {
+      if (mounted) _publishCatalog(isFinal: false);
+      return;
+    }
     await ExceptionHandler.guardVoid(
       context,
       futureFunction: () async {
-        // online part
         final onlineIcons = await DbPlaces.getAllIcons();
+        if (!hasMapContext()) return;
         var onlinePlaceTypes = _placeTypes;
 
         try {
-          var placeTypesFromDb = await DbPlaceTypes.getPlaceTypes();
+          final placeTypesFromDb = await DbPlaceTypes.getPlaceTypes();
+          if (!hasMapContext()) return;
           await OfflineDataService.saveAllPlaceTypes(placeTypesFromDb);
-          onlinePlaceTypes =
-              placeTypesFromDb.where((t) => !(t.isHidden ?? false)).toList();
+          onlinePlaceTypes = placeTypesFromDb
+              .where((t) => !(t.isHidden ?? false))
+              .toList();
         } catch (e) {
           AppLogger.error("Failed to load place types: $e");
         }
 
+        if (!hasMapContext()) return;
         List<PlaceModel> onlineList;
-        var placesFromDb = await DbPlaces.getAllPlaces();
+        final placesFromDb = await DbPlaces.getAllPlaces();
+        if (!hasMapContext()) return;
         await OfflineDataService.saveAllPlaces(placesFromDb);
+        if (!hasMapContext()) return;
 
         if (loadOtherGroups) {
           var dbGroups = await DbGroups.getGroupsWithPlaces();
@@ -1740,8 +1816,11 @@ class _MapPageState extends State<MapPage>
         }
         onlineList.sortPlaces(false);
 
+        if (!hasMapContext()) return;
         await addEventsToPlace(onlineList);
+        if (!hasMapContext()) return;
         final onlineCleaningByPlace = await _getCleaningStatus();
+        if (!hasMapContext()) return;
         final onlinePathGroups = (await DbPlaces.getAllPathGroups())
             .where((p) => !(p.isHidden ?? false))
             .toList();
@@ -1753,7 +1832,7 @@ class _MapPageState extends State<MapPage>
         // Commit the refreshed scene only after every required online read and
         // path calculation succeeded. A failed refresh must leave the complete
         // cache-first scene intact.
-        if (!mounted) return;
+        if (!hasMapContext()) return;
         _icons = onlineIcons;
         _placeTypes = onlinePlaceTypes;
         _placeTypesResolved = true;
@@ -1781,7 +1860,7 @@ class _MapPageState extends State<MapPage>
         if (_isDrawingPath) _rebuildDrawOverlay();
       },
     );
-    _publishCatalog(isFinal: true);
+    if (mounted) _publishCatalog(isFinal: !_catalogRefreshPending);
   }
 
   void _publishCatalog({required bool isFinal}) {
