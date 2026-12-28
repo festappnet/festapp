@@ -16,7 +16,7 @@ const _compactAction = ButtonStyle(
 typedef EditVolunteerRosterTime = void Function(
   ActivityModel activity,
   List<ActivityAssignmentModel> assignments,
-  VolunteerParticipantTime? time,
+  VolunteerParticipantTime time,
 );
 typedef PublishedActivityParticipant = ({
   String name,
@@ -74,16 +74,9 @@ class _ActivityTableState extends State<ActivityTable> {
       final terms = <VolunteerParticipantTime>{
         for (final shift in signup.shifts) (start: shift.start, end: shift.end),
       };
-      final manualTimes = <String, Set<VolunteerParticipantTime>>{};
       for (final assignment
           in activity.assignments ?? const <ActivityAssignmentModel>[]) {
-        final start = assignment.startTime;
-        final end = assignment.endTime;
-        if (start == null || end == null || !end.isAfter(start)) continue;
-        final term = (start: start, end: end);
-        terms.add(term);
-        final id = assignment.userInfo ?? assignment.user?.id;
-        if (id != null) (manualTimes[id] ??= {}).add(term);
+        if (_assignmentTime(assignment) case final term?) terms.add(term);
       }
       final published = widget.publishedParticipants[activity.id];
       if (published != null) {
@@ -91,12 +84,7 @@ class _ActivityTableState extends State<ActivityTable> {
           published.values.expand((person) => person.registrationTimes),
         );
       }
-      return (
-        activity: activity,
-        signup: signup,
-        terms: terms,
-        manualTimes: manualTimes,
-      );
+      return (activity: activity, signup: signup, terms: terms);
     }).toList();
     final types = {
       for (final row in rows)
@@ -213,102 +201,197 @@ class _ActivityTableState extends State<ActivityTable> {
                   itemCount: visible.length,
                   separatorBuilder: (_, _) => const Divider(height: 1),
                   itemBuilder: (_, index) {
-                    final (:activity, :signup, :terms, :manualTimes) =
-                        visible[index];
+                    final (:activity, :signup, :terms) = visible[index];
                     final title = activity.title ?? '';
                     final place = names[signup.placeId];
                     final published = widget.publishedParticipants[activity.id];
-                    final assigned = <String, String>{
-                      for (final assignment
-                          in activity.assignments ??
-                              const <ActivityAssignmentModel>[])
-                        if ((assignment.userInfo ?? assignment.user?.id)
-                            case final id?)
-                          id:
-                              published?[id]?.name ??
-                              assignment.user?.toFullNameString() ??
-                              '',
-                    };
-                    final registered = published != null
-                        ? {
-                            for (final entry in published.entries)
-                              if (entry.value.registered)
-                                entry.key: entry.value.name,
-                          }
-                        : {
-                            for (final shift in signup.shifts)
-                              for (final person
-                                  in widget.participants[shift.id] ??
-                                      const <Map>[])
-                                person['user'] as String:
-                                    person['name'] as String,
-                          };
-                    final people = {...assigned, ...registered}.entries.toList()
-                      ..sort(
-                        (first, second) => first.value.compareTo(second.value),
-                      );
-                    String formatTerm(DateTime start, DateTime end) =>
-                        '${date.format(start)} – '
-                        '${DateUtils.isSameDay(start, end) ? time.format(end) : date.format(end)}';
-                    List<VolunteerParticipantTime> ordered(
-                      Iterable<VolunteerParticipantTime> times,
-                    ) => times.toList()
-                      ..sort((first, second) {
-                        final byStart = first.start.compareTo(second.start);
-                        return byStart == 0
-                            ? first.end.compareTo(second.end)
-                            : byStart;
-                      });
-                    String timeKey(
-                      List<VolunteerParticipantTime> times,
-                    ) => times
-                        .map(
-                          (term) =>
-                              '${term.start.microsecondsSinceEpoch}:${term.end.microsecondsSinceEpoch}',
-                        )
-                        .join(',');
-                    final assignmentsByPerson =
-                        <String, List<ActivityAssignmentModel>>{};
-                    for (final item
+                    final people = <String>{};
+                    final registered = <String>{};
+                    final manual =
+                        <
+                          VolunteerParticipantTime?,
+                          Map<String, List<ActivityAssignmentModel>>
+                        >{};
+                    for (final assignment
                         in activity.assignments ??
                             const <ActivityAssignmentModel>[]) {
-                      final id = item.userInfo ?? item.user?.id;
-                      if (id != null)
-                        (assignmentsByPerson[id] ??= []).add(item);
+                      final id = assignment.userInfo ?? assignment.user?.id;
+                      if (id == null) continue;
+                      people.add(id);
+                      final roster = manual[_assignmentTime(assignment)] ??= {};
+                      (roster[id] ??= []).add(assignment);
                     }
-                    final peopleBySchedule =
-                        <
-                          String,
-                          ({
-                            List<MapEntry<String, String>> people,
-                            List<VolunteerParticipantTime> manual,
-                            List<VolunteerParticipantTime> bookings,
-                            bool assigned,
-                            bool registered,
-                          })
-                        >{};
-                    for (final person in people) {
-                      final manual = ordered(
-                        manualTimes[person.key] ?? const {},
-                      );
-                      final bookings = ordered(
-                        published?[person.key]?.registrationTimes ?? const [],
-                      );
-                      final isAssigned = assigned.containsKey(person.key);
-                      final isRegistered = registered.containsKey(person.key);
-                      final key =
-                          '$isAssigned/${timeKey(manual)}/$isRegistered/${timeKey(bookings)}';
-                      final group = peopleBySchedule[key] ??= (
-                        people: [],
-                        manual: manual,
-                        bookings: bookings,
-                        assigned: isAssigned,
-                        registered: isRegistered,
-                      );
-                      group.people.add(person);
+
+                    String formatTerm(VolunteerParticipantTime? term) {
+                      if (term == null) return 'VolunteerSignup.noShifts'.tr();
+                      final (:start, :end) = term;
+                      return '${date.format(start)} – '
+                          '${DateUtils.isSameDay(start, end) ? time.format(end) : date.format(end)}';
                     }
-                    final colors = Theme.of(context).colorScheme;
-                    final timeStyle = Theme.of(context).textTheme.titleSmall;
+
+                    final termRows = <(VolunteerParticipantTime?, Widget)>[];
+                    for (final MapEntry(key: term, value: roster)
+                        in manual.entries) {
+                      final onEditTime = widget.onEditTime;
+                      final editTime =
+                          term == null ||
+                              onEditTime == null ||
+                              activity.isHidden == true
+                          ? null
+                          : (List<ActivityAssignmentModel> assignments) =>
+                                onEditTime(activity, assignments, term);
+                      final names = {
+                        for (final entry in roster.entries)
+                          entry.key:
+                              published?[entry.key]?.name ??
+                              entry.value.first.user?.toFullNameString() ??
+                              '',
+                      };
+                      termRows.add((
+                        term,
+                        _TermRoster(
+                          key: PageStorageKey((activity.id, 'manual', term)),
+                          title: formatTerm(term),
+                          subtitle: 'VolunteerSignup.assignedParticipant'.tr(),
+                          count: 'VolunteerSignup.participantCount'.tr(
+                            namedArgs: {'count': '${roster.length}'},
+                          ),
+                          editTooltip: 'VolunteerSignup.editAssignmentTime'
+                              .tr(),
+                          onEdit: editTime == null
+                              ? null
+                              : () => editTime(
+                                  roster.values
+                                      .expand((items) => items)
+                                      .toList(),
+                                ),
+                          badges: () => [
+                            for (final person in _sortPeople(names))
+                              _RosterBadge(
+                                id: person.key,
+                                name: person.value,
+                                onPressed: editTime == null
+                                    ? null
+                                    : () => editTime(roster[person.key]!),
+                                deleteTooltip:
+                                    'VolunteerSignup.removeManualParticipant'
+                                        .tr(),
+                                onDelete: widget.onRemoveAssignments == null
+                                    ? null
+                                    : () => widget.onRemoveAssignments!(
+                                        roster[person.key]!,
+                                      ),
+                              ),
+                          ],
+                        ),
+                      ));
+                    }
+
+                    final offeredRegistrations =
+                        <(String, VolunteerParticipantTime)>{};
+                    for (final shift in signup.shifts) {
+                      final term = (start: shift.start, end: shift.end);
+                      final roster = <String, Map>{
+                        for (final person
+                            in widget.participants[shift.id] ?? const <Map>[])
+                          person['user'] as String: person,
+                      };
+                      registered.addAll(roster.keys);
+                      offeredRegistrations.addAll(
+                        roster.keys.map((id) => (id, term)),
+                      );
+                      final count = '${roster.length}/${shift.capacity}';
+                      termRows.add((
+                        term,
+                        _TermRoster(
+                          key: PageStorageKey((activity.id, 'offer', shift.id)),
+                          title: formatTerm(term),
+                          subtitle:
+                              '${'VolunteerSignup.registeredParticipant'.tr()} · '
+                              '${shift.difficulty.label} · '
+                              '${'VolunteerSignup.points'.tr(namedArgs: {'count': '${shift.difficulty.points}'})}',
+                          count: 'VolunteerSignup.registrationCount'.tr(
+                            namedArgs: {'count': count},
+                          ),
+                          editTooltip: 'VolunteerSignup.edit'.tr(),
+                          onEdit: widget.onEditOffer != null && roster.isEmpty
+                              ? () => widget.onEditOffer!(activity, shift.id)
+                              : null,
+                          badges: () => [
+                            for (final person in _sortPeople(
+                              roster.map(
+                                (id, data) =>
+                                    MapEntry(id, data['name'] as String),
+                              ),
+                            ))
+                              _RosterBadge(
+                                id: person.key,
+                                name: person.value,
+                                deleteTooltip: 'VolunteerSignup.cancel'.tr(),
+                                onDelete: widget.onCancel == null
+                                    ? null
+                                    : () => widget.onCancel!(
+                                        shift.id,
+                                        roster[person.key]!,
+                                      ),
+                              ),
+                          ],
+                        ),
+                      ));
+                    }
+
+                    final otherRegistrations =
+                        <VolunteerParticipantTime?, Map<String, String>>{};
+                    for (final entry
+                        in published?.entries ??
+                            const <
+                              MapEntry<String, PublishedActivityParticipant>
+                            >[]) {
+                      if (!entry.value.registered) continue;
+                      final hasOffer = registered.contains(entry.key);
+                      registered.add(entry.key);
+                      final times = entry.value.registrationTimes;
+                      if (times.isEmpty && hasOffer) continue;
+                      for (final term in times.isEmpty ? [null] : times) {
+                        if (term != null &&
+                            offeredRegistrations.contains((entry.key, term)))
+                          continue;
+                        (otherRegistrations[term] ??= {})[entry.key] =
+                            entry.value.name;
+                      }
+                    }
+                    for (final MapEntry(key: term, value: roster)
+                        in otherRegistrations.entries) {
+                      termRows.add((
+                        term,
+                        _TermRoster(
+                          key: PageStorageKey((activity.id, 'published', term)),
+                          title: formatTerm(term),
+                          subtitle: 'VolunteerSignup.registeredParticipant'
+                              .tr(),
+                          count: 'VolunteerSignup.registrationCount'.tr(
+                            namedArgs: {'count': '${roster.length}'},
+                          ),
+                          badges: () => [
+                            for (final person in _sortPeople(roster))
+                              _RosterBadge(
+                                id: person.key,
+                                name: person.value,
+                                deleteTooltip: 'VolunteerSignup.cancel'.tr(),
+                              ),
+                          ],
+                        ),
+                      ));
+                    }
+                    people.addAll(registered);
+                    termRows.sort((first, second) {
+                      final a = first.$1;
+                      final b = second.$1;
+                      if (a == null) return b == null ? 0 : 1;
+                      if (b == null) return -1;
+                      final start = a.start.compareTo(b.start);
+                      return start == 0 ? a.end.compareTo(b.end) : start;
+                    });
                     final summary = [
                       if (activity.type case final type? when type.isNotEmpty)
                         type,
@@ -316,7 +399,7 @@ class _ActivityTableState extends State<ActivityTable> {
                       if (terms.isEmpty)
                         'VolunteerSignup.noShifts'.tr()
                       else if (terms.length == 1)
-                        formatTerm(terms.single.start, terms.single.end)
+                        formatTerm(terms.single)
                       else
                         'VolunteerSignup.differentTimes'.tr(),
                       'VolunteerSignup.participantCount'.tr(
@@ -368,214 +451,95 @@ class _ActivityTableState extends State<ActivityTable> {
                             : () => widget.onEdit!(activity),
                         icon: const Icon(Icons.edit_outlined, size: 18),
                       ),
-                      children: [
-                        for (final group in peopleBySchedule.values)
-                          Container(
-                            width: double.infinity,
-                            margin: const EdgeInsets.fromLTRB(8, 2, 8, 4),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: colors.surfaceContainerLow,
-                              border: Border.all(color: colors.outlineVariant),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (group.assigned)
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 2,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      Text(
-                                        'VolunteerSignup.assignedParticipant'
-                                            .tr(),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall,
-                                      ),
-                                      if (group.manual.isEmpty)
-                                        Text(
-                                          'VolunteerSignup.noShifts'.tr(),
-                                          style: timeStyle,
-                                        ),
-                                      for (final term in group.manual)
-                                        if (widget.onEditTime != null &&
-                                            activity.isHidden != true)
-                                          OutlinedButton.icon(
-                                            style: _compactAction,
-                                            icon: const Icon(
-                                              Icons.schedule,
-                                              size: 16,
-                                            ),
-                                            label: Text(
-                                              formatTerm(term.start, term.end),
-                                              style: timeStyle,
-                                            ),
-                                            onPressed: () => widget.onEditTime!(
-                                              activity,
-                                              [
-                                                for (final person
-                                                    in group.people)
-                                                  for (final item
-                                                      in assignmentsByPerson[person
-                                                              .key] ??
-                                                          const <
-                                                            ActivityAssignmentModel
-                                                          >[])
-                                                    if (item.startTime ==
-                                                            term.start &&
-                                                        item.endTime ==
-                                                            term.end)
-                                                      item,
-                                              ],
-                                              term,
-                                            ),
-                                          )
-                                        else
-                                          Text(
-                                            formatTerm(term.start, term.end),
-                                            style: timeStyle,
-                                          ),
-                                    ],
-                                  ),
-                                if (group.registered)
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 2,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      Text(
-                                        'VolunteerSignup.registeredParticipant'
-                                            .tr(),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall,
-                                      ),
-                                      for (final term in group.bookings)
-                                        Text(
-                                          formatTerm(term.start, term.end),
-                                          style: timeStyle,
-                                        ),
-                                    ],
-                                  ),
-                                const SizedBox(height: 4),
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 2,
-                                  children: [
-                                    for (final person in group.people)
-                                      _RosterBadge(
-                                        id: person.key,
-                                        name: person.value,
-                                        onPressed:
-                                            group.manual.isNotEmpty &&
-                                                widget.onEditTime != null &&
-                                                activity.isHidden != true
-                                            ? () => widget.onEditTime!(
-                                                activity,
-                                                assignmentsByPerson[person
-                                                    .key]!,
-                                                null,
-                                              )
-                                            : null,
-                                        deleteTooltip: 'VolunteerSignup.removeManualParticipant'
-                                            .tr(),
-                                        onDelete:
-                                            group.assigned &&
-                                                widget.onRemoveAssignments !=
-                                                    null
-                                            ? () => widget.onRemoveAssignments!(
-                                                assignmentsByPerson[person
-                                                    .key]!,
-                                              )
-                                            : null,
-                                      ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        for (final shift in signup.shifts)
-                          ExpansionTile(
-                            dense: true,
-                            visualDensity: VisualDensity.compact,
-                            minTileHeight: 40,
-                            title: Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child:
-                                  widget.onEditOffer != null &&
-                                      (widget.participants[shift.id]?.isEmpty ??
-                                          true)
-                                  ? TextButton.icon(
-                                      style: _compactAction,
-                                      icon: const Icon(
-                                        Icons.schedule,
-                                        size: 18,
-                                      ),
-                                      label: Text(
-                                        formatTerm(shift.start, shift.end),
-                                        style: timeStyle,
-                                      ),
-                                      onPressed: () => widget.onEditOffer!(
-                                        activity,
-                                        shift.id,
-                                      ),
-                                    )
-                                  : Text(
-                                      formatTerm(shift.start, shift.end),
-                                      style: timeStyle,
-                                    ),
-                            ),
-                            subtitle: Text(
-                              '${shift.difficulty.label} · '
-                              '${'VolunteerSignup.points'.tr(namedArgs: {'count': '${shift.difficulty.points}'})} · '
-                              '${widget.participants[shift.id]?.length ?? 0}/${shift.capacity}',
-                            ),
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  0,
-                                  16,
-                                  12,
-                                ),
-                                child: Wrap(
-                                  spacing: 6,
-                                  runSpacing: 2,
-                                  children: [
-                                    for (final person
-                                        in widget.participants[shift.id] ??
-                                            const <Map>[])
-                                      _RosterBadge(
-                                        id: person['user'] as String,
-                                        name: person['name'] as String,
-                                        deleteTooltip: 'VolunteerSignup.cancel'
-                                            .tr(),
-                                        onDelete: widget.onCancel == null
-                                            ? null
-                                            : () => widget.onCancel!(
-                                                shift.id,
-                                                person,
-                                              ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                      ],
+                      children: [for (final (_, row) in termRows) row],
                     );
                   },
                 ),
         ),
       ],
+    );
+  }
+}
+
+VolunteerParticipantTime? _assignmentTime(ActivityAssignmentModel assignment) {
+  final start = assignment.startTime;
+  final end = assignment.endTime;
+  return start != null && end != null && end.isAfter(start)
+      ? (start: start, end: end)
+      : null;
+}
+
+List<MapEntry<String, String>> _sortPeople(Map<String, String> people) =>
+    people.entries.toList()
+      ..sort((first, second) => first.value.compareTo(second.value));
+
+class _TermRoster extends StatelessWidget {
+  const _TermRoster({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.count,
+    required this.badges,
+    this.editTooltip,
+    this.onEdit,
+  });
+
+  final String title;
+  final String subtitle;
+  final String count;
+  final List<Widget> Function() badges;
+  final String? editTooltip;
+  final VoidCallback? onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 0, 0),
+      child: ExpansionTile(
+        dense: true,
+        visualDensity: VisualDensity.compact,
+        minTileHeight: 40,
+        shape: Border(
+          bottom: BorderSide(color: theme.colorScheme.outlineVariant),
+        ),
+        collapsedShape: Border(
+          bottom: BorderSide(color: theme.colorScheme.outlineVariant),
+        ),
+        title: Text(title, style: theme.textTheme.titleSmall),
+        subtitle: Wrap(
+          spacing: 10,
+          children: [
+            Text(count, style: const TextStyle(fontWeight: FontWeight.w600)),
+            Text(subtitle),
+          ],
+        ),
+        leading: onEdit == null
+            ? const Icon(Icons.schedule, size: 18)
+            : IconButton(
+                tooltip: editTooltip,
+                style: _compactAction,
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                onPressed: onEdit,
+              ),
+        children: [
+          Builder(
+            builder: (context) {
+              final people = badges();
+              if (people.isEmpty) return const SizedBox.shrink();
+              return Container(
+                color: theme.colorScheme.surfaceContainerLow,
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                child: Wrap(spacing: 6, runSpacing: 2, children: people),
+              );
+            },
+          ),
+        ],
+      ),
     );
   }
 }

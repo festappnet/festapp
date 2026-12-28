@@ -3,6 +3,7 @@ import 'activity_projection.dart';
 // events_panel.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/components/activities/activity_model.dart';
+import 'package:fstapp/theme_config.dart';
 import 'package:intl/intl.dart';
 import 'activities_component_strings.dart';
 import 'activity_timeline_controller.dart';
@@ -21,9 +22,8 @@ class EventsPanel extends StatelessWidget {
         controller.allEvents, controller.eventFilter, (event) => event.title)
       ..sort((a, b) => a.startTime.compareTo(b.startTime));
     final chipBgColor =
-        controller.isDark ? Colors.orange[800] : Colors.orange[100];
-    final chipTextColor =
-        controller.isDark ? Colors.white.withOpacity(0.9) : Colors.black87;
+        controller.isDark ? Colors.orange.shade800 : Colors.orange.shade100;
+    final chipTextColor = ThemeConfig.textColorForBackground(chipBgColor);
 
     return ActivityCatalogPanel(
       hint: ActivitiesComponentStrings.hintSearchEvents,
@@ -49,7 +49,7 @@ class EventsPanel extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(
                       horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
-                    color: chipBgColor?.withOpacity(0.9),
+                    color: chipBgColor,
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: Column(
@@ -76,6 +76,7 @@ class EventsPanel extends StatelessWidget {
               ),
               child: Chip(
                 backgroundColor: chipBgColor,
+                surfaceTintColor: Colors.transparent,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
                 label: Column(

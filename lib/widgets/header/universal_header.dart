@@ -39,22 +39,25 @@ class UniversalHeader extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            InkWell(
-              onTap: () async {
-                await RouterService.navigateHome(context);
-                scrollController.animateTo(
-                  0.0,
-                  duration: const Duration(milliseconds: 300),
-                  curve: Curves.easeOut,
-                );
-              },
-              child: LogoWidget(height: 60),
+            Flexible(
+              child: InkWell(
+                onTap: () async {
+                  await RouterService.navigateHome(context);
+                  scrollController.animateTo(
+                    0.0,
+                    duration: const Duration(milliseconds: 300),
+                    curve: Curves.easeOut,
+                  );
+                },
+                child: LogoWidget(height: 60),
+              ),
             ),
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (FeatureService.isFeatureEnabled(
-                    FeatureConstants.globalSearch))
+                  FeatureConstants.globalSearch,
+                ))
                   IconButton(
                     tooltip: SearchStrings.tooltip,
                     icon: const Icon(Icons.search),

@@ -5,6 +5,7 @@ export const AuthorizationCapabilities = {
     ordersRead: 'orders.read',
     ordersBuyerEmailSend: 'orders.buyer_email.send',
     ordersWrite: 'orders.write',
+    ordersWebhooksWrite: 'orders.webhooks.write',
     occasionsDelete: 'occasions.delete',
     bankAccountsUnitManage: 'bank_accounts.unit.manage',
     scheduleFeedbackDelete: 'schedule.feedback.delete',

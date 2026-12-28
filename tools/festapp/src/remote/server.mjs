@@ -1,4 +1,5 @@
 import { imageUploadBodyLimit, imageUploadTool } from '../operations/images.mjs';
+import {createEventWebhookWorker} from './event-webhook-worker.mjs';
 import {createWebhookWorker} from './webhook-worker.mjs';
 import { createHostedRunner } from './hosted-runner.mjs';
 import { resourceEndpoint, clientForResource, grantEndpoint, ingressEndpoint, API_PREFIX } from './endpoints.mjs';
@@ -35,7 +36,7 @@ import { makeStatus, validateMakePage, makeDocumentation } from './make-transpor
 const nonce = () => randomBytes(32).toString('base64url');
 const cookieName = 'festapp_mcp_management';
 
-export function createRemoteApp(config, storage, { cookieKeys, jwks, brokerSecret, fetchImpl = fetch, audit = () => {}, rateLimiter = createRateLimiter(), metadataFetch = fetch } = {}) {
+export function createRemoteApp(config, storage, { cookieKeys, jwks, brokerSecret, eventWebhookWorkerKey, fetchImpl = fetch, audit = () => {}, rateLimiter = createRateLimiter(), metadataFetch = fetch } = {}) {
     check(cookieKeys?.length >= 2 && cookieKeys.every(k => typeof k === 'string' && k.length >= 32), 'INVALID_COOKIE_KEYS');
     check(jwks?.keys?.length > 0, 'INVALID_ISSUER_KEYS');
     // Browsers enforce form-action across redirects too: context selection
@@ -584,5 +585,6 @@ export function createRemoteApp(config, storage, { cookieKeys, jwks, brokerSecre
             .type('html').send(page('Požadavek se nezdařil', '<p>Připojení vypršelo, bylo odmítnuto nebo se službou nelze spojit. Spusťte připojení znovu.</p>'));
     });
     const webhooks = createWebhookWorker({config, storage, fetchImpl, audit});
-    return { app, provider, webhooks };
+    const eventWebhooks=createEventWebhookWorker({config,eventWebhookWorkerKey,fetchImpl,audit});
+    return { app, provider, webhooks, eventWebhooks };
 }

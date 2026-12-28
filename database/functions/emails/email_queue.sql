@@ -754,48 +754,8 @@ GRANT EXECUTE ON FUNCTION public.reserve_email_quota_refresh() TO service_role;
 CREATE OR REPLACE FUNCTION public.recover_email_delivery() RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 BEGIN
  PERFORM public.require_service_role();
- -- Admit a bounded batch before taking the global worker gate.
- PERFORM public.continue_newsletters_internal();
- BEGIN
-  PERFORM public.enqueue_webmail_digests_internal(10);
- EXCEPTION WHEN OTHERS THEN
-  -- Keep unrelated recovery available even if a tenant configuration fails.
-  RAISE WARNING 'webmail_digest_recovery_failed %',SQLSTATE;
- END;
- PERFORM 1 FROM public.email_capacity FOR UPDATE;
  PERFORM public.recover_email_leases();
  PERFORM public.expire_waiting_email_batch_internal(NULL,500);
- DELETE FROM eshop.customer_order_change_delivery_results d WHERE d.ctid IN (
-  SELECT x.ctid FROM eshop.customer_order_change_delivery_results x WHERE x.created_at<=now()-interval '30 days'
-  ORDER BY x.created_at LIMIT 500 FOR UPDATE SKIP LOCKED);
- -- Erase sensitive body after terminal state/expiry; retain correlation and dedupe tombstones.
- UPDATE public.email_messages SET prepared=NULL,data=CASE WHEN message_kind='webmail_unread_digest'
-  THEN jsonb_build_object('dispatch',data->'dispatch') ELSE data-'ciphertext' END
- WHERE message_kind IN ('webmail_unread_digest','registration','sign_in','reset_password','google_mailbox','gotrue','deletion_confirm','deletion_complete','sale_opening_opened','newsletter')
- AND (workflow_state IN ('accepted','dead','cancelled','suppressed','expired') OR expires_at<now()) AND prepared IS NOT NULL;
- UPDATE public.email_messages SET prepared=NULL,data=jsonb_build_object('command_id',data->'command_id')
-  || CASE WHEN data->>'systemOrderDelivery'='checkout' THEN
-      jsonb_build_object('systemOrderDelivery','checkout')
-      || CASE WHEN data ? 'fakturoid_pending' THEN jsonb_build_object('fakturoid_pending',data->'fakturoid_pending')
-              ELSE '{}'::jsonb END
-     ELSE '{}'::jsonb END
- WHERE created_at<now()-interval '30 days' AND workflow_state IN ('accepted','dead','cancelled','suppressed','expired') AND prepared IS NOT NULL;
- PERFORM public.notification_center_prepared_invalidate(e.id) FROM public.email_messages m JOIN public.notification_center_events e
-  ON e.organization=m.organization AND e.kind='email_problem' AND e.data->>'messageId'=m.message_id::text
-  WHERE m.message_kind='sale_opening_opened' AND m.expires_at<now()-interval '30 days' AND m.workflow_state NOT IN ('sending','unknown') AND m.recipient IS NOT NULL;
- UPDATE public.email_messages SET recipient=NULL,prepared=NULL,data='{}'
- WHERE message_kind IN ('sale_opening_opened','newsletter') AND expires_at<now()-interval '30 days'
- AND workflow_state NOT IN ('sending','unknown');
- UPDATE public.newsletter_runs run SET content='{}',render_context='{}'
- WHERE run.expires_at<now()-interval '30 days'
-   AND run.content<>'{}'::jsonb
-   AND NOT EXISTS(SELECT FROM public.newsletter_campaigns c WHERE c.id=run.campaign_id
-     AND c.confirm_id=run.id AND c.state='queued' AND c.next_batch_at IS NOT NULL)
-   AND NOT EXISTS(SELECT 1 FROM public.newsletter_recipients r JOIN public.email_messages m ON m.message_id=r.message_id
-     WHERE r.run_id=run.id AND m.workflow_state IN ('pending','retry_wait','blocked','preparing','sending','unknown'));
- PERFORM public.maintain_buyer_email_internal();
- DELETE FROM public.email_confirmation_receipts WHERE expires_at<now();
- DELETE FROM public.email_delivery_events WHERE received_at<now()-interval '90 days';
  PERFORM public.apply_email_post_actions();
  PERFORM public.reconcile_email_events();
  PERFORM public.wake_email_worker();

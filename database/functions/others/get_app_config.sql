@@ -316,7 +316,7 @@ BEGIN
     END IF;
 
     -- Fetch units for the user based on unit rights or occasion rights
-    SELECT jsonb_agg(jsonb_build_object('id', u.id, 'title', u.title) ORDER BY u.title),
+    SELECT jsonb_agg(jsonb_build_object('id', u.id, 'title', u.title) ORDER BY u.title, u.id),
            COALESCE(array_agg(u.id ORDER BY u.id) FILTER (WHERE favorite.unit_id IS NOT NULL), '{}')
     INTO user_units_json, favorite_unit_ids
     FROM public.units u

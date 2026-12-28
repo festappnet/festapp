@@ -1,3 +1,4 @@
+import { MailSelect } from './MailSelect';
 import { NewsletterStudio } from './NewsletterStudio';
 import { newsletterUnits, newsletterUrl, positiveId } from './newsletterApi';
 import { AbsenceBanner } from './AbsencePanel';
@@ -21,7 +22,7 @@ import { initials, MessageHeader, ReaderToolbar, ReplyActions, senderDetails, se
 import { contentId } from './readerImages';
 import { useMailImagePreferences, type MailImageSettings } from './mailImagePreferences';
 import { MessageFrame } from './MessageFrame';
-import { festappSession, FestappSessionDenied, tokenIdentity } from './festappSession';
+import { festappSession, FestappSessionDenied, initialLoginPlatform, tokenIdentity } from './festappSession';
 import { mailTheme, type MailColorMode } from './theme';
 import { ChangeMailAppearance, mailAppearanceKey, MailAppearance, readMailAppearance, writeMailAppearance } from './mailAppearance';
 import { clearMessageFilters, MessageFilters, type MessageFilterState } from './MessageFilters';
@@ -125,15 +126,15 @@ async function download(api: MailApi, mail: Pick<Message, 'id' | 'mailboxId'>, a
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-function Desk({ api, connection, userId, signOut, tenant, configuredOrganizations, offlineImages }: {
+function Desk({ api, connection, userId, signOut, tenant, loginPlatform, configuredOrganizations, offlineImages }: {
   connection: Connection;
   api: MailApi; userId: string; signOut: () => void; tenant?: number; configuredOrganizations: LoginOrganization[];
-  offlineImages?: boolean;
+  loginPlatform?: number; offlineImages?: boolean;
 }) {
   const link = useMemo(() => new URLSearchParams(location.search), []);
   const imageSettings = useMailImagePreferences(userId);
   const [context, setContext] = useState<Context | null>(null);
-  const requestedOrganization = (tenant ?? Number(link.get('organization'))) || null;
+  const requestedOrganization = (tenant ?? loginPlatform ?? Number(link.get('organization'))) || null;
   const [initialRoute] = useState(() => readMailRoute(userId, requestedOrganization ?? undefined));
   const notificationReply = !initialRoute && link.get('action') === 'reply' && link.get('festapp') === '1' && !!mobileFestapp();
   const [organizationId, setOrganizationId] = useState<number | null>(initialRoute?.organization ?? requestedOrganization);
@@ -961,7 +962,11 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
         <MailBrandLabel /><span className="mail-sr-only"> - {m.folderInbox()}</span>
       </button> : <MailBrandLabel />}
       {Boolean(context?.organizations.length) && <div className="mailbox-switcher">
-        {(context?.organizations.length ?? 0) > 1 && <label><span>{m.organization()}</span><select aria-label={m.organization()} value={organizationId ?? ''} onChange={(event) => { setOrganizationId(Number(event.target.value)); navigateFolder('', ''); }}>{context?.organizations.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>}
+        {(context?.organizations.length ?? 0) > 1 && <label><span>{m.organization()}</span>
+          <MailSelect label={m.organization()} value={organizationId ?? ''} onChange={(value) => {
+            setOrganizationId(Number(value)); navigateFolder('', '');
+          }} options={context?.organizations.map((item) => ({ value: item.id, label: item.name })) ?? []} />
+        </label>}
         <MailboxSwitcher key={organizationId} items={mailboxes} value={mailboxId} counts={mailboxCounts?.counts}
           unavailable={mailboxCounts?.unavailable} change={(id) => navigateFolder('inbox', id)} />
       </div>}
@@ -971,17 +976,15 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
         {query && <button type="button" aria-label={m.clearSearch()} title={m.clearSearch()} onClick={() => { setSearch(''); setQuery(''); changePage(0); }}>
           <MailIcon name="close" />
         </button>}
-        {mailboxes.length > 1 && <label className="search-scope" data-scope={searchScope}
-          title={`${m.searchScope()} - ${searchScope === 'all' ? m.allMailboxes() : m.currentMailbox()}`}>
-          <MailIcon name="sliders" />
-          <select aria-label={m.searchScope()} value={searchScope} onChange={(event) => {
-            setSearchScope(event.target.value === 'all' ? 'all' : 'current');
+        {mailboxes.length > 1 && <MailSelect className="search-scope" searchScope label={m.searchScope()}
+          value={searchScope} onChange={(value) => {
+            setSearchScope(value === 'all' ? 'all' : 'current');
             if (query) { setError(); changePage(0); }
-          }}>
-            <option value="all">{m.allMailboxes()}</option>
-            <option value="current">{m.currentMailbox()}</option>
-          </select>
-        </label>}
+          }} options={[
+            { value: 'all', label: m.allMailboxes() },
+            { value: 'current', label: m.currentMailbox() },
+          ]} />}
+
       </form>
       <div className="actions"><button ref={foldersButton} className="mobile-only" aria-label={m.folders()} aria-expanded={showFolders} aria-controls="mail-folders" onClick={() => setShowFolders(!showFolders)}><MailIcon name="menu" /></button>
       <AccountMenu profile={context?.profile} organization={organization?.name}
@@ -1041,11 +1044,13 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
                 ? mailbox.manage && selectedInTrash && <button type="button" onClick={() => setTrashSelection({ ids: selectedIds, navigation })}>{m.deletePermanently()}</button>
                 : <button onClick={() => void update(selectedIds, { folder: 'trash' }, true)}>{m.trash()}</button>}
               <button onClick={() => void update(selectedIds, { read: false })}>{m.markUnread()}</button>
-              <select aria-label={m.moveToFolder()} value="" onChange={(event) => event.target.value && void update(selectedIds, { folder: event.target.value }, true)}><option value="">{m.move()}</option>{moveFolders.filter(([key]) => key !== folder).map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select>
-              {(mailbox.labels?.length ?? 0) > 0 && <select aria-label={m.addLabel()} value="" onChange={(event) => {
-                const label = event.target.value;
+              <MailSelect label={m.moveToFolder()} value="" placeholder={m.move()}
+                onChange={(folder) => void update(selectedIds, { folder }, true)}
+                options={moveFolders.filter(([key]) => key !== folder).map(([value, label]) => ({ value, label }))} />
+              {(mailbox.labels?.length ?? 0) > 0 && <MailSelect label={m.addLabel()} value="" onChange={(label) => {
                 if (label) void Promise.all(selectedIds.map((id) => update([id], { labels: [...new Set([...(mailboxRows.find((item) => item.id === id)?.labels ?? []), label])] })));
-              }}><option value="">{m.addLabel()}</option>{mailbox.labels.map((label) => <option key={label}>{label}</option>)}</select>}</>}
+              }} options={mailbox.labels.map((label) => ({ value: label, label }))} />}</>}
+
             {(showPager || total !== undefined) && <div className="actions pagination">
               {total !== undefined ? <span>{m.messageRangeTotal({ range, total })}</span> : mailboxRows.length > 0 && <span>{range}</span>}
               {showPager && <>
@@ -1470,9 +1475,19 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
   const [checked, setChecked] = useState<{ token: string; decision: string; organization?: number }>();
   const token = session?.access_token;
   const params = new URLSearchParams(location.search);
-  const scope = connection.tenant?.id ?? positiveId(params.get('organization'));
-  const scopedTenant = connection.organizations.find(({ id }) => id === scope);
-  const newsletterOrganization = scopedTenant && (scopedTenant.newsletterOnly || params.get('view') === 'newsletters')
+  const requestedPlatform = connection.organizations.find(({ id }) => id === positiveId(params.get('organization')));
+  const [loginPlatform, setLoginPlatform] = useState<number>();
+  const initialPlatform = initialLoginPlatform(connection.organizations, callback?.organization || requestedPlatform?.id,
+    document.referrer, location.origin);
+  const loginOrganization = connection.tenant?.id ?? loginPlatform ?? initialPlatform ?? 0;
+  const accountPlatform = connection.shared
+    ? connection.organizations.find(({ id }) => session?.user.email?.startsWith(id + '+'))
+    : undefined;
+  const scope = loginPlatform ?? requestedPlatform?.id ?? accountPlatform?.id;
+  const scopedTenant = connection.tenant ?? connection.organizations.find(({ id }) => id === scope);
+  const newsletterLink = params.get('view') === 'newsletters' &&
+    (connection.tenant || !requestedPlatform || requestedPlatform.id === scopedTenant?.id);
+  const newsletterOrganization = scopedTenant && (scopedTenant.newsletterOnly || newsletterLink)
     ? scopedTenant.id : undefined;
   const organization = newsletterOrganization ?? connection.tenant?.id;
   const currentIdentity = token && tokenIdentity(token);
@@ -1503,11 +1518,21 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
 
   function signOut() {
     if (session) { clearRecoveries(session.user.id); clearDraftWorkspace(session.user.id); }
-    void connection?.client.auth.signOut({ scope: 'local' });
+    setLoginPlatform(undefined);
+    void connection.client.auth.signOut({ scope: 'local' });
+  }
+
+  function selectLoginPlatform(id: number) {
+    if (connection.shared && id !== loginOrganization) {
+      // A link to a mailbox or campaign belongs to the platform it opened.
+      history.replaceState(history.state, '', '/?organization=' + id);
+    }
+    setLoginPlatform(id);
   }
 
   if (session === undefined) return <SessionStatus message={m.verifying()} />;
-  if (!session) return <Login connection={connection} callback={callbackUsed.current ? null : callback} />;
+  if (!session) return <Login connection={connection} callback={callbackUsed.current ? null : callback}
+    organizationId={loginOrganization} setOrganizationId={selectLoginPlatform} />;
   if (assurance === 'passkey_enrollment_required') return <PasskeyEnrollment connection={connection} email={session.user.email ?? ''} signOut={signOut} />;
   if (assurance === 'passkey_required') return <PasskeyVerification connection={connection} userId={session.user.id} email={session.user.email ?? ''} signOut={signOut} />;
   if (assurance === 'mfa_required' || assurance === 'proof_required') return <Verification connection={connection} signOut={signOut} />;
@@ -1521,7 +1546,7 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
     {checkingSameSession && <SessionStatus message={m.verifying()} />}
     <div hidden={checkingSameSession} style={{ display: checkingSameSession ? 'none' : 'contents' }}>
       <Desk key={currentIdentity || session.user.id} api={api} connection={connection} userId={session.user.id} tenant={connection.tenant?.id}
-        configuredOrganizations={connection.organizations} signOut={signOut} />
+        loginPlatform={connection.shared ? loginPlatform : undefined} configuredOrganizations={connection.organizations} signOut={signOut} />
     </div>
   </>;
 }

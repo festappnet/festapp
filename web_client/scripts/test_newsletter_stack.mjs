@@ -199,7 +199,7 @@ async function deliver(remaining, type) {
 async function releaseNextBatch(campaignId, exhaustedCampaignId = campaignId) {
   await db.query("UPDATE public.newsletter_runs SET expires_at=now()-interval '25 hours' WHERE campaign_id=$1", [exhaustedCampaignId]);
   await db.query("UPDATE public.newsletter_campaigns SET next_batch_at='-infinity' WHERE id=$1", [campaignId]);
-  await rpc('recover_email_delivery');
+  await rpc('recover_scheduled_emails');
 }
 
 await db.connect();
@@ -312,7 +312,8 @@ try {
   await page.getByRole('table', { name: 'Historie rozesílek' }).getByRole('button', { name: 'Letní zprávy klubu' }).click();
   const report = page.getByRole('table', { name: 'Přehled doručení' });
   await report.getByRole('row').filter({ hasText: delivered.recipient }).getByText('Doručeno', { exact: true }).waitFor();
-  await page.getByRole('combobox', { name: 'Stav doručení' }).selectOption('bounce');
+  await page.getByRole('combobox', { name: 'Stav doručení' }).click();
+  await page.getByRole('listbox', { name: 'Stav doručení' }).getByRole('option', { name: 'Nedoručeno', exact: true }).click();
   await report.getByRole('row').filter({ hasText: bounced.recipient }).waitFor();
   assert.equal(await report.getByRole('button', { name: recipients[2] }).count(), 0);
   await report.getByRole('button', { name: bounced.recipient }).click();
@@ -355,7 +356,7 @@ try {
   await button('Zastavit kampaň').click();
   await page.getByRole('dialog', { name: 'Zastavit kampaň?' }).getByRole('button', { name: 'Zastavit kampaň' }).click();
   await page.getByText('Zastaveno', { exact: true }).waitFor();
-  await rpc('recover_email_delivery');
+  await rpc('recover_scheduled_emails');
   assert.deepEqual(await rpc('claim_email'), { skipped: true });
   assert.equal(await rpc('claim_email'), null);
   const stopped = await sqlValue(`SELECT m.workflow_state value FROM public.newsletter_recipients r

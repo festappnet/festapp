@@ -5,6 +5,7 @@ abstract final class AuthorizationCapabilities {
   static const ordersRead = 'orders.read';
   static const ordersBuyerEmailSend = 'orders.buyer_email.send';
   static const ordersWrite = 'orders.write';
+  static const ordersWebhooksWrite = 'orders.webhooks.write';
   static const occasionsDelete = 'occasions.delete';
   static const bankAccountsUnitManage = 'bank_accounts.unit.manage';
   static const scheduleFeedbackDelete = 'schedule.feedback.delete';

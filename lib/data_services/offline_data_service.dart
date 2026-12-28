@@ -6,6 +6,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:core';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:fstapp/components/map/db_places.dart';
+import 'package:fstapp/components/map/public_map_catalog.dart';
+import 'package:fstapp/data_services/rights_service.dart';
+
 import 'package:fstapp/components/cleaning/models/cleaning_place_status.dart';
 import 'package:fstapp/components/inventory/models/user_inventory_bundle.dart'; // Added for UserInventoryBundle
 import 'package:festapp_core/program.dart';
@@ -252,10 +257,25 @@ class OfflineDataService {
   static Future<void> saveAllPlaceTypes(List<PlaceTypeModel> toSave) =>
       saveAllOffline(PlaceTypeModel.placeTypesOffline, toSave);
 
-  static Future<List<PlaceModel>> getAllPlaces() =>
-      ClientSyncRuntime.isV1Selected
-          ? ClientSyncProjection.places()
-          : getAllOffline(PlaceModel.placesOffline, PlaceModel.fromJson);
+  static Future<List<PlaceModel>> getAllPlaces() async {
+    if (ClientSyncRuntime.isV1Selected) return ClientSyncProjection.places();
+    final scope = publicMapCatalogScope(
+      RightsService.currentOccasion(),
+      AppConfig.organization,
+    );
+    if (!kIsWeb && scope != null) {
+      final catalog = await DbPlaces.publicCatalog.read(scope);
+      final currentScope = publicMapCatalogScope(
+        RightsService.currentOccasion(),
+        AppConfig.organization,
+      );
+      if (scope != currentScope) {
+        return [];
+      }
+      if (catalog != null) return catalog.places;
+    }
+    return getAllOffline(PlaceModel.placesOffline, PlaceModel.fromJson);
+  }
 
   static Future<List<PathGroupsModel>> getAllPathGroups() => ClientSyncRuntime
           .isV1Selected

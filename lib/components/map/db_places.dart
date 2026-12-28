@@ -2,6 +2,8 @@ import 'package:fstapp/data_services/authorization_capabilities.dart';
 import 'package:fstapp/app_config.dart';
 import 'package:fstapp/components/map/icon_model.dart';
 import 'package:fstapp/components/map/path_group_model.dart';
+import 'package:fstapp/components/map/public_map_catalog.dart';
+import 'package:fstapp/components/icons/db_place_types.dart';
 import 'package:fstapp/components/map/map_commands.dart';
 import 'package:fstapp/components/map/map_place_model.dart';
 import 'package:fstapp/database_tables/tb.dart';
@@ -17,12 +19,29 @@ class DbPlaces {
   static MapCommands get commands => _commands;
   static final MapCommands _commands = SupabaseMapCommands(_supabase);
 
-  static Future<List<PlaceModel>> getMapPlaces() async {
+  static final publicCatalog = PublicMapCatalogStore(fetch: _fetchPublicCatalog);
+
+  static Future<PublicMapCatalog> _fetchPublicCatalog(MapCatalogScope scope) async {
+    final (places, paths, icons, types) = await (
+      getMapPlaces(occasionId: scope.occasion),
+      _getPublicMapPaths(scope.occasion),
+      getAllIcons(organizationId: scope.organization),
+      DbPlaceTypes.getPublicPlaceTypes(scope.occasion),
+    ).wait;
+    return PublicMapCatalog(
+      places: places,
+      paths: paths,
+      icons: icons,
+      placeTypes: types,
+    );
+  }
+
+  static Future<List<PlaceModel>> getMapPlaces({int? occasionId}) async {
     var data = await _supabase
         .from(Tb.places.table)
         .select()
         .eq(Tb.places.is_hidden, false)
-        .eq(Tb.places.occasion, RightsService.currentOccasionId()!);
+        .eq(Tb.places.occasion, occasionId ?? RightsService.currentOccasionId()!);
     var toReturn =
         List<PlaceModel>.from(data.map((x) => PlaceModel.fromJson(x)));
     toReturn.sortPlaces();
@@ -75,11 +94,11 @@ class DbPlaces {
     return toReturn;
   }
 
-  static Future<List<IconModel>> getAllIcons() async {
+  static Future<List<IconModel>> getAllIcons({int? organizationId}) async {
     var data = await _supabase
         .from(Tb.icons.table)
         .select()
-        .eq(Tb.icons.organization, AppConfig.organization);
+        .eq(Tb.icons.organization, organizationId ?? AppConfig.organization);
     return List<IconModel>.from(data.map((x) => IconModel.fromJson(x)));
   }
 
@@ -143,6 +162,15 @@ class DbPlaces {
     }
     place.aggregateVersion = result.version;
     return;
+  }
+
+  static Future<List<PathGroupsModel>> _getPublicMapPaths(int occasionId) async {
+    final rows = await _supabase
+        .from(Tb.path_groups.table)
+        .select()
+        .eq(Tb.path_groups.occasion, occasionId)
+        .eq(Tb.path_groups.is_hidden, false);
+    return rows.map(PathGroupsModel.fromJson).toList()..sortPathGroups();
   }
 
   static Future<List<PathGroupsModel>> getAllPathGroups() async {

@@ -36,7 +36,11 @@ export async function webmailLauncher(userId, organization, { allowAdministratio
     return () => {
         if (!current()) return;
         // The popup must be created synchronously inside the user's click.
-        const popup = window.open(`${origin}/?festapp=1${admin ? '&view=admin' : ''}`, '_blank');
+        const url = new URL('/', origin);
+        url.searchParams.set('festapp', '1');
+        url.searchParams.set('organization', String(organization));
+        if (admin) url.searchParams.set('view', 'admin');
+        const popup = window.open(url.href, '_blank');
         if (!popup) return;
         let stopped = false;
         const matches = session => !stopped && current() && sessionIdentity(session, userId) === sessionId;

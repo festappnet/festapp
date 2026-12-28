@@ -17,7 +17,7 @@
       "Migration/baseline lookup is a fallback for missing authored definitions, not runtime precedence proof. Tests and operator automation are excluded. SQL declarations include internal helpers and overloads, not just callable APIs."
     ]
   },
-  "scannedFiles": 1787,
+  "scannedFiles": 1790,
   "rpc": [
     {
       "name": "accept_access_invitation",
@@ -11528,6 +11528,13 @@
       "via": "invoke"
     },
     {
+      "file": "lib/components/webhooks/webhook_service.dart",
+      "line": 29,
+      "kind": "rpc",
+      "expression": "operation",
+      "via": "rpc"
+    },
+    {
       "file": "lib/data_services/client_sync/client_command_transport.dart",
       "line": 37,
       "kind": "rpc",
@@ -13233,7 +13240,7 @@
         {
           "schema": "public",
           "file": "database/functions/user_permissions/context_capabilities.sql",
-          "line": 140,
+          "line": 141,
           "arguments": "p_admin boolean,p_unit_manager boolean,p_demo boolean"
         }
       ]
@@ -14780,6 +14787,17 @@
           "schema": "public",
           "file": "database/functions/user_permissions/discount_operations.sql",
           "line": 1,
+          "arguments": "p_occasion bigint"
+        }
+      ]
+    },
+    {
+      "name": "can_manage_event_webhooks",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/user_permissions/webhook_operations.sql",
+          "line": 8,
           "arguments": "p_occasion bigint"
         }
       ]
@@ -18140,6 +18158,17 @@
       ]
     },
     {
+      "name": "create_event_webhook",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
+          "line": 180,
+          "arguments": "p_occasion bigint,p_command uuid,p_id uuid,p_label text,p_url text,p_form bigint DEFAULT NULL"
+        }
+      ]
+    },
+    {
       "name": "create_form",
       "locations": [
         {
@@ -18769,6 +18798,17 @@
           "file": "database/functions/events/delete_event_feedback_internal_v1.sql",
           "line": 1,
           "arguments": "p_event bigint, p_client_id uuid DEFAULT NULL::uuid"
+        }
+      ]
+    },
+    {
+      "name": "delete_event_webhook",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
+          "line": 201,
+          "arguments": "p_occasion bigint,p_command uuid,p_id uuid,p_expected_version int"
         }
       ]
     },
@@ -19794,7 +19834,7 @@
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/webhooks.sql",
-          "line": 75,
+          "line": 100,
           "arguments": "p_order bigint"
         }
       ]
@@ -20148,6 +20188,94 @@
           "file": "database/functions/user_permissions/operation_rules.sql",
           "line": 244,
           "arguments": "p_event_allowed boolean,p_viewer boolean"
+        }
+      ]
+    },
+    {
+      "name": "event_webhook_command_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
+          "line": 79,
+          "arguments": "p_occasion bigint,p_command uuid,p_id uuid,p_action text,p_input jsonb"
+        }
+      ]
+    },
+    {
+      "name": "event_webhook_dto_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
+          "line": 49,
+          "arguments": "p_id uuid"
+        }
+      ]
+    },
+    {
+      "name": "event_webhook_manage_rule",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/user_permissions/operation_rules.sql",
+          "line": 331,
+          "arguments": "p_actor boolean,p_demo boolean,p_same_organization boolean,p_manage_orders boolean,p_edit_occasion boolean"
+        }
+      ]
+    },
+    {
+      "name": "event_webhook_queued_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
+          "line": 40,
+          "arguments": "p_id uuid"
+        }
+      ]
+    },
+    {
+      "name": "event_webhook_ready_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
+          "line": 34,
+          "arguments": ""
+        }
+      ]
+    },
+    {
+      "name": "event_webhook_url_host_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
+          "line": 1,
+          "arguments": "p_url text"
+        }
+      ]
+    },
+    {
+      "name": "event_webhook_vault_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
+          "line": 17,
+          "arguments": "p_action text,p_id uuid,p_value jsonb,p_name text"
+        }
+      ]
+    },
+    {
+      "name": "event_webhook_worker_v1",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/integration_webhooks/event_webhook_worker.sql",
+          "line": 24,
+          "arguments": "p_key text,p_action text,p_input jsonb DEFAULT '{}'"
         }
       ]
     },
@@ -22290,6 +22418,28 @@
           "file": "database/functions/events/get_event_participants_for_edit.sql",
           "line": 1,
           "arguments": "p_event bigint"
+        }
+      ]
+    },
+    {
+      "name": "get_event_webhook_activity",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
+          "line": 215,
+          "arguments": "p_occasion bigint,p_id uuid,p_before jsonb DEFAULT NULL"
+        }
+      ]
+    },
+    {
+      "name": "get_event_webhooks",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
+          "line": 67,
+          "arguments": "p_occasion bigint"
         }
       ]
     },
@@ -24860,7 +25010,7 @@
         {
           "schema": "public",
           "file": "database/functions/user_permissions/context_capabilities.sql",
-          "line": 127,
+          "line": 128,
           "arguments": "p_user uuid,p_occasion bigint"
         }
       ]
@@ -25410,7 +25560,7 @@
         {
           "schema": "public",
           "file": "database/functions/user_permissions/context_capabilities.sql",
-          "line": 109,
+          "line": 110,
           "arguments": "p_occasion bigint,p_editor boolean,p_viewer boolean,p_writable boolean"
         }
       ]
@@ -26082,7 +26232,7 @@
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/webhooks.sql",
-          "line": 110,
+          "line": 300,
           "arguments": "p_occasion bigint,p_organization bigint,p_unit bigint,p_binding text,p_action text,p_input jsonb DEFAULT '{}'"
         }
       ]
@@ -27257,6 +27407,17 @@
           "file": "database/functions/eshop/materialize_ticket_products_internal_v1.sql",
           "line": 3,
           "arguments": "order_id bigint,form_id bigint,ticket_id bigint,ticket_data jsonb,spot_secret uuid"
+        }
+      ]
+    },
+    {
+      "name": "materialize_webhook_delivery_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/integration_webhooks/webhooks.sql",
+          "line": 131,
+          "arguments": "s public.integration_webhook_subscriptions,n timestamptz,p_include_payment boolean,p_before timestamptz"
         }
       ]
     },
@@ -29384,7 +29545,7 @@
         {
           "schema": "public",
           "file": "database/functions/user_permissions/context_capabilities.sql",
-          "line": 153,
+          "line": 154,
           "arguments": "p_admin boolean"
         }
       ]
@@ -30507,6 +30668,17 @@
       ]
     },
     {
+      "name": "provision_event_webhook_worker_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/integration_webhooks/event_webhook_worker.sql",
+          "line": 1,
+          "arguments": "p_key_hash text"
+        }
+      ]
+    },
+    {
       "name": "provision_registration_organizer_unit_v1",
       "locations": [
         {
@@ -30578,7 +30750,7 @@
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/payment_received.sql",
-          "line": 49,
+          "line": 50,
           "arguments": "p_provider text,p_attempt uuid,p_movement_ids text[]"
         }
       ]
@@ -30655,7 +30827,7 @@
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/webhooks.sql",
-          "line": 301,
+          "line": 426,
           "arguments": ""
         }
       ]
@@ -32180,6 +32352,17 @@
       ]
     },
     {
+      "name": "revoke_event_webhook_worker_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/integration_webhooks/event_webhook_worker.sql",
+          "line": 17,
+          "arguments": "p_key_id uuid"
+        }
+      ]
+    },
+    {
       "name": "revoke_meta_purchase_consent",
       "locations": [
         {
@@ -32303,6 +32486,17 @@
           "file": "database/functions/inventory/room_capacity.sql",
           "line": 108,
           "arguments": "p_form bigint, p_ticket jsonb"
+        }
+      ]
+    },
+    {
+      "name": "rotate_event_webhook_secret",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
+          "line": 194,
+          "arguments": "p_occasion bigint,p_command uuid,p_id uuid,p_expected_version int"
         }
       ]
     },
@@ -33369,6 +33563,17 @@
       ]
     },
     {
+      "name": "set_event_webhook_state",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
+          "line": 187,
+          "arguments": "p_occasion bigint,p_command uuid,p_id uuid,p_expected_version int,p_state text"
+        }
+      ]
+    },
+    {
       "name": "set_form_meta_purchase",
       "locations": [
         {
@@ -34064,6 +34269,17 @@
           "file": "database/functions/user_permissions/email_operations.sql",
           "line": 3,
           "arguments": "p_editor boolean,p_viewer boolean,p_manager boolean"
+        }
+      ]
+    },
+    {
+      "name": "test_event_webhook",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
+          "line": 208,
+          "arguments": "p_occasion bigint,p_command uuid,p_id uuid"
         }
       ]
     },
@@ -35674,12 +35890,23 @@
       ]
     },
     {
+      "name": "webhook_delivery_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/integration_webhooks/webhooks.sql",
+          "line": 160,
+          "arguments": "p_owner text,sid uuid,p_action text,p_input jsonb"
+        }
+      ]
+    },
+    {
       "name": "webhook_subscription_dto_internal",
       "locations": [
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/webhooks.sql",
-          "line": 66,
+          "line": 91,
           "arguments": "p_id uuid"
         }
       ]

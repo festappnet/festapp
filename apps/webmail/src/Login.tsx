@@ -1,4 +1,4 @@
-import { positiveId } from './newsletterApi';
+import { MailSelect } from './MailSelect';
 import { dialogBackdrop } from './dialogBackdrop';
 import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
@@ -31,16 +31,13 @@ function RecoverPasskey({ connection, organization, lostKey = false }: {
     : null;
 }
 
-export function Login({ connection, callback }: { connection: Connection; callback: GoogleCallback | null }) {
+export function Login({ connection, callback, organizationId, setOrganizationId }: {
+  connection: Connection; callback: GoogleCallback | null; organizationId: number;
+  setOrganizationId: (id: number) => void;
+}) {
   const dedicatedOrganization = connection.tenant;
-  const [organizationId, setOrganizationId] = useState(dedicatedOrganization?.id ??
-    connection.organizations.find(({ id }) => id === (
-      callback?.organization ?? (new URLSearchParams(location.search).get('view') === 'newsletters'
-        ? positiveId(new URLSearchParams(location.search).get('organization')) : undefined)
-    ))?.id ?? connection.organizations[0]?.id ?? 0);
-  const recover = dedicatedOrganization?.id === organizationId
-    ? recoveryUrl(dedicatedOrganization)
-    : null;
+  const organization = dedicatedOrganization ?? connection.organizations.find(({ id }) => id === organizationId);
+  const recover = recoveryUrl(organization);
   const dialog = useRef<HTMLDialogElement>(null);
   const emailField = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState('');
@@ -79,6 +76,7 @@ export function Login({ connection, callback }: { connection: Connection; callba
       setBusy(false);
       return;
     }
+    setOrganizationId(organizationId);
     const flow = new GoogleSignIn(connection, callback.pending);
     const attempt = new AbortController();
     proofRequest.current = attempt;
@@ -132,6 +130,7 @@ export function Login({ connection, callback }: { connection: Connection; callba
   }
 
   async function passkey() {
+    setOrganizationId(organizationId);
     setBusy(true);
     setError();
     try { await signInWithPasskey(connection, organizationId); }
@@ -141,8 +140,8 @@ export function Login({ connection, callback }: { connection: Connection; callba
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const organization = dedicatedOrganization ?? connection.organizations.find(({ id }) => id === organizationId);
     if (!organization || busy) return;
+    setOrganizationId(organizationId);
     setError();
     setBusy(true);
     try {
@@ -165,7 +164,9 @@ export function Login({ connection, callback }: { connection: Connection; callba
           {dedicatedOrganization && <p>{dedicatedOrganization.name}</p>}
         </div>
         {connection.organizations.length ? <>
-          {!googleStep && !dedicatedOrganization && <label>{m.organization()}<select disabled={busy} value={organizationId} onChange={(event) => setOrganizationId(Number(event.target.value))}>{connection.organizations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
+          {!googleStep && !dedicatedOrganization && <label>{m.platform()}<MailSelect label={m.platform()} disabled={busy} value={organizationId}
+            onChange={(value) => { setError(); setPassword(''); setOrganizationId(Number(value)); }}
+            options={connection.organizations.map((item) => ({ value: item.id, label: item.name }))} /></label>}
           {!googleStep && (canGoogle || canPasskey) && <div className="login-methods">
             {canGoogle && <button className="login-google" type="button" disabled={busy} onClick={() => void googleLogin()}>{m.googleSignIn()}</button>}
             {canPasskey && <button type="button" disabled={busy} onClick={() => void passkey()}>{m.passkey()}</button>}
@@ -179,10 +180,10 @@ export function Login({ connection, callback }: { connection: Connection; callba
               <label>{m.password()}<input name="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
             </>}
           {error && <p className="error" role="alert">{error}</p>}
-          <button className="primary" disabled={busy}>{googleStep ? m.verify() : m.signIn()}</button>
+          <button className="primary" disabled={busy || !organization}>{googleStep ? m.verify() : m.signIn()}</button>
           {!googleStep && (recover
             ? <a href={recover} target="_blank" rel="noopener noreferrer">{m.recoverKey()}</a>
-            : <RecoverPasskey connection={connection} organization={organizationId} />)}
+            : organization && <RecoverPasskey connection={connection} organization={organizationId} />)}
           {googleStep && <button className="quiet" type="button" onClick={stopGoogle}>{m.backToSignIn()}</button>}
         </> : <p>{m.setupRequired()}</p>}
         <div className="login-language"><LanguagePicker /></div>
