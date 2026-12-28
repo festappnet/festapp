@@ -184,6 +184,14 @@ textarea { min-height: 80px; resize: vertical; }
 }
 .login-form :is(input, .mail-select-trigger):focus { border-color: var(--focus); background: var(--surface); }
 .login-form button { min-height: 48px; border-radius: 16px; font-size: 14px; font-weight: 550; }
+.login-platform { justify-self: center; max-width: 100%; }
+.login-form .login-platform .mail-select-trigger {
+  width: auto; max-width: 100%; min-height: 44px; margin-block: -4px; padding: 4px 8px;
+  gap: 4px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--link); font-size: 14px; font-weight: 400;
+}
+.login-platform .mail-select-value { text-decoration: underline; text-underline-offset: .15em; }
+.login-platform .mail-select-trigger > svg { width: 13px; height: 13px; color: inherit; }
 .login-form .actions > button { flex: 1 1 auto; }
 .login-methods { display: grid; gap: 12px; }
 .login-methods button { display: flex; align-items: center; justify-content: center; gap: 12px; }
