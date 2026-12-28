@@ -1,5 +1,8 @@
 {
   "VolunteerSignup": {
+    "emptyActivity": "Zatím žádné termíny.",
+    "emptyRoster": "Zatím žádní účastníci.",
+    "removeParticipant": "Odebrat účastníka",
     "addOffer": "Přidat termín k přihlášení",
     "noOfferPlaces": "Nejdřív vytvořte viditelné místo v záložce Místa.",
     "editAssignmentTime": "Upravit čas přiřazení",
