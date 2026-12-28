@@ -60,12 +60,17 @@ Indexed authorized scope aliases select at most 100 frozen slots. Opening does
 not aggregate historical deliveries. Idle scopes sleep until expiry or explicit
 source invalidation; service-only health/retry/pause expose no contact payloads.
 
-The protected `process-notification-center` Edge worker dispatches delivery,
-projection and view repair independently. Its request secret is mandatory.
-After-commit hints and scheduled recovery use the existing wake owner. Production
-cron registration remains an authorized operation through
-`automation/hetzner-supabase/runtime/install-notification-center.sh`; no rollout
-or worker configuration is performed by the local code reduction.
+The protected `process-notification-center` worker dispatches delivery,
+projection and view repair as separate RPCs. Domain writers and bounded worker
+continuations share the coalesced post-commit `pg_net` wake. The one-second
+recovery tick checks due deliveries, scopes, expired view leases and due digest
+envelopes. It checks retained-view revisions, live privacy and email collection
+cursors at most once per 15 seconds. The collector also runs in the worker after
+projection so new deliveries can open their five-minute digest window promptly.
+Feed, badge and email payloads check live access at their serving boundaries.
+
+The [wake runbook](../../../docs/runbooks/notification-center-wake.md) covers
+installation, monitoring and rollback.
 
 ## Form availability and domain policy
 

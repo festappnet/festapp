@@ -492,13 +492,17 @@ class RouterService {
         uri.hasAuthority ||
         !uri.path.startsWith('/')) return false;
     final segments = uri.pathSegments;
-    return (segments.length >= 2 &&
+    return _organizationSettingsPath.hasMatch(uri.path) ||
+        (segments.length >= 2 &&
             (segments[1] == 'admin' || segments[1] == 'reservations')) ||
         (segments.length >= 3 &&
             segments[0] == 'unit' &&
             int.tryParse(segments[1]) != null &&
             segments[2] == 'edit');
   }
+
+  static final _organizationSettingsPath =
+      RegExp(r'^/organizationEdit(?:/[1-9][0-9]*)?/?$');
 
   static bool isStripeConnectionReturnPath(String? path) =>
       path == '/stripe/connect/callback';
@@ -631,7 +635,7 @@ class RouterService {
             unitId: int.parse(target.pathSegments[1]),
             force: true,
             refreshOffline: false);
-      } else {
+      } else if (!_organizationSettingsPath.hasMatch(target.path)) {
         await RightsService.updateAppData(
             link: target.pathSegments.first,
             force: true,

@@ -219,7 +219,7 @@ BEGIN
  SELECT id,message_id,message_kind,public.email_delivery_projection_internal(m) delivery,
  public.is_customer_change_email_internal(m) customer_change,recipient,order_id,(SELECT o.order_symbol FROM eshop.orders o JOIN public.occasions oc ON oc.id=o.occasion WHERE o.id=m.order_id AND oc.organization=m.organization AND o.occasion=m.occasion) order_symbol,created_at,accepted_at,delivered_at,bounced_at,complained_at,opened_at,clicked_at,
  public.email_reporting_state(m) state,tracking_policy,post_action_state,last_error FROM public.email_messages m
- WHERE organization=v_org AND message_kind NOT IN ('admin_notification_digest','webmail_unread_digest','buyer_notice','newsletter') AND (p_occasion IS NULL OR occasion=p_occasion OR (p_user IS NOT NULL AND occasion IS NULL))
+ WHERE organization=v_org AND message_kind NOT IN ('admin_notification_digest','webmail_unread_digest','buyer_notice','newsletter','webmail') AND (p_occasion IS NULL OR occasion=p_occasion OR (p_user IS NOT NULL AND occasion IS NULL))
  AND (NOT public.is_customer_change_email_internal(m) OR EXISTS (
   SELECT 1 FROM eshop.orders o WHERE o.id=m.order_id AND o.occasion=m.occasion AND public.can_read_orders(o.occasion)
  ) OR (m.order_id IS NULL AND public.can_read_orders(m.occasion)))
@@ -247,7 +247,7 @@ CREATE OR REPLACE FUNCTION public.get_email_delivery_detail(p_message uuid) RETU
 DECLARE m public.email_messages;
 BEGIN
  SELECT * INTO m FROM public.email_messages WHERE message_id=p_message;
- IF m.message_kind IN ('admin_notification_digest','webmail_unread_digest','buyer_notice','newsletter') THEN RAISE EXCEPTION 'email_read_denied'; END IF;
+ IF m.message_kind IN ('admin_notification_digest','webmail_unread_digest','buyer_notice','newsletter','webmail') THEN RAISE EXCEPTION 'email_read_denied'; END IF;
  IF m.message_id IS NULL THEN RAISE EXCEPTION 'email_detail_not_available'; END IF;
  IF NOT (CASE WHEN m.message_kind IN ('sale_opening_confirmation','sale_opening_opened') THEN public.can_read_sale_opening_subscribers(m.occasion) ELSE coalesce(public.email_report_allowed(m.organization,m.occasion),false) END) THEN RAISE EXCEPTION 'email_read_denied'; END IF;
  IF public.is_customer_change_email_internal(m) AND (

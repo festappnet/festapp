@@ -20,7 +20,7 @@ import 'package:fstapp/components/unit/verification/db_unit_verification.dart';
 import 'package:fstapp/components/unit/verification/verification_strings.dart';
 import 'package:fstapp/data_services/authorization_capabilities.dart';
 import 'package:fstapp/data_services/rights_service.dart';
-import 'package:intl/intl.dart';
+import 'package:fstapp/services/locale_date_time.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -228,6 +228,7 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
   final _contentScroll = ScrollController();
   final _history = <Map<String, dynamic>>[];
   final _excludedAddresses = <String>{};
+  bool _includeWaitlist = false;
   bool _showRecipients = false;
   Map<String, dynamic>? _preview;
   Map<String, dynamic>? _result;
@@ -383,6 +384,7 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
 
   void _edit() => setState(() {
     _preview = null;
+    _result = null;
     _purpose = false;
     _countConfirmed = false;
     _feedback = null;
@@ -453,27 +455,49 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
   void _previewDraft() {
     final draft = _draft;
     final composition = _composition;
-    _execute({'action': 'preview', 'draft': draft}, (result) {
-      if (_subject.plainText != draft['subject'] ||
-          _body.plainText != draft['body'] ||
-          !identical(composition, _composition)) {
-        return;
-      }
-      _preview = result;
-      _countConfirmed = false;
-    });
+    _execute(
+      {
+        'action': 'preview',
+        'draft': draft,
+        if (_includeWaitlist && BuyerEmailStrings.registrationAudience != null)
+          'includeWaitlist': true,
+      },
+      (result) {
+        if (_subject.plainText != draft['subject'] ||
+            _body.plainText != draft['body'] ||
+            !identical(composition, _composition)) {
+          return;
+        }
+        FocusScope.of(context).unfocus();
+        _contentScroll.jumpTo(0);
+        _preview = result;
+        _countConfirmed = false;
+      },
+    );
   }
 
   void _acceptSend(Map<String, dynamic> result) {
     _unresolved = null;
     _result = result;
-    _feedback = BuyerEmailStrings.queued;
+    _feedback = result['kind'] == 'notice' ? null : BuyerEmailStrings.queued;
     if (result['kind'] == 'notice') {
+      _contentScroll.jumpTo(0);
       _preview = null;
       _clearRecipientSelection();
       _purpose = false;
       _countConfirmed = false;
     }
+  }
+
+  void _newMessage() {
+    _contentScroll.jumpTo(0);
+    _composition = null;
+    _includeWaitlist = false;
+    _subject.dispose();
+    _body.dispose();
+    _subject = _editor(EmailTargetField.subject, '');
+    _body = _editor(EmailTargetField.body, '$_headingToken\n');
+    _edit();
   }
 
   void _close() {
@@ -503,7 +527,10 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
   void _historyPage({bool older = false}) => _execute(
     {'action': 'history', if (older) 'before': _history.last['id']},
     (result) {
-      if (!older) _history.clear();
+      if (!older) {
+        _history.clear();
+        _contentScroll.jumpTo(0);
+      }
       final rows = (result['batches'] as List).cast<Map<String, dynamic>>();
       _history.addAll(rows);
       _showHistory = true;
@@ -536,7 +563,7 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '${batch['kind'] == 'test' ? BuyerEmailStrings.test : BuyerEmailStrings.recipients(batch['total'] as int)} · ${DateFormat.yMd().add_jm().format(date)}',
+            '${batch['kind'] == 'test' ? BuyerEmailStrings.test : BuyerEmailStrings.recipients(batch['total'] as int)} · ${LocaleDateTime.dateTimeCell(date, Localizations.localeOf(context).toLanguageTag())}',
           ),
           Wrap(
             spacing: 12,
@@ -551,7 +578,8 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
                 'failed',
                 'unknown',
               ])
-                Text(BuyerEmailStrings.result(kind, counts[kind] ?? 0)),
+                if ((counts[kind] ?? 0) > 0)
+                  Text(BuyerEmailStrings.result(kind, counts[kind])),
             ],
           ),
         ],
@@ -568,7 +596,7 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
       labelText: label,
       floatingLabelBehavior: FloatingLabelBehavior.always,
       border: const OutlineInputBorder(),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
     ),
     child: Semantics(
       label: label,
@@ -593,6 +621,8 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
     final message = preview?['preview'] as Map?;
     final bannerUrl = message?['bannerUrl'] as String?;
     final result = _enabled ? _result : null;
+    final sent = result?['kind'] == 'notice';
+    final editing = preview == null && !sent;
     final unresolved = _unresolved;
     final canEdit = _enabled && !_busy && unresolved == null;
     final canAct = _enabled && !_busy;
@@ -602,7 +632,7 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
         media.size.width >= 580 &&
         media.size.height - media.viewInsets.bottom >= 650 &&
         media.textScaler.scale(16) <= 20;
-    final confirmation = preview != null && count > 0
+    final confirmation = !_showHistory && preview != null && count > 0
         ? Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -634,17 +664,22 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
     return PopScope(
       canPop: canClose,
       child: AppAlertDialog(
-        title: Text(BuyerEmailStrings.open),
+        title: Text(
+          _showHistory ? BuyerEmailStrings.history : BuyerEmailStrings.open,
+        ),
         onClose: _close,
         dismissible: canClose,
         constraints: const BoxConstraints(maxWidth: 680),
         content: SizedBox(
           width: 640,
-          height: preview != null || _showHistory || _composition != null
+          height:
+              preview != null ||
+                  (_showHistory && _history.isNotEmpty) ||
+                  (!sent && _composition != null)
               ? 570
-              : result != null
-              ? 440
-              : 330,
+              : sent || _showHistory
+              ? 150
+              : 456,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -658,54 +693,92 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text(BuyerEmailStrings.marketingNewsletterHint),
-                        if (widget.onNewsletterSettings != null)
-                          Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: TextButton(
-                              onPressed: canEdit
-                                  ? widget.onNewsletterSettings
+                        if (!_showHistory && editing) ...[
+                          if (BuyerEmailStrings.registrationAudience
+                              case final audience?) ...[
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  Icons.group_outlined,
+                                  size: 20,
+                                  color: Theme.of(context).colorScheme.primary,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(child: Text(audience)),
+                              ],
+                            ),
+                            CheckboxListTile(
+                              contentPadding: EdgeInsets.zero,
+                              controlAffinity: ListTileControlAffinity.leading,
+                              value: _includeWaitlist,
+                              title: Text(BuyerEmailStrings.includeWaitlist),
+                              onChanged: canEdit
+                                  ? (value) => setState(() {
+                                      _includeWaitlist = value == true;
+                                    })
                                   : null,
-                              child: Text(BuyerEmailStrings.newsletterSettings),
                             ),
-                          ),
-                        const SizedBox(height: 8),
-                        if (_compositionKinds.isNotEmpty ||
-                            _composition != null) ...[
-                          EmailCompositionPicker(
-                            kinds: _compositionKinds,
-                            value: _composition?.kind,
-                            enabled: canEdit,
-                            onChanged: _chooseComposition,
-                          ),
-                          if (_composition case final composition?)
-                            EmailCompositionFields(
-                              value: composition,
+                            const SizedBox(height: 8),
+                          ],
+                          if (_compositionKinds.isNotEmpty ||
+                              _composition != null) ...[
+                            EmailCompositionPicker(
+                              kinds: _compositionKinds,
+                              value: _composition?.kind,
                               enabled: canEdit,
-                              onChanged: (value) {
-                                _composition = value;
-                                _edit();
-                              },
+                              onChanged: _chooseComposition,
                             ),
+                            if (_composition case final composition?)
+                              EmailCompositionFields(
+                                value: composition,
+                                enabled: canEdit,
+                                onChanged: (value) {
+                                  _composition = value;
+                                  _edit();
+                                },
+                              ),
+                            const SizedBox(height: 12),
+                          ],
+                          _editorField(
+                            label: BuyerEmailStrings.subject,
+                            controller: _subject,
+                            enabled: canEdit,
+                          ),
                           const SizedBox(height: 12),
+                          _editorField(
+                            label: BuyerEmailStrings.body,
+                            controller: _body,
+                            enabled: canEdit,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            BuyerEmailStrings.marketingNewsletterHint,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          if (widget.onNewsletterSettings != null)
+                            Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: TextButton(
+                                onPressed: canEdit
+                                    ? widget.onNewsletterSettings
+                                    : null,
+                                child: Text(
+                                  BuyerEmailStrings.newsletterSettings,
+                                ),
+                              ),
+                            ),
+                          const SizedBox(height: 8),
                         ],
-                        _editorField(
-                          label: BuyerEmailStrings.subject,
-                          controller: _subject,
-                          enabled: canEdit,
-                        ),
-                        const SizedBox(height: 12),
-                        _editorField(
-                          label: BuyerEmailStrings.body,
-                          controller: _body,
-                          enabled: canEdit,
-                        ),
-                        if (preview != null && message != null) ...[
-                          const Divider(),
+                        if (!_showHistory &&
+                            preview != null &&
+                            message != null) ...[
                           Text(
                             BuyerEmailStrings.recipients(count),
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
+                          if (recipients.isEmpty)
+                            Text(BuyerEmailStrings.noRecipients),
                           if (count < recipients.length)
                             Text(
                               BuyerEmailStrings.excluded(
@@ -807,7 +880,16 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
                           if (!pinConfirmation && confirmation != null)
                             confirmation,
                         ],
-                        if (result != null) ...[
+                        if (!_showHistory && result != null) ...[
+                          if (sent &&
+                              ((result['counts'] as Map)['waiting'] ?? 0) > 0)
+                            Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                BuyerEmailStrings.queued,
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
                           _summary(result),
                           Align(
                             alignment: AlignmentDirectional.centerStart,
@@ -823,7 +905,6 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
                           ),
                         ],
                         if (_enabled && _showHistory) ...[
-                          const Divider(),
                           if (_history.isEmpty)
                             Text(BuyerEmailStrings.emptyHistory),
                           for (final batch in _history) ...[
@@ -867,11 +948,23 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: canAct ? () => _historyPage() : null,
-            child: Text(BuyerEmailStrings.history),
-          ),
-          if (unresolved != null) ...[
+          if (_showHistory)
+            TextButton.icon(
+              onPressed: canAct
+                  ? () => setState(() {
+                      _showHistory = false;
+                      _contentScroll.jumpTo(0);
+                    })
+                  : null,
+              icon: const Icon(Icons.arrow_back),
+              label: Text(CommonStrings.back),
+            )
+          else if (preview == null && unresolved == null)
+            TextButton(
+              onPressed: canAct ? () => _historyPage() : null,
+              child: Text(BuyerEmailStrings.history),
+            ),
+          if (!_showHistory && unresolved != null) ...[
             TextButton(
               onPressed: canAct
                   ? () => _execute({
@@ -887,8 +980,25 @@ class _BuyerEmailDialogState extends State<BuyerEmailDialog> {
                   : null,
               child: Text(BuyerEmailStrings.retry),
             ),
-          ] else ...[
-            if (preview == null)
+          ] else if (!_showHistory) ...[
+            if (sent)
+              FilledButton.icon(
+                onPressed: canEdit ? _newMessage : null,
+                icon: const Icon(Icons.add),
+                label: Text(BuyerEmailStrings.newMessage),
+              ),
+            if (preview != null)
+              TextButton.icon(
+                onPressed: canEdit
+                    ? () {
+                        _contentScroll.jumpTo(0);
+                        _edit();
+                      }
+                    : null,
+                icon: const Icon(Icons.edit_outlined),
+                label: Text(BuyerEmailStrings.editMessage),
+              ),
+            if (editing)
               FilledButton(
                 onPressed:
                     canEdit &&

@@ -6,6 +6,11 @@ import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
+async function pickOption(combobox, name) {
+  await combobox.click();
+  await combobox.locator('..').getByRole('option', { name, exact: true }).click();
+}
+
 const scenario = process.argv[2] ?? 'all';
 if (!['all', 'desktop-and-origins', 'mobile', 'aliases'].includes(scenario) || process.argv.length > 3) {
   throw new Error('Expected webmail browser scenario: all, desktop-and-origins, mobile, or aliases');
@@ -86,6 +91,13 @@ let refuseOlderPage = false;
 
 function readingProjection(data) {
   const members = readingFixture.filter((row) => row.threadId === data.threadId).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const withAttachments = members.filter((row) => row.attachments.length);
+  if (data.attachmentsOnly) {
+    const start = data.cursor ? withAttachments.findIndex((row) => row.id === data.cursor.id) + 1 : 0;
+    const rows = withAttachments.slice(start, start + 25)
+      .map(({ id, mailboxId, from, fromName, date, attachments }) => ({ id, mailboxId, from, fromName, date, attachments }));
+    return { rows, next: start + 25 < withAttachments.length ? { id: rows.at(-1).id, date: rows.at(-1).date } : null };
+  }
   const target = data.anchorId ? members.find((row) => row.id === data.anchorId)
     : !data.latest && !data.cursor ? members.filter((row) => !row.read).at(-1) ?? members.at(-1) : null;
   const anchor = target ? members.indexOf(target) : members.findIndex((row) => row.id === data.cursor?.id);
@@ -94,7 +106,7 @@ function readingProjection(data) {
   const start = data.direction === 'newer' ? anchor + 1 : Math.max(0, end - 25);
   const cursor = ({ date, id }) => ({ date, id });
   return { rows: members.slice(start, end).map(({ html, text, attachments, ...row }) => ({ ...row, preview: text })),
-    total: members.length, targetId: target?.id, latestId: members.at(-1)?.id,
+    hasAttachments: withAttachments.length > 0, total: members.length, targetId: target?.id, latestId: members.at(-1)?.id,
     older: start > 0 ? cursor(members[start]) : null, newer: end < members.length ? cursor(members[end - 1]) : null };
 }
 
@@ -653,7 +665,7 @@ try {
     page.on('pageerror', (error) => failures.push(error.message));
     await page.goto(`http://127.0.0.1:${server.address().port}`);
     try {
-      await page.getByRole('combobox', { name: 'Jazyk', exact: true }).selectOption('en');
+      await pickOption(page.getByRole('combobox', { name: 'Jazyk', exact: true }), 'English');
     } catch (error) {
       throw new Error(`The initial mail login did not render: ${failures.join('; ') || 'no browser exception'}`, { cause: error });
     }
@@ -661,7 +673,7 @@ try {
     assert.equal(await page.locator('html').getAttribute('lang'), 'en');
     await page.reload();
     await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
-    await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('cs');
+    await pickOption(page.getByRole('combobox', { name: 'Language', exact: true }), 'Čeština');
     await page.getByRole('heading', { name: 'Přihlášení', exact: true }).waitFor();
     await page.getByLabel('E-mail').fill('tester@example.org');
     await page.getByLabel('Heslo').fill('fixture-password');
@@ -920,10 +932,10 @@ try {
     const searchForm = page.getByRole('search');
     assert.equal(await searchForm.getByRole('button', { name: 'Hledat', exact: true })
       .locator('svg[aria-hidden="true"]').count(), 1);
-    assert.equal(await searchForm.locator('.search-scope svg[aria-hidden="true"]').count(), 1);
+    assert.equal(await searchForm.locator('.search-scope svg[aria-hidden="true"]:visible').count(), viewport.width >= 701 ? 2 : 1);
     pendingSearch = Promise.withResolvers();
     await searchForm.getByRole('searchbox').fill('program');
-    assert.equal(await searchScope.inputValue(), 'all');
+    assert.equal(await searchScope.locator('.mail-select-value').textContent(), 'Všechny schránky');
     await searchForm.getByRole('button', { name: 'Hledat', exact: true }).click();
     await page.getByRole('heading', { name: 'Výsledky hledání', exact: true }).waitFor();
     const skeleton = page.locator('.search-loading');
@@ -937,6 +949,7 @@ try {
     await skeleton.waitFor({ state: 'hidden' });
     const searchCount = page.locator('.pagination').getByText(/^1 - [1-9]\d* z [1-9]\d*$/);
     await searchCount.waitFor();
+    assert.equal(await page.locator('.message-list th.message-sender').textContent(), 'Od');
     const matchingMessages = await page.locator('.message-row').count();
     assert.equal(await searchCount.textContent(), `1 - ${matchingMessages} z ${matchingMessages}`);
     const crossResult = page.getByRole('button', { name: /Program registrací/ });
@@ -946,10 +959,12 @@ try {
     const sameMailboxResult = page.locator(`[data-mailbox-id="${second.id}"][data-message-id="${incoming.id}"]`);
     assert.equal(await sameMailboxResult.locator('.result-mailbox').textContent(), second.address);
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-hledani-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
-    await searchScope.selectOption('current');
+    await searchScope.press('ArrowDown');
+    await searchScope.press('End');
+    await searchScope.press('Enter');
     await crossResult.waitFor({ state: 'hidden' });
     await sameMailboxResult.waitFor();
-    await searchScope.selectOption('all');
+    await pickOption(searchScope, 'Všechny schránky');
     const openedOther = page.waitForRequest((request) => request.url().endsWith('/rpc/webmail') &&
       request.postDataJSON()?.p_action === 'get' && request.postDataJSON()?.p_data.mailboxId === first.id);
     await crossResult.click();
@@ -1149,14 +1164,14 @@ try {
     const readerBack = readerToolbar.getByRole('button', { name: 'Zpět na zprávy', exact: true });
     const archive = readerToolbar.getByRole('button', { name: 'Archivovat', exact: true });
     const trash = readerToolbar.getByRole('button', { name: 'Do koše', exact: true });
-    const star = readerToolbar.getByRole('button', { name: 'Přidat hvězdičku', exact: true });
+    const message = page.locator('.thread-mail').first();
+    const star = message.getByRole('button', { name: 'Přidat hvězdičku', exact: true });
     const more = readerToolbar.getByRole('button', { name: 'Další akce', exact: true });
     for (const action of [readerBack, archive, trash, star, more]) {
       const area = await action.boundingBox();
       assert.ok(area && area.width >= 44 && area.height >= 44, 'reader action must have a 44px touch target');
       assert.equal(await action.locator('svg[aria-hidden="true"]').count(), 1);
     }
-    const message = page.locator('.thread-mail').first();
     assert.equal(await message.locator('.reader-sender strong').textContent(), 'Jana z programu');
     assert.equal(await page.locator(`[data-message-id="${discardedReply.id}"]`).count(), 0);
     assert.equal(await page.getByText('Odeslal/a Petr Dvořák', { exact: true }).count(), 0);
@@ -1179,15 +1194,15 @@ try {
     const messageLabels = readerToolbar.getByRole('combobox', { name: 'Štítky zprávy', exact: true });
     const appliedLabels = page.locator('.reader-labels');
     await more.click();
-    await messageLabels.selectOption('Program');
+    await pickOption(messageLabels, 'Program');
     await appliedLabels.getByText('Program', { exact: true }).waitFor();
     assert.deepEqual(openedMail.labels, ['Dovezené', 'Program']);
     await more.click();
-    await messageLabels.selectOption('Program');
+    await pickOption(messageLabels, 'Program');
     await appliedLabels.getByText('Program', { exact: true }).waitFor({ state: 'hidden' });
     assert.deepEqual(openedMail.labels, ['Dovezené']);
     await star.click();
-    const unstar = readerToolbar.getByRole('button', { name: 'Odebrat hvězdičku', exact: true });
+    const unstar = message.getByRole('button', { name: 'Odebrat hvězdičku', exact: true });
     await unstar.waitFor();
     assert.equal(openedMail.starred, true);
     await unstar.click();
@@ -1217,7 +1232,10 @@ try {
     const replyBar = page.locator('.thread-actions');
     await assertReaderFooter(page);
     assert.deepEqual(await replyBar.getByRole('button').allTextContents(), ['Odpovědět', 'Odpovědět všem', 'Přeposlat']);
-    assert.equal(await page.locator('.mail-meta').getByRole('button', { name: 'Odpovědět všem', exact: true }).count(), 1);
+    const messageMore = message.getByRole('button', { name: 'Další akce', exact: true });
+    assert.equal(await message.getByRole('button', { name: 'Odpovědět všem', exact: true }).count(), 0);
+    await messageMore.click();
+    assert.equal(await message.getByRole('button', { name: 'Odpovědět všem', exact: true }).count(), 1);
     const original = page.waitForEvent('download');
     await message.getByRole('button', { name: 'Stáhnout originál', exact: true }).click();
     assert.equal((await original).suggestedFilename(), `${incoming.id}.eml`);
@@ -1260,22 +1278,32 @@ try {
     assert.equal((await closePreview.boundingBox()).y, closeTop);
     assert.equal(await pdfDialog.getByRole('button', { name: 'Další', exact: true }).count(), 0);
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-pdf-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
-    await page.keyboard.press('Escape');
-    await pdfDialog.waitFor({ state: 'hidden' });
-    assert.equal(await page.getByRole('button', { name: /^program\.pdf/ }).evaluate((element) => element === document.activeElement), true);
-    await page.getByRole('button', { name: /^poznámka\.txt/ }).click();
+    assert.ok(await pdfDialog.getByRole('button', { name: 'Předchozí příloha' }).isDisabled());
+    await page.keyboard.press('ArrowLeft');
+    assert.ok(await pdfDialog.isVisible());
+    await page.keyboard.press('ArrowRight');
     const textDialog = page.getByRole('dialog', { name: 'poznámka.txt' });
     await textDialog.getByText('Registrace začíná v devět.', { exact: false }).waitFor();
     assert.equal(await page.evaluate(() => window.fixturePreviewScript), undefined);
-    await textDialog.getByRole('button', { name: 'Zavřít' }).click();
-    await page.getByRole('button', { name: /^pozvánka\.html/ }).click();
+    await textDialog.getByRole('button', { name: 'Další příloha' }).click();
     const unsafeDialog = page.getByRole('dialog', { name: 'pozvánka.html' });
     await unsafeDialog.getByText('Tento formát v prohlížeči otevřít nejde.', { exact: false }).waitFor();
     assert.equal(await page.evaluate(() => window.fixturePreviewScript), undefined);
-    await unsafeDialog.getByRole('button', { name: 'Zavřít' }).click();
-    await imageCard.click();
+    const activeDownload = page.waitForEvent('download');
+    await unsafeDialog.getByRole('button', { name: 'Stáhnout', exact: true }).click();
+    assert.equal((await activeDownload).suggestedFilename(), 'pozvánka.html');
+    await page.keyboard.press('ArrowRight');
     const imageDialog = page.getByRole('dialog', { name: 'plánek sálu.jpg' });
     await imageDialog.getByRole('img', { name: 'plánek sálu.jpg' }).waitFor();
+    assert.ok(await imageDialog.getByRole('button', { name: 'Další příloha' }).isDisabled());
+    await page.keyboard.press('ArrowRight');
+    assert.ok(await imageDialog.isVisible());
+    await imageDialog.getByRole('button', { name: 'Předchozí příloha' }).click();
+    await unsafeDialog.waitFor();
+    await page.keyboard.press('Escape');
+    await unsafeDialog.waitFor({ state: 'hidden' });
+    assert.ok(await pdfCard.evaluate((element) => element === document.activeElement));
+    await imageCard.click();
     await page.waitForFunction(() => document.querySelector('.attachment-preview-body img')?.naturalWidth > 384);
     const imageArea = imageDialog.locator('.image-area');
     const actualSize = imageDialog.getByRole('button', { name: '100 %', exact: true });
@@ -1441,6 +1469,7 @@ try {
     assert.ok(await inlineEditor.evaluate((node, before) => node === before, editorNode));
     if (!desktop) await page.setViewportSize({ width: 900, height: 844 });
     await page.locator('.thread .draft-window.inline .tiptap').waitFor();
+    await page.locator('.mail-meta').getByRole('button', { name: 'Další akce', exact: true }).click();
     await page.locator('.mail-meta').getByRole('button', { name: 'Odpovědět všem', exact: true }).click();
     assert.equal(await page.locator('.composer').count(), 1);
     await reply.getByRole('button', { name: 'Otevřít v okně', exact: true }).press('Enter');
@@ -1480,9 +1509,16 @@ try {
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
     await page.locator('.mail-meta').getByRole('button', { name: 'Odpovědět', exact: true }).click();
     await inlineEditor.waitFor();
+    await reply.getByRole('button', { name: 'Formátování zprávy' }).click();
+    const replyHtmlToggle = reply.getByRole('group', { name: 'Formátování zprávy' })
+      .getByRole('button', { name: 'Upravit HTML zprávy', exact: true });
+    await replyHtmlToggle.click();
+    const replySource = reply.getByRole('textbox', { name: 'HTML zprávy', exact: true });
+    assert.doesNotMatch(await replySource.inputValue(), /Důležité informace/);
     await quote.locator('summary').click();
     await quote.getByRole('button', { name: 'Odstranit citaci', exact: true }).click();
     await quote.waitFor({ state: 'hidden' });
+    await replyHtmlToggle.click();
     await replyEditor.fill('Děkuji, potvrzeno.');
     await reply.getByText('Uloženo', { exact: true }).waitFor();
     const unquoted = [...drafts.values()].find((item) => item.subject === 'Re: Podklady k programu' && item.folder === 'drafts');
@@ -1506,6 +1542,7 @@ try {
       await submitted.getByText('Odesílá se', { exact: true }).waitFor({ timeout: 3000 });
       assert.equal(await submitted.getByRole('button', { name: 'Vrátit do konceptů' }).count(), 0);
       assert.equal(await submitted.locator('.reader-sender strong').textContent(), 'Já');
+      assert.equal(await submitted.locator('.own-message-mark').getAttribute('aria-label'), 'Moje zpráva');
       assert.equal(await submitted.locator('.message-author').count(), 0);
       assert.equal(await page.getByText('Odpovězeno', { exact: true }).count(), 0);
       await submitted.locator('iframe').contentFrame().getByText('V sobotu se uvidíme.', { exact: true }).waitFor();
@@ -1634,6 +1671,10 @@ try {
     if (viewport.width >= 500) await currentDialog.getByRole('button', { name: /Zmenšit koncept/ }).click();
     await activeEditor.locator('.sender-address').getByText(second.address, { exact: true }).waitFor();
     assert.equal(await activeEditor.getByRole('combobox', { name: 'Od', exact: true }).count(), 0);
+    await activeEditor.getByRole('button', { name: 'Zahodit koncept', exact: true }).click();
+    await activeEditor.waitFor({ state: 'hidden' });
+    if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
+    await page.getByRole('button', { name: 'Napsat zprávu' }).click();
     const throwaway = 'Ověření zahození ' + viewport.width;
     await activeEditor.getByLabel('Předmět').fill(throwaway);
     const discard = activeEditor.getByRole('button', { name: 'Zahodit koncept', exact: true });
@@ -1775,6 +1816,25 @@ try {
     await page.getByText('Uloženo', { exact: true }).waitFor();
     await page.getByLabel('Předmět', { exact: true }).click();
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    const htmlToggle = activeEditor.getByRole('group', { name: 'Formátování zprávy' })
+      .getByRole('button', { name: 'Upravit HTML zprávy', exact: true });
+    const htmlEditor = activeEditor.getByRole('textbox', { name: 'HTML zprávy', exact: true });
+    if (!desktop) {
+      await page.setViewportSize({ width: 320, height: 760 });
+      assert.ok(await activeEditor.evaluate((window) => {
+        const { left, right } = window.getBoundingClientRect();
+        return Array.from(window.querySelectorAll('.compose-controls button, .compose-footer-row button, .toolbar button')).every((button) => {
+          const box = button.getBoundingClientRect();
+          return !box.width || (box.left >= left - 1 && box.right <= right + 1);
+        });
+      }));
+    }
+    await htmlToggle.click();
+    assert.ok((await htmlEditor.inputValue()).includes(`cid:${uploads.at(-1).attachment.cid}`));
+    await htmlEditor.fill(`${await htmlEditor.inputValue()}<p>Pozvánka pro účastníky.</p>`);
+    await htmlToggle.click();
+    await body.getByText('Pozvánka pro účastníky.', { exact: true }).waitFor();
+    await body.locator('img[src^="data:image/png"]').waitFor();
     await page.getByRole('button', { name: 'Zavřít' }).click();
     await chooseMailbox(first);
     await chooseMailbox(second);
@@ -1794,6 +1854,37 @@ try {
     await page.keyboard.type('Aktualizace: ');
     releasePreview.resolve();
     await body.locator('img[src^="data:image/png"]').waitFor();
+    const originalCid = uploads.at(-1).attachment.cid;
+    await formatting.click();
+    await htmlToggle.click();
+    await htmlEditor.fill(`${await htmlEditor.inputValue()}
+      <div>Program dne<p>Podrobnosti</p></div>
+      <span style="display: none">Nezobrazovat</span>
+      <table>
+        <tr><th colspan="2" style="text-align: left; unknown-property: example">Program</th></tr>
+        <tr>
+          <th>Začátek</th>
+          <td rowspan="2" style="color: #124578; position: fixed">14.00</td>
+        </tr>
+        <tr><th>Setkání</th></tr>
+      </table><img src="https://example.org/nepripojeno.png" alt="Nepřipojený obrázek">`);
+    await htmlEditor.evaluate(textarea => textarea.setSelectionRange(textarea.value.length, textarea.value.length));
+    const inlineChooser = page.waitForEvent('filechooser');
+    await activeEditor.getByRole('button', { name: 'Obrázek', exact: true }).click();
+    await (await inlineChooser).setFiles({ name: 'mapa.png', mimeType: 'image/png', buffer: Buffer.from(preview, 'base64') });
+    await activeEditor.getByRole('button', { name: 'Odebrat mapa.png', exact: true }).waitFor();
+    assert.ok((await htmlEditor.inputValue()).includes(`cid:${uploads.at(-1).attachment.cid}`));
+    await htmlToggle.click();
+    assert.equal(await htmlEditor.isVisible(), true);
+    await activeEditor.getByRole('status').filter({ hasText: /obsahuje formátování/ }).waitFor();
+    await page.getByRole('button', { name: 'Zavřít' }).click();
+    await activeEditor.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: /Program na Velehradě/ }).click();
+    await htmlEditor.waitFor();
+    const savedSource = await htmlEditor.inputValue();
+    assert.match(savedSource, /<table>.*Začátek.*14\.00.*<\/table>/s);
+    assert.match(savedSource, /colspan="2".*rowspan="2"/s);
+    assert.doesNotMatch(savedSource, /position: fixed|unknown-property|nepripojeno\.png/);
     await page.getByRole('button', { name: 'Odeslat', exact: true }).click();
     await activeEditor.waitFor({ state: 'hidden' });
     assert.equal(sends.at(-1).from, second.address);
@@ -1803,8 +1894,14 @@ try {
     assert.deepEqual(sends.at(-1).bcc, ['karel@example.org']);
     assert.match(sends.at(-1).html, /<strong>/);
     assert.match(sends.at(-1).html, /Aktualizace/);
+    assert.match(sends.at(-1).html, /color: rgb\(18, 69, 120\)/);
+    assert.match(sends.at(-1).text, /Začátek\t14\.00/);
+    assert.match(sends.at(-1).text, /Program dne\nPodrobnosti/);
+    assert.doesNotMatch(sends.at(-1).text, /Nezobrazovat/);
+    assert.ok(sends.at(-1).html.includes(`cid:${originalCid}`));
     assert.ok(sends.at(-1).html.includes(`cid:${uploads.at(-1).attachment.cid}`));
     assert.equal(uploads.at(-1).target, second.id);
+    if (!desktop) await page.setViewportSize(viewport);
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
     await page.getByRole('button', { name: 'Napsat zprávu' }).click();
     const scheduleToggle = activeEditor.getByRole('button', { name: 'Odeslat později' });
@@ -1874,6 +1971,14 @@ try {
     await afternoon.press('Escape');
     assert.equal(await schedulePanel.isVisible(), false);
     assert.equal(await scheduleToggle.evaluate((element) => element === document.activeElement), true);
+    await scheduleToggle.click();
+    await afternoon.click();
+    const formatWasOpen = await formatting.getAttribute('aria-expanded') === 'true';
+    await formatting.click();
+    await schedulePanel.waitFor({ state: 'hidden' });
+    assert.equal(await formatting.getAttribute('aria-expanded'), String(!formatWasOpen));
+    assert.equal(sends.length, sendsBeforeSchedule);
+    await formatting.click();
     await scheduleToggle.click();
     assert.equal(await afternoon.getAttribute('aria-pressed'), 'false');
     await afternoon.click();
@@ -1955,6 +2060,9 @@ try {
     await to.fill('jana@example.org');
     await to.press('Enter');
     await activeEditor.getByLabel('Předmět').fill('Potvrzení programu');
+    await formatting.click();
+    await htmlToggle.click();
+    assert.match(await htmlEditor.inputValue(), /src="data:image\/png/);
     rejectNextSend = true;
     await activeEditor.getByRole('button', { name: 'Odeslat', exact: true }).click();
     await activeEditor.getByRole('alert').filter({ hasText: 'Operaci se nepodařilo dokončit.' }).waitFor();
@@ -2156,7 +2264,10 @@ async function assertAliases(page, desktop) {
   await navigate('Nastavení schránky');
   const settings = page.locator('.mailbox-settings');
   const defaultFrom = settings.getByRole('combobox', { name: 'Výchozí adresa odesílatele' });
-  await defaultFrom.getByRole('option', { name: fixtureAlias, exact: true }).waitFor({ state: 'attached' });
+  await defaultFrom.press('ArrowDown');
+  await defaultFrom.locator('..').getByRole('option', { name: fixtureAlias, exact: true }).waitFor();
+  await defaultFrom.press('Escape');
+  assert.equal(await defaultFrom.getAttribute('aria-expanded'), 'false');
 
   const layout = await settings.locator('.mailbox-settings-scroll').evaluate((area) => {
     const footer = area.nextElementSibling;
@@ -2199,8 +2310,11 @@ async function assertAliases(page, desktop) {
   assert.deepEqual(writes.at(-1), { action: 'alias_add', data: { mailboxId: second.id, address: 'harmonogram@example.org' } });
   assert.deepEqual(projected().sendAs, []);
   await settings.getByRole('button', { name: 'Moje nastavení', exact: true }).click();
-  await defaultFrom.getByRole('option', { name: 'harmonogram@example.org', exact: true }).waitFor({ state: 'attached' });
-  assert.equal(await defaultFrom.getByRole('option', { name: second.address, exact: true }).count(), 0);
+  await defaultFrom.click();
+  const senderOptions = defaultFrom.locator('..').getByRole('listbox');
+  await senderOptions.getByRole('option', { name: 'harmonogram@example.org', exact: true }).waitFor();
+  assert.equal(await senderOptions.getByRole('option', { name: second.address, exact: true }).count(), 0);
+  await defaultFrom.press('Escape');
   await settings.getByRole('button', { name: 'Aliasy', exact: true }).click();
   assert.equal(await settings.getByRole('button', { name: 'Odebrat alias ' + second.address, exact: true }).count(), 0);
   const removeManaged = settings.getByRole('button', { name: 'Odebrat alias harmonogram@example.org', exact: true });
@@ -2228,15 +2342,15 @@ async function assertAliases(page, desktop) {
   assert.ok(senderLayout.inputWidth <= 24, `sender radio is too wide: ${senderLayout.inputWidth}px`);
   assert.ok(senderLayout.labelWidth - senderLayout.inputWidth >= 120, 'sender radio label has insufficient room');
   assert.ok(senderLayout.inputLeft >= senderLayout.labelLeft - 1, 'sender radio escapes its label');
-  await settings.getByRole('combobox', { name: 'Výchozí adresa odesílatele' }).selectOption(fixtureAlias);
+  await pickOption(settings.getByRole('combobox', { name: 'Výchozí adresa odesílatele' }), fixtureAlias);
   await settings.getByRole('radio', { name: 'Použít adresu, na kterou zpráva přišla' }).check();
   await settings.getByRole('button', { name: 'Uložit nastavení' }).click();
   await settings.getByText('Nastavení je uložené.', { exact: true }).waitFor();
   assert.deepEqual(writes.at(-1).data, { mailboxId: second.id, preferredSender: fixtureAlias, replySenderMode: 'delivered' });
 
   await navigate('Napsat zprávu');
-  assert.equal(await from().inputValue(), fixtureAlias);
-  await from().selectOption(second.address);
+  assert.equal(await from().locator('.mail-select-value').textContent(), fixtureAlias);
+  await pickOption(from(), second.address);
   assert.equal(projected().effectiveSender, fixtureAlias);
   await editor.getByLabel('Předmět').fill('Nabídka pro hosty');
   await editor.getByRole('button', { name: 'Zavřít', exact: true }).click();
@@ -2252,7 +2366,7 @@ async function assertAliases(page, desktop) {
   await page.reload();
   await openIncoming();
   await reply();
-  assert.equal(await from().inputValue(), fixtureAlias);
+  assert.equal(await from().locator('.mail-select-value').textContent(), fixtureAlias);
   await editor.getByLabel('Text zprávy').fill('Připravíme další podklady.');
   await editor.getByText('Uloženo', { exact: true }).waitFor();
   const replyId = [...drafts.values()].find((item) => item.replyToId === incoming.id && item.from === fixtureAlias)?.id;
@@ -2261,10 +2375,10 @@ async function assertAliases(page, desktop) {
   replace({ manage: false, sendAs: [second.address], preferredSender: null, effectiveSender: second.address });
   await page.reload();
   await editor.getByText(/Pro původní adresu chybí oprávnění/).waitFor();
-  assert.equal(await from().inputValue(), fixtureAlias);
+  assert.equal(await from().locator('.mail-select-value').textContent(), fixtureAlias);
   assert.equal(await editor.getByRole('button', { name: 'Odeslat', exact: true }).isDisabled(), true);
   assert.match(await editor.getByLabel('Text zprávy').textContent(), /Připravíme další podklady/);
-  await from().selectOption(second.address);
+  await pickOption(from(), second.address);
   assert.equal(await editor.getByRole('button', { name: 'Odeslat', exact: true }).isEnabled(), true);
   if (!desktop) await editor.getByRole('button', { name: 'Zavřít', exact: true }).click();
   else await editor.getByRole('button', { name: 'Odeslat', exact: true }).click();
@@ -2276,9 +2390,9 @@ async function assertAliases(page, desktop) {
   await page.reload();
   await openIncoming();
   await reply();
-  assert.equal(await from().inputValue(), second.address);
-  await from().selectOption(fixtureAlias);
-  assert.equal(await from().inputValue(), fixtureAlias);
+  assert.equal(await from().locator('.mail-select-value').textContent(), second.address);
+  await pickOption(from(), fixtureAlias);
+  assert.equal(await from().locator('.mail-select-value').textContent(), fixtureAlias);
   await editor.getByText('Uloženo', { exact: true }).waitFor();
   const persistedReply = [...drafts.values()].find((item) => item.id !== replyId && item.replyToId === incoming.id && item.from === fixtureAlias);
   assert.ok(persistedReply);
@@ -2309,11 +2423,16 @@ async function assertThreadReading(page, desktop) {
   const create = (index, fromName, props = {}) => ({ ...incoming, threadId, id: crypto.randomUUID(),
     to: [second.address], fromName, from: 'produkce@example.org', subject, text: `Zpráva od ${fromName}.`, html: '', attachments: [], labels: [],
     read: true, date: new Date(Date.UTC(2026, 11, 22, 8, index)).toISOString(), ...props });
-  const firstMessage = create(0, 'Anna Veselá');
+  const firstMessage = create(0, 'Anna Veselá', { attachments: [incoming.attachments[0]] });
   const secondMessage = create(204, 'Tomáš Beran', { read: false });
-  const thirdMessage = create(207, 'Klára Dvořáková', { read: false });
-  const scheduled = create(205, 'Produkce festivalu', { folder: 'outbox', status: 'scheduled' });
-  const failed = create(206, 'Dobrovolníci', { folder: 'outbox', status: 'failed' });
+  const firstRecipient = 'produkcni-koordinace-pro-patecni-program@example.org';
+  const secondRecipient = 'program@example.org';
+  const copyRecipient = 'organizace@example.org';
+  const thirdMessage = create(207, 'Klára Dvořáková', { read: false, direction: 'incoming',
+    to: [firstRecipient, secondRecipient], cc: [copyRecipient, firstRecipient.toUpperCase()],
+    html: '<p>Aktuální odpověď.</p><blockquote>Samostatný úryvek.</blockquote><blockquote type="cite">Předchozí odpověď.</blockquote>' });
+  const scheduled = create(205, 'Produkce festivalu', { folder: 'outbox', status: 'scheduled', direction: 'outgoing', sentByViewer: true });
+  const failed = create(206, 'Dobrovolníci', { folder: 'outbox', status: 'failed', direction: 'outgoing' });
   const unrelated = create(208, 'Pavel Novotný', { threadId: crypto.randomUUID(), read: false });
   const changedSubject = 'Jiný termín příjezdu a podrobnosti ke zvukové zkoušce, ubytování a pátečnímu programu';
   const changed = create(209, 'Jana Nováková', { threadId: crypto.randomUUID(), subject: changedSubject });
@@ -2350,14 +2469,80 @@ async function assertThreadReading(page, desktop) {
   assert.equal(chromeFits, true, 'the conversation subject must remain visible when opening a long thread');
   assert.equal(await target.locator('.thread-summary').getAttribute('aria-current'), 'true');
   assert.match(await target.locator('.thread-summary').getAttribute('aria-label'), /^Sbalit zprávu/);
-  assert.equal(await target.locator('.thread-summary').innerText(), '');
+  assert.match(await target.locator('.thread-summary').innerText(), /Klára Dvořáková/);
+  assert.equal(await target.getByRole('img', { name: 'Přijatá zpráva' }).count(), 1);
+  assert.equal(await target.locator('.own-message-mark').count(), 0);
+  const ownMark = article(scheduled.id).locator('.own-message-mark');
+  assert.ok(await ownMark.evaluate(mark => mark.getBoundingClientRect().width >= 20));
+  assert.equal(await article(failed.id).locator('.own-message-mark').count(), 0);
+  const details = target.getByRole('button', { name: 'Podrobnosti zprávy', exact: true });
+  assert.match(await details.innerText(), /a 2 další/);
+  assert.equal(await details.getByText(secondRecipient, { exact: true }).count(), 0);
+  const summary = target.locator('.thread-summary');
+  if (desktop) await summary.hover();
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    await page.waitForFunction(mode => getComputedStyle(document.documentElement).colorScheme === 'light dark'
+      ? matchMedia(`(prefers-color-scheme: ${mode})`).matches
+      : getComputedStyle(document.documentElement).colorScheme === mode, colorScheme);
+    const layout = await target.evaluate((entry) => {
+      const { left, right } = entry.getBoundingClientRect();
+      const selector = (value) => entry.querySelector(value);
+      const background = (value) => getComputedStyle(selector(value)).backgroundColor;
+      const edge = (value, side) => selector(value).getBoundingClientRect()[side];
+      return {
+        header: background('.mail-meta'), body: background('.thread-content'), summary: background('.thread-summary'),
+        aligned: Math.abs(edge('.reader-sender strong', 'left') - edge('.mail-body', 'left')) <= 1,
+        fits: edge('.reader-context', 'right') <= right + 1 && edge('.thread-summary > svg', 'left') >= left - 1
+          && edge('.reader-recipient-count', 'right') <= edge('.reader-recipients', 'right'),
+      };
+    });
+    assert.equal(layout.header, layout.body, `${colorScheme}: header and body share the reading surface`);
+    assert.equal(layout.summary, layout.body, `${colorScheme}: the summary remains flat on hover`);
+    assert.ok(layout.aligned && layout.fits, `${colorScheme}: the header fits and aligns with the message`);
+    const markContrast = await measureContrast(page, [['outline', '.own-message-mark', '.thread', 'borderTopColor']]);
+    assert.ok(markContrast.outline >= 3, `${colorScheme}: the own-message outline stays distinguishable`);
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await details.press('Enter');
+  const messageDetails = target.locator('.reader-details').first();
+  assert.ok((await messageDetails.innerText()).includes(secondRecipient));
+  assert.ok((await messageDetails.innerText()).includes(copyRecipient));
+  assert.equal(await target.locator('.mail-meta').evaluate(header => getComputedStyle(header).backgroundColor),
+    await target.locator('.thread-content').evaluate(content => getComputedStyle(content).backgroundColor));
+  assert.ok(await details.evaluate(button => button.matches(':focus-visible') && getComputedStyle(button).outlineStyle !== 'none'));
+  await details.press('Escape');
+  assert.ok(await messageDetails.isHidden());
+  assert.ok(await details.evaluate(button => button === document.activeElement));
+  const body = target.locator('.mail-body').contentFrame();
+  await body.getByText('Samostatný úryvek.', { exact: true }).waitFor();
+  assert.equal(await body.getByText('Předchozí odpověď.', { exact: true }).count(), 0);
+  const showQuote = target.getByRole('button', { name: 'Zobrazit citovanou historii' });
+  await showQuote.press('Enter');
+  await body.getByText('Předchozí odpověď.', { exact: true }).waitFor();
+  await target.getByRole('button', { name: 'Skrýt citovanou historii' }).press('Enter');
+  await body.getByText('Předchozí odpověď.', { exact: true }).waitFor({ state: 'detached' });
+  const conversationFiles = mode('Přílohy konverzace');
+  await conversationFiles.click();
+  const attachmentPanel = page.getByRole('region', { name: 'Přílohy konverzace', exact: true });
+  await attachmentPanel.getByRole('heading', { name: /Anna Veselá/ }).waitFor();
+  await attachmentPanel.getByRole('button', { name: /^program\.pdf/ }).waitFor();
+  assert.equal(await article(firstMessage.id).count(), 0, 'attachment overview must not load older messages');
+  await conversationFiles.click();
   await captureReading('conversation');
   assert.equal(await page.locator('iframe.mail-body').count(), 1);
   assert.equal(await article(secondMessage.id).getByText('Nepřečteno', { exact: true }).count(), 1);
 
   const scheduledSummary = article(scheduled.id).locator('.thread-summary');
-  await scheduledSummary.press('Enter');
+  const collapsedOwnLeft = await ownMark.evaluate(mark => mark.getBoundingClientRect().left);
+  await scheduledSummary.locator(':scope > svg').click();
   await article(scheduled.id).getByText('Naplánováno', { exact: true }).waitFor();
+  const openOwnBox = await ownMark.boundingBox();
+  const chevronBox = await scheduledSummary.locator(':scope > svg').boundingBox();
+  assert.ok(openOwnBox && openOwnBox.width >= 20);
+  assert.ok(Math.abs(openOwnBox.x - collapsedOwnLeft) <= 1, 'own-message marker stays on the same axis when expanded');
+  assert.ok(chevronBox && Math.abs(chevronBox.y + chevronBox.height / 2 - openOwnBox.y - openOwnBox.height / 2) <= 2,
+    'chevron and own-message marker share the sender line');
   await article(failed.id).locator('.thread-summary').press('Enter');
   await article(failed.id).locator('.message-delivery-status').waitFor();
 
@@ -2390,9 +2575,9 @@ async function assertThreadReading(page, desktop) {
   await row(newReply.id).waitFor();
   if (!desktop) await mode('Složky').click();
   await mode('Nastavení schránky').click();
-  const readingMode = page.getByLabel('Zobrazení doručené pošty', { exact: true });
-  assert.equal(await readingMode.inputValue(), 'conversations');
-  await readingMode.selectOption('messages');
+  const readingMode = page.getByRole('combobox', { name: 'Zobrazení doručené pošty', exact: true });
+  assert.equal(await readingMode.locator('.mail-select-value').textContent(), 'Konverzace');
+  await pickOption(readingMode, 'Jednotlivé zprávy');
   if (!desktop) await mode('Složky').click();
   await page.locator('.rail').getByRole('button', { name: /^Doručené/ }).click();
   await row(newReply.id).waitFor();
@@ -2431,6 +2616,24 @@ async function assertThreadReading(page, desktop) {
   await page.locator('html').evaluate((html) => { html.style.zoom = '125%'; });
   assert.equal(await page.locator('.workspace').evaluate((pane) => pane.scrollWidth <= pane.clientWidth + 1), true);
   await page.locator('html').evaluate((html) => { html.style.zoom = ''; });
+  const sent = create(211, 'Produkce festivalu', { folder: 'sent', status: 'sent', to: [firstRecipient, secondRecipient], bcc: ['skryta-kopie@example.org'] });
+  const draft = create(212, 'Produkce festivalu', { folder: 'drafts', status: 'draft', to: [firstRecipient] });
+  const draftWithoutTo = create(213, 'Produkce festivalu', { folder: 'drafts', status: 'draft', to: [], cc: [copyRecipient] });
+  readingFixture.push(sent, draft, draftWithoutTo);
+  for (const [folder, messages] of [
+    ['sent', [[sent, `${firstRecipient}, ${secondRecipient}`]]],
+    ['drafts', [[draft, firstRecipient], [draftWithoutTo, 'Pole Komu je prázdné']]],
+  ]) {
+    await page.goto(`${loopback(server)}/#mail/8/${second.id}/${folder}`);
+    for (const [message, recipients] of messages) {
+      await row(message.id).waitFor();
+      assert.equal(await page.locator('.message-list th.message-sender').textContent(), 'Komu');
+      const messageRow = page.locator('.message-row').filter({ has: row(message.id) });
+      const correspondent = messageRow.locator(desktop ? '.message-sender > span' : '.mobile-correspondent > span');
+      assert.equal(await correspondent.isVisible(), true);
+      assert.equal(await correspondent.getAttribute('title'), recipients);
+    }
+  }
   console.log(`Thread reading, exact target, 208 messages, retry and refresh passed (${desktop ? 'desktop' : '320/390 px'})`);
 }
 
@@ -2647,9 +2850,9 @@ async function assertNewsletters(browser, signedIn) {
   await panel.getByRole('group', { name: 'Vzhled pošty' }).waitFor();
   await panel.getByRole('button', { name: 'Odhlásit se' }).waitFor();
   const language = panel.getByRole('combobox', { name: 'Jazyk', exact: true });
-  await language.selectOption('en');
+  await pickOption(language, 'English');
   await page.getByRole('heading', { name: 'Newsletters', exact: true }).waitFor();
-  await panel.getByRole('combobox', { name: 'Language', exact: true }).selectOption('cs');
+  await pickOption(panel.getByRole('combobox', { name: 'Language', exact: true }), 'Čeština');
   await mailLink.waitFor();
   assert.equal(new URL(await mailLink.getAttribute('href'), page.url()).href, start);
   await page.getByRole('button', { name: 'Jarní zprávy z Velehradu', exact: true }).waitFor();
@@ -2675,7 +2878,12 @@ async function assertNewsletters(browser, signedIn) {
   await page.goBack();
   await historyTitle.waitFor();
   await button('Nový newsletter').click();
-  assert.deepEqual(await page.locator('.newsletter-unit option').allTextContents(), ['Velehrad']);
+  const organizer = page.getByRole('combobox', { name: 'Pořadatel', exact: true });
+  await organizer.click();
+  const organizers = organizer.locator('..').getByRole('option');
+  await organizers.first().waitFor();
+  assert.deepEqual(await organizers.allTextContents(), ['Velehrad']);
+  await organizer.press('Escape');
   const subject = page.getByLabel('Předmět', { exact: true });
   const discard = page.getByRole('dialog', { name: 'Zahodit neuložené změny newsletteru?' });
   const editorUrl = page.url();
@@ -2848,10 +3056,10 @@ async function assertNewsletters(browser, signedIn) {
   const report = page.getByRole('table', { name: 'Přehled doručení' });
   await report.getByRole('button', { name: 'alena.dvorakova@example.org' }).waitFor();
   if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-doruceni.png') });
-  await page.getByRole('combobox', { name: 'Stav doručení' }).selectOption('confirmed');
+  await pickOption(page.getByRole('combobox', { name: 'Stav doručení' }), 'Doručeno');
   await report.getByRole('button', { name: 'klara.kralova@example.org' }).waitFor();
   assert.equal(await report.getByRole('row').count(), 7);
-  await page.getByRole('combobox', { name: 'Stav doručení' }).selectOption('bounce');
+  await pickOption(page.getByRole('combobox', { name: 'Stav doručení' }), 'Nedoručeno');
   await report.getByRole('button', { name: 'barbora.jelinkova@example.org' }).click();
   const detail = page.getByRole('dialog', { name: 'barbora.jelinkova@example.org' });
   await detail.getByRole('heading', { name: 'Pokusy o odeslání' }).waitFor();
@@ -2915,7 +3123,7 @@ async function assertNewsletters(browser, signedIn) {
   await subscriber.waitFor({ state: 'detached' });
   await audience.getByRole('button', { name: 'barbora.jelinkova@example.org' }).waitFor({ state: 'detached' });
   assert.equal(calls.filter(row => row.action === 'saveContacts' && row.removals.length > 0).length, 1);
-  await page.getByRole('combobox', { name: 'Zdroj odběru' }).selectOption('45');
+  await pickOption(page.getByRole('combobox', { name: 'Zdroj odběru' }), 'Letní setkání · Registrace');
   await audience.getByRole('button', { name: 'alena.dvorakova@example.org' }).click();
   const formSubscriber = page.getByRole('dialog', { name: 'alena.dvorakova@example.org' });
   await formSubscriber.getByText('Letní setkání · Registrace').waitFor();
@@ -3174,7 +3382,7 @@ async function assertWebmailOrigins(browser) {
   assert.deepEqual(imageRequests, [undefined]);
   // One-message consent expires on reload; an explicit preference survives it.
   const imagePrompt = passkey.getByRole('button', { name: 'Zobrazit obrázky', exact: true });
-  const imageSetting = passkey.getByLabel('Načítání externích obrázků', { exact: true });
+  const imageSetting = passkey.getByRole('combobox', { name: 'Načítání externích obrázků', exact: true });
   const openImageSettings = () => passkey.getByRole('button', { name: 'Nastavení schránky', exact: true }).click();
   await passkey.reload();
   await imagePrompt.waitFor();
@@ -3183,15 +3391,15 @@ async function assertWebmailOrigins(browser) {
   await template.locator('img[alt="Logo"]').evaluate((img) => img.decode());
   const requestsAfterAlways = imageRequests.length;
   await openImageSettings();
-  assert.equal(await imageSetting.inputValue(), 'always');
+  assert.equal(await imageSetting.locator('.mail-select-value').textContent(), 'Vždy načítat');
   await passkey.waitForURL(/view=settings/);
   await passkey.reload();
-  assert.equal(await imageSetting.inputValue(), 'always');
+  assert.equal(await imageSetting.locator('.mail-select-value').textContent(), 'Vždy načítat');
   await passkey.goto(readerLink);
   await template.locator('img[alt="Logo"]').evaluate((img) => img.decode());
   assert.ok(imageRequests.length > requestsAfterAlways, 'Always loads images in the next session');
   await openImageSettings();
-  await imageSetting.selectOption('never');
+  await pickOption(imageSetting, 'Nikdy nenačítat');
   const requestsBeforeNever = imageRequests.length;
   await passkey.goto(readerLink);
   await template.locator('.footer').waitFor();
@@ -3199,15 +3407,15 @@ async function assertWebmailOrigins(browser) {
   assert.equal(await imagePrompt.count(), 0);
   assert.equal(imageRequests.length, requestsBeforeNever, 'Never blocks images after navigation');
   await openImageSettings();
-  assert.equal(await imageSetting.inputValue(), 'never');
-  await imageSetting.selectOption('ask');
+  assert.equal(await imageSetting.locator('.mail-select-value').textContent(), 'Nikdy nenačítat');
+  await pickOption(imageSetting, 'Ptát se před načtením');
   await passkey.goto(readerLink);
   await imagePrompt.waitFor();
   await passkey.getByRole('button', { name: 'Nikdy nenačítat', exact: true }).click();
   await imagePrompt.waitFor({ state: 'hidden' });
   assert.equal(imageRequests.length, requestsBeforeNever, 'Never in the banner does not make a request');
   await openImageSettings();
-  assert.equal(await imageSetting.inputValue(), 'never');
+  assert.equal(await imageSetting.locator('.mail-select-value').textContent(), 'Nikdy nenačítat');
   await passkey.goto(readerLink);
   await template.locator('.footer').waitFor();
   await account.click();

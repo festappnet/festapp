@@ -36,6 +36,8 @@ BEGIN
  PERFORM assert_eq(old->>'state','expired','expired lease never silently reopens');
  v:=public.get_notification_center_view(org,oc);tok:=(v->>'viewToken')::uuid;rev:=v->>'revision';
  UPDATE public.occasion_users SET is_editor_order_view=false WHERE occasion=oc AND "user"=viewer;
+ PERFORM assert_eq(public.get_notification_center_prepared_badge(org)->>'state','denied',
+  'revocation blocks the badge before another open or worker run');
  old:=public.get_notification_center_view(org,oc,p_mode=>'refresh',p_view=>tok,p_revision=>rev);
  PERFORM assert_false(coalesce((old->>'unchanged')::boolean,false),'revoked role cannot reuse unchanged private rows');
  PERFORM assert_true(NOT EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(old->'items','[]')) x WHERE x->>'state'='ready'),'revocation removes private data immediately');
@@ -70,5 +72,38 @@ BEGIN
  PERFORM assert_eq((SELECT count(*) FROM public.notification_center_projection_scopes
   WHERE organization=org AND phase='ready' AND prepared_sequence=3 AND NOT work_requested
     AND next_check_at='infinity'::timestamptz),2::bigint,'deleted tail sequences let both projection phases settle');
+END $$;
+DO $$
+DECLARE org bigint; oc bigint; viewer uuid:=gen_random_uuid(); ev uuid; due timestamptz;
+BEGIN
+ INSERT INTO public.organizations(title) VALUES('Scheduled notification expiry') RETURNING id INTO org;
+ INSERT INTO public.occasions(organization,title,link,start_time,end_time)
+ VALUES(org,'Concert',gen_random_uuid()::text,now(),now()+interval '1 day') RETURNING id INTO oc;
+ INSERT INTO auth.users(id) VALUES(viewer);
+ INSERT INTO public.user_info(id,organization) VALUES(viewer,org);
+ INSERT INTO public.occasion_users(occasion,"user",is_editor_order_view) VALUES(oc,viewer,true);
+ INSERT INTO public.notification_center_organizations(organization,initialized_at) VALUES(org,now()-interval '31 days');
+ PERFORM set_config('request.jwt.claim.sub',viewer::text,true);
+ PERFORM public.get_notification_center_prepared_badge(org);
+ PERFORM pg_temp.drain_prepared_notifications(org,false);
+ ev:=public.notification_center_publish_internal(org,oc,'order_created','scheduled-expiry',
+  '{"count":1,"formContext":{"allowsMultiple":false}}',p_at=>now()-interval '29 days');
+ PERFORM public.project_notification_center(500);
+ SELECT expires_at INTO due FROM public.notification_center_view_members WHERE event_id=ev AND recipient=viewer;
+ PERFORM assert_true(due>clock_timestamp(),'inline projection sets the member expiry');
+ PERFORM public.prepare_notification_center(100);
+ PERFORM assert_eq((SELECT next_check_at FROM public.notification_center_projection_scopes WHERE organization=org AND recipient=viewer),
+  due,'completed preparation arms the scope deadline');
+ -- Advance the persisted timestamps to emulate a due deadline without sleeping.
+ due:=clock_timestamp()-interval '1 second';
+ UPDATE public.notification_center_events SET occurred_at=due-interval '30 days' WHERE id=ev;
+ UPDATE public.notification_center_view_members SET expires_at=due WHERE event_id=ev AND recipient=viewer;
+ UPDATE public.notification_center_projection_scopes SET next_check_at=due,next_expiry=due
+ WHERE organization=org AND recipient=viewer;
+ PERFORM public.prepare_notification_center(100);
+ PERFORM assert_eq((SELECT eligible FROM public.notification_center_view_members WHERE event_id=ev AND recipient=viewer),
+  false,'the worker expires a notification without any open view');
+ PERFORM assert_eq(public.get_notification_center_prepared_badge(org)->>'unread','false',
+  'the expired item no longer contributes to the badge');
 END $$;
 ROLLBACK;

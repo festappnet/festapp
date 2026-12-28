@@ -26,6 +26,9 @@ BEGIN
   PERFORM public.configure_notification_center_worker(p_project_url);
   PERFORM cron.schedule('festapp_canonical_notification_center_wake','1 second','SELECT public.wake_notification_center()');
   PERFORM cron.schedule('festapp_canonical_notification_center_project','*/1 * * * *','SELECT public.maintain_notification_center(100)');
+  -- This legacy job runs the same global maintenance, despite its tenant suffix.
+  PERFORM cron.unschedule(jobid) FROM cron.job WHERE database=current_database()
+   AND jobname='festapp_notification_center_3' AND command='SELECT public.maintain_notification_center(100)';
   PERFORM cron.schedule('festapp_canonical_sale_opening_notifications','*/1 * * * *','SELECT public.maintain_sale_opening_notifications(100)');
   PERFORM cron.schedule('festapp_canonical_waitlist_expiry','*/1 * * * *','SELECT public.expire_waitlist_offers(100)');
   PERFORM cron.schedule('festapp_canonical_process_email_queue','*/1 * * * *','SELECT public.recover_email_delivery()');

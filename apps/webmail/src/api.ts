@@ -25,7 +25,7 @@ export const MAX_ATTACHMENT_BYTES = 7 * 1024 * 1024;
 export const MAX_ATTACHMENTS = 50;
 export type MessageSender = { from: string; fromName?: string | null; sentByViewer?: boolean };
 export type Message = MessageSender & {
-  id: string; mailboxId: string; threadId?: string; revision: number; folder: string;
+  id: string; mailboxId: string; threadId?: string; direction?: 'incoming' | 'outgoing'; revision: number; folder: string;
   to: string[]; cc: string[]; bcc: string[]; replyTo?: string[];
   subject: string; text: string; html: string; attachments: Attachment[];
   labels: string[]; read: boolean; readByViewer?: boolean | null; starred: boolean; date?: string; status?: string;
@@ -264,10 +264,8 @@ export function importedDraft(mailbox: Mailbox, source: Message): Message {
     subject: source.subject, text: source.text, html: source.html };
 }
 
-export function visibleBcc(mailbox: Mailbox, message: Message) {
-  const sent = message.folder === 'sent' && message.status !== 'received';
-  return sent && mailbox.sendAs.some((address) => address.toLowerCase() === message.from.toLowerCase())
-    ? message.bcc : [];
+export function visibleBcc(message: Message) {
+  return message.folder === 'sent' && message.status !== 'received' ? message.bcc : [];
 }
 
 export function replyRecipients(mailbox: Mailbox, message: Message) {

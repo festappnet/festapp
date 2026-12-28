@@ -10,6 +10,16 @@ class DbPlaceTypes {
   static final _supabase = Supabase.instance.client;
   static final MapCommands _commands = SupabaseMapCommands(_supabase);
 
+  static Future<List<PlaceTypeModel>> getPublicPlaceTypes(int occasionId) async {
+    final rows = await _supabase
+        .from(Tb.place_types.table)
+        .select()
+        .eq(Tb.place_types.occasion, occasionId)
+        .eq(Tb.place_types.is_hidden, false)
+        .order(Tb.place_types.order);
+    return rows.map(PlaceTypeModel.fromJson).toList();
+  }
+
   static Future<List<PlaceTypeModel>> getPlaceTypes([int? occasionId]) async {
     final occ = occasionId ?? RightsService.currentOccasionId();
     if (!RightsService.hasCapability(AuthorizationCapabilities.mapEditorRead)) {

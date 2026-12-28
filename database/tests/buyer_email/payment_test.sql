@@ -47,3 +47,45 @@ BEGIN
  INSERT INTO eshop.order_product_ticket("order",product,ticket) VALUES(oid,(f->>'product')::bigint,item);
  PERFORM assert_true((SELECT public.buyer_email_order_eligible_internal(o,now()) FROM eshop.orders o WHERE id=oid),'free sale still has a live item after partial cancellation');
 END $$;
+
+-- On registration occasions the Orders grid's active state determines the audience.
+DO $$
+DECLARE f jsonb:=pg_temp.buyer_fixture(); oc bigint:=(f->>'occasion')::bigint;
+ waiting bigint; overdue bigint; audience jsonb; actor uuid:=(f->>'actor')::uuid;
+ draft jsonb:=jsonb_build_object('contentHash',repeat('a',64),'content','{"ciphertext":"fixture"}'::jsonb);
+ preview jsonb; outcome jsonb; mid uuid;
+BEGIN
+ PERFORM set_config('request.jwt.claim.role','service_role',true);
+ PERFORM set_config('request.jwt.claim.sub',actor::text,true);
+ UPDATE public.email_messages SET workflow_state='cancelled' WHERE workflow_state IN ('blocked','pending','retry_wait','preparing');
+ UPDATE public.email_capacity SET paused=false,shared_account=false,quota_at=now(),max_rate=10,daily_quota=1000,
+  provider_sent_24h=0,worker_url=NULL,next_send_at=now(),circuit_until=NULL,probe_until=NULL,provider_outage_streak=0;
+ UPDATE public.occasions SET features='[]' WHERE id=oc;
+ overdue:=pg_temp.buyer_order(f,'late@example.com','ordered','ordered','bank',now()-interval '1 day');
+ PERFORM pg_temp.buyer_order(f,'created@example.com','created','ordered');
+ PERFORM pg_temp.buyer_order(f,'unpaid@example.com','ordered','ordered');
+ PERFORM pg_temp.buyer_order(f,'paid@example.com','paid','paid');
+ PERFORM pg_temp.buyer_order(f,'PAID@example.com','ordered','ordered');
+ PERFORM pg_temp.buyer_order(f,'cancelled@example.com','storno','storno');
+ PERFORM pg_temp.buyer_order(f,'unfinished@example.com','preparing_payment','ordered');
+ waiting:=pg_temp.buyer_order(f,'waiting@example.com','waitlisted','waitlisted');
+ audience:=public.buyer_email_audience_internal(oc);
+ PERFORM assert_eq((SELECT array_agg(r->>'address' ORDER BY r->>'address')
+   FROM jsonb_array_elements(audience->'audience') r),
+   ARRAY['created@example.com','late@example.com','paid@example.com','unpaid@example.com'],
+   'active registrations include unpaid and overdue, exclude waiting and deduplicate');
+ preview:=public.buyer_email_command(actor,oc,'preview',draft);
+ PERFORM assert_eq(preview->>'recipients','4','default preview omits waiting');
+ preview:=public.buyer_email_command(actor,oc,'preview',draft||'{"includeWaitlist":true}'::jsonb);
+ PERFORM assert_eq(preview->>'recipients','5','explicit preview includes waiting');
+ outcome:=public.buyer_email_command(actor,oc,'send',draft||jsonb_build_object(
+   'previewId',preview->>'previewId','requestId',gen_random_uuid(),'confirmedCount',5,'operational',true));
+ PERFORM assert_eq(outcome->>'total','5','send inherits the preview scope');
+ SELECT message_id INTO STRICT mid FROM public.email_messages WHERE buyer_email_batch_id=(outcome->>'id')::uuid AND recipient='waiting@example.com';
+ PERFORM assert_true((SELECT public.buyer_email_intent_valid_internal(m,now()) FROM public.email_messages m WHERE message_id=mid),'active waiting recipient');
+ UPDATE eshop.tickets SET state='storno' WHERE id IN (SELECT ticket FROM eshop.order_product_ticket WHERE "order"=waiting);
+ PERFORM assert_false((SELECT public.buyer_email_intent_valid_internal(m,now()) FROM public.email_messages m WHERE message_id=mid),'recheck withdrawn waiting recipient');
+ UPDATE eshop.orders SET state='storno' WHERE id=overdue;
+ PERFORM assert_false((SELECT public.buyer_email_order_eligible_internal(o,now()) FROM eshop.orders o WHERE id=overdue),'recheck cancelled registration before delivery');
+ PERFORM assert_eq((public.buyer_email_audience_internal(oc)->>'recipients')::int,3,'withdrawn and cancelled are excluded');
+END $$;

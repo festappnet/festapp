@@ -156,6 +156,18 @@ export class RouterService {
         RouterService.disposeWalletPage();
         RouterService._disposeWebmailEntry?.();
         RouterService._disposeWebmailEntry = null;
+        RouterService._disposeVolunteerSignup?.();
+        RouterService._disposeVolunteerSignup = null;
+        const signup = /^\/shifts\/([a-z0-9][a-z0-9_-]*)\/?$/i.exec(window.location.pathname);
+        if (signup && !isEmbed()) {
+            const { mountVolunteerSignup } = await import('../components/volunteers/volunteer_signup_page.js');
+            document.getElementById('app')?.style.setProperty('display', 'none');
+            RouterService._disposeVolunteerSignup = await mountVolunteerSignup(
+                document.getElementById('form-page-container'), signup[1]);
+            RouterService._lastPath = window.location.pathname;
+            return true;
+        }
+
         if (window.location.pathname === '/wallet') {
             const {TicketWalletPage} = await import('../components/ticket_wallet_page.js');
             const {SupabaseService} = await import('./supabase_service.js');
@@ -550,6 +562,8 @@ export class RouterService {
             RouterService._lastPath = path;
             RouterService.disposeMcpPage();
             RouterService.disposeWalletPage();
+            RouterService._disposeVolunteerSignup?.();
+            RouterService._disposeVolunteerSignup = null;
 
             const scannerRoute = resolveScannerRoute(path);
             if (scannerRoute) {

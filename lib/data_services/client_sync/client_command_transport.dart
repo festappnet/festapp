@@ -225,6 +225,33 @@ class ClientCommandTransport {
     return result;
   }
 
+  /// Forget only a locally pending command whose exact server receipt has
+  /// expired. A domain editor calls this after reading actual server state and
+  /// asking the user how to continue.
+  Future<void> acknowledgeExpired(ClientCommandIntent intent, Object? result) async {
+    if (principalBinding != intent.principalBinding ||
+        result is! Map ||
+        result['status'] != 'expired' ||
+        result['code'] != 410 ||
+        result['mutation'] is! Map) {
+      throw StateError('Expected an expired receipt for the active principal');
+    }
+    final mutation = result['mutation'] as Map;
+    if (mutation['commandId'] != intent.commandId ||
+        mutation['receiptId'] != intent.commandId ||
+        mutation['expired'] != true ||
+        mutation['replayed'] != true) {
+      throw StateError('Expired receipt identity mismatch');
+    }
+    final parameters = (jsonDecode(intent.requestJson) as Map).cast<String, dynamic>();
+    await ClientCommandIdentity.completeIntent(
+      intent.operation,
+      _intentPayload(intent.principalBinding, intent.operation, parameters),
+      commandId: intent.commandId,
+      principalBinding: intent.principalBinding,
+    );
+  }
+
   static Map<String, Object?> _intentPayload(
     String? binding,
     String operation,

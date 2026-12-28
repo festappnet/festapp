@@ -245,6 +245,13 @@ BEGIN
     VALUES(b.organization,'incoming_push_failed',box,new_id::text);
   END;
  END IF;
+ -- A truncated legacy fingerprint is only a candidate, even for a tombstone.
+ -- Preserve the new copy when a matching complete body cannot be established.
+ IF p_data->>'legacyDigest' ~ '^[0-9a-f]{64}$' AND p_data->>'legacyDigest'<>fingerprint
+  AND EXISTS(SELECT FROM mail.webmail_items i WHERE i.mailbox=box AND i.digest=p_data->>'legacyDigest') THEN
+  INSERT INTO mail.webmail_audit(organization,action,mailbox,target)
+   VALUES(b.organization,'inbound_legacy_identity_ambiguous',box,new_id::text);
+ END IF;
  delivery_result:=jsonb_build_object('mailboxId',box,'id',new_id,'duplicate',false);
  IF delivery IS NOT NULL THEN
   INSERT INTO mail.webmail_inbound_receipts(delivery_id,mailbox,raw_hash,result) VALUES(delivery,box,raw_hash,delivery_result);

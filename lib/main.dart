@@ -445,6 +445,17 @@ Future<void> initializeEverything({ResolvedBackend? backend}) async {
     if (settings != null) {
       hasCachedOccasionSettings = true;
       SynchroService.globalSettingsModel = settings;
+      final cachedOccasion = cachedSyncModel?.occasion;
+      final storedIdentity = settings.offlineIdentity;
+      final legacyIdentity =
+          !kIsWeb &&
+              AppConfig.isAppSupported &&
+              storedIdentity?.organization == AppConfig.organization
+          ? storedIdentity
+          : null;
+      final cachedLink = cachedOccasion?.link ?? legacyIdentity?.link;
+      final link = AppConfig.forceOccasionLink ?? cachedLink;
+      final matchesCachedOccasion = link == cachedLink;
       final cachedUser = await OfflineDataService.getUserInfo();
       RightsService.occasionLinkModelNotifier.value = OccasionLinkModel(
         code: 200,
@@ -452,9 +463,12 @@ Future<void> initializeEverything({ResolvedBackend? backend}) async {
         userInfo: cachedUser,
         occasionUser: cachedUser?.occasionUser,
         occasion: OccasionModel(
-          id: cachedSyncModel?.occasion?.id,
-          link: cachedSyncModel?.occasion?.link,
-          organization: cachedSyncModel?.occasion?.organization,
+          id: matchesCachedOccasion
+              ? cachedOccasion?.id ?? legacyIdentity?.id
+              : null,
+          link: link,
+          organization:
+              cachedOccasion?.organization ?? legacyIdentity?.organization,
           features: settings.features,
           isOpen: true,
           isHidden: false,
@@ -466,11 +480,9 @@ Future<void> initializeEverything({ResolvedBackend? backend}) async {
       TimeHelper.setTimeZoneLocation(
         RightsService.currentOccasion()?.data?["timezone"],
       );
-      final cachedLink =
-          AppConfig.forceOccasionLink ?? cachedSyncModel?.occasion?.link;
-      if (cachedLink != null) {
-        RightsService.currentLink = cachedLink;
-        RouterService.currentOccasionLink = cachedLink;
+      if (link != null) {
+        RightsService.currentLink = link;
+        RouterService.currentOccasionLink = link;
       }
       AppLogger.debug('Global settings loaded');
     }

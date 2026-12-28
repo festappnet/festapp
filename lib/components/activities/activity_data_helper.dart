@@ -58,6 +58,7 @@ class ActivityDataHelper {
       [];
 
   static void linkAssignmentsToActivities(EditDataBundle bundle) {
+    if (bundle.activityAssignments == null) return;
     final allActivities = bundle.activities ?? [];
     final allAssignments = bundle.activityAssignments ?? [];
 
@@ -142,6 +143,11 @@ class ActivityDataHelper {
       final activityId = activity.id;
       activity.assignments = assignmentsByActivityId[activityId] ?? [];
     }
+
+    // Drop wire-only duplicates once relationships have been resolved.
+    bundle.activityAssignments = null;
+    bundle.assignmentPlaceLinks = null;
+    bundle.assignmentEventLinks = null;
   }
 
   static List<TimeBlockItem> activitiesToTimeBlocks(

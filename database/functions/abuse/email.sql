@@ -234,26 +234,72 @@ REVOKE ALL ON FUNCTION public.admit_order_creation_v1(bigint) FROM PUBLIC,anon,a
 -- positive signed-bank evidence, distinct orders, and a capped sample/count.
 CREATE OR REPLACE FUNCTION public.refresh_abuse_unit_evidence_v1() RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE u record; cap bigint; n integer:=0; verified bigint;
+DECLARE u record; previous public.abuse_unit_evidence; cap bigint; n integer;
+ due_units bigint[]:='{}'; sample_units bigint[]:='{}'; capped_units bigint[]:='{}';
 BEGIN
  PERFORM public.require_service_role();
  SELECT hard_cap/greatest(growth_increment,1)+1 INTO cap FROM public.abuse_policy_rules WHERE rule_key='email.ordinary.unit.day';
  IF cap IS NULL THEN RAISE configuration_limit_exceeded USING MESSAGE='abuse_policy_missing'; END IF;
- FOR u IN SELECT units.id FROM public.units LEFT JOIN public.abuse_unit_evidence e ON e.unit=units.id
-  WHERE e.measured_at IS NULL OR e.measured_at<statement_timestamp()-interval '5 minutes'
-  ORDER BY e.measured_at NULLS FIRST,units.id LIMIT 20 LOOP
+ FOR u IN
+  SELECT candidate.id FROM (
+   (SELECT units.id,NULL::timestamptz AS measured_at FROM public.units
+    WHERE NOT EXISTS(SELECT 1 FROM public.abuse_unit_evidence e WHERE e.unit=units.id)
+    ORDER BY units.id LIMIT 20)
+   UNION ALL
+   (SELECT e.unit,e.measured_at FROM public.abuse_unit_evidence e
+    WHERE e.measured_at<statement_timestamp()-interval '5 minutes'
+    ORDER BY e.measured_at,e.unit LIMIT 20)
+  ) candidate
+  ORDER BY candidate.measured_at NULLS FIRST,candidate.id LIMIT 20
+ LOOP
   IF NOT pg_try_advisory_xact_lock(hashtextextended('abuse-growth:'||u.id,0)) THEN CONTINUE; END IF;
-  SELECT count(*) INTO verified FROM (
-   SELECT ord.id FROM eshop.orders ord JOIN public.occasions occ ON occ.id=ord.occasion
-   WHERE occ.unit=u.id AND ord.state IN ('paid','sent') AND ord.price>0
-   AND (SELECT coalesce(sum(t.amount),0) FROM eshop.transactions t
-    WHERE t.payment_info=ord.payment_info AND t.currency=ord.currency_code
-     AND EXISTS(SELECT 1 FROM eshop.bank_transaction_identities i WHERE i.transaction_id=t.id))>=ord.price LIMIT cap
-  ) proof;
-  INSERT INTO public.abuse_unit_evidence VALUES(u.id,verified,statement_timestamp())
-   ON CONFLICT(unit) DO UPDATE SET verified_orders=excluded.verified_orders,measured_at=excluded.measured_at;
-  n:=n+1;
+  SELECT * INTO previous FROM public.abuse_unit_evidence WHERE unit=u.id;
+  IF previous.measured_at>=statement_timestamp()-interval '5 minutes' THEN CONTINUE; END IF;
+  due_units:=array_append(due_units,u.id);
+  IF previous.verified_orders>=cap THEN
+   capped_units:=array_append(capped_units,u.id);
+  ELSE
+   sample_units:=array_append(sample_units,u.id);
+  END IF;
  END LOOP;
+ IF cardinality(due_units)=0 THEN RETURN 0; END IF;
+ -- Reuse the bounded candidate scan for smaller units. For units at the cap
+ -- (including previously capped units), stream proof per order and stop at
+ -- the cap. A previous count only chooses a plan, never the refreshed value.
+ WITH paid AS MATERIALIZED (
+  SELECT b.unit,o.* FROM unnest(sample_units) AS b(unit)
+  CROSS JOIN LATERAL (
+   SELECT ord.id,ord.payment_info,ord.currency_code,ord.price
+   FROM public.occasions occ JOIN eshop.orders ord ON ord.occasion=occ.id
+   WHERE occ.unit=b.unit AND ord.state IN ('paid','sent') AND ord.price>0 LIMIT cap
+  ) o
+ ), large AS MATERIALIZED (
+  SELECT unit FROM unnest(capped_units) AS b(unit)
+  UNION ALL
+  SELECT unit FROM paid GROUP BY unit HAVING count(*)=cap
+ ), verified_orders AS (
+  SELECT o.unit,o.id FROM paid o
+  JOIN eshop.transactions t ON t.payment_info=o.payment_info AND t.currency=o.currency_code
+  WHERE NOT EXISTS(SELECT 1 FROM large l WHERE l.unit=o.unit)
+    AND EXISTS(SELECT 1 FROM eshop.bank_transaction_identities i WHERE i.transaction_id=t.id)
+  GROUP BY o.unit,o.id,o.price HAVING sum(t.amount)>=o.price
+ ), totals AS (
+  SELECT unit,count(*) AS verified FROM verified_orders GROUP BY unit
+  UNION ALL
+  SELECT l.unit,(SELECT count(*) FROM (
+   SELECT ord.id FROM eshop.orders ord JOIN public.occasions occ ON occ.id=ord.occasion
+   WHERE occ.unit=l.unit AND ord.state IN ('paid','sent') AND ord.price>0
+    AND (SELECT coalesce(sum(t.amount),0) FROM eshop.transactions t
+     WHERE t.payment_info=ord.payment_info AND t.currency=ord.currency_code
+      AND EXISTS(SELECT 1 FROM eshop.bank_transaction_identities i WHERE i.transaction_id=t.id))>=ord.price
+   LIMIT cap
+  ) proof) FROM large l
+ )
+ INSERT INTO public.abuse_unit_evidence(unit,verified_orders,measured_at)
+ SELECT unit,coalesce(verified,0),statement_timestamp()
+ FROM unnest(due_units) AS batch(unit) LEFT JOIN totals USING(unit)
+ ON CONFLICT(unit) DO UPDATE SET verified_orders=excluded.verified_orders,measured_at=excluded.measured_at;
+ GET DIAGNOSTICS n=ROW_COUNT;
  RETURN n;
 END $$;
 REVOKE ALL ON FUNCTION public.refresh_abuse_unit_evidence_v1() FROM PUBLIC,anon,authenticated;

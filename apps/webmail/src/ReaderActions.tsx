@@ -1,3 +1,5 @@
+import { MailSelect } from './MailSelect';
+import { messagePreview } from './markup';
 import type { Check, Delivery } from './delivery';
 import { useEffect, useId, useRef, useState, type ComponentProps } from 'react';
 import { replyRecipients, visibleBcc, type MailApi, type Mailbox, type Message, type MessageSender } from './api';
@@ -6,7 +8,7 @@ import { MailIcon, type MailIconName } from './MailIcon';
 import { m } from './paraglide/messages.js';
 
 function isIncoming(mail: Message) {
-  return mail.status === 'received' || (mail.status === 'imported' && !['sent', 'drafts'].includes(mail.folder));
+  return mail.direction ? mail.direction === 'incoming' : mail.status === 'received' || (mail.status === 'imported' && !['sent', 'drafts'].includes(mail.folder));
 }
 
 function Action({ icon, label, labeled, ...props }: ComponentProps<'button'> & { icon: MailIconName; label: string; labeled?: boolean }) {
@@ -70,26 +72,18 @@ export function ReaderToolbar({ mail, mailbox, folders, close, update, multiple 
             <MailIcon name="spam" />{m.moveToSpam()}</button>}
           {canReportPhishing && <a href="https://abuse.cloudflare.com/" target="_blank" rel="noopener noreferrer" onClick={collapse}>
             <MailIcon name="spam" />{m.reportPhishingOnCloudflare()}</a>}
-          {targets.length > 0 && <select aria-label={m.moveToFolder()} value=""
-            onChange={(event) => { if (event.target.value) move(event.target.value); }}>
-            <option value="">{m.moveToFolder()}</option>
-            {targets.map(([key, title]) => <option key={key} value={key}>{title}</option>)}
-          </select>}
-          {(availableLabels.length > 0 || mail.labels.length > 0) && <select aria-label={m.messageLabels()} value="" onChange={(event) => {
-            const label = event.target.value;
+          {targets.length > 0 && <MailSelect label={m.moveToFolder()} value="" onChange={move}
+            options={targets.map(([value, label]) => ({ value, label }))} />}
+          {(availableLabels.length > 0 || mail.labels.length > 0) && <MailSelect label={m.messageLabels()} value="" onChange={(label) => {
             if (!label) return;
             collapse();
             const labels = mail.labels.includes(label) ? mail.labels.filter((item) => item !== label) : [...mail.labels, label];
             void update([mail.id], { labels });
-          }}>
-            <option value="">{m.messageLabels()}</option>
-            {availableLabels.length > 0 && <optgroup label={m.addLabel()}>
-              {availableLabels.map((label) => <option key={label}>{label}</option>)}
-            </optgroup>}
-            {mail.labels.length > 0 && <optgroup label={m.removeMessageLabel()}>
-              {mail.labels.map((label) => <option key={label}>{label}</option>)}
-            </optgroup>}
-          </select>}
+          }} options={[
+            ...availableLabels.map((label) => ({ value: label, label, group: m.addLabel() })),
+            ...mail.labels.map((label) => ({ value: label, label, group: m.removeMessageLabel() })),
+          ]} />}
+
         </div>
       </div>}
     </div>
@@ -116,17 +110,17 @@ type ReplyProps = {
   forward: () => void; copying: boolean;
 };
 
-export function ReplyActions({ mail, mailbox, reply, forward, copying, labeled }: ReplyProps & { labeled?: boolean }) {
+export function ReplyActions({ mail, mailbox, reply, forward, copying, labeled, show = 'all' }: ReplyProps & { labeled?: boolean; show?: 'all' | 'reply' | 'other' }) {
   const readOnly = !mailbox.sendAs.length || Boolean(mailbox.transportDisabled);
   if (mail.status === 'draft' || (readOnly && !labeled)) return null;
   const targets = replyRecipients(mailbox, mail);
   const canReply = !readOnly && targets.to.length > 0;
   return <>
-    {labeled && readOnly && <p>{mailbox.transportDisabled ? m.mailboxTransportDisabled() : m.mailboxSendDenied()}</p>}
-    {labeled && !readOnly && !canReply && <p>{m.noReplyRecipient()}</p>}
-    {(labeled || canReply) && <Action icon="reply" label={m.reply()} labeled={labeled} disabled={!canReply} onClick={() => reply('reply')} />}
-    {!readOnly && targets.cc.length > 0 && <Action icon="replyAll" label={m.replyAll()} labeled={labeled} onClick={() => reply('all')} />}
-    <Action icon="forward" label={m.forward()} labeled={labeled} disabled={readOnly || copying} onClick={forward} />
+    {show === 'all' && labeled && readOnly && <p>{mailbox.transportDisabled ? m.mailboxTransportDisabled() : m.mailboxSendDenied()}</p>}
+    {show === 'all' && labeled && !readOnly && !canReply && <p>{m.noReplyRecipient()}</p>}
+    {show !== 'other' && (labeled || canReply) && <Action icon="reply" label={m.reply()} labeled={labeled} disabled={!canReply} onClick={() => reply('reply')} />}
+    {show !== 'reply' && !readOnly && targets.cc.length > 0 && <Action icon="replyAll" label={m.replyAll()} labeled={labeled} onClick={() => reply('all')} />}
+    {show !== 'reply' && <Action icon="forward" label={m.forward()} labeled={labeled} disabled={readOnly || copying} onClick={forward} />}
   </>;
 }
 
@@ -187,50 +181,101 @@ function DeliveryDetails({ api, mail }: { api: MailApi; mail: Message }) {
   </>;
 }
 
-export function MessageHeader({ api, mail, mailbox, timestamp, reply, forward, copying, download }: ReplyProps & {
-  api: MailApi;
-  timestamp: string; download: () => void;
+export function MessageHeader({ api, mail, mailbox, timestamp, shortDate, reply, forward, copying, download,
+  open, current, bodyId, toggle, star, status }: ReplyProps & {
+  api: MailApi; timestamp: string; shortDate: string; download: () => void;
+  open: boolean; current: boolean; bodyId: string; toggle?: () => void; star: () => void; status?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
+  const [showActions, setShowActions] = useState(false);
   const detailsId = useId();
   const profileId = useId();
-  const [showProfile, setShowProfile] = useState(false);
+  const actionsId = useId();
+  const actionsTrigger = useRef<HTMLButtonElement>(null);
+  const detailsTrigger = useRef<HTMLButtonElement>(null);
   const incoming = isIncoming(mail);
   const sender = senderLabel(mail);
-  const summary = mail.to.length ? mail.to : mail.cc;
+  const firstRecipient = mail.to[0] ?? mail.cc[0];
+  const recipientCount = new Set([...mail.to, ...mail.cc].map(address => address.toLowerCase())).size;
+  const own = mail.sentByViewer === true;
+  const outgoing = own || mail.direction === 'outgoing';
+  const direction = own ? m.messageOwn() : outgoing ? m.messageOutgoing() : incoming ? m.messageIncoming() : undefined;
+  const canDownload = ['received', 'imported'].includes(mail.status ?? '');
+  const canSend = mail.status !== 'draft' && mailbox.sendAs.length > 0 && !mailbox.transportDisabled;
   const fields: [string, string[]][] = [
-    [m.from(), [mail.from]], [m.to(), mail.to], [m.cc(), mail.cc], [m.bcc(), visibleBcc(mailbox, mail)],
-    [m.replyAddress(), mail.replyTo ?? []],
+    [m.from(), [mail.from]], [m.to(), mail.to], [m.cc(), mail.cc], [m.bcc(), visibleBcc(mail)],
+    [m.replyAddress(), mail.replyTo ?? []], [m.messageDate(), [timestamp]],
   ];
-  return <header className="mail-meta">
-    <span className="reader-avatar" aria-hidden="true">{initials(sender)}</span>
+  const directionMark = direction && <span className={own ? 'mail-direction own-message-mark' : open ? 'mail-sr-only' : 'mail-direction'}
+    role="img" aria-label={direction} title={direction}>
+    <MailIcon name={outgoing ? 'send' : 'inbox'} />
+  </span>;
+  const senderName = <span className="reader-sender">
+    {!own && directionMark}<strong title={senderDetails(mail)} dir="auto">{sender}</strong>{own && directionMark}
+  </span>;
+  function closeActions() {
+    setShowActions(false);
+    actionsTrigger.current?.focus();
+  }
+  return <header className="mail-meta" onKeyDown={(event) => {
+    if (event.key !== 'Escape') return;
+    if (showActions) { event.preventDefault(); closeActions(); }
+    else if (expanded) { event.preventDefault(); setExpanded(false); detailsTrigger.current?.focus(); }
+  }} onBlur={(event) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setShowActions(false);
+  }}>
     <div className="reader-identity">
-      <div className="reader-sender">
-        <strong dir="auto" title={senderDetails(mail)}>{sender}</strong>
-        {incoming && <button type="button" className="sender-profile-link" aria-expanded={showProfile}
-          aria-controls={profileId} onClick={() => setShowProfile(!showProfile)}>{m.senderProfile()}</button>}
-      </div>
-      <button type="button" className="reader-recipients" aria-expanded={expanded} aria-controls={detailsId}
-        aria-label={m.messageDetails()} title={m.messageDetails()} onClick={() => setExpanded(!expanded)}>
-        <span>{summary.length ? <>{mail.to.length ? m.to() : m.cc()} <bdi>{summary.join(', ')}</bdi></> : m.messageDetails()}</span>
+      {toggle ? <button type="button" className="thread-summary" data-unread={!mail.read ? '' : undefined}
+        aria-expanded={open} aria-controls={bodyId} aria-current={current || undefined}
+        aria-label={open ? m.collapseSenderMessage({ sender }) : undefined}
+        onClick={() => { setExpanded(false); setShowProfile(false); setShowActions(false); toggle(); }}>
         <MailIcon name="chevron" />
-      </button>
+        <span className="thread-summary-copy">{senderName}
+          {!open && <span className="thread-summary-line">
+            <span className="thread-summary-preview">{messagePreview(mail.preview || mail.text, mail.html)}</span>
+            {status && <span className="thread-summary-state">{status}</span>}
+          </span>}
+        </span>
+      </button> : senderName}
+      {open && !mail.summaryOnly && <button type="button" className="reader-recipients" ref={detailsTrigger}
+        aria-expanded={expanded} aria-controls={detailsId} aria-label={m.messageDetails()} title={m.messageDetails()}
+        onClick={() => setExpanded(!expanded)}>
+        <span className="reader-recipient-preview">{firstRecipient ? <>{mail.to.length ? m.to() : m.cc()} <bdi>{firstRecipient}</bdi></> : m.messageDetails()}</span>
+        {recipientCount > 1 && <span className="reader-recipient-count">{m.readerMoreRecipients({ count: recipientCount - 1 })}</span>}
+        <MailIcon name="chevron" />
+      </button>}
     </div>
     <div className="reader-context">
-      <time dateTime={mail.date}>{timestamp}</time>
-      <div className="reply">
-        <ReplyActions mail={mail} mailbox={mailbox} reply={reply} forward={forward} copying={copying} />
-        {['received', 'imported'].includes(mail.status ?? '') &&
-          <Action icon="download" label={m.downloadOriginal()} onClick={download} />}
-      </div>
+      <time dateTime={mail.date} aria-label={timestamp} title={timestamp}>{shortDate}</time>
+      <Action icon="star" label={mail.starred ? m.unstar() : m.star()} aria-pressed={mail.starred} onClick={star} />
+      {open && !mail.summaryOnly && <>
+        <ReplyActions mail={mail} mailbox={mailbox} reply={reply} forward={forward} copying={copying} show="reply" />
+        {(canSend || canDownload) && <div className="reader-more">
+          <Action ref={actionsTrigger} icon="more" label={m.moreMessageActions()} aria-expanded={showActions}
+            aria-controls={actionsId} onClick={() => setShowActions(!showActions)} />
+          <div className="reader-options" id={actionsId} hidden={!showActions}>
+            {canSend && <ReplyActions mail={mail} mailbox={mailbox} reply={(mode) => { closeActions(); reply(mode); }}
+              forward={() => { closeActions(); forward(); }} copying={copying} labeled show="other" />}
+            {canDownload && <Action icon="download" label={m.downloadOriginal()} labeled onClick={() => { closeActions(); download(); }} />}
+          </div>
+        </div>}
+      </>}
     </div>
-    {incoming && <div id={profileId} className="sender-profile" hidden={!showProfile}>
-      {showProfile && <SenderDetails key={mailbox.id + mail.id} api={api} mailboxId={mailbox.id} messageId={mail.id} />}
-    </div>}
-    <dl className="reader-details" id={detailsId} hidden={!expanded}>
-      {expanded && fields.filter(([, values]) => values.length).map(([label, values]) =>
-        <div key={label}><dt>{label}</dt><dd dir="auto">{values.join(', ')}</dd></div>)}
-      {expanded && incoming && <DeliveryDetails api={api} mail={mail} />}
-    </dl>
+    <div id={detailsId} className="reader-details" hidden={!open || !expanded || mail.summaryOnly}>
+      {open && expanded && !mail.summaryOnly && <>
+        <dl>{fields.filter(([, values]) => values.some(Boolean)).map(([label, values]) =>
+          <div key={label}><dt>{label}</dt><dd dir="auto">{values.join(', ')}</dd></div>)}
+          {incoming && <DeliveryDetails api={api} mail={mail} />}
+        </dl>
+        {incoming && <>
+          <button type="button" className="quiet" aria-expanded={showProfile} aria-controls={profileId}
+            onClick={() => setShowProfile(!showProfile)}>{m.senderProfile()}</button>
+          <div id={profileId} className="sender-profile" hidden={!showProfile}>
+            {showProfile && <SenderDetails api={api} mailboxId={mailbox.id} messageId={mail.id} />}
+          </div>
+        </>}
+      </>}
+    </div>
   </header>;
 }

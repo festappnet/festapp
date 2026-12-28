@@ -1,10 +1,11 @@
+import 'activity_catalog_panel.dart';
+import 'activity_projection.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
 import 'package:collection/collection.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/components/activities/activity_model.dart';
 import 'package:fstapp/services/toast_helper.dart';
-import 'package:fstapp/services/utilities_all.dart';
 import 'activities_component_strings.dart';
 import 'activity_timeline_controller.dart';
 import 'constants.dart';
@@ -19,224 +20,185 @@ class UsersPanel extends StatelessWidget {
 
   void _showUserAssignmentsDialog(
       BuildContext context, ActivityUserInfoModel user) {
-    // ... (This method is unchanged)
-    final allUserAssignments = controller.activityAssignments.values
-        .expand((assignments) => assignments)
-        .where((a) => a.userInfo == user.id && a.data?['isDragPreview'] != true)
-        .toList();
-
-    allUserAssignments.sort((a, b) {
-      if (a.startTime == null || b.startTime == null) return 0;
-      return a.startTime!.compareTo(b.startTime!);
-    });
-
     showDialog(
       context: context,
       barrierDismissible: true,
-      builder: (ctx) => _UserAssignmentsDialog(
-        sourceUser: user,
-        assignments: allUserAssignments,
-        allActivities: controller.allActivities,
-        allUsers: controller.allUsers,
-        onCopyToUser: controller.onCopyAssignments,
-        onDeleteAssignments: controller.onDeleteAssignments,
-        onRemoveLink: controller.onRemoveLinkFromAssignment,
+      builder: (context) => ListenableBuilder(
+        listenable: controller.planChanges,
+        builder: (context, _) {
+          final projection = controller.readProjection();
+          final assignments = [...?projection.assignmentsByUser[user.id]]
+            ..sort((a, b) => a.startTime!.compareTo(b.startTime!));
+          return _UserAssignmentsDialog(
+            sourceUser: user,
+            assignments: assignments,
+            activityById: projection.activityById,
+            assignedHours: projection.hours[user.id] ?? Duration.zero,
+            allUsers: controller.allUsers,
+            onCopyToUser: controller.onCopyAssignments,
+            onDeleteAssignments: controller.onDeleteAssignments,
+            onRemoveLink: controller.onRemoveLinkFromAssignment,
+          );
+        },
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    // ... (This method is unchanged)
-    final normalizedFilter =
-        Utilities.removeDiacritics(controller.userFilter.toLowerCase());
-    final filtered = controller.allUsers
-        .where((u) =>
-            Utilities.removeDiacritics(u.toFullNameString().toLowerCase())
-                .contains(normalizedFilter))
-        .toList();
-    final hintColor = controller.hintColor;
+    final projection = controller.readProjection();
+    final filtered = filterActivityCatalog(
+        controller.allUsers, controller.userFilter, (user) => user.toFullNameString());
     final textColor = controller.textColor;
 
-    return Container(
-      padding: const EdgeInsets.all(2),
-      color: controller.isDark ? Colors.grey[850] : Colors.grey[100],
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 2),
-            child: TextField(
-              style: TextStyle(fontSize: 12, color: textColor),
-              decoration: InputDecoration(
-                hintText: ActivitiesComponentStrings.hintSearchUsers,
-                hintStyle: TextStyle(color: hintColor, fontSize: 12),
-                isDense: true,
-                alignLabelWithHint: true,
-                prefixIcon: Padding(
-                  padding: const EdgeInsets.only(left: 8, right: 4),
-                  child: Icon(Icons.search, size: 14, color: hintColor),
-                ),
-                prefixIconConstraints:
-                    const BoxConstraints(minWidth: 24, minHeight: 24),
-                contentPadding: const EdgeInsets.symmetric(vertical: 6),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide.none,
-                ),
-                filled: true,
-                fillColor: Colors.transparent,
-              ),
-              onChanged: controller.onUserFilterChanged,
-            ),
-          ),
-          Expanded(
-            child: GridView.builder(
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 60,
-                mainAxisExtent: 60,
-                mainAxisSpacing: 2,
-                crossAxisSpacing: 2,
-              ),
-              itemCount: filtered.length,
-              itemBuilder: (context, index) {
-                final u = filtered[index];
-                final initials = u.getInitials();
-                final color = ActivityConstants.darkUserColors[
-                    u.hashCode % ActivityConstants.darkUserColors.length];
-                final avatarTextColor = Colors.white;
-                final assignedHours =
-                    controller.userAssignedHours[u.id] ?? Duration.zero;
-                final bool hasAssignments = assignedHours.inMinutes > 0;
-                final String hoursText = hasAssignments
-                    ? '${assignedHours.inHours}h ${assignedHours.inMinutes.remainder(60)}m'
-                    : '';
+    return ActivityCatalogPanel(
+      hint: ActivitiesComponentStrings.hintSearchUsers,
+      isDark: controller.isDark,
+      onSearch: controller.onUserFilterChanged,
+      child: GridView.builder(
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 60,
+          mainAxisExtent: 64,
+          mainAxisSpacing: 2,
+          crossAxisSpacing: 2,
+        ),
+        itemCount: filtered.length,
+        itemBuilder: (context, index) {
+          final u = filtered[index];
+          final initials = u.getInitials();
+          final color = ActivityConstants.darkUserColors[
+              u.hashCode % ActivityConstants.darkUserColors.length];
+          final avatarTextColor = Colors.white;
+          final assignedHours =
+              projection.hours[u.id] ?? Duration.zero;
+          final bool hasAssignments = assignedHours.inMinutes > 0;
+          final String hoursText = hasAssignments
+              ? '${assignedHours.inHours}h ${assignedHours.inMinutes.remainder(60)}m'
+              : '';
 
-                return Draggable<ActivityUserInfoModel>(
-                  data: u,
-                  onDragStarted: () {
-                    controller.hideAssignmentDetailOverlay();
-                    controller.onUserDragStarted(u);
-                  },
-                  onDragEnd: (_) => controller.onUserDragEnd(),
-                  feedback: Material(
-                    color: Colors.transparent,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
+          return Draggable<ActivityUserInfoModel>(
+            data: u,
+            onDragStarted: () {
+              controller.hideAssignmentDetailOverlay();
+              controller.onUserDragStarted(u);
+            },
+            onDragEnd: (_) => controller.onUserDragEnd(),
+            feedback: Material(
+              color: Colors.transparent,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: color.withOpacity(0.8),
+                      border: Border.all(color: color, width: 1.5),
+                    ),
+                    child: Center(
+                      child: Text(
+                        initials,
+                        style: TextStyle(
+                          color: avatarTextColor,
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    u.toFullNameString(),
+                    style: TextStyle(
+                        color: textColor,
+                        fontSize: 12,
+                        decoration: TextDecoration.none),
+                  ),
+                ],
+              ),
+            ),
+            child: GestureDetector(
+              onTap: () => _showUserAssignmentsDialog(context, u),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Stack(
+                      clipBehavior: Clip.none,
                       children: [
                         Container(
-                          width: 36,
-                          height: 36,
+                          width: 28,
+                          height: 28,
+                          margin: const EdgeInsets.only(top: 2),
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: color.withOpacity(0.8),
-                            border: Border.all(color: color, width: 1.5),
+                            color: color,
+                            border: Border.all(
+                                color: color.withOpacity(0.5),
+                                width: 1.0),
                           ),
                           child: Center(
                             child: Text(
                               initials,
                               style: TextStyle(
                                 color: avatarTextColor,
-                                fontSize: 14,
+                                fontSize: 11,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
                           ),
                         ),
-                        const SizedBox(height: 3),
-                        Text(
-                          u.toFullNameString(),
-                          style: TextStyle(
-                              color: textColor,
-                              fontSize: 12,
-                              decoration: TextDecoration.none),
-                        ),
-                      ],
-                    ),
-                  ),
-                  child: GestureDetector(
-                    onTap: () => _showUserAssignmentsDialog(context, u),
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 6.0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Container(
-                                width: 28,
-                                height: 28,
-                                margin: const EdgeInsets.only(top: 2),
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: color,
-                                  border: Border.all(
-                                      color: color.withOpacity(0.5),
-                                      width: 1.0),
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    initials,
-                                    style: TextStyle(
-                                      color: avatarTextColor,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
+                        if (hasAssignments)
+                          Positioned(
+                            top: -6,
+                            left: 8,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 4, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: controller.isDark
+                                    ? Colors.orange[800]
+                                    : Colors.orange[100],
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                hoursText,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: controller.isDark
+                                      ? Colors.white
+                                      : Colors.black87,
                                 ),
                               ),
-                              if (hasAssignments)
-                                Positioned(
-                                  top: -6,
-                                  left: 8,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 4, vertical: 1),
-                                    decoration: BoxDecoration(
-                                      color: controller.isDark
-                                          ? Colors.orange[800]
-                                          : Colors.orange[100],
-                                      borderRadius: BorderRadius.circular(5),
-                                    ),
-                                    child: Text(
-                                      hoursText,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: controller.isDark
-                                            ? Colors.white
-                                            : Colors.black87,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.only(
-                                top: 2, left: 1, right: 1),
-                            child: Text(
-                              u.toFullNameString(),
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: textColor.withOpacity(0.8),
-                                height: 1.1,
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              softWrap: true,
-                              textAlign: TextAlign.center,
                             ),
                           ),
-                        ],
+                      ],
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(
+                          top: 2, left: 1, right: 1),
+                      child: Text(
+                        u.toFullNameString(),
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: textColor.withOpacity(0.8),
+                          height: 1.1,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        softWrap: true,
+                        textAlign: TextAlign.center,
                       ),
                     ),
-                  ),
-                );
-              },
+                  ],
+                ),
+              ),
             ),
-          )
-        ],
+          );
+        },
       ),
     );
   }
@@ -245,17 +207,19 @@ class UsersPanel extends StatelessWidget {
 class _UserAssignmentsDialog extends StatefulWidget {
   final ActivityUserInfoModel sourceUser;
   final List<ActivityAssignmentModel> assignments;
-  final List<ActivityModel> allActivities;
+  final Map<String, ActivityModel> activityById;
+  final Duration assignedHours;
   final List<ActivityUserInfoModel> allUsers;
-  final Function(ActivityUserInfoModel, List<ActivityAssignmentModel>)
+  final bool Function(ActivityUserInfoModel, List<ActivityAssignmentModel>)
       onCopyToUser;
-  final Function(List<ActivityAssignmentModel>) onDeleteAssignments;
-  final Function(ActivityAssignmentModel, dynamic) onRemoveLink;
+  final bool Function(List<ActivityAssignmentModel>) onDeleteAssignments;
+  final bool Function(ActivityAssignmentModel, Object) onRemoveLink;
 
   const _UserAssignmentsDialog({
     required this.sourceUser,
     required this.assignments,
-    required this.allActivities,
+    required this.activityById,
+    required this.assignedHours,
     required this.allUsers,
     required this.onCopyToUser,
     required this.onDeleteAssignments,
@@ -267,40 +231,18 @@ class _UserAssignmentsDialog extends StatefulWidget {
 }
 
 class _UserAssignmentsDialogState extends State<_UserAssignmentsDialog> {
-  late List<ActivityAssignmentModel> _localAssignments;
-  late List<dynamic> _displayList;
-  final Set<ActivityAssignmentModel> _selectedAssignments = {};
-  bool _isAllSelected = false;
+  final Set<String> _selectedIds = {};
   bool _hasShownCopyToast = false;
   bool _hasShownDeleteToast = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _localAssignments = List.from(widget.assignments);
-    _rebuildDisplayList();
-  }
+  List<ActivityAssignmentModel> get _selectedAssignments =>
+      widget.assignments.where((shift) => _selectedIds.contains(shift.id)).toList();
 
-  void _rebuildDisplayList() {
-    _displayList = [];
-    final groupedAssignments =
-        groupBy<ActivityAssignmentModel, DateTime>(_localAssignments, (a) {
-      final startTime = a.startTime!.toLocal();
-      return DateTime(startTime.year, startTime.month, startTime.day);
-    });
-
-    for (final entry in groupedAssignments.entries) {
-      _displayList.add(entry.key);
-      _displayList.addAll(entry.value);
-    }
-  }
-
-  void _handleSelectAll(bool? value) {
+  void _handleSelectAll(bool? selected) {
     setState(() {
-      _isAllSelected = value ?? false;
-      _selectedAssignments.clear();
-      if (_isAllSelected) {
-        _selectedAssignments.addAll(_localAssignments);
+      _selectedIds.clear();
+      if (selected == true) {
+        _selectedIds.addAll(widget.assignments.map((shift) => shift.id));
       }
     });
   }
@@ -315,9 +257,10 @@ class _UserAssignmentsDialogState extends State<_UserAssignmentsDialog> {
     );
 
     if (targetUser != null && mounted) {
-      widget.onCopyToUser(targetUser, _selectedAssignments.toList());
+      final selected = _selectedAssignments;
+      if (selected.isEmpty || !widget.onCopyToUser(targetUser, selected)) return;
       if (!_hasShownCopyToast) {
-        final count = _selectedAssignments.length;
+        final count = selected.length;
         ToastHelper.Show(
           context,
           ActivitiesComponentStrings.toastAssignmentsCopiedInDialog(
@@ -326,18 +269,15 @@ class _UserAssignmentsDialogState extends State<_UserAssignmentsDialog> {
         );
         _hasShownCopyToast = true;
       }
-      setState(() {
-        _selectedAssignments.clear();
-        _isAllSelected = false;
-      });
+      setState(_selectedIds.clear);
     }
   }
 
   void _deleteSelected() {
-    if (_selectedAssignments.isEmpty || !mounted) return;
-    widget.onDeleteAssignments(_selectedAssignments.toList());
+    final selected = _selectedAssignments;
+    if (selected.isEmpty || !mounted || !widget.onDeleteAssignments(selected)) return;
     if (!_hasShownDeleteToast) {
-      final count = _selectedAssignments.length;
+      final count = selected.length;
       ToastHelper.Show(
         context,
         ActivitiesComponentStrings.toastAssignmentsDeletedInDialog(count),
@@ -345,24 +285,24 @@ class _UserAssignmentsDialogState extends State<_UserAssignmentsDialog> {
       );
       _hasShownDeleteToast = true;
     }
-    setState(() {
-      _localAssignments.removeWhere((a) => _selectedAssignments.contains(a));
-      _selectedAssignments.clear();
-      _isAllSelected = false;
-      _rebuildDisplayList();
-    });
+    setState(_selectedIds.clear);
   }
 
   @override
   Widget build(BuildContext context) {
-    // ... build method is unchanged from the previous version ...
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final assignedHours = _localAssignments.fold<Duration>(
-      Duration.zero,
-      (prev, e) =>
-          prev + (e.endTime?.difference(e.startTime!) ?? Duration.zero),
-    );
-    final String hoursText =
+    final selected = _selectedAssignments;
+    final allSelected = widget.assignments.isNotEmpty &&
+        selected.length == widget.assignments.length;
+    final byDay = groupBy(widget.assignments, (assignment) {
+      final start = assignment.startTime!;
+      return DateTime(start.year, start.month, start.day);
+    });
+    final rows = <Object>[
+      for (final day in byDay.entries) ...[day.key, ...day.value],
+    ];
+    final assignedHours = widget.assignedHours;
+    final hoursText =
         '${assignedHours.inHours}h ${assignedHours.inMinutes.remainder(60)}m';
 
     return AppAlertDialog(
@@ -405,25 +345,25 @@ class _UserAssignmentsDialogState extends State<_UserAssignmentsDialog> {
               padding: const EdgeInsets.symmetric(vertical: 4.0),
               child: Row(
                 children: [
-                  if (_localAssignments.isNotEmpty)
+                  if (widget.assignments.isNotEmpty)
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Checkbox(
-                            value: _isAllSelected, onChanged: _handleSelectAll),
+                            value: allSelected, onChanged: _handleSelectAll),
                         Text(ActivitiesComponentStrings.textSelectAll,
                             style: TextStyle(fontSize: 12)),
                       ],
                     ),
                   const Spacer(),
-                  if (_localAssignments.isNotEmpty)
+                  if (widget.assignments.isNotEmpty)
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         TextButton.icon(
                           icon: Icon(Icons.delete_outline, size: 18),
                           label: Text(ActivitiesComponentStrings.menuDelete),
-                          onPressed: _selectedAssignments.isNotEmpty
+                          onPressed: selected.isNotEmpty
                               ? _deleteSelected
                               : null,
                           style: TextButton.styleFrom(
@@ -435,7 +375,7 @@ class _UserAssignmentsDialogState extends State<_UserAssignmentsDialog> {
                           icon: const Icon(Icons.copy_all_outlined, size: 16),
                           label:
                               Text(ActivitiesComponentStrings.buttonCopyToUser),
-                          onPressed: _selectedAssignments.isNotEmpty
+                          onPressed: selected.isNotEmpty
                               ? _showTargetUserSelection
                               : null,
                           style: ElevatedButton.styleFrom(
@@ -448,14 +388,14 @@ class _UserAssignmentsDialogState extends State<_UserAssignmentsDialog> {
             ),
             const Divider(),
             Expanded(
-              child: _displayList.isEmpty
+              child: rows.isEmpty
                   ? Center(
                       child: Text(
                           ActivitiesComponentStrings.textNoAssignmentsForUser))
                   : ListView.builder(
-                      itemCount: _displayList.length,
+                      itemCount: rows.length,
                       itemBuilder: (ctx, index) {
-                        final item = _displayList[index];
+                        final item = rows[index];
 
                         if (item is DateTime) {
                           // Build a day header
@@ -477,11 +417,8 @@ class _UserAssignmentsDialogState extends State<_UserAssignmentsDialog> {
                         if (item is ActivityAssignmentModel) {
                           // Build an assignment item
                           final assignment = item;
-                          final activity = widget.allActivities
-                              .firstWhereOrNull(
-                                  (a) => a.id == assignment.activityId);
-                          final isSelected =
-                              _selectedAssignments.contains(assignment);
+                          final activity = widget.activityById[assignment.activityId];
+                          final isSelected = _selectedIds.contains(assignment.id);
                           final timeFormatter =
                               DateFormat.jm(context.locale.languageCode);
 
@@ -492,9 +429,9 @@ class _UserAssignmentsDialogState extends State<_UserAssignmentsDialog> {
                             child: InkWell(
                               onTap: () => setState(() {
                                 if (isSelected) {
-                                  _selectedAssignments.remove(assignment);
+                                  _selectedIds.remove(assignment.id);
                                 } else {
-                                  _selectedAssignments.add(assignment);
+                                  _selectedIds.add(assignment.id);
                                 }
                               }),
                               borderRadius: BorderRadius.circular(4),
@@ -507,10 +444,9 @@ class _UserAssignmentsDialogState extends State<_UserAssignmentsDialog> {
                                       value: isSelected,
                                       onChanged: (value) => setState(() {
                                         if (value == true) {
-                                          _selectedAssignments.add(assignment);
+                                          _selectedIds.add(assignment.id);
                                         } else {
-                                          _selectedAssignments
-                                              .remove(assignment);
+                                          _selectedIds.remove(assignment.id);
                                         }
                                       }),
                                     ),
@@ -530,7 +466,7 @@ class _UserAssignmentsDialogState extends State<_UserAssignmentsDialog> {
                                           ),
                                           const SizedBox(height: 6),
                                           Text(
-                                            '${timeFormatter.format(assignment.startTime!.toLocal())} – ${timeFormatter.format(assignment.endTime!.toLocal())}',
+                                            '${timeFormatter.format(assignment.startTime!)} – ${timeFormatter.format(assignment.endTime!)}',
                                             style: TextStyle(
                                                 fontSize: 13,
                                                 color: isDark
@@ -600,43 +536,15 @@ class _UserSearchDialog extends StatefulWidget {
 }
 
 class _UserSearchDialogState extends State<_UserSearchDialog> {
-  late List<ActivityUserInfoModel> _filteredUsers;
-  final _searchController = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-    _filteredUsers = List.from(widget.allUsers);
-    _searchController.addListener(_filterUsers);
-  }
-
-  @override
-  void dispose() {
-    _searchController.removeListener(_filterUsers);
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  void _filterUsers() {
-    final query = _searchController.text;
-    if (query.isEmpty) {
-      setState(() {
-        _filteredUsers = List.from(widget.allUsers);
-      });
-    } else {
-      final normalizedQuery = Utilities.removeDiacritics(query.toLowerCase());
-      setState(() {
-        _filteredUsers = widget.allUsers.where((user) {
-          final normalizedName =
-              Utilities.removeDiacritics(user.toFullNameString().toLowerCase());
-          return normalizedName.contains(normalizedQuery);
-        }).toList();
-      });
-    }
-  }
+  String _query = '';
 
   @override
   Widget build(BuildContext context) {
+    final filteredUsers = filterActivityCatalog(
+      widget.allUsers,
+      _query,
+      (user) => user.toFullNameString(),
+    );
     return AppAlertDialog(
       title: Text(ActivitiesComponentStrings.dialogTitleSelectTargetUser),
       content: SizedBox(
@@ -645,7 +553,7 @@ class _UserSearchDialogState extends State<_UserSearchDialog> {
         child: Column(
           children: [
             TextField(
-              controller: _searchController,
+              onChanged: (value) => setState(() => _query = value),
               autofocus: true,
               decoration: InputDecoration(
                 hintText: ActivitiesComponentStrings.hintSearchUsers,
@@ -654,9 +562,9 @@ class _UserSearchDialogState extends State<_UserSearchDialog> {
             ),
             Expanded(
               child: ListView.builder(
-                itemCount: _filteredUsers.length,
+                itemCount: filteredUsers.length,
                 itemBuilder: (context, index) {
-                  final user = _filteredUsers[index];
+                  final user = filteredUsers[index];
                   return ListTile(
                     title: Text(user.toFullNameString()),
                     onTap: () => Navigator.of(context).pop(user),

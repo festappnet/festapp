@@ -311,6 +311,15 @@
       "owner": "Festapp backend maintainers",
       "reviewBy": "2026-12-19",
       "reason": "Existing inbox row only, bounded required reason, audited immutable resolution and authenticated selected/canonical bank-account scope."
+    },
+    {
+      "operation": "event.webhooks.manage",
+      "budget": "10 live subscriptions per occasion; 1 outstanding test per subscription; 10 tests per hour per subscription; 100 per hour per occasion across subscription replacements",
+      "source": "database/functions/integration_webhooks/event_webhook_admin.sql",
+      "admission": "event_webhook_command_internal",
+      "evidence": "database/tests/integration_webhooks/event_webhooks_test.sql",
+      "owner": "Festapp backend maintainers",
+      "reviewBy": "2027-03-28"
     }
   ],
   "edgeFunctions": [

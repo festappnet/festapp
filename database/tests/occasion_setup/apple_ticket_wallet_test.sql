@@ -79,7 +79,70 @@ BEGIN
  PERFORM assert_true(NOT public.finish_apple_wallet_push(tid,gen_random_uuid(),repeat('a',64),(claim->>'updateTag')::bigint),'stale lease cannot acknowledge push');
  PERFORM assert_true(public.finish_apple_wallet_push(tid,(claim->>'lease')::uuid,repeat('a',64),(claim->>'updateTag')::bigint),'notification receipt');
  PERFORM assert_true(public.finish_apple_ticket_wallet(tid,(claim->>'lease')::uuid,true),'claim completes');
+ PERFORM assert_true(public.claim_apple_ticket_wallet() IS NULL,'unchanged pass sleeps');
+ PERFORM assert_true(EXISTS(SELECT 1 FROM eshop.apple_ticket_wallet_passes
+  WHERE ticket_id=tid AND next_check BETWEEN now()+interval '14 minutes' AND now()+interval '16 minutes'),'bounded repair is scheduled');
+
  UPDATE eshop.tickets SET state='used' WHERE id=tid;
+ PERFORM public.enqueue_ticket_wallet_internal(ARRAY[tid]);
+ claim:=public.claim_apple_ticket_wallet();
+ PERFORM assert_true(claim IS NOT NULL,'explicit ticket invalidation wakes an Apple-only pass');
+ UPDATE public.occasions SET title='Změna během zpracování' WHERE id=oc;
+ PERFORM public.enqueue_wallet_scope_internal(oc);
+ PERFORM public.maintain_ticket_wallet(1);
+ PERFORM assert_true(public.finish_apple_wallet_push(tid,(claim->>'lease')::uuid,repeat('a',64),(claim->>'updateTag')::bigint),'old projection receipt is fenced');
+ PERFORM assert_true(public.finish_apple_ticket_wallet(tid,(claim->>'lease')::uuid,true),'old claim completes');
+ updated:=public.claim_apple_ticket_wallet();
+ PERFORM assert_true((updated->>'updateTag')::bigint>(claim->>'updateTag')::bigint,'new projection survives completion with no old device work left');
+ claim:=updated;
+ PERFORM assert_eq(public.register_apple_wallet_device('another-device-library','pass.net.festapp.test',serial,auth_hash,repeat('b',64)),201,'second device registers during lease');
+ PERFORM assert_true(public.finish_apple_wallet_push(tid,(claim->>'lease')::uuid,repeat('a',64),(claim->>'updateTag')::bigint),'partial success is durable');
+ PERFORM assert_true(public.finish_apple_ticket_wallet(tid,(claim->>'lease')::uuid,false),'failure preserves newer registration work');
+ claim:=public.claim_apple_ticket_wallet();
+ PERFORM assert_eq(jsonb_array_length(public.apple_wallet_push_targets(tid,(claim->>'lease')::uuid)),1,'only outstanding device resumes after partial success');
+ PERFORM assert_true(public.finish_apple_ticket_wallet(tid,(claim->>'lease')::uuid,false),'retry backs off');
+ PERFORM assert_true(public.claim_apple_ticket_wallet() IS NULL,'future retry is not claimed');
+ UPDATE eshop.apple_ticket_wallet_passes SET next_check=now() WHERE ticket_id=tid;
+ claim:=public.claim_apple_ticket_wallet();
+ -- Simulate elapsed server time without sleeping. A dead worker never finishes.
+ UPDATE eshop.apple_ticket_wallet_passes SET next_check=now(),lease_until=now() WHERE ticket_id=tid;
+ updated:=public.claim_apple_ticket_wallet();
+ PERFORM assert_true(updated->>'lease'<>claim->>'lease','a dead worker is reclaimed at lease expiry');
+ PERFORM assert_true(NOT public.finish_apple_ticket_wallet(tid,(claim->>'lease')::uuid,true),'dead worker cannot finish the replacement lease');
+ claim:=updated;
+ PERFORM assert_true(public.finish_apple_wallet_push(tid,(claim->>'lease')::uuid,repeat('b',64),(claim->>'updateTag')::bigint,true),'invalid APNs device is retired');
+ PERFORM assert_true(public.finish_apple_ticket_wallet(tid,(claim->>'lease')::uuid,true),'reclaimed work completes');
+ PERFORM assert_true(public.list_apple_wallet_updates('another-device-library','pass.net.festapp.test') IS NULL,'invalid device no longer sees updates');
+
+ PERFORM public.pause_ticket_wallet(org,true);
+ UPDATE public.occasions SET end_time=now()+interval '4 minutes' WHERE id=oc;
+ PERFORM assert_true(public.claim_apple_ticket_wallet() IS NULL,'paused integration is skipped');
+ PERFORM public.pause_ticket_wallet(org,false);
+ PERFORM public.maintain_ticket_wallet(1);
+ claim:=public.claim_apple_ticket_wallet();
+ PERFORM assert_true(claim IS NOT NULL,'resuming schedules Apple-only passes');
+ UPDATE eshop.ticket_wallet_integrations SET apple_pass_type_identifier='pass.net.festapp.other' WHERE organization=org;
+ BEGIN
+  PERFORM public.apple_wallet_push_targets(tid,(claim->>'lease')::uuid);
+  RAISE EXCEPTION 'push targets returned after identity changed';
+ EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM<>'wallet_lease_lost' THEN RAISE; END IF;
+ END;
+ PERFORM assert_true(public.get_apple_ticket_wallet('pass.net.festapp.test',serial,auth_hash) IS NULL,'old identity cannot serve signed pass');
+ UPDATE eshop.ticket_wallet_integrations SET apple_pass_type_identifier='pass.net.festapp.test' WHERE organization=org;
+ PERFORM assert_eq(public.get_apple_ticket_wallet('pass.net.festapp.test',serial,auth_hash)->>'authHash',auth_hash,'compatible signer keeps the pass authentication');
+
+ PERFORM assert_true(public.finish_apple_wallet_push(tid,(claim->>'lease')::uuid,repeat('a',64),(claim->>'updateTag')::bigint),'new event time delivered');
+ PERFORM assert_true(public.finish_apple_ticket_wallet(tid,(claim->>'lease')::uuid,true),'resumed work completes');
+ PERFORM assert_true(EXISTS(SELECT 1 FROM eshop.apple_ticket_wallet_passes
+  WHERE ticket_id=tid AND next_check=now()+interval '4 minutes'),'exact event end precedes repair');
+ UPDATE public.occasions SET end_time=now() WHERE id=oc;
+ UPDATE eshop.apple_ticket_wallet_passes SET next_check=now() WHERE ticket_id=tid;
+ claim:=public.claim_apple_ticket_wallet();
+ PERFORM assert_true(EXISTS(SELECT 1 FROM eshop.apple_ticket_wallet_passes
+  WHERE ticket_id=tid AND projection->>'state'='EXPIRED'),'equality at next_check and event end is due');
+ PERFORM assert_true(public.finish_apple_ticket_wallet(tid,(claim->>'lease')::uuid,true),'expiry work completes');
+ UPDATE public.occasions SET end_time=now()+interval '2 days' WHERE id=oc;
  PERFORM assert_eq(public.get_apple_ticket_wallet('pass.net.festapp.test',serial,auth_hash)#>>'{projection,state}','COMPLETED','used pass updates');
  UPDATE eshop.orders SET state='storno' WHERE id=oid;
  PERFORM assert_eq(public.get_apple_ticket_wallet('pass.net.festapp.test',serial,auth_hash)#>>'{projection,state}','INACTIVE','storno updates saved pass');

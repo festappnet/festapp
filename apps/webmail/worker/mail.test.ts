@@ -53,6 +53,21 @@ test('deduplicates equivalent SMTP retries per mailbox without trusting Message-
   assert.notEqual(initial.digest, changed.digest);
 });
 
+test('long messages use full decoded bodies and keep the bounded reader projection', async () => {
+  const raw = 'From: alice@example.net\r\nMessage-ID: <long@example.net>\r\n' +
+    'Content-Type: text/plain; charset=UTF-8\r\n\r\n' + ('x'.repeat(800) + '\r\n').repeat(760);
+  const parse = (input: string, recipient = 'podpora@example.org') =>
+    parseInbound(bytes(input), 'alice@example.net', recipient);
+  const [first, retry, different] = await Promise.all([
+    parse(raw + 'První'), parse('Received: retry trace\r\n' + raw + 'První', 'alias@example.org'), parse(raw + 'Druhá'),
+  ]);
+  assert.equal(first.text.length, 600_000);
+  assert.equal(first.text, different.text);
+  assert.equal(first.legacyDigest, different.legacyDigest);
+  assert.notEqual(first.digest, different.digest);
+  assert.equal(first.digest, retry.digest);
+});
+
 test('auto replies require the first trusted aligned result and skip automated mail', () => {
   const auth = { key: 'authentication-results', value: 'mx.cloudflare.net; dmarc=pass header.from=example.net' };
   const sender = 'alice@example.net';

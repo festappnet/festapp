@@ -58,6 +58,42 @@ class AppRouter extends RootStackRouter {
   @override
   RouteType get defaultRouteType => const RouteType.material();
 
+  AutoRoute _inventoryPoolsRoute() => AutoRoute(
+    page: InventoryPoolsNavigationRoute.page,
+    path: NavigationPaths.inventoryPools,
+    children: [
+      AutoRoute(page: InventoryPoolsListRoute.page, path: '', initial: true),
+      AutoRoute(
+        page: InventoryPoolDetailRoute.page,
+        path: ':poolId',
+        children: [
+          AutoRoute(
+            page: InventoryPoolTabsRoute.page,
+            path: '',
+            initial: true,
+            children: [
+              RedirectRoute(path: '', redirectTo: NavigationPaths.occupancy),
+              AutoRoute(
+                page: InventoryPoolOccupancyRoute.page,
+                path: NavigationPaths.occupancy,
+              ),
+              AutoRoute(
+                page: InventoryPoolRoomsRoute.page,
+                path: NavigationPaths.rooms,
+              ),
+              AutoRoute(
+                page: InventoryPoolSettingsRoute.page,
+                path: NavigationPaths.settings,
+              ),
+            ],
+          ),
+          AutoRoute(page: NavigationNotFoundRoute.page, path: '*'),
+        ],
+      ),
+      AutoRoute(page: NavigationNotFoundRoute.page, path: '*'),
+    ],
+  );
+
   @override
   List<AutoRoute> get routes => [
     if (AppConfig.isAppSupported)
@@ -349,48 +385,7 @@ class AppRouter extends RootStackRouter {
               page: ProductsSectionRoute.page,
               path: NavigationPaths.products,
             ),
-            AutoRoute(
-              page: InventoryPoolsNavigationRoute.page,
-              path: NavigationPaths.inventoryPools,
-              children: [
-                AutoRoute(
-                  page: InventoryPoolsListRoute.page,
-                  path: '',
-                  initial: true,
-                ),
-                AutoRoute(
-                  page: InventoryPoolDetailRoute.page,
-                  path: ':poolId',
-                  children: [
-                    AutoRoute(
-                      page: InventoryPoolTabsRoute.page,
-                      path: '',
-                      initial: true,
-                      children: [
-                        RedirectRoute(
-                          path: '',
-                          redirectTo: NavigationPaths.occupancy,
-                        ),
-                        AutoRoute(
-                          page: InventoryPoolOccupancyRoute.page,
-                          path: NavigationPaths.occupancy,
-                        ),
-                        AutoRoute(
-                          page: InventoryPoolRoomsRoute.page,
-                          path: NavigationPaths.rooms,
-                        ),
-                        AutoRoute(
-                          page: InventoryPoolSettingsRoute.page,
-                          path: NavigationPaths.settings,
-                        ),
-                      ],
-                    ),
-                    AutoRoute(page: NavigationNotFoundRoute.page, path: '*'),
-                  ],
-                ),
-                AutoRoute(page: NavigationNotFoundRoute.page, path: '*'),
-              ],
-            ),
+            _inventoryPoolsRoute(),
             AutoRoute(
               page: ReportSectionRoute.page,
               path: NavigationPaths.report,
@@ -568,6 +563,7 @@ class AppRouter extends RootStackRouter {
                 page: ServiceSectionRoute.page,
                 path: NavigationPaths.services,
               ),
+              _inventoryPoolsRoute(),
               AutoRoute(
                 page: VolunteersSectionRoute.page,
                 path: NavigationPaths.volunteers,
@@ -741,8 +737,11 @@ class AppRouter extends RootStackRouter {
     return unitId == null ? "/" : "/${UnitPage.ROUTE}/$unitId";
   }
 
-  static String getOccasionLandingPath(String occasionLink) =>
-      AppConfig.isAppSupported ? "/$occasionLink/${EventPage.ROUTE}" : "/";
+  static String getOccasionLandingPath(String occasionLink) {
+    if (!AppConfig.isAppSupported) return '/';
+    final tab = !kIsWeb && AppConfig.isAllUnit ? UnitPage.ROUTE : EventPage.ROUTE;
+    return '/$occasionLink/$tab';
+  }
 
   static void Function()? regenerateRoutes;
 

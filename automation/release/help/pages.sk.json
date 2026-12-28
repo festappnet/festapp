@@ -185,9 +185,9 @@
     "id": "webhooks",
     "category": "integrations",
     "slug": "webhooky",
-    "title": "Ako nastaviť webhooky pre nové objednávky",
-    "seoTitle": "Webhooky: prepojenie objednávok s vlastnou aplikáciou",
-    "description": "Nastavte odber nových objednávok, overte podpis správy a otestujte doručenie. Postup s referenciou API a ukážkovým prijímačom.",
+    "title": "Ako nastaviť webhooky pre prijaté platby",
+    "seoTitle": "Webhooky: oznámenia o platbách z nastavení akcie",
+    "description": "Nastavte webhook v akcii, otestujte doručenie, overte podpis a spravujte kľúče. Návod pre organizátorov aj vývojárov.",
     "label": "Webhooky a vlastné aplikácie"
   },
   {

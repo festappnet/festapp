@@ -44,7 +44,7 @@ const respond = (status: number, body: unknown) =>
 const invalid = () => respond(400, { code: "buyer_email_invalid_input" });
 const permitted: Record<string, string[]> = {
   catalog: [],
-  preview: ["draft"],
+  preview: ["draft", "includeWaitlist"],
   send: [
     "draft",
     "requestId",
@@ -111,6 +111,9 @@ export function buyerEmailHandler(deps: Dependencies) {
         typeof action !== "string" || !Object.hasOwn(permitted, action) ||
         !Number.isSafeInteger(occasionId) || occasionId < 1 ||
         Object.keys(args).some((key) => !permitted[action].includes(key))
+      ) return invalid();
+      if (
+        "includeWaitlist" in args && typeof args.includeWaitlist !== "boolean"
       ) return invalid();
       const parameters = { ...args };
       let draft = null;

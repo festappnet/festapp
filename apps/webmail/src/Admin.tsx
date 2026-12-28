@@ -1,3 +1,4 @@
+import { MailSelect } from './MailSelect';
 import { useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { useEffect, useId, useState, useRef } from 'react';
@@ -103,13 +104,13 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
     </fieldset>
     <fieldset disabled={busy}><legend>{m.signatureOrganization()}</legend>
       <label>{m.signatureTemplate()}
-        <select value={organization.signatureTemplate ?? 'off'} onChange={(event) => {
-          void apply('configure', { signatureTemplate: event.currentTarget.value });
-        }}>
-          <option value="off">{m.signatureTemplateOff()}</option>
-          <option value="classic">{m.signatureTemplateClassic()}</option>
-          <option value="portrait">{m.signatureTemplatePortrait()}</option>
-        </select>
+        <MailSelect label={m.signatureTemplate()} value={organization.signatureTemplate ?? 'off'}
+          onChange={(signatureTemplate) => void apply('configure', { signatureTemplate })}
+          options={[
+            { value: 'off', label: m.signatureTemplateOff() },
+            { value: 'classic', label: m.signatureTemplateClassic() },
+            { value: 'portrait', label: m.signatureTemplatePortrait() },
+          ]} />
       </label>
       <p className="help">{m.signatureTemplateHelp()}</p>
     </fieldset>

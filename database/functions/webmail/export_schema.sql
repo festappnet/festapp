@@ -130,8 +130,8 @@ LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  SELECT CASE WHEN i.folder='outbox' THEN 'sent' ELSE i.folder END,i.id,i.revision,i.changed_at,
   ARRAY(SELECT DISTINCT label FROM unnest(i.labels||ARRAY(
     SELECT value FROM jsonb_array_elements_text(coalesce(i.content->'gmailLabels','[]')))) label ORDER BY label),
-  CASE WHEN i.kind='outgoing' AND i.folder IN ('sent','outbox') AND jsonb_array_length(coalesce(i.content->'bcc','[]'))>0
-   AND public.can_send_webmail(p_box,p_actor,i.content->>'from') THEN i.content->>'from' END,
+  CASE WHEN (i.kind='received' OR i.folder IN ('sent','outbox')) AND jsonb_array_length(coalesce(i.content->'bcc','[]'))>0
+   AND public.webmail_sent_copy_internal(i) THEN lower(i.content->>'from') END,
   CASE WHEN i.kind='received' THEN i.incoming_bytes ELSE i.body_bytes*2+coalesce(
    (SELECT sum((a->>'size')::bigint*2) FROM jsonb_array_elements(i.content->'attachments') a),0) END + 2048
  FROM mail.webmail_items i
@@ -160,6 +160,8 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$
   LEFT JOIN mail.webmail_items i ON (i.mailbox,i.id,i.revision)=(j.mailbox,r.item,r.revision)
    AND i.deleted_at IS NULL AND i.purged_at IS NULL
   WHERE r.export_id=j.id AND r.written AND
-   (i.id IS NULL OR (r.bcc_from IS NOT NULL AND NOT public.can_send_webmail(j.mailbox,j.actor,r.bcc_from))));
+   (i.id IS NULL
+    OR (i.kind='received' AND j.state IN ('ready','partial') AND j.counts->'originalHeadersChecked' IS DISTINCT FROM 'true'::jsonb)
+    OR (r.bcc_from IS NOT NULL AND NOT public.webmail_sent_copy_internal(i))));
 $$;
 REVOKE ALL ON FUNCTION public.webmail_export_content_valid_internal(mail.webmail_exports) FROM PUBLIC,anon,authenticated,service_role;

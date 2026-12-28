@@ -1,4 +1,5 @@
 import 'package:fstapp/app_config.dart';
+import 'package:fstapp/components/users/user_strings.dart';
 import 'package:fstapp/data_services/authorization_capabilities.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/data_services/rights_service.dart';
@@ -7,11 +8,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class OrganizationAdminGuard extends StatefulWidget {
   final Widget Function(BuildContext context, int organizationId) builder;
   final int? targetOrganizationId;
+  final VoidCallback? onSignIn;
 
   const OrganizationAdminGuard({
     super.key,
     required this.builder,
     this.targetOrganizationId,
+    this.onSignIn,
   });
 
   @override
@@ -134,6 +137,18 @@ class _OrganizationAdminGuardState extends State<OrganizationAdminGuard> {
   Widget build(BuildContext context) {
     if (_isLoading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    if (widget.onSignIn != null &&
+        Supabase.instance.client.auth.currentUser == null) {
+      return Scaffold(
+        body: Center(
+          child: FilledButton(
+            onPressed: widget.onSignIn,
+            child: Text(UserStrings.signIn),
+          ),
+        ),
+      );
     }
 
     if (!_hasAccess || _organizationId == null) {

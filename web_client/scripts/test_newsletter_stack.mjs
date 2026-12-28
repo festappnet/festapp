@@ -312,7 +312,8 @@ try {
   await page.getByRole('table', { name: 'Historie rozesílek' }).getByRole('button', { name: 'Letní zprávy klubu' }).click();
   const report = page.getByRole('table', { name: 'Přehled doručení' });
   await report.getByRole('row').filter({ hasText: delivered.recipient }).getByText('Doručeno', { exact: true }).waitFor();
-  await page.getByRole('combobox', { name: 'Stav doručení' }).selectOption('bounce');
+  await page.getByRole('combobox', { name: 'Stav doručení' }).click();
+  await page.getByRole('listbox', { name: 'Stav doručení' }).getByRole('option', { name: 'Nedoručeno', exact: true }).click();
   await report.getByRole('row').filter({ hasText: bounced.recipient }).waitFor();
   assert.equal(await report.getByRole('button', { name: recipients[2] }).count(), 0);
   await report.getByRole('button', { name: bounced.recipient }).click();

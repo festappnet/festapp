@@ -1,6 +1,5 @@
 import 'package:fstapp/components/images/image_upload_input.dart';
 import 'package:fstapp/components/images/recovering_image.dart';
-import 'package:fstapp/components/schedule/event_type_colors.dart';
 import 'package:fstapp/services/time_helper.dart';
 import 'package:fstapp/components/schedule/event_grid_record.dart';
 import 'package:fstapp/components/map/place_grid_record.dart';
@@ -874,10 +873,13 @@ class ScheduleContentState extends State<ScheduleContent> {
                 .firstWhereOrNull((et) => et.code == typeCode);
 
             if (eventType != null) {
-              Color backgroundColor = eventType.getColor();
-              // Determine contrasting text color for readability
-              Color textColor = EventTypeColors.foreground(eventType.code);
-              String displayTitle = eventType.title;
+              final backgroundColor = Color.alphaBlend(
+                eventType.getColor(),
+                rendererContext.stateManager.configuration.style
+                    .gridBackgroundColor,
+              );
+              final textColor =
+                  ThemeConfig.textColorForBackground(backgroundColor);
 
               return Padding(
                 // Add padding around the chip to prevent touching cell borders
@@ -885,11 +887,12 @@ class ScheduleContentState extends State<ScheduleContent> {
                     const EdgeInsets.symmetric(vertical: 2.0, horizontal: 2.0),
                 child: Chip(
                   label: Text(
-                    displayTitle,
+                    eventType.title,
                     style: TextStyle(color: textColor, fontSize: 11),
                     overflow: TextOverflow.ellipsis,
                   ),
                   backgroundColor: backgroundColor,
+                  surfaceTintColor: Colors.transparent,
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8.0, vertical: 0),
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,

@@ -5,6 +5,7 @@ import 'package:fstapp/components/cleaning/models/cleaning_place_status.dart';
 import 'package:fstapp/components/information/information_model.dart';
 import 'package:fstapp/components/map/icon_model.dart';
 import 'package:fstapp/components/map/path_group_model.dart';
+import 'package:fstapp/components/map/public_map_catalog.dart';
 import 'package:festapp_core/map.dart';
 import 'package:fstapp/components/news/news_model.dart';
 import 'package:festapp_core/program.dart';
@@ -143,6 +144,20 @@ class ClientSyncProjection {
   static Future<Map<String, dynamic>> _map() async =>
       await ClientSyncRuntime.readPublic(ClientSyncComponent.mapCatalog) ?? {};
 
+  static Future<PublicMapCatalog?> mapCatalog(MapCatalogScope scope) async {
+    final payload = await ClientSyncRuntime.readPublic(
+      ClientSyncComponent.mapCatalog,
+      publicScope: '${scope.organization}/${scope.occasion}',
+    );
+    if (payload == null) return null;
+    return PublicMapCatalog(
+      places: projectPlaces(payload),
+      paths: _projectPaths(payload),
+      icons: _projectIcons(payload),
+      placeTypes: _projectPlaceTypes(payload),
+    );
+  }
+
   static Future<List<PlaceModel>> places() async => projectPlaces(await _map());
 
   static List<PlaceModel> projectPlaces(Map<String, dynamic> map) =>
@@ -163,7 +178,10 @@ class ClientSyncProjection {
           .toList(growable: false);
 
   static Future<List<PlaceTypeModel>> placeTypes() async =>
-      ((await _map())['placeTypes'] as List? ?? const [])
+      _projectPlaceTypes(await _map());
+
+  static List<PlaceTypeModel> _projectPlaceTypes(Map<String, dynamic> map) =>
+      (map['placeTypes'] as List? ?? const [])
           .whereType<Map>()
           .map((raw) => PlaceTypeModel.fromJson({
                 'id': raw['id'],
@@ -177,8 +195,10 @@ class ClientSyncProjection {
               }))
           .toList(growable: false);
 
-  static Future<List<PathGroupsModel>> paths() async =>
-      ((await _map())['paths'] as List? ?? const [])
+  static Future<List<PathGroupsModel>> paths() async => _projectPaths(await _map());
+
+  static List<PathGroupsModel> _projectPaths(Map<String, dynamic> map) =>
+      (map['paths'] as List? ?? const [])
           .whereType<Map>()
           .map((raw) => PathGroupsModel.fromJson({
                 'id': raw['id'],
@@ -192,8 +212,10 @@ class ClientSyncProjection {
               }))
           .toList(growable: false);
 
-  static Future<List<IconModel>> icons() async =>
-      ((await _map())['icons'] as List? ?? const [])
+  static Future<List<IconModel>> icons() async => _projectIcons(await _map());
+
+  static List<IconModel> _projectIcons(Map<String, dynamic> map) =>
+      (map['icons'] as List? ?? const [])
           .whereType<Map>()
           .map((raw) => IconModel.fromJson({
                 'id': raw['id'],

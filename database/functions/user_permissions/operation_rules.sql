@@ -327,3 +327,10 @@ CREATE OR REPLACE FUNCTION public.cleaning_crew_navigation_rule(p_crew boolean)
 RETURNS boolean LANGUAGE sql IMMUTABLE AS $$ SELECT coalesce(p_crew,false); $$;
 REVOKE ALL ON FUNCTION public.cleaning_crew_navigation_rule(boolean) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.cleaning_crew_navigation_rule(boolean) TO postgres;
+
+CREATE OR REPLACE FUNCTION public.event_webhook_manage_rule(p_actor boolean,p_demo boolean,p_same_organization boolean,p_manage_orders boolean,p_edit_occasion boolean)
+RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path=public,extensions AS $$
+ SELECT coalesce(p_actor,false) AND NOT coalesce(p_demo,true) AND coalesce(p_same_organization,false)
+  AND coalesce(p_manage_orders,false) AND coalesce(p_edit_occasion,false);
+$$;
+REVOKE ALL ON FUNCTION public.event_webhook_manage_rule(boolean,boolean,boolean,boolean,boolean) FROM PUBLIC,anon,authenticated,service_role;

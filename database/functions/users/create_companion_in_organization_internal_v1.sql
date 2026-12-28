@@ -37,6 +37,7 @@ BEGIN
     'email',now(),now());
   INSERT INTO public.user_info(id,email_readonly,name,organization)
     VALUES(new_companion,companion_email,btrim(c_name),org);
+  PERFORM public.note_first_login_candidate_internal(new_companion);
   PERFORM public.add_user_to_occasion_internal_v1(oc,new_companion);
   -- The target membership now exists; serialize and recheck the complete graph.
   PERFORM public.check_companion_relation_invariants_v1(oc,usr,new_companion);

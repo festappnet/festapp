@@ -107,6 +107,7 @@ BEGIN
             v_data->>'phone',
             NULLIF(v_data->>'birthDate', '')::date
         );
+        PERFORM public.note_first_login_candidate_internal(existing_user_id);
       END IF;
 
       RETURN jsonb_build_object('code', 200, 'message', 'User found', 'user', existing_user_id::text);

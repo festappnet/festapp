@@ -71,6 +71,7 @@ class EmailAuthoringProvider extends TemplateAuthoringProvider {
   Set<String> get codes => _subs.map((s) => s.code).toSet();
   String _label(EmailTemplateSub sub) {
     final code = sub.code;
+    if (code == 'buyerNoticeHeading') return sub.description;
     if (const {
       'fullOrder',
       'orderCommunication',

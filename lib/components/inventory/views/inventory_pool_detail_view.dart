@@ -73,7 +73,7 @@ class _InventoryPoolDetailPageState extends State<InventoryPoolDetailPage> {
         _pools = objects.pools;
         _occasionId = objects.occasion.id;
         _ready = RightsService.currentLink == link &&
-            objects.pools.any((p) => p.id == int.tryParse(widget.poolId));
+            _pools.any((p) => p.id == int.tryParse(widget.poolId));
         _failed = !_ready;
       });
     } catch (_) {

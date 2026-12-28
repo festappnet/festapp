@@ -533,6 +533,10 @@ void main() {
       await tap(tester, BuyerEmailStrings.preview);
       expect(find.text(BuyerEmailStrings.send), findsOneWidget);
 
+      expect(find.byType(RichHtmlEditor), findsNothing);
+      expect(requests.last.containsKey('includeWaitlist'), isFalse);
+      await tap(tester, BuyerEmailStrings.editMessage);
+      await tap(tester, BuyerEmailStrings.includeWaitlist);
       final body = editor(tester, subject: false).controller;
       final greeting = body.authoring!.entry('greeting')!;
       await tester.tap(find.byIcon(Icons.alternate_email).last);
@@ -544,6 +548,7 @@ void main() {
       expect(find.text(BuyerEmailStrings.send), findsNothing);
       await tap(tester, BuyerEmailStrings.preview);
       expect(requests.last['draft']['body'], contains('{{greeting}}'));
+      expect(requests.last['includeWaitlist'], isTrue);
     },
   );
 
@@ -869,6 +874,7 @@ void main() {
       return _preview(0);
     }, allowed: allowed);
     await tap(tester, BuyerEmailStrings.preview);
+    expect(find.text(BuyerEmailStrings.noRecipients), findsOneWidget);
     expect(
       tester
           .widget<FilledButton>(
@@ -932,11 +938,32 @@ void main() {
             return _batch;
         }
       });
+      await tap(tester, BuyerEmailStrings.includeWaitlist);
       await authorizeSend(tester);
       expect(find.text(BuyerEmailStrings.unknown), findsOneWidget);
       await tap(tester, BuyerEmailStrings.recover);
       expect(find.text(BuyerEmailStrings.queued), findsOneWidget);
       expect(find.text(BuyerEmailStrings.result('waiting', 4)), findsOneWidget);
+      await tap(tester, BuyerEmailStrings.newMessage);
+      expect(
+        tester
+            .widget<CheckboxListTile>(
+              find.widgetWithText(
+                CheckboxListTile,
+                BuyerEmailStrings.includeWaitlist,
+              ),
+            )
+            .value,
+        isFalse,
+      );
+      expect(
+        editor(tester, subject: true).controller.plainText.trim(),
+        isEmpty,
+      );
+      expect(
+        editor(tester, subject: false).controller.plainText.trim(),
+        '{{buyerNoticeHeading}}',
+      );
     },
   );
 

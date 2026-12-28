@@ -276,6 +276,13 @@ Schema 2 retains its existing `mbtiles` asset role and absent/null
 `bundle_mode`; this format does not select an old renderer. Online and web maps use
 `RasterMapSurface` with network tiles.
 There is no standalone package/style URL downloader or renderer rollback flag.
+The native public map reads one complete catalog for its organization and
+occasion. Client sync supplies the published `map_catalog` generation. The
+legacy adapter saves places, paths, icons, and place types in one scoped cache
+entry after all four reads succeed. The verified base-map bundle has its own
+manifest and lifecycle. Cached public occasion settings restore the tabbed
+shell on an offline cold start. A new installation obtains its public context
+and map data on an online start.
 See [offline map tooling](../../automation/offline-map/README.md).
 
 ## Payment provider connectors

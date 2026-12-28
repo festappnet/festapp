@@ -41,7 +41,7 @@ def normalize_schema_dump(dump):
 
 
 def sequence_values(container):
-    names = json.loads(sql(container, "SELECT coalesce(json_agg(format('%I.%I',n.nspname,c.relname) ORDER BY n.nspname,c.relname),'[]'::json) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind='S' AND n.nspname IN ('public','eshop','analytics')"))
+    names = json.loads(sql(container, "SELECT coalesce(json_agg(format('%I.%I',n.nspname,c.relname) ORDER BY n.nspname,c.relname),'[]'::json) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind='S' AND (n.nspname IN ('public','eshop','analytics','mail','billing') OR (n.nspname='cron' AND c.relname='jobid_seq'))"))
     return {name: sql(container, f'SELECT last_value,is_called FROM {name}') for name in names}
 
 

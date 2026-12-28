@@ -139,3 +139,7 @@ BEGIN
  PERFORM public.assert_eq(h->n->>'created_by',x->>'actor','product edit history records command actor');
  PERFORM public.assert_true(h->n->>'created_at' IS NOT NULL,'product edit history records timestamp');
 END $$;
+
+CREATE FUNCTION pg_temp.webhook_route(p_subscription uuid) RETURNS uuid LANGUAGE sql AS $$
+ SELECT coalesce(route_key,id) FROM public.integration_webhook_subscriptions WHERE id=p_subscription;
+$$;

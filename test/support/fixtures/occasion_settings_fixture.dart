@@ -73,12 +73,13 @@ class OccasionSettingsFixture {
 
   OccasionModel copy() =>
       OccasionModel.fromJson(jsonDecode(jsonEncode(saved.toJson())));
-  void installRights({bool editable = true}) {
+  void installRights({bool editable = true, bool canReadOrders = false}) {
     RightsService.occasionLinkModelNotifier.value = OccasionLinkModel(
       code: 200,
       occasion: copy(),
       capabilities: {
         AuthorizationCapabilities.occasionsWrite: editable,
+        AuthorizationCapabilities.ordersRead: canReadOrders,
         AuthorizationCapabilities.ticketLayoutsWrite: editable,
         // Deletion is deliberately unavailable in this fixture.
       },

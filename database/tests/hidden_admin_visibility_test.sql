@@ -27,6 +27,9 @@ BEGIN
     INSERT INTO public.units (title, organization) VALUES ('Test Unit', v_org_id) RETURNING id INTO v_unit_id;
     INSERT INTO public.unit_users (unit, "user", is_manager) VALUES (v_unit_id, v_test_user, true);
 
+    INSERT INTO eshop.organization_payment_method_policies (organization_id, method, enabled)
+    VALUES (v_org_id, 'bank', true);
+
     -- 2. Create Bank Account
     SELECT public.update_bank_account(NULL::bigint, '888777666/2010', 'Hidden Admin Acc', 'FIO', ARRAY['CZK'], NULL, v_unit_id) INTO v_acc_id;
 
@@ -53,3 +56,61 @@ BEGIN
 
 END;
 $$ LANGUAGE plpgsql;
+
+DO $$
+DECLARE
+    tenant bigint;
+    other_tenant bigint;
+    organizer_unit bigint;
+    actors uuid[] := ARRAY[gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid()];
+    entries jsonb;
+BEGIN
+    INSERT INTO public.organizations (title) VALUES ('Admin directory') RETURNING id INTO tenant;
+    INSERT INTO public.organizations (title) VALUES ('Other directory') RETURNING id INTO other_tenant;
+    INSERT INTO auth.users (id, email)
+    SELECT id, id::text || '@directory.test' FROM unnest(actors) AS id;
+    INSERT INTO public.user_info (id, organization, email_readonly)
+    SELECT id, tenant, id::text || '@directory.test' FROM unnest(actors) AS id;
+    INSERT INTO public.units (title, organization) VALUES ('Organizers', tenant) RETURNING id INTO organizer_unit;
+    INSERT INTO public.unit_users (unit, "user", is_manager) VALUES (organizer_unit, actors[3], true);
+    INSERT INTO public.organization_users (organization, "user", is_admin, is_hidden) VALUES
+        (tenant, actors[1], true, false),
+        (tenant, actors[2], true, true),
+        (tenant, actors[4], false, true),
+        (other_tenant, actors[3], true, true);
+
+    IF has_function_privilege('anon', 'public.list_organization_admins(bigint)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'Anonymous callers must not be able to execute the directory';
+    END IF;
+
+    PERFORM set_config('request.jwt.claim.sub', actors[1]::text, true);
+    SET LOCAL ROLE authenticated;
+    SELECT jsonb_agg(jsonb_build_object('id', id, 'hidden', is_hidden))
+    INTO entries FROM public.list_organization_admins(tenant);
+    IF entries IS DISTINCT FROM jsonb_build_array(
+        jsonb_build_object('id', actors[1], 'hidden', false),
+        jsonb_build_object('id', actors[2], 'hidden', true)
+    ) THEN
+        RAISE EXCEPTION 'The directory must contain only same-tenant administrators with their visibility';
+    END IF;
+
+    BEGIN
+        PERFORM public.list_organization_admins(other_tenant);
+        RAISE EXCEPTION 'An administrator read the directory of another tenant';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+
+    PERFORM set_config('request.jwt.claim.sub', actors[3]::text, true);
+    BEGIN
+        PERFORM public.list_organization_admins(tenant);
+        RAISE EXCEPTION 'A unit manager read the platform directory';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+
+    PERFORM set_config('request.jwt.claim.sub', actors[2]::text, true);
+    IF (SELECT count(*) FROM public.list_organization_admins(tenant)) <> 2 THEN
+        RAISE EXCEPTION 'A hidden administrator must retain directory access';
+    END IF;
+    RESET ROLE;
+END;
+$$;

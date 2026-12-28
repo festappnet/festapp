@@ -5,7 +5,8 @@ BEGIN
  PERFORM public.require_service_role();
  SELECT * INTO w FROM eshop.apple_ticket_wallet_passes WHERE ticket_id=p_ticket FOR UPDATE;
  IF NOT FOUND THEN RETURN; END IF;
- PERFORM public.refresh_ticket_wallet_term_internal(p_ticket);
+ -- The projection reads the current occasion term. Do not write capabilities
+ -- while holding a pass lock: capability writers enqueue in the opposite order.
  v_projection:=public.ticket_wallet_projection_internal(p_ticket);
  -- Deleted/revoked tickets retain the last presentation, marked void, without losing identity.
  IF v_projection->>'state'='INACTIVE' THEN v_projection:=w.projection||jsonb_build_object('state','INACTIVE'); END IF;
@@ -88,7 +89,7 @@ BEGIN
  IF p_device IS NULL OR (length(p_device) NOT BETWEEN 16 AND 256 OR p_device !~ '^[A-Za-z0-9._-]+$') OR (p_since IS NOT NULL AND p_since !~ '^[0-9]{1,18}$') THEN RETURN NULL; END IF;
  -- Device library identifiers are opaque Apple capabilities, never a customer/ticket lookup.
  FOR ticket IN SELECT w.ticket_id FROM eshop.apple_ticket_wallet_passes w JOIN eshop.apple_ticket_wallet_devices d ON d.serial=w.serial AND d.pass_type=w.pass_type
- WHERE d.device=p_device AND d.pass_type=p_pass_type LOOP
+ WHERE d.device=p_device AND d.pass_type=p_pass_type ORDER BY w.ticket_id LOOP
   PERFORM public.refresh_apple_ticket_wallet_internal(ticket);
  END LOOP;
  SELECT jsonb_agg(w.serial ORDER BY w.serial),max(w.update_tag) INTO result,latest
@@ -101,7 +102,7 @@ END $$;
 
 CREATE OR REPLACE FUNCTION public.claim_apple_ticket_wallet()
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE w eshop.apple_ticket_wallet_passes; lease_id uuid:=extensions.gen_random_uuid();
+DECLARE w eshop.apple_ticket_wallet_passes; lease_id uuid; expires timestamptz; boundary timestamptz;
 BEGIN
  PERFORM public.require_service_role();
  SELECT a.* INTO w FROM eshop.apple_ticket_wallet_passes a JOIN eshop.ticket_wallet_integrations i ON i.organization=a.organization
@@ -110,7 +111,18 @@ BEGIN
  ORDER BY a.next_check,a.ticket_id FOR UPDATE OF a SKIP LOCKED LIMIT 1;
  IF NOT FOUND THEN RETURN NULL; END IF;
  PERFORM public.refresh_apple_ticket_wallet_internal(w.ticket_id);
- UPDATE eshop.apple_ticket_wallet_passes SET lease=lease_id,lease_until=clock_timestamp()+interval '45 seconds',next_check=now()+interval '1 minute' WHERE ticket_id=w.ticket_id RETURNING * INTO w;
+ SELECT * INTO w FROM eshop.apple_ticket_wallet_passes WHERE ticket_id=w.ticket_id;
+ IF w.projection->>'state' IN ('ACTIVE','COMPLETED') THEN
+  boundary:=(w.projection#>>'{occasion,end_time}')::timestamptz;
+  SELECT least(boundary,CASE WHEN c.event_end_at IS NOT DISTINCT FROM boundary OR c.reissue_after IS NOT NULL
+   THEN c.expires_at END) INTO boundary FROM eshop.ticket_wallet_capabilities c WHERE c.ticket_id=w.ticket_id;
+ END IF;
+ lease_id:=extensions.gen_random_uuid();
+ expires:=clock_timestamp()+interval '45 seconds';
+ -- An abandoned claim becomes due at lease expiry. Explicit invalidation can
+ -- lower next_check while a lease is active, and finish must preserve it.
+ UPDATE eshop.apple_ticket_wallet_passes SET lease=lease_id,lease_until=expires,
+  next_check=expires,lease_next_check=coalesce(boundary,'infinity') WHERE ticket_id=w.ticket_id;
  RETURN jsonb_build_object('ticketId',w.ticket_id,'lease',lease_id,'passTypeIdentifier',w.pass_type,'teamIdentifier',w.team,'updateTag',w.update_tag::text);
 END $$;
 
@@ -119,7 +131,9 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extension
 DECLARE w eshop.apple_ticket_wallet_passes;
 BEGIN
  PERFORM public.require_service_role();
- SELECT * INTO w FROM eshop.apple_ticket_wallet_passes WHERE ticket_id=p_ticket AND lease=p_lease AND lease_until>clock_timestamp()+interval '5 seconds';
+ SELECT a.* INTO w FROM eshop.apple_ticket_wallet_passes a JOIN eshop.ticket_wallet_integrations i ON i.organization=a.organization
+ WHERE a.ticket_id=p_ticket AND a.lease=p_lease AND a.lease_until>clock_timestamp()+interval '5 seconds'
+ AND NOT i.paused AND i.apple_pass_type_identifier=a.pass_type AND i.apple_team_identifier=a.team AND i.environment=a.environment;
  IF NOT FOUND THEN RAISE EXCEPTION 'wallet_lease_lost'; END IF;
  RETURN (SELECT coalesce(jsonb_agg(x),'[]') FROM (SELECT DISTINCT d.push_token AS "pushToken" FROM eshop.apple_ticket_wallet_devices d
  WHERE d.serial=w.serial AND d.pass_type=w.pass_type AND d.notified_tag<w.update_tag ORDER BY d.push_token LIMIT 20) x);
@@ -141,11 +155,17 @@ CREATE OR REPLACE FUNCTION public.finish_apple_ticket_wallet(p_ticket bigint,p_l
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 BEGIN
  PERFORM public.require_service_role();
- UPDATE eshop.apple_ticket_wallet_passes w SET lease=NULL,lease_until=NULL,
+ UPDATE eshop.apple_ticket_wallet_passes w SET lease=NULL,lease_until=NULL,lease_next_check=NULL,
   failures=CASE WHEN p_ok THEN 0 ELSE least(failures+1,20) END,
-  next_check=CASE WHEN NOT p_ok THEN now()+make_interval(secs=>least(3600,15*power(2,least(failures,8)))::integer)
-  WHEN EXISTS(SELECT 1 FROM eshop.apple_ticket_wallet_devices d WHERE d.serial=w.serial AND d.pass_type=w.pass_type AND d.notified_tag<w.update_tag) THEN now()
-  ELSE now()+interval '1 minute' END
+  next_check=least(
+   w.lease_next_check,
+   CASE WHEN w.lease_next_check IS NULL AND w.next_check<=now() THEN w.next_check
+        WHEN w.lease_next_check IS NOT NULL AND w.next_check<>w.lease_until THEN w.next_check END,
+   CASE WHEN NOT p_ok THEN now()+make_interval(secs=>least(3600,15*power(2,least(failures,8)))::integer)
+        WHEN EXISTS(SELECT 1 FROM eshop.apple_ticket_wallet_devices d WHERE d.serial=w.serial
+         AND d.pass_type=w.pass_type AND d.notified_tag<w.update_tag) THEN now()
+        WHEN w.lease_next_check IS NULL THEN now()+interval '1 minute'
+        ELSE now()+interval '15 minutes' END)
  WHERE ticket_id=p_ticket AND lease=p_lease AND lease_until>clock_timestamp();
  RETURN FOUND;
 END $$;

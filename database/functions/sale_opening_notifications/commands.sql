@@ -54,7 +54,10 @@ BEGIN
   IF cap.expires_at<=clock_timestamp() OR cap.source_version<>s.version THEN RAISE invalid_parameter_value USING MESSAGE='sale_opening_link_expired'; END IF;
   IF s.state='unsubscribed' THEN RETURN '{"ok":true}'::jsonb; END IF;
   IF cap.revoked_at IS NOT NULL OR c.phase='cancelled' OR s.state='closed' THEN RAISE invalid_parameter_value USING MESSAGE='sale_opening_link_invalid'; END IF;
-  UPDATE public.sale_opening_subscriptions SET state='unsubscribed',closed_at=clock_timestamp() WHERE id=s.id;
+  UPDATE public.sale_opening_subscriptions SET state='unsubscribed',closed_at=clock_timestamp()
+   WHERE id=s.id RETURNING * INTO s;
+  UPDATE public.sale_opening_campaigns SET next_maintenance_at=s.closed_at+interval '30 days 1 microsecond'
+   WHERE id=c.id AND next_maintenance_at>s.closed_at+interval '30 days 1 microsecond';
   UPDATE public.email_messages SET workflow_state='cancelled',lease_token=NULL,lease_until=NULL
    WHERE data->>'subscription_id'=s.id::text AND message_kind='sale_opening_opened'
    AND workflow_state IN ('pending','blocked','retry_wait','preparing');

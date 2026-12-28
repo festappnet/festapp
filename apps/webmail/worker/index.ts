@@ -2,13 +2,15 @@ import { buildExport, exportKey, exportQueue, sweepExports } from "./exportJob";
 import { classifySpam, excerpt, type DecisionsAi } from './classification';
 import { digest, imageContentType, inlineType, MAX_MAIL_BYTES, MAX_UPLOAD_BYTES, parseInbound, tidyFilename, UUID } from './mail';
 import { authentication, dmarcAlignedSender } from './delivery';
-import { inbound, legacyRecipient, usesDurableInbound, type Envelope, type InboundBindings, type Receipt, type ReceiveResult } from './inbound';
+import { inbound, legacyRecipient, recoveryQueue, matchesRecipientDomain, type Envelope, type InboundBindings, type InventoryReceipt, type Receipt, type ReceiveResult } from './inbound';
+import { originalWithoutBcc } from './original';
 import { readMailPalette } from '../src/theme';
 
 type Env = InboundBindings & {
   AI?: DecisionsAi;
   WEBMAIL_DURABLE_INBOUND_DOMAINS?: string;
   WEBMAIL_SPAM_ALLOWLIST_DOMAINS?: string;
+  WEBMAIL_SPAM_LINK_EVIDENCE_DOMAINS?: string;
   WEBMAIL_INBOUND_OPERATIONS_TOKEN?: string;
   ASSETS: Fetcher;
   MAIL: R2Bucket;
@@ -24,7 +26,7 @@ type Env = InboundBindings & {
 };
 
 type Attachment = { id: string; name: string; type: string; size: number; cid?: string };
-type Scope = { ok: boolean; key?: string; name?: string; type?: string; size?: number };
+type Scope = { ok: boolean; key?: string; name?: string; type?: string; size?: number; allowRawBcc?: boolean };
 type OrganizationConfig = { id: number; name: string; brandName?: string; mailOrigin?: string; appOrigin?: string; newsletterOnly?: boolean; prefixEmail?: boolean; palette?: unknown; timeZone?: string; iosStoreUrl?: string; androidStoreUrl?: string; mailboxNoticeSender?: string; mailboxNoticeWrapper?: string; mailboxNoticeGuide?: { login: string; mailbox: string } };
 const FILE_ROOT = 'mail';
 const paidSenderCache = new Map<string, number>();
@@ -95,7 +97,7 @@ async function receive(message: ForwardableEmailMessage, env: Env) {
     return;
   }
   const recipient = message.to.toLowerCase();
-  if (usesDurableInbound(recipient, env.WEBMAIL_DURABLE_INBOUND_DOMAINS)) {
+  if (matchesRecipientDomain(recipient, env.WEBMAIL_DURABLE_INBOUND_DOMAINS)) {
     try {
       await durable(env).receive(message);
     } catch {
@@ -178,7 +180,8 @@ async function materialize(env: Env, mailboxId: string, raw: ArrayBuffer, sender
         attachments.map(({ digest, name, cid, type }) => [digest, name, cid, type]),
       ]));
     }
-    const state = env.AI && !recoverySilent ? excerpt(mail) : undefined;
+    const structuredLinks = matchesRecipientDomain(recipient, env.WEBMAIL_SPAM_LINK_EVIDENCE_DOMAINS);
+    const state = env.AI && !recoverySilent ? excerpt(mail, structuredLinks) : undefined;
     const wantsClassification = Boolean(state?.subject || state?.body);
     if (verifiedSender || wantsClassification) {
       // Share the reservation request with the authenticated sender lookup.
@@ -195,7 +198,7 @@ async function materialize(env: Env, mailboxId: string, raw: ArrayBuffer, sender
       } else if (spamFingerprint && permit?.reuseSpam === true) {
         reuseSpam = true;
       } else if (env.AI && state && permit?.allowed === true) {
-        const receipt = await classifySpam(env.AI, state);
+        const receipt = await classifySpam(env.AI, state, undefined, structuredLinks);
         // Old databases can settle the charge and still deliver the message.
         classification = receipt.outcome === 'suspicious'
           ? { ...receipt, outcome: 'keep', verdict: 'suspicious' }
@@ -210,6 +213,7 @@ async function materialize(env: Env, mailboxId: string, raw: ArrayBuffer, sender
         ...(envelope && { deliveryId: envelope.id, rawHash: envelope.rawHash, recoverySilent }) },
     });
   } catch (error) {
+    if (envelope && error instanceof BackendError && error.status === 422) return { blocked: 'invalid_payload' };
     if (envelope && error instanceof BackendError && error.status === 413) return { blocked: 'payload_too_large' };
     throw error;
   }
@@ -237,12 +241,16 @@ async function inboundOperations(request: Request, env: Env, url: URL, token?: s
   }
   const delivery = durable(env);
   if (request.method === 'GET' && url.pathname === '/internal/inbound/status') return response(await delivery.status());
-  if (request.method === 'GET' && url.pathname === '/internal/inbound/compare') {
+  if (request.method === 'GET' && ['/internal/inbound/compare', '/internal/inbound/inventory'].includes(url.pathname)) {
     const from = Number(url.searchParams.get('from'));
     const to = Number(url.searchParams.get('to'));
     const after = url.searchParams.get('after') ?? '';
     if (!Number.isSafeInteger(from) || from <= 0 || !Number.isSafeInteger(to) || to <= from
       || (after && !/^[a-f0-9]{64}$/.test(after))) return response({ error: 'Neplatný interval nebo kurzor.' }, 400);
+    if (url.pathname === '/internal/inbound/inventory') {
+      return response(await delivery.inventory(from, to, after, env.MAIL,
+        ids => serviceRpc<InventoryReceipt[]>(env, 'webmail_inbound_inventory', { p_ids: ids })));
+    }
     return response(await delivery.compare(from, to, after));
   }
   const retry = url.pathname.match(/^\/internal\/inbound\/retry\/([a-f0-9]{64})$/);
@@ -280,7 +288,7 @@ async function upload(request: Request, env: Env, token: string, mailboxId: stri
   return response(attachment, 201);
 }
 
-function fileResponse(object: R2ObjectBody, scope: Pick<Scope, 'name' | 'type'>, shouldInline: boolean) {
+function fileResponse(object: Pick<R2ObjectBody, 'body' | 'size'>, scope: Pick<Scope, 'name' | 'type'>, shouldInline: boolean) {
   const safeType = inlineType(scope.type ?? '');
   const inline = shouldInline && safeType !== 'application/octet-stream';
   return new Response(object.body, { headers: {
@@ -515,7 +523,10 @@ async function handle(request: Request, env: Env) {
     return response({ recipient, ...authentication(prefix, recipient) });
   }
   const object = await env.MAIL.get(scope.key);
-  return object ? fileResponse(object, scope, url.searchParams.get('inline') === '1') : response({ error: 'Soubor nebyl nalezen.' }, 404);
+  if (!object) return response({ error: 'Soubor nebyl nalezen.' }, 404);
+  const body = raw && !scope.allowRawBcc ? await originalWithoutBcc(object.body) : object.body;
+  return body ? fileResponse({ body, size: object.size }, scope, url.searchParams.get('inline') === '1')
+    : response({ error: 'Stažení originálu není dostupné.' }, 403);
 }
 
 async function purge(env: Env) {
@@ -547,7 +558,12 @@ export default {
     }
     const delivery = durable(env);
     for (const message of batch.messages) {
-      if (typeof message.body === 'string') await delivery.consume(message.body);
+      if (batch.queue === recoveryQueue) {
+        try { await delivery.objectCreated(message.body); }
+        catch { throw new Error('webmail_inbound_event_failed'); }
+      } else if (batch.queue === 'festapp-webmail-inbound' && typeof message.body === 'string') {
+        await delivery.consume(message.body);
+      }
       message.ack();
     }
   },
