@@ -3,6 +3,7 @@ import 'activity_projection.dart';
 // places_panel.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/components/activities/activity_model.dart';
+import 'package:fstapp/theme_config.dart';
 import 'activities_component_strings.dart';
 import 'activity_timeline_controller.dart';
 
@@ -19,9 +20,8 @@ class PlacesPanel extends StatelessWidget {
     final filtered = filterActivityCatalog(
         controller.allPlaces, controller.placeFilter, (place) => place.title);
     final chipBgColor =
-        controller.isDark ? Colors.blueGrey[700] : Colors.blueGrey[100];
-    final chipTextColor =
-        controller.isDark ? Colors.white.withOpacity(0.9) : Colors.black87;
+        controller.isDark ? Colors.blueGrey.shade700 : Colors.blueGrey.shade100;
+    final chipTextColor = ThemeConfig.textColorForBackground(chipBgColor);
 
     return ActivityCatalogPanel(
       hint: ActivitiesComponentStrings.hintSearchPlaces,
@@ -42,7 +42,7 @@ class PlacesPanel extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(
                       horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
-                    color: chipBgColor?.withOpacity(0.85),
+                    color: chipBgColor,
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Text(
@@ -53,6 +53,7 @@ class PlacesPanel extends StatelessWidget {
               ),
               child: Chip(
                 backgroundColor: chipBgColor,
+                surfaceTintColor: Colors.transparent,
                 label: Text(
                     p.title ?? ActivitiesComponentStrings.textUnnamedPlace,
                     style: TextStyle(fontSize: 11, color: chipTextColor)),
