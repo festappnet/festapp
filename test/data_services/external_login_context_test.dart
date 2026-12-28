@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:fstapp/services/google_auth_service.dart';
 import 'package:crypto/crypto.dart';
 import 'package:fstapp/services/account_mfa_settings_service.dart';
 import 'package:fstapp/services/backend_activation_service.dart';
@@ -27,6 +29,92 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('Android Google callback waits for browser launch and rejects stale returns', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    FlutterSecureStorage.setMockInitialValues({});
+    const storage = FlutterSecureStorage();
+    addTearDown(storage.deleteAll);
+    addTearDown(() => GoogleAuthService.state.value =
+        const GoogleLoginState(GoogleLoginStatus.idle));
+
+    final launchEntered = Completer<void>();
+    final launchFinished = Completer<bool>();
+    const launcher = MethodChannel('plugins.flutter.io/url_launcher');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(launcher, (call) {
+      expect(call.method, 'launch');
+      launchEntered.complete();
+      return launchFinished.future;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(launcher, null));
+
+    final origin = Uri.parse(AppConfig.webLink).origin;
+    final clientId = '${AppConfig.organization}:android:$origin';
+    const attempt = '00000000-0000-4000-8000-000000000001';
+    const attemptKey = 'festapp-google-attempt-v1';
+    late Map<String, dynamic> startBody;
+    final claims = <Map<String, dynamic>>[];
+    final fixture = await RootSupabaseFixture.open((request) {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['clientId'], clientId);
+      expect(request.headers['origin'], origin);
+      final Map<String, Object> response;
+      switch (request.url.path) {
+        case '/functions/v1/google-auth-start':
+          expect(body.containsKey('browserReturn'), isFalse);
+          startBody = body;
+          response = {
+            'attempt': attempt,
+            'url': 'https://fixture.invalid/functions/v1/google-auth-start',
+          };
+        case '/functions/v1/google-auth-complete':
+          claims.add(body);
+          response = {'status': 'needs_account_proof', 'continuation': 'fixture'};
+        default:
+          throw StateError('Unexpected fixture request: ${request.url.path}');
+      }
+      return http.Response(jsonEncode(response), 200,
+          headers: {'content-type': 'application/json'});
+    });
+    addTearDown(fixture.dispose);
+
+    final started = GoogleAuthService.start(returnPath: '/program');
+    await launchEntered.future;
+    final browserReturn = Uri.parse('$origin/app/web-google-auth?google_code=fixture');
+    expect(GoogleAuthService.captureCallback(browserReturn), isFalse);
+    final stale = Uri.parse('$origin/app/google-auth?google_error=provider_cancelled'
+        '&google_attempt=00000000-0000-4000-8000-000000000002');
+    expect(GoogleAuthService.captureCallback(stale), isTrue);
+    final earlyFinish = GoogleAuthService.finishPending();
+    launchFinished.complete(true);
+    await started;
+    await earlyFinish;
+    expect(GoogleAuthService.state.value.error, 'attempt_expired');
+    expect(await storage.read(key: attemptKey), isNotNull);
+    expect(claims, isEmpty);
+
+    final pending = jsonDecode((await storage.read(key: attemptKey))!) as Map;
+    final callback = Uri.parse('$origin/app/google-auth?google_code=fixture'
+        '&google_attempt=$attempt');
+    expect(GoogleAuthService.captureCallback(callback), isTrue);
+    await GoogleAuthService.finishPending();
+    expect(GoogleAuthService.state.value.status, GoogleLoginStatus.needsAccountProof);
+    expect(await storage.read(key: attemptKey), isNull);
+    expect(claims.single, containsPair('attempt', attempt));
+    expect(claims.single, containsPair('code', 'fixture'));
+    expect(claims.single, containsPair('returnPath', '/program'));
+    expect(claims.single, containsPair('operation', 'claim'));
+    expect(claims.single, containsPair('verifier', pending['verifier']));
+    expect(startBody['challenge'], base64UrlEncode(
+      sha256.convert(utf8.encode(pending['verifier'] as String)).bytes,
+    ).replaceAll('=', ''));
+
+    expect(GoogleAuthService.captureCallback(callback), isTrue);
+    await GoogleAuthService.finishPending();
+    expect(claims, hasLength(1));
+  });
+
   test('external login loads authenticated app config before reporting completion', () async {
     const userId = '00000000-0000-4000-8000-000000000001';
     const factorId = '00000000-0000-4000-8000-000000000002';

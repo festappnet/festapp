@@ -6,6 +6,7 @@ import { organizerCreatePath } from './organizer_entry.js';
 import { WEBMAIL_SIGN_IN_PATH } from './webmail_sign_in_path.js';
 
 export function safeAuthReturnPath(value) {
+    if (value === '/google-auth') return '/';
     if (value === WEBMAIL_SIGN_IN_PATH) return value;
     const organizer = organizerCreatePath(value);
     if (organizer) return organizer;

@@ -54,11 +54,11 @@ void main() {
   test(
       'Google callback without a handoff resolves to login rather than a blank route',
       () {
-    final matches = AppRouter()
-        .matcher
-        .match('/app/google-auth', includePrefixMatches: false);
-    expect(matches, isNotNull);
-    expect(matches!.single.name, 'LoginRoute');
+    for (final path in ['/app/google-auth', '/app/web-google-auth']) {
+      final matches = AppRouter().matcher.match(path, includePrefixMatches: false);
+      expect(matches, isNotNull);
+      expect(matches!.single.name, 'LoginRoute');
+    }
   });
 
   test('matches an occasion program deep link including its schedule root', () {

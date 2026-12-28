@@ -30,6 +30,9 @@
 /app/google-auth
   Cache-Control: no-store
   Referrer-Policy: no-referrer
+/app/web-google-auth
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer
 
 /embed.js
   Cache-Control: public, max-age=300, must-revalidate
