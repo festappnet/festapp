@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:fstapp/components/occasion/past_occasion_years.dart';
 import 'package:fstapp/components/occasion/demo/demo_occasions_section.dart';
@@ -17,6 +20,8 @@ import 'package:fstapp/data_services/offline_data_service.dart';
 import 'package:fstapp/components/features/feature_constants.dart';
 import 'package:fstapp/components/features/feature_service.dart';
 import 'package:fstapp/router_service.dart';
+import 'package:fstapp/services/app_logger.dart';
+import 'package:fstapp/services/connectivity_service.dart';
 import 'package:fstapp/theme_config.dart';
 import 'package:fstapp/components/feedback/feedack_floating_button.dart';
 import 'package:fstapp/components/html/html_view.dart';
@@ -59,7 +64,20 @@ abstract class UnitPageBaseState<T extends UnitPageBase> extends State<T> {
         });
       }
     });
-    _initialLoad();
+    if (usesOfflineCatalogue) {
+      ConnectivityService.isOfflineNotifier.addListener(_onConnectivityChanged);
+    }
+    unawaited(_initialLoad());
+  }
+
+  @protected
+  bool get usesOfflineCatalogue => !kIsWeb && AppConfig.isAllUnit;
+
+  void _onConnectivityChanged() {
+    if (!ConnectivityService.isOfflineNotifier.value &&
+        context.routeData.isActive) {
+      unawaited(_initialLoad());
+    }
   }
 
   // Handles the very first load when the widget is created.
@@ -72,11 +90,15 @@ abstract class UnitPageBaseState<T extends UnitPageBase> extends State<T> {
     // Determine the ID: prioritize URL (from widget.id), then fallback to current user's unit.
     final idToLoad = widget.id ?? RightsService.currentUnit()?.id;
 
-    await _loadDataForUnit(idToLoad);
+    try {
+      await _loadDataForUnit(idToLoad);
+    } catch (error) {
+      AppLogger.error('Could not refresh the occasion catalogue: $error');
+    }
   }
 
-  // Centralized method to fetch and set all data for a given unit ID.
-  Future<void> _loadDataForUnit(int? unitId) async {
+  @protected
+  Future<bool> loadCatalogueContext(int? unitId) async {
     final insideOccasion =
         context.routeData.inheritedPathParams.optString(
           AppRouter.linkFormatted,
@@ -88,8 +110,14 @@ abstract class UnitPageBaseState<T extends UnitPageBase> extends State<T> {
       await RightsService.updateAppData(unitId: unitId, refreshOffline: false);
     }
 
-    // **CHANGED**: Added mounted check before using context
-    if (!mounted) return;
+    return true;
+  }
+
+  Future<void> _loadDataForUnit(int? unitId) async {
+    if (usesOfflineCatalogue && ConnectivityService.isOfflineNotifier.value) {
+      return;
+    }
+    if (!await loadCatalogueContext(unitId) || !mounted) return;
 
     final currentId = RightsService.currentUnit()?.id;
     if (widget.id != null && currentId != null && widget.id != currentId) {
@@ -145,6 +173,11 @@ abstract class UnitPageBaseState<T extends UnitPageBase> extends State<T> {
 
   @override
   void dispose() {
+    if (usesOfflineCatalogue) {
+      ConnectivityService.isOfflineNotifier.removeListener(
+        _onConnectivityChanged,
+      );
+    }
     _scrollController.dispose();
     _searchController.dispose();
     super.dispose();

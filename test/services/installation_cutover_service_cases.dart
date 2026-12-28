@@ -12,6 +12,7 @@ void main() {
           'events': '[{"title":"JM"}]',
           'user_info': '{"email":"old@example.test"}',
           'locale': 'cs',
+          'public_map_catalog/7/123': '{}',
         },
         InstallationCutoverService.clientSyncDatabase: {
           'pointer/jm/live': 'old',
@@ -24,8 +25,8 @@ void main() {
         generation: testGeneration,
         read: (key, [database]) async => stores[database ?? 'default']?[key],
         removePrefixes: (prefixes, [database]) async {
-          order.add('sync');
-          stores[database]!.removeWhere(
+          order.add(database == null ? 'map' : 'sync');
+          stores[database ?? 'default']!.removeWhere(
             (key, _) => prefixes.any((prefix) => key.startsWith(prefix)),
           );
         },
@@ -41,8 +42,9 @@ void main() {
       );
 
       expect(await service.run(), isTrue);
-      expect(order, ['sync', 'marker']);
+      expect(order, ['sync', 'map', 'marker']);
       expect(stores['default']!['events'], isNull);
+      expect(stores['default']!['public_map_catalog/7/123'], isNull);
       expect(stores['default']!['user_info'], isNull);
       expect(stores['default']!['locale'], 'cs');
       expect(

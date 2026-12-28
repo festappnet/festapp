@@ -195,7 +195,9 @@ class AuthService {
           await DbEvents.synchronizeMySchedule(join: true);
         } else {
           await DbEvents.synchronizeMySchedule(join: true);
-          await SynchroService.refreshOfflineData();
+          await SynchroService.refreshOfflineData(
+            occasion: RightsService.currentOccasion(),
+          );
         }
       }
     } catch (error) {
