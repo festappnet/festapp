@@ -4,7 +4,6 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:auto_route/auto_route.dart';
-import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -557,11 +556,8 @@ class _MapPageState extends State<MapPage>
     _userLocationSubscription = subscription;
   }
 
-  Future<bool> _hasNetworkConnection() async {
-    final connectivity = await Connectivity().checkConnectivity();
-    return connectivity.isNotEmpty &&
-        !connectivity.contains(ConnectivityResult.none);
-  }
+  Future<bool> _hasNetworkConnection() async =>
+      !await ConnectivityService.isOffline();
 
   Future<bool> _downloadOfflinePackage({bool forceRefresh = false}) async {
     if (!mounted) return false;
