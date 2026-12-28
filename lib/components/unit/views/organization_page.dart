@@ -17,20 +17,27 @@ class OrganizationPage extends UnitPageBase {
 }
 
 class _OrganizationPageState extends UnitPageBaseState<OrganizationPage> {
+  int _contextRequest = 0;
+
   @override
   Future<bool> loadCatalogueContext(int? unitId) async {
     if (!usesOfflineCatalogue) return super.loadCatalogueContext(unitId);
 
     // Resolve the tenant landing rather than replacing it with a unit-only
     // context. This also covers a cold start that recovered its connection.
+    final request = ++_contextRequest;
     final pending = RightsService.pendingContextUpdate;
     if (pending != null) await pending.catchError((_) => false);
-    if (!mounted || context.router.root.currentPath != '/') return false;
+    if (!mounted ||
+        request != _contextRequest ||
+        context.router.root.currentPath != '/') {
+      return false;
+    }
 
     if (RightsService.currentLink == null) {
       await RightsService.updateAppData(force: true, refreshOffline: false);
     }
-    if (!mounted) return false;
+    if (!mounted || request != _contextRequest) return false;
     final router = context.router.root;
     if (router.currentPath != '/') return false;
 

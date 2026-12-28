@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:async';
 
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
@@ -44,8 +45,10 @@ void main() {
     expect(
         RouterService.consumeCanonicalInitialPath('/old/event'), '/old/event');
   });
-  test('occasion landing path targets the program route', () {
-    expect(AppRouter.getOccasionLandingPath('av2025'), '/av2025/event');
+  test('occasion landing path targets the first available tab', () {
+    final tab = !kIsWeb && AppConfig.isAllUnit ? 'unit' : 'event';
+    final path = AppConfig.isAppSupported ? '/av2025/$tab' : '/';
+    expect(AppRouter.getOccasionLandingPath('av2025'), path);
   });
 
   test(

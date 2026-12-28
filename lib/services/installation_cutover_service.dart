@@ -64,6 +64,7 @@ class InstallationCutoverService {
       'generation/',
       'context/',
     ], clientSyncDatabase);
+    await _removePrefixes(const ['public_map_catalog/']);
     await _writeAtomic({
       for (final key in legacyKeys) key: null,
       markerKey: generation,

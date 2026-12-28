@@ -737,8 +737,11 @@ class AppRouter extends RootStackRouter {
     return unitId == null ? "/" : "/${UnitPage.ROUTE}/$unitId";
   }
 
-  static String getOccasionLandingPath(String occasionLink) =>
-      AppConfig.isAppSupported ? "/$occasionLink/${EventPage.ROUTE}" : "/";
+  static String getOccasionLandingPath(String occasionLink) {
+    if (!AppConfig.isAppSupported) return '/';
+    final tab = !kIsWeb && AppConfig.isAllUnit ? UnitPage.ROUTE : EventPage.ROUTE;
+    return '/$occasionLink/$tab';
+  }
 
   static void Function()? regenerateRoutes;
 
