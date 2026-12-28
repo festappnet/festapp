@@ -118,6 +118,7 @@
           ],
           "inputs": [
             "apps/webmail/**",
+            "assets/icons/fstappicon.png",
             "automation/deploy_webmail.sh",
             "automation/email-delivery/webmail-domain.mjs",
             "automation/email-delivery/webmail-copy.mjs",

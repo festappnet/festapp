@@ -157,16 +157,17 @@ export function Login({ connection, callback, organizationId, setOrganizationId 
       onCancel={(event) => event.preventDefault()}>
       <form className="login-form" onSubmit={googleStep ? completeGoogle : submit} aria-busy={busy}>
         <div className="login-header">
-          <MailBrandLabel />
+          <MailBrandLabel festappIcon />
         </div>
         <div className="login-title">
           <h1 id="webmail-login-title">{googleStep?.status === 'needs_mfa' ? m.verifySignIn() : m.signInTitle()}</h1>
           {dedicatedOrganization && <p>{dedicatedOrganization.name}</p>}
+          {!googleStep && !dedicatedOrganization && connection.organizations.length > 0 &&
+            <MailSelect className="login-platform" label={m.platform()} disabled={busy} value={organizationId}
+              onChange={(value) => { setError(); setPassword(''); setOrganizationId(Number(value)); }}
+              options={connection.organizations.map((item) => ({ value: item.id, label: item.name }))} />}
         </div>
         {connection.organizations.length ? <>
-          {!googleStep && !dedicatedOrganization && <label>{m.platform()}<MailSelect label={m.platform()} disabled={busy} value={organizationId}
-            onChange={(value) => { setError(); setPassword(''); setOrganizationId(Number(value)); }}
-            options={connection.organizations.map((item) => ({ value: item.id, label: item.name }))} /></label>}
           {!googleStep && (canGoogle || canPasskey) && <div className="login-methods">
             {canGoogle && <button className="login-google" type="button" disabled={busy} onClick={() => void googleLogin()}>{m.googleSignIn()}</button>}
             {canPasskey && <button type="button" disabled={busy} onClick={() => void passkey()}>{m.passkey()}</button>}

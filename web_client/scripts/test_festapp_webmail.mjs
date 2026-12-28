@@ -3180,7 +3180,10 @@ async function assertWebmailOrigins(browser) {
   await shared.goto(loopback(server));
   const sharedLogin = shared.getByRole('dialog', { name: 'Přihlášení' });
   await sharedLogin.getByText('Festapp Pošta', { exact: true }).waitFor();
+  await sharedLogin.locator('.login-header img[src*="fstappicon"]').evaluate((icon) => icon.decode());
   const platform = sharedLogin.getByRole('combobox', { name: 'Platforma' });
+  assert.equal(await platform.locator('.mail-select-value').evaluate((name) =>
+    getComputedStyle(name).textDecorationLine), 'underline');
   assert.equal(await platform.innerText(), 'vstupenky.online');
   await shared.goto(loopback(server) + '/?organization=8');
   await platform.getByText('Absolventský Velehrad', { exact: true }).waitFor();
