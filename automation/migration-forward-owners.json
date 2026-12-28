@@ -752,11 +752,12 @@
     },
     {
       "migration": "20261120130000_organization_favorites_in_app_config.sql",
-      "active": true,
+      "active": false,
       "header": "-- Include organization favorites in the existing app context response.",
       "sources": [
         "others/get_app_config.sql"
-      ]
+      ],
+      "sha256": "f171fa9107f3581f67f799a3ceaa7e2a13167e11a15c29f7c5f44ab0803c2049"
     },
     {
       "migration": "20261119050000_scope_form_blueprints_on_copy.sql",
@@ -5228,6 +5229,19 @@
           "public.webhook_delivery_internal(text,uuid,text,jsonb)",
           "public.integration_webhook_api_v1(bigint,bigint,bigint,text,text,jsonb)",
           "public.purge_integration_webhooks_internal()"
+        ]
+      }
+    },
+    {
+      "migration": "20261228215000_organization_picker_stable_order.sql",
+      "active": true,
+      "header": "-- Sort organizations with the same title by ID in app context.",
+      "sources": [
+        "others/get_app_config.sql"
+      ],
+      "selectors": {
+        "others/get_app_config.sql": [
+          "get_app_config_v218"
         ]
       }
     }
