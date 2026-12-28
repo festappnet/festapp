@@ -361,30 +361,6 @@ class _ShiftEditorState extends State<_ShiftEditor> {
   }
 }
 
-Future<VolunteerParticipantTime?> chooseVolunteerAssignmentTime(
-  BuildContext context,
-  Set<VolunteerParticipantTime> times,
-) async {
-  if (times.length <= 1) return times.firstOrNull;
-  final ordered = times.toList()..sort((a, b) => a.start.compareTo(b.start));
-  final format = DateFormat.yMMMd(context.locale.toString()).add_Hm();
-  return showDialog<VolunteerParticipantTime>(
-    context: context,
-    builder: (context) => AppSimpleDialog(
-      title: Text('VolunteerSignup.editAssignmentTime'.tr()),
-      children: [
-        for (final time in ordered)
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, time),
-            child: Text(
-              '${format.format(time.start)} – ${format.format(time.end)}',
-            ),
-          ),
-      ],
-    ),
-  );
-}
-
 Future<VolunteerParticipantTime?> showVolunteerAssignmentTime(
   BuildContext context,
   VolunteerParticipantTime initial,

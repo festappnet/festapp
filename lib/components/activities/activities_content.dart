@@ -470,7 +470,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   Future<void> _editRosterTime(
     ActivityModel activity,
     List<ActivityAssignmentModel> assignments,
-    VolunteerParticipantTime? time,
+    VolunteerParticipantTime time,
   ) async {
     if (!_canEdit || activity.isHidden == true || assignments.isEmpty) return;
     final session = _session;
@@ -480,27 +480,14 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         session.canEdit && session.revision == revision &&
         session.planGeneration == generation;
 
-    final initial = time ?? await chooseVolunteerAssignmentTime(
-      context,
-      {
-        for (final item in assignments)
-          if (item.startTime case final start?)
-            if (item.endTime case final end? when end.isAfter(start))
-              (start: start, end: end),
-      },
-    );
-    if (!isCurrent() || initial == null) return;
-    final selected = assignments.where((item) =>
-        item.startTime == initial.start && item.endTime == initial.end).toList();
-    if (selected.isEmpty) return;
     final people = {
-      for (final item in selected) item.userInfo ?? item.user?.id,
+      for (final item in assignments) item.userInfo ?? item.user?.id,
     }.length;
-    final updated = await showVolunteerAssignmentTime(context, initial, people);
+    final updated = await showVolunteerAssignmentTime(context, time, people);
     if (!isCurrent() || updated == null) return;
     if (session.edit((plan) {
       var changed = false;
-      for (final assignment in selected) {
+      for (final assignment in assignments) {
         if (plan.retime(activity.id, assignment.id, updated.start, updated.end)) {
           changed = true;
         }

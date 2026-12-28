@@ -3,7 +3,7 @@
     "addOffer": "Přidat termín k přihlášení",
     "noOfferPlaces": "Nejdřív vytvořte viditelné místo v záložce Místa.",
     "editAssignmentTime": "Upravit čas přiřazení",
-    "removeManualParticipant": "Odebrat ruční přiřazení z aktivity",
+    "removeManualParticipant": "Odebrat ruční přiřazení z termínu",
     "participantCount": "Účastníci: {count}",
     "registrationCount": "Přihlášení: {count}",
     "assignedParticipant": "Přiřazení organizátorem",

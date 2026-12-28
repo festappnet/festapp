@@ -39,10 +39,12 @@ void main() {
           'addOffer': 'Přidat termín k přihlášení',
           'capacityLabel': 'Počet míst',
           'participantCount': 'Účastníci: {count}',
+          'registrationCount': 'Přihlášení: {count}',
+          'registeredParticipant': 'Přihlášení přes odkaz',
           'differentTimes': 'Různé časy',
           'assignedParticipant': 'Přiřazení organizátorem',
           'editAssignmentTime': 'Upravit čas přiřazení',
-          'removeManualParticipant': 'Odebrat ruční přiřazení z aktivity',
+          'removeManualParticipant': 'Odebrat ruční přiřazení z termínu',
           'start': 'Začátek', 'end': 'Konec', 'save': 'Uložit',
         },
         'ActivitiesComponentStrings': {
@@ -707,7 +709,11 @@ void main() {
     () => environment,
     'table and timeline share untimed activities and undo',
     (tester) async {
-      final editor = await _pumpEditor(tester, environment, _Server(extraUsers: 2, variedActivityEnd: true));
+      final editor = await _pumpEditor(
+        tester,
+        environment,
+        _Server(extraUsers: 2, variedActivityEnd: true),
+      );
       final addActivity = find.byTooltip(
         ActivitiesComponentStrings.tooltipAddNewActivity,
       );
@@ -720,33 +726,73 @@ void main() {
       expect(switchSize.width, lessThanOrEqualTo(205));
       await tester.tap(find.text('Tabulka'));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('activity-table-morning')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('activity-table-morning')),
+        findsOneWidget,
+      );
       final night = find.byKey(const ValueKey('activity-table-night'));
       expect(
-        find.descendant(of: night, matching: find.textContaining('Účastníci: 3')),
+        find.descendant(
+          of: night,
+          matching: find.textContaining('Účastníci: 3'),
+        ),
         findsOneWidget,
       );
       expect(
-        find.descendant(of: night, matching: find.textContaining('Bez termínu')),
+        find.descendant(
+          of: night,
+          matching: find.textContaining('Bez termínu'),
+        ),
         findsNothing,
       );
-      await tester.tap(find.descendant(of: night, matching: find.text('Noční služba')));
+      await tester.tap(
+        find.descendant(of: night, matching: find.text('Noční služba')),
+      );
       await tester.pumpAndSettle();
-      Finder badge(String name) => find.ancestor(
-        of: find.descendant(of: night, matching: find.text(name)),
+      Finder roster(String end) => find.ancestor(
+        of: find.descendant(of: night, matching: find.textContaining(end)),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is ExpansionTile && widget.title is Text,
+        ),
+      );
+      Finder badge(String name, {Finder? within}) => find.ancestor(
+        of: find.descendant(of: within ?? night, matching: find.text(name)),
         matching: find.byType(InputChip),
       );
-      Finder timeButton(String time) => find.ancestor(
-        of: find.descendant(of: night, matching: find.textContaining(time)),
-        matching: find.byType(OutlinedButton),
+      Finder termHeader(String end) =>
+          find.descendant(of: roster(end), matching: find.textContaining(end));
+      await tester.ensureVisible(termHeader('0:55'));
+      expect(badge('Jiří Šimek'), findsNothing);
+      expect(badge('Roman Dvořák 1'), findsNothing);
+      expect(
+        find.descendant(
+          of: roster('0:55'),
+          matching: find.text('Účastníci: 1'),
+        ),
+        findsOneWidget,
       );
+      expect(
+        find.descendant(
+          of: roster('1:00'),
+          matching: find.text('Účastníci: 3'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: night, matching: find.textContaining('Různé časy')),
+        findsOneWidget,
+      );
+
+      await tester.tap(termHeader('0:55'));
+      await tester.pumpAndSettle();
+      expect(badge('Roman Dvořák 1'), findsOneWidget);
+      expect(badge('Jiří Šimek'), findsNothing);
+      expect(badge('Roman Dvořák 0'), findsNothing);
+      await tester.tap(termHeader('1:00'));
+      await tester.pumpAndSettle();
       expect(badge('Jiří Šimek'), findsOneWidget);
       expect(tester.getSize(badge('Jiří Šimek')).height, lessThanOrEqualTo(32));
       expect(badge('Roman Dvořák 0'), findsOneWidget);
-      expect(badge('Roman Dvořák 1'), findsOneWidget);
-      expect(timeButton('0:55'), findsOneWidget);
-      expect(timeButton('1:00'), findsOneWidget);
-      expect(find.descendant(of: night, matching: find.textContaining('Různé časy')), findsOneWidget);
 
       Future<void> shortcut(LogicalKeyboardKey key) async {
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -756,41 +802,73 @@ void main() {
       }
 
       final beforeIndividualEdit = editor.revision;
-      await tester.tap(find.descendant(
-        of: badge('Jiří Šimek'),
-        matching: find.text('Jiří Šimek'),
-      ));
+      await tester.tap(
+        find.descendant(
+          of: badge('Jiří Šimek'),
+          matching: find.text('Jiří Šimek'),
+        ),
+      );
       await tester.pumpAndSettle();
-      expect(find.text('Účastníci: 1'), findsOneWidget);
-      await tester.tap(find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.byIcon(Icons.close),
-      ));
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Účastníci: 1'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byIcon(Icons.close),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(editor.revision, beforeIndividualEdit);
 
-      await tester.tap(find.descendant(
-        of: badge('Roman Dvořák 1'),
-        matching: find.byTooltip('Odebrat ruční přiřazení z aktivity'),
-      ));
+      await tester.tap(
+        find.descendant(
+          of: badge('Roman Dvořák 1', within: roster('0:55')),
+          matching: find.byTooltip('Odebrat ruční přiřazení z termínu'),
+        ),
+      );
       await tester.pumpAndSettle();
-      expect(editor.activities.first.assignments, hasLength(2));
+      expect(editor.activities.first.assignments, hasLength(3));
+      expect(badge('Roman Dvořák 1', within: roster('1:00')), findsOneWidget);
       await shortcut(LogicalKeyboardKey.keyZ);
-      expect(badge('Roman Dvořák 1'), findsOneWidget);
+      expect(roster('0:55'), findsOneWidget);
+      final shortBadge = badge('Roman Dvořák 1', within: roster('0:55'));
+      if (shortBadge.evaluate().isEmpty) {
+        await tester.tap(termHeader('0:55'));
+        await tester.pumpAndSettle();
+      }
+      expect(shortBadge, findsOneWidget);
       await shortcut(LogicalKeyboardKey.keyY);
-      expect(badge('Roman Dvořák 1'), findsNothing);
+      expect(roster('0:55'), findsNothing);
+      expect(badge('Roman Dvořák 1', within: roster('1:00')), findsOneWidget);
       await shortcut(LogicalKeyboardKey.keyZ);
 
-      await tester.tap(timeButton('1:00'));
+      await tester.tap(
+        find.descendant(
+          of: roster('1:00'),
+          matching: find.byTooltip('Upravit čas přiřazení'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Upravit čas přiřazení'), findsOneWidget);
-      expect(find.text('Účastníci: 2'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Účastníci: 3'),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Konec'));
       await tester.pumpAndSettle();
 
       Future<void> confirmPicker(Type type) async {
         final picker = find.byType(type);
-        final ok = MaterialLocalizations.of(tester.element(picker)).okButtonLabel;
+        final ok = MaterialLocalizations.of(tester.element(picker))
+            .okButtonLabel;
         await tester.tap(find.descendant(of: picker, matching: find.text(ok)));
         await tester.pumpAndSettle();
       }
@@ -806,35 +884,72 @@ void main() {
       await confirmPicker(TimePickerDialog);
       await tester.tap(find.text('Uložit'));
       await tester.pumpAndSettle();
-      expect(editor.activities.first.assignments!.map((item) => item.endTime!.minute), [5, 5, 55]);
+      expect(
+        editor.activities.first.assignments!.map(
+          (item) => item.endTime!.minute,
+        ),
+        [5, 5, 55, 5],
+      );
       await shortcut(LogicalKeyboardKey.keyZ);
-      expect(editor.activities.first.assignments!.map((item) => item.endTime!.minute), [0, 0, 55]);
+      expect(
+        editor.activities.first.assignments!.map(
+          (item) => item.endTime!.minute,
+        ),
+        [0, 0, 55, 0],
+      );
       await shortcut(LogicalKeyboardKey.keyY);
-      expect(editor.activities.first.assignments!.map((item) => item.endTime!.minute), [5, 5, 55]);
-      await tester.tap(find.descendant(of: night, matching: find.text('Noční služba')));
+      expect(
+        editor.activities.first.assignments!.map(
+          (item) => item.endTime!.minute,
+        ),
+        [5, 5, 55, 5],
+      );
+      await tester.tap(
+        find.descendant(of: night, matching: find.text('Noční služba')),
+      );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip(ActivitiesComponentStrings.tooltipAddNewActivity));
+      await tester.tap(
+        find.byTooltip(ActivitiesComponentStrings.tooltipAddNewActivity),
+      );
       await tester.pumpAndSettle();
       final activity = editor.activities.last;
-      expect(find.byKey(ValueKey('activity-table-${activity.id}')), findsOneWidget);
+      expect(
+        find.byKey(ValueKey('activity-table-${activity.id}')),
+        findsOneWidget,
+      );
       final newRow = find.byKey(ValueKey('activity-table-${activity.id}'));
-      await tester.tap(find.descendant(
-        of: newRow,
-        matching: find.text('Přidat termín k přihlášení'),
-      ));
+      await tester.tap(
+        find.descendant(
+          of: newRow,
+          matching: find.text('Přidat termín k přihlášení'),
+        ),
+      );
       await tester.pumpAndSettle();
       final offerDialog = find.byType(AlertDialog);
-      expect(find.descendant(of: offerDialog, matching: find.text('Počet míst')), findsOneWidget);
+      expect(
+        find.descendant(of: offerDialog, matching: find.text('Počet míst')),
+        findsOneWidget,
+      );
       await tester.enterText(
         find.descendant(of: offerDialog, matching: find.byType(TextFormField)),
         '8',
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.descendant(of: offerDialog, matching: find.text('Uložit')));
+      await tester.tap(
+        find.descendant(of: offerDialog, matching: find.text('Uložit')),
+      );
       await tester.pumpAndSettle();
       final offer = (editor.activities.last.data!['volunteerSignup'] as Map);
       expect(((offer['shifts'] as List).single as Map)['capacity'], 8);
       expect(offer['placeId'], 1);
+      await tester.tap(
+        find.descendant(of: newRow, matching: find.text(activity.title!)),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: newRow, matching: find.text('Přihlášení: 0/8')),
+        findsOneWidget,
+      );
       await shortcut(LogicalKeyboardKey.keyZ);
       expect(editor.activities.last.data?['volunteerSignup'], isNull);
       final revision = editor.revision;
@@ -1006,6 +1121,15 @@ class _Server implements ActivityCommands {
                 endTime: variedActivityEnd
                     ? at(25, 1).subtract(Duration(minutes: user.id == 'roman-1' ? 5 : 0))
                     : at(25, 12),
+              ),
+            if (variedActivityEnd)
+              ActivityAssignmentModel(
+                id: 'roman-1-long',
+                activityId: 'night',
+                user: others.last,
+                userInfo: others.last.id,
+                startTime: at(24, 23),
+                endTime: at(25, 1),
               ),
           ],
         ),
