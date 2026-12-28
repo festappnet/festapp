@@ -6930,6 +6930,8 @@
     "text": "Prostý text"
   },
   "Webhooks": {
+    "orderId": "ID objednávky",
+    "deliveryId": "ID doručení",
     "title": "Webhooky",
     "intro": "Odesílejte oznámení o přijatých platbách do vlastní služby.",
     "unavailable": "Služba doručování webhooků nyní není dostupná.",

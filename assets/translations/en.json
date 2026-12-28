@@ -6925,6 +6925,8 @@
     "text": "Plain text"
   },
   "Webhooks": {
+    "orderId": "Order ID",
+    "deliveryId": "Delivery ID",
     "title": "Webhooks",
     "intro": "Send payment notifications to your own service.",
     "unavailable": "Webhook delivery is currently unavailable.",

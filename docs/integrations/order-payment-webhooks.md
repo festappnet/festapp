@@ -106,6 +106,11 @@ rotation and deletion stop an attempt that has not passed final authorization.
 An already authorized request can still arrive. The 72-hour retry window keeps
 running during a pause, with at most 16 authorized attempts. Bodies expire after
 seven days, delivery history remains for 30 days, and change audit for two years.
+The audit shows an event-scoped actor reference when the account name is no
+longer available. Delivery details show the ID used in the receiver's
+`webhook-id` header and the order ID for payments. An event can send at most
+100 synthetic tests per rolling hour, including tests from deleted subscriptions.
+The per-subscription limit is 10 tests per hour with one outstanding test.
 Deleting a subscription immediately removes its destination and signing keys.
 Deleting a form also deletes its filtered subscriptions; deleting an event
 removes its subscriptions. Unfiltered subscriptions are unaffected by deleting

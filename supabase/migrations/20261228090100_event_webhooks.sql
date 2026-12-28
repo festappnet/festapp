@@ -764,7 +764,7 @@ BEGIN
  END IF;
  SELECT organization INTO org FROM public.occasions WHERE id=p_occasion FOR KEY SHARE;
  IF NOT FOUND THEN RAISE insufficient_privilege USING MESSAGE='webhook management unavailable'; END IF;
- IF p_action='created' THEN PERFORM pg_advisory_xact_lock(hashtextextended('event-webhooks:'||p_occasion,0)); END IF;
+ IF p_action IN ('created','tested') THEN PERFORM pg_advisory_xact_lock(hashtextextended('event-webhooks:'||p_occasion,0)); END IF;
  SELECT * INTO s FROM public.integration_webhook_subscriptions WHERE id=p_id AND owner='occasion' AND occasion=p_occasion FOR NO KEY UPDATE;
  IF public.can_manage_event_webhooks(p_occasion) IS DISTINCT FROM TRUE THEN RAISE insufficient_privilege USING MESSAGE='webhook management unavailable'; END IF;
  IF s.id IS NOT NULL AND s.organization<>org THEN RAISE insufficient_privilege USING MESSAGE='webhook subscription unavailable'; END IF;
@@ -823,7 +823,8 @@ BEGIN
    IF s.state<>'active' THEN RAISE EXCEPTION USING ERRCODE='PT409',MESSAGE='webhook subscription inactive'; END IF;
    IF EXISTS(SELECT 1 FROM public.integration_webhook_deliveries d JOIN public.integration_webhook_events e ON e.id=d.event
      WHERE d.subscription=p_id AND e.event_type='net.festapp.webhook.test.v1' AND d.state IN ('pending','leased'))
-    OR (SELECT count(*) FROM public.integration_webhook_audit WHERE occasion=p_occasion AND subscription=p_id AND action='tested' AND at>n-interval '1 hour')>=10 THEN
+    OR (SELECT count(*) FROM public.integration_webhook_audit WHERE occasion=p_occasion AND subscription=p_id AND action='tested' AND at>n-interval '1 hour')>=10
+    OR (SELECT count(*) FROM public.integration_webhook_audit WHERE occasion=p_occasion AND action='tested' AND at>n-interval '1 hour')>=100 THEN
     RAISE program_limit_exceeded USING MESSAGE='webhook test capacity exhausted'; END IF;
    ev:=gen_random_uuid();
    INSERT INTO public.integration_webhook_events(id,organization,occasion,form,event_type,body)
@@ -834,8 +835,10 @@ BEGIN
    INSERT INTO public.integration_webhook_deliveries(subscription,event) VALUES(p_id,ev) RETURNING id INTO delivery_id;
   ELSE RAISE invalid_parameter_value USING MESSAGE='invalid webhook command'; END IF;
  END IF;
- INSERT INTO public.integration_webhook_audit(occasion,subscription,actor,action,command,detail)
- VALUES(p_occasion,p_id,auth.uid(),p_action,p_command,jsonb_strip_nulls(jsonb_build_object('hash',h,'version',s.version,'deliveryId',delivery_id,'previousKeyExpiresAt',overlap)));
+ -- Keep an event-scoped reference through account erasure without retaining the name.
+ INSERT INTO public.integration_webhook_audit(occasion,subscription,actor,actor_reference,action,command,detail)
+ VALUES(p_occasion,p_id,auth.uid(),encode(extensions.digest(convert_to(jsonb_build_array('event-webhook-audit',p_occasion,auth.uid())::text,'UTF8'),'sha256'),'hex'),
+  p_action,p_command,jsonb_strip_nulls(jsonb_build_object('hash',h,'version',s.version,'deliveryId',delivery_id,'previousKeyExpiresAt',overlap)));
  IF p_action='deleted' THEN RETURN '{"deleted":true,"replayed":false}'; END IF;
  IF p_action='tested' THEN RETURN jsonb_build_object('deliveryId',delivery_id,'replayed',false); END IF;
  result:=jsonb_build_object('webhook',public.event_webhook_dto_internal(p_id),'replayed',false);
@@ -900,7 +903,7 @@ BEGIN
   CASE WHEN (SELECT count(*) FROM page)>25 THEN (SELECT jsonb_build_object('createdAt',created_at,'id',id) FROM visible ORDER BY created_at,id LIMIT 1) END
  INTO rows,cursor FROM visible;
  RETURN jsonb_build_object('queuedWithoutDelivery',public.event_webhook_queued_internal(p_id),'deliveries',rows,'next',cursor,
-  'changes',CASE WHEN p_before IS NOT NULL THEN '[]'::jsonb ELSE (SELECT coalesce(jsonb_agg(jsonb_build_object('action',action,'at',at,'actorName',actor_name) ORDER BY at DESC,id DESC),'[]')
+  'changes',CASE WHEN p_before IS NOT NULL THEN '[]'::jsonb ELSE (SELECT coalesce(jsonb_agg(jsonb_build_object('action',action,'at',at,'actorName',actor_name,'actorReference',left(actor_reference,16)) ORDER BY at DESC,id DESC),'[]')
    FROM (SELECT a.*,nullif(trim(concat_ws(' ',u.name,u.surname)),'') actor_name FROM public.integration_webhook_audit a
     LEFT JOIN public.user_info u ON u.id=a.actor WHERE a.occasion=p_occasion AND a.subscription=p_id ORDER BY a.at DESC,a.id DESC LIMIT 20) changes) END);
 EXCEPTION WHEN data_exception THEN RAISE invalid_parameter_value USING MESSAGE='invalid webhook activity cursor';
@@ -927,7 +930,7 @@ BEGIN
  IF EXISTS(SELECT 1 FROM public.integration_webhook_events WHERE event_type='net.festapp.order.created.v1' AND order_id=p_order) THEN RETURN; END IF;
  -- A bounded durable backlog never silently drops a committed occurrence.
  IF (SELECT count(*) FROM public.integration_webhook_deliveries d JOIN public.integration_webhook_subscriptions s ON s.id=d.subscription
-     WHERE s.organization=org AND d.state IN ('pending','leased')
+     WHERE s.organization=org AND s.owner='grant' AND d.state IN ('pending','leased')
        AND EXISTS(SELECT 1 FROM public.integration_webhook_events e WHERE e.id=d.event AND e.payment_movement=''))+(SELECT count(*) FROM public.integration_webhook_subscriptions s WHERE s.occasion=o.occasion AND s.organization=org AND (s.form IS NULL OR s.form=o.form) AND 'net.festapp.order.created.v1'=ANY(s.event_types) AND s.state='active' AND s.expires_at>clock_timestamp())>100000 THEN
    RAISE program_limit_exceeded USING MESSAGE='webhook backlog capacity exhausted'; END IF;
  payload:=jsonb_build_object('specversion','1.0','id',ev,'source','https://api.festapp.net/integrations/organizations/'||org,

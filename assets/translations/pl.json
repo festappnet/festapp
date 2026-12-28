@@ -4600,6 +4600,8 @@
     "text": "Zwykły tekst"
   },
   "Webhooks": {
+    "orderId": "Identyfikator zamówienia",
+    "deliveryId": "Identyfikator dostarczenia",
     "title": "Webhooki",
     "intro": "Wysyłaj powiadomienia o płatnościach do własnej usługi.",
     "unavailable": "Usługa dostarczania webhooków jest obecnie niedostępna.",

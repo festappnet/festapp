@@ -188,6 +188,9 @@ BEGIN
  PERFORM public.claim_account_deletion(deletion_hash);
  PERFORM public.cleanup_account_deletion_domain(deletion_id);
  DELETE FROM auth.users WHERE id=(x->>'actor')::uuid;
+ PERFORM assert_true(EXISTS(SELECT 1 FROM public.integration_webhook_audit
+  WHERE subscription=sid AND action='created' AND actor IS NULL AND actor_reference ~ '^[a-f0-9]{64}$'),
+  'account erasure clears the live actor but retains the event-scoped audit reference');
  PERFORM set_config('request.jwt.claim.sub','',true);
  PERFORM set_config('request.jwt.claim.role','authenticated',true);
  PERFORM pg_temp.payment_pair(x,10);
@@ -430,4 +433,39 @@ BEGIN
  replacement:=public.provision_event_webhook_worker_internal(h);
  PERFORM assert_true(replacement IS NOT NULL,'revocation frees worker key slot');
  PERFORM public.revoke_event_webhook_worker_internal(replacement);
+END $$;
+
+DO $$
+DECLARE x jsonb:=pg_temp.event_fixture(); oc bigint:=(x->>'occasion')::bigint; org bigint:=(x->>'organization')::bigint;
+ legacy uuid:=gen_random_uuid(); event_hook uuid:=gen_random_uuid(); target_order bigint:=(x->>'order')::bigint;
+BEGIN
+ PERFORM pg_temp.event_create(x,event_hook);
+ PERFORM public.test_event_webhook(oc,gen_random_uuid(),event_hook);
+ INSERT INTO public.integration_webhook_subscriptions(id,actor,organization,occasion,unit,binding,expires_at)
+ SELECT legacy,(x->>'actor')::uuid,org,oc,unit,repeat('b',64),clock_timestamp()+interval '1 day' FROM public.occasions WHERE id=oc;
+ WITH backlog AS (
+  INSERT INTO public.integration_webhook_events(organization,occasion,event_type,body)
+  SELECT org,oc,'net.festapp.webhook.test.v1','{}' FROM generate_series(1,99999)
+  RETURNING id
+ )
+ INSERT INTO public.integration_webhook_deliveries(subscription,event) SELECT legacy,id FROM backlog;
+ PERFORM public.emit_order_webhook_internal(target_order);
+ PERFORM assert_true(EXISTS(SELECT 1 FROM public.integration_webhook_deliveries d
+  JOIN public.integration_webhook_events e ON e.id=d.event
+  WHERE d.subscription=legacy AND e.order_id=target_order AND e.event_type='net.festapp.order.created.v1'),
+  'an event-owned webhook test does not consume the last OAuth checkout slot');
+END $$;
+
+DO $$
+DECLARE x jsonb:=pg_temp.event_fixture(); oc bigint:=(x->>'occasion')::bigint; sid uuid:=gen_random_uuid(); replacement uuid:=gen_random_uuid();
+BEGIN
+ PERFORM pg_temp.event_create(x,sid);
+ INSERT INTO public.integration_webhook_audit(occasion,subscription,action)
+ SELECT oc,sid,'tested' FROM generate_series(1,100);
+ PERFORM public.delete_event_webhook(oc,gen_random_uuid(),sid,1);
+ PERFORM pg_temp.event_create(x,replacement);
+ BEGIN
+  PERFORM public.test_event_webhook(oc,gen_random_uuid(),replacement);
+  RAISE EXCEPTION 'a replacement subscription reset the event test budget';
+ EXCEPTION WHEN program_limit_exceeded THEN NULL; END;
 END $$;

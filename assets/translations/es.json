@@ -6824,6 +6824,8 @@
     "text": "Texto sin formato"
   },
   "Webhooks": {
+    "orderId": "ID del pedido",
+    "deliveryId": "ID de entrega",
     "title": "Webhooks",
     "intro": "Envíe notificaciones de pagos a su propio servicio.",
     "unavailable": "El servicio de entrega de webhooks no está disponible en este momento.",

@@ -4598,6 +4598,8 @@
     "text": "Klartext"
   },
   "Webhooks": {
+    "orderId": "Bestell-ID",
+    "deliveryId": "Zustell-ID",
     "title": "Webhooks",
     "intro": "Senden Sie Zahlungsbenachrichtigungen an Ihren eigenen Dienst.",
     "unavailable": "Die Webhook-Zustellung ist derzeit nicht verfügbar.",

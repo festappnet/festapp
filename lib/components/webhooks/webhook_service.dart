@@ -15,6 +15,8 @@ class WebhookCommand {
     : params = Map.unmodifiable({'p_command': const Uuid().v4(), ...input});
 }
 
+enum WebhookReadFailure { forbidden, unavailable }
+
 class WebhookService {
   final WebhookRpc? rpc;
   const WebhookService({this.rpc});
@@ -39,6 +41,19 @@ class WebhookService {
   });
   Future<Map<String, dynamic>> execute(WebhookCommand command) =>
       call(command.operation, command.params);
+
+  static Future<WebhookReadFailure?> read(
+    Future<void> Function() operation,
+  ) async {
+    try {
+      await operation();
+      return null;
+    } catch (error) {
+      return error is PostgrestException && error.code == '42501'
+          ? WebhookReadFailure.forbidden
+          : WebhookReadFailure.unavailable;
+    }
+  }
 
   /// A database rejection is final. Transport and gateway failures may hide a
   /// committed command, so only those keep its identity for a retry.

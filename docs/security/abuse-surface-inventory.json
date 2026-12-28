@@ -314,7 +314,7 @@
     },
     {
       "operation": "event.webhooks.manage",
-      "budget": "10 live subscriptions per occasion; 1 outstanding test per subscription; 10 tests per hour per subscription",
+      "budget": "10 live subscriptions per occasion; 1 outstanding test per subscription; 10 tests per hour per subscription; 100 per hour per occasion across subscription replacements",
       "source": "database/functions/integration_webhooks/event_webhook_admin.sql",
       "admission": "event_webhook_command_internal",
       "evidence": "database/tests/integration_webhooks/event_webhooks_test.sql",

@@ -4888,6 +4888,8 @@
     "text": "Čistý text"
   },
   "Webhooks": {
+    "orderId": "ID objednávky",
+    "deliveryId": "ID doručenia",
     "title": "Webhooky",
     "intro": "Odosielajte oznámenia o prijatých platbách do vlastnej služby.",
     "unavailable": "Služba doručovania webhookov momentálne nie je dostupná.",

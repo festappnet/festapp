@@ -84,6 +84,64 @@ class _StateLabel extends StatelessWidget {
   );
 }
 
+/// Binds all routes in one webhook flow to the original authorization context.
+class _WebhookAccess extends ValueNotifier<bool> {
+  final int occasionId;
+  final String? actor = RightsService.currentUser()?.id;
+
+  _WebhookAccess(this.occasionId) : super(true) {
+    _check();
+    RightsService.occasionLinkModelNotifier.addListener(_check);
+  }
+
+  static bool canManage(int occasionId) =>
+      RightsService.currentOccasionId() == occasionId &&
+      RightsService.currentUser()?.id != null &&
+      RightsService.hasCapability(
+        AuthorizationCapabilities.ordersWebhooksWrite,
+      );
+
+  void _check() {
+    if (value &&
+        (!canManage(occasionId) || actor != RightsService.currentUser()?.id)) {
+      value = false;
+    }
+  }
+
+  Future<T?> show<T>(
+    BuildContext context,
+    WidgetBuilder builder, {
+    bool barrierDismissible = false,
+  }) async {
+    if (!value) return null;
+    return showDialog<T>(
+      context: context,
+      barrierDismissible: barrierDismissible,
+      builder: (context) => ValueListenableBuilder<bool>(
+        valueListenable: this,
+        builder: (context, allowed, _) => allowed
+            ? builder(context)
+            : AppAlertDialog(
+                title: Text(WebhookStrings.title),
+                content: Text(WebhookStrings.forbidden),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(WebhookStrings.close),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    RightsService.occasionLinkModelNotifier.removeListener(_check);
+    super.dispose();
+  }
+}
+
 class WebhookSection extends StatelessWidget {
   final int occasionId;
   final WebhookService service;
@@ -95,12 +153,9 @@ class WebhookSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: RightsService.occasionLinkModelNotifier,
-    builder: (context, _, child) =>
-        RightsService.hasCapability(
-          AuthorizationCapabilities.ordersWebhooksWrite,
-        )
+    builder: (context, _, child) => _WebhookAccess.canManage(occasionId)
         ? _WebhookList(
-            key: ValueKey(occasionId),
+            key: ValueKey((occasionId, RightsService.currentUser()?.id)),
             occasionId: occasionId,
             service: service,
           )
@@ -134,7 +189,7 @@ class _WebhookListState extends State<_WebhookList> {
       loading = true;
       failed = false;
     });
-    try {
+    final failure = await WebhookService.read(() async {
       final value = await widget.service.load(widget.occasionId);
       if (mounted) {
         setState(() {
@@ -142,30 +197,34 @@ class _WebhookListState extends State<_WebhookList> {
           forbidden = false;
         });
       }
-    } catch (error) {
-      if (mounted) {
-        setState(() {
-          forbidden = error is PostgrestException && error.code == '42501';
-          data = null;
-          failed = !forbidden;
-        });
+    });
+    if (!mounted) return;
+    setState(() {
+      loading = false;
+      if (failure != null) {
+        forbidden = failure == WebhookReadFailure.forbidden;
+        data = null;
+        failed = !forbidden;
       }
-    } finally {
-      if (mounted) setState(() => loading = false);
-    }
+    });
   }
 
-  Future<void> create() async {
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _CreateDialog(
-        occasionId: widget.occasionId,
-        service: widget.service,
-        forms: data!['forms'] as List,
-      ),
-    );
-    if (mounted) await load();
+  Future<void> create() => _open(
+    (access) => _CreateDialog(
+      access: access,
+      service: widget.service,
+      forms: data!['forms'] as List,
+    ),
+  );
+
+  Future<void> _open(Widget Function(_WebhookAccess) builder) async {
+    final access = _WebhookAccess(widget.occasionId);
+    try {
+      await access.show<void>(context, (_) => builder(access));
+    } finally {
+      access.dispose();
+    }
+    if (mounted && _WebhookAccess.canManage(widget.occasionId)) await load();
   }
 
   @override
@@ -235,19 +294,14 @@ class _WebhookListState extends State<_WebhookList> {
         ),
       );
 
-  Future<void> open(Map<String, dynamic> row) async {
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _DetailDialog(
-        occasionId: widget.occasionId,
-        service: widget.service,
-        webhook: row,
-        ready: data!['ready'] == true,
-      ),
-    );
-    if (mounted) await load();
-  }
+  Future<void> open(Map<String, dynamic> row) => _open(
+    (access) => _DetailDialog(
+      access: access,
+      service: widget.service,
+      webhook: row,
+      ready: data!['ready'] == true,
+    ),
+  );
 
   Widget _card(BuildContext context, Map<String, dynamic> row) {
     final last = row['lastAttemptAt'] == null
@@ -315,12 +369,12 @@ EdgeInsets _insets(BuildContext context) => EdgeInsets.symmetric(
 
 Future<void> _secret(
   BuildContext context,
+  _WebhookAccess access,
   String key,
   dynamic expires,
-) => showDialog<void>(
-  context: context,
-  barrierDismissible: false,
-  builder: (context) => PopScope(
+) => access.show<void>(
+  context,
+  (context) => PopScope(
     canPop: false,
     child: AppAlertDialog(
       dismissible: false,
@@ -340,7 +394,11 @@ Future<void> _secret(
                 child: SelectableText(key),
               ),
               const SizedBox(height: 12),
-              CopyButton(value: key, primaryLabel: WebhookStrings.copy),
+              CopyButton(
+                value: key,
+                primaryLabel: WebhookStrings.copy,
+                allowManualFallback: false,
+              ),
               const SizedBox(height: 16),
               WarningPanel(
                 child: Text(
@@ -366,11 +424,12 @@ Future<void> _secret(
 );
 
 class _CreateDialog extends StatefulWidget {
-  final int occasionId;
+  final _WebhookAccess access;
+  int get occasionId => access.occasionId;
   final WebhookService service;
   final List forms;
   const _CreateDialog({
-    required this.occasionId,
+    required this.access,
     required this.service,
     required this.forms,
   });
@@ -393,7 +452,7 @@ class _CreateDialogState extends State<_CreateDialog> {
   }
 
   Future<void> submit() async {
-    if (busy || !form.currentState!.validate()) return;
+    if (busy || !widget.access.value || !form.currentState!.validate()) return;
     command ??= WebhookCommand('create_event_webhook', {
       'p_occasion': widget.occasionId,
       'p_id': const Uuid().v4(),
@@ -412,19 +471,29 @@ class _CreateDialogState extends State<_CreateDialog> {
         try {
           return await widget.service.execute(command!);
         } catch (failure) {
+          if (!mounted || !widget.access.value) return {};
+          if (failure is PostgrestException && failure.code == '42501') {
+            widget.access.value = false;
+            return {};
+          }
           var message = WebhookService.failureMessage(failure);
           var keep = !WebhookService.rejected(failure);
           if (!keep && uncertain) {
             // An earlier try may have created it before its response was lost.
-            try {
+            final failure = await WebhookService.read(() async {
               final data = await widget.service.load(widget.occasionId);
+              if (!mounted || !widget.access.value) return;
               alreadyCreated = (data['webhooks'] as List).any(
                 (w) => w['id'] == command!.params['p_id'],
               );
               if (alreadyCreated) message = WebhookStrings.alreadyCreated;
-            } catch (_) {
-              keep = true;
+            });
+            if (!mounted || !widget.access.value) return {};
+            if (failure == WebhookReadFailure.forbidden) {
+              widget.access.value = false;
+              return {};
             }
+            if (failure != null) keep = true;
           }
           uncertain = keep;
           if (mounted) {
@@ -437,10 +506,15 @@ class _CreateDialogState extends State<_CreateDialog> {
         }
       },
     );
-    if (!mounted) return;
+    if (!mounted || !widget.access.value) return;
     if (result != null) {
-      await _secret(context, result['signingSecret'] as String, null);
-      if (mounted) Navigator.of(context).pop();
+      await _secret(
+        context,
+        widget.access,
+        result['signingSecret'] as String,
+        null,
+      );
+      if (mounted && widget.access.value) Navigator.of(context).pop();
     } else {
       setState(() => busy = false);
     }
@@ -570,12 +644,13 @@ class _CreateDialogState extends State<_CreateDialog> {
 }
 
 class _DetailDialog extends StatefulWidget {
-  final int occasionId;
+  final _WebhookAccess access;
+  int get occasionId => access.occasionId;
   final WebhookService service;
   final Map<String, dynamic> webhook;
   final bool ready;
   const _DetailDialog({
-    required this.occasionId,
+    required this.access,
     required this.service,
     required this.webhook,
     required this.ready,
@@ -589,7 +664,7 @@ class _DetailDialogState extends State<_DetailDialog> {
   late bool ready;
   Map<String, dynamic>? activity;
   final List<Map> deliveries = [];
-  bool busy = false, loading = false, failed = false, forbidden = false;
+  bool busy = false, loading = false, failed = false;
   String? message, testId;
   Timer? timer;
   int polls = 0;
@@ -609,22 +684,22 @@ class _DetailDialogState extends State<_DetailDialog> {
   }
 
   Future<void> load({bool more = false, bool refresh = false}) async {
-    if (loading) return;
+    if (loading || !widget.access.value) return;
     setState(() {
       loading = true;
       failed = false;
     });
-    try {
+    final failure = await WebhookService.read(() async {
       if (refresh) {
         final data = await widget.service.load(widget.occasionId);
         final rows = (data['webhooks'] as List).where(
           (w) => w['id'] == row['id'],
         );
+        if (!mounted || !widget.access.value) return;
         if (rows.isEmpty) {
-          if (mounted) Navigator.of(context).pop();
+          widget.access.value = false;
           return;
         }
-        if (!mounted) return;
         row = Map<String, dynamic>.from(rows.first);
         ready = data['ready'] == true;
       }
@@ -633,7 +708,7 @@ class _DetailDialogState extends State<_DetailDialog> {
         row['id'],
         more ? (activity?['next'] as Map?) : null,
       );
-      if (!mounted) return;
+      if (!mounted || !widget.access.value) return;
       setState(() {
         if (!more) deliveries.clear();
         deliveries.addAll((value['deliveries'] as List).cast<Map>());
@@ -654,21 +729,16 @@ class _DetailDialogState extends State<_DetailDialog> {
           }
         }
       });
-    } catch (error) {
-      if (mounted) {
-        setState(() {
-          failed = true;
-          forbidden = error is PostgrestException && error.code == '42501';
-          if (forbidden) {
-            deliveries.clear();
-            activity = null;
-            timer?.cancel();
-          }
-        });
-      }
-    } finally {
-      if (mounted) setState(() => loading = false);
+    });
+    if (!mounted || !widget.access.value) return;
+    if (failure == WebhookReadFailure.forbidden) {
+      widget.access.value = false;
+      return;
     }
+    setState(() {
+      loading = false;
+      failed = failure != null;
+    });
   }
 
   Future<bool> confirm(
@@ -676,9 +746,9 @@ class _DetailDialogState extends State<_DetailDialog> {
     String text, {
     bool destructive = false,
   }) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (context) => AppAlertDialog(
+      await widget.access.show<bool>(
+        context,
+        (context) => AppAlertDialog(
           insetPadding: _insets(context),
           title: Text(title),
           onClose: () => Navigator.of(context).pop(false),
@@ -700,13 +770,14 @@ class _DetailDialogState extends State<_DetailDialog> {
             ),
           ],
         ),
+        barrierDismissible: true,
       ) ==
       true;
   Future<void> perform(
     String operation, [
     Map<String, dynamic> input = const {},
   ]) async {
-    if (busy || forbidden) return;
+    if (busy || !widget.access.value) return;
     if (command == null) {
       if (operation == 'rotate_event_webhook_secret' &&
           !await confirm(WebhookStrings.rotate, WebhookStrings.rotateConfirm)) {
@@ -732,7 +803,7 @@ class _DetailDialogState extends State<_DetailDialog> {
         ...input,
       });
     }
-    if (!mounted) return;
+    if (!mounted || !widget.access.value) return;
     setState(() {
       busy = true;
       message = null;
@@ -744,19 +815,16 @@ class _DetailDialogState extends State<_DetailDialog> {
         try {
           return await widget.service.execute(command!);
         } on PostgrestException catch (error) {
+          if (!mounted || !widget.access.value) return {};
           if (error.code == 'PT409') {
             command = null;
             await load(refresh: true);
             if (mounted) setState(() => message = WebhookStrings.conflict);
             return {};
           }
-          if (error.code == '42501' && mounted) {
-            setState(() {
-              forbidden = true;
-              deliveries.clear();
-              activity = null;
-            });
-            timer?.cancel();
+          if (error.code == '42501') {
+            widget.access.value = false;
+            return {};
           }
           if (WebhookService.rejected(error)) command = null;
           throw Exception(WebhookService.failureMessage(error));
@@ -765,7 +833,7 @@ class _DetailDialogState extends State<_DetailDialog> {
         }
       },
     );
-    if (!mounted) return;
+    if (!mounted || !widget.access.value) return;
     setState(() => busy = false);
     if (result == null || result.isEmpty) return;
     command = null;
@@ -779,10 +847,11 @@ class _DetailDialogState extends State<_DetailDialog> {
     if (result['signingSecret'] != null) {
       await _secret(
         context,
+        widget.access,
         result['signingSecret'],
         row['previousKeyExpiresAt'],
       );
-      if (!mounted) return;
+      if (!mounted || !widget.access.value) return;
     }
     if (operation == 'test_event_webhook') {
       timer?.cancel();
@@ -794,7 +863,7 @@ class _DetailDialogState extends State<_DetailDialog> {
         await load(refresh: true);
         if (polls >= 15) {
           timer?.cancel();
-          if (mounted && testId != null) {
+          if (mounted && widget.access.value && testId != null) {
             setState(() {
               message = WebhookStrings.testTimeout;
               testId = null;
@@ -894,21 +963,13 @@ class _DetailDialogState extends State<_DetailDialog> {
     final subtitle = Text(
       [
         _date(context, d['createdAt']),
+        if (d['orderId'] != null) '${WebhookStrings.orderId} ${d['orderId']}',
         '${WebhookStrings.attempts}: ${d['attempts']}',
         if (_result(d).isNotEmpty) _result(d),
       ].join(' · '),
       style: _muted(context),
     );
     final history = d['history'] as List;
-    if (history.isEmpty) {
-      return ListTile(
-        contentPadding: EdgeInsets.zero,
-        horizontalTitleGap: 12,
-        leading: icon,
-        title: title,
-        subtitle: subtitle,
-      );
-    }
     return ExpansionTile(
       tilePadding: EdgeInsets.zero,
       childrenPadding: const EdgeInsets.only(left: 32, bottom: 12),
@@ -918,6 +979,9 @@ class _DetailDialogState extends State<_DetailDialog> {
       title: title,
       subtitle: subtitle,
       children: [
+        Text(WebhookStrings.deliveryId, style: _muted(context)),
+        SelectableText(d['id'] as String, style: _muted(context)),
+        CopyButton(value: d['id'] as String, primaryLabel: WebhookStrings.copy),
         for (final h in history)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
@@ -1018,7 +1082,7 @@ class _DetailDialogState extends State<_DetailDialog> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Text(
-                  '${_date(context, change['at'])} · ${WebhookStrings.value(change['action'])}${change['action'] == 'disabled_by_receiver' ? '' : ' · ${change['actorName'] ?? WebhookStrings.unknown}'}',
+                  '${_date(context, change['at'])} · ${WebhookStrings.value(change['action'])}${change['action'] == 'disabled_by_receiver' ? '' : ' · ${change['actorName'] ?? change['actorReference'] ?? WebhookStrings.unknown}'}',
                   style: _muted(context),
                 ),
               ),
@@ -1070,9 +1134,7 @@ class _DetailDialogState extends State<_DetailDialog> {
               padding: const EdgeInsets.all(20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: forbidden
-                    ? [Text(WebhookStrings.forbidden)]
-                    : _body(context),
+                children: _body(context),
               ),
             ),
           ),

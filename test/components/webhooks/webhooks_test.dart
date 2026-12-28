@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -6,6 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/components/occasion/occasion_link_model.dart';
+import 'package:fstapp/components/occasion/occasion_model.dart';
+import 'package:fstapp/components/users/user_info_model.dart';
+import 'package:fstapp/data_services/rights_service.dart';
 import 'package:fstapp/components/webhooks/webhook_section.dart';
 import 'package:fstapp/components/webhooks/webhook_service.dart';
 import 'package:fstapp/components/webhooks/webhook_strings.dart';
@@ -20,6 +24,8 @@ class Backend {
   bool lostCreate = false;
   bool ready = true, created = false, conflict = false, network = false;
   String? rejection;
+  Completer<void>? rotation;
+  bool denyActivity = false;
   int page = 0, polls = 0;
   final calls = <(String, Map<String, dynamic>)>[];
   Map<String, dynamic> row = {
@@ -51,6 +57,9 @@ class Backend {
       };
     }
     if (op == 'get_event_webhook_activity') {
+      if (denyActivity) {
+        throw const PostgrestException(message: 'forbidden', code: '42501');
+      }
       if (input['p_before'] != null) page++;
       polls++;
       return {
@@ -61,6 +70,7 @@ class Backend {
                 ? 'test-delivery'
                 : 'older-delivery',
             'type': 'test',
+            'orderId': 42,
             'state': polls >= 3 ? 'succeeded' : 'pending',
             'attempts': 1,
             'createdAt': '2026-12-27T12:00:00Z',
@@ -116,6 +126,7 @@ class Backend {
       row['version']++;
     }
     if (op == 'rotate_event_webhook_secret') {
+      await rotation?.future;
       row['previousKeyExpiresAt'] = '2026-12-27T13:00:00Z';
       return {'webhook': Map.of(row), 'signingSecret': 'whsec_rotated'};
     }
@@ -164,6 +175,13 @@ void main() {
     );
     final rights = RightsContextFixture(
       context: OccasionLinkModel(
+        occasion: OccasionModel(
+          id: 7,
+          isOpen: true,
+          isHidden: false,
+          isPromoted: false,
+        ),
+        userInfo: UserInfoModel(id: 'test-organizer'),
         capabilities: {AuthorizationCapabilities.ordersWebhooksWrite: allowed},
       ),
     );
@@ -275,6 +293,10 @@ void main() {
     expect(find.text('whsec_new'), findsNothing);
     await tap(tester, 'Ball accounting');
     expect(find.text('whsec_new'), findsNothing);
+    RightsService.invalidateCapabilities();
+    await tester.pumpAndSettle();
+    expect(find.text('Ball accounting'), findsNothing);
+    expect(find.text(WebhookStrings.forbidden), findsOneWidget);
   });
   testWidgets('create retry preserves command and subscription ids', (
     tester,
@@ -362,6 +384,19 @@ void main() {
     expect(find.text('whsec_rotated'), findsOneWidget);
     expect(find.textContaining(WebhookStrings.overlap), findsWidgets);
     await tap(tester, WebhookStrings.saved);
+    b.rotation = Completer<void>();
+    await tap(tester, WebhookStrings.rotate);
+    final confirm = find.text(WebhookStrings.rotate).last;
+    await tester.tap(confirm);
+    await tester.pump();
+    expect(b.writes('rotate_event_webhook_secret'), hasLength(2));
+    b.denyActivity = true;
+    await tap(tester, WebhookStrings.more);
+    expect(find.text(WebhookStrings.forbidden), findsOneWidget);
+    b.rotation!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text(WebhookStrings.forbidden), findsOneWidget);
+    expect(find.text('whsec_rotated'), findsNothing);
   });
   testWidgets('delete requires confirmation', (tester) async {
     final b = Backend();
@@ -400,6 +435,13 @@ void main() {
     expect(find.textContaining('Alice'), findsOneWidget);
     await tap(tester, 'Test · Pending');
     expect(find.textContaining('· HTTP 204'), findsWidgets);
+    expect(find.textContaining('${WebhookStrings.orderId} 42'), findsWidgets);
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is SelectableText && widget.data == 'older-delivery',
+      ),
+      findsOneWidget,
+    );
   });
   testWidgets('webhooks fit a narrow phone and keyboard navigation', (
     tester,

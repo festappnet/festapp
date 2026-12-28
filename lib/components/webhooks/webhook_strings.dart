@@ -31,6 +31,8 @@ class WebhookStrings {
   static String get rules => 'Webhooks.rules'.tr();
   static String get pauseWarning => 'Webhooks.pauseWarning'.tr();
   static String get addressWarning => 'Webhooks.addressWarning'.tr();
+  static String get orderId => 'Webhooks.orderId'.tr();
+  static String get deliveryId => 'Webhooks.deliveryId'.tr();
   static String get history => 'Webhooks.history'.tr();
   static String get changes => 'Webhooks.changes'.tr();
   static String get more => 'Webhooks.more'.tr();
