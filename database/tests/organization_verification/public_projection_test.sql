@@ -337,7 +337,7 @@ BEGIN
       AND order_id IS NULL AND external_id=contact_id AND message_id IS NULL),1::bigint,'deferred recipient binds external proof');
     UPDATE public.email_capacity SET paused=false;
     UPDATE public.newsletter_campaigns SET next_batch_at='-infinity' WHERE id=external_campaign;
-    PERFORM public.recover_email_delivery();
+    PERFORM public.recover_scheduled_emails();
     SELECT id INTO STRICT recipient_id FROM public.newsletter_recipients WHERE campaign_id=external_campaign;
     SELECT * INTO STRICT queued FROM public.email_messages WHERE dedupe_key=recipient_id::text AND message_kind='newsletter';
     PERFORM assert_true(public.try_lock_newsletter_intent_internal(queued) AND public.email_intent_valid(queued),
@@ -496,7 +496,7 @@ BEGIN
    PERFORM assert_eq(result->>'state','queued'::text,'approved preview queues campaign');
    PERFORM public.newsletter_unit_command(actor,un,'confirm',argument);
    UPDATE public.newsletter_campaigns SET next_batch_at='-infinity' WHERE id=campaign;
-   PERFORM public.recover_email_delivery();
+   PERFORM public.recover_scheduled_emails();
    SELECT id INTO STRICT recipient_id FROM public.newsletter_recipients WHERE campaign_id=campaign;
    SELECT * INTO STRICT queued FROM public.email_messages WHERE dedupe_key=recipient_id::text AND message_kind='newsletter';
    PERFORM assert_eq(queued.recipient,'buyer@example.invalid'::text,'shared queue binds original opted-in email');
@@ -708,7 +708,7 @@ BEGIN
      'active ordinary backlog consumes the available queue slots');
    UPDATE public.email_messages SET workflow_state='cancelled' WHERE unit=un;
    UPDATE public.newsletter_campaigns SET next_batch_at='-infinity' WHERE id=campaign;
-   PERFORM public.recover_email_delivery();
+   PERFORM public.recover_scheduled_emails();
    PERFORM assert_eq(public.newsletter_command(actor,oc,'get',argument)#>>'{counts,waiting}','6'::text,
      'free queue space cannot bypass rolling tenant allowance');
    -- Simulate expiry of the first window without modifying the approved snapshot.
@@ -721,8 +721,8 @@ BEGIN
     SELECT order_id FROM public.newsletter_recipients WHERE campaign_id=campaign AND message_id IS NULL
       AND order_id<>newsletter_order ORDER BY id DESC LIMIT 1);
    UPDATE public.newsletter_campaigns SET next_batch_at='-infinity' WHERE id=campaign;
-   PERFORM public.recover_email_delivery();
-   PERFORM public.recover_email_delivery();
+   PERFORM public.recover_scheduled_emails();
+   PERFORM public.recover_scheduled_emails();
    result:=public.newsletter_command(actor,oc,'status',argument);
    PERFORM assert_false(result?'content','status does not return the draft payload');
    PERFORM assert_eq(result->>'testState',NULL::text,'no test status is invented');
@@ -745,6 +745,7 @@ BEGIN
    -- Simulate a damaged snapshot. Recovery still expires unrelated queue work.
    UPDATE public.newsletter_campaigns SET confirm_id=gen_random_uuid(),next_batch_at='-infinity' WHERE id=campaign;
    UPDATE public.email_messages SET workflow_state='pending',expires_at=now()-interval '1 minute' WHERE message_id=order_message;
+   PERFORM public.recover_scheduled_emails();
    PERFORM public.recover_email_delivery();
    PERFORM assert_eq((SELECT workflow_state FROM public.email_messages WHERE message_id=order_message),
      'expired'::text,'a faulty campaign cannot block ordinary recovery');
@@ -753,7 +754,7 @@ BEGIN
    UPDATE public.newsletter_campaigns SET confirm_id=(argument->>'requestId')::uuid,next_batch_at='-infinity' WHERE id=campaign;
    PERFORM public.newsletter_command(actor,oc,'stop',argument);
    UPDATE public.email_capacity SET paused=false;
-   PERFORM public.recover_email_delivery();
+   PERFORM public.recover_scheduled_emails();
    PERFORM assert_false(EXISTS(SELECT FROM public.newsletter_recipients WHERE campaign_id=campaign AND message_id IS NOT NULL),
       'stopped waiting subscribers never enqueue');
    -- A separately confirmed plan cannot follow a reactivated sender generation.
@@ -768,7 +769,7 @@ BEGIN
    UPDATE public.newsletter_delivery_activation SET generation=gen_random_uuid() WHERE organization=(x->>'organization')::bigint;
    UPDATE public.newsletter_campaigns SET next_batch_at='-infinity' WHERE id=campaign;
    UPDATE public.email_capacity SET paused=false;
-   PERFORM public.recover_email_delivery();
+   PERFORM public.recover_scheduled_emails();
    PERFORM assert_eq(public.newsletter_command(actor,oc,'get',argument)->>'state','stopped'::text,
      'a new sender generation cannot inherit prior approval');
    DELETE FROM public.form_newsletter_consents WHERE form_id=f AND order_id<>newsletter_order;

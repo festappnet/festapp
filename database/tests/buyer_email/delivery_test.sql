@@ -118,7 +118,7 @@ BEGIN
   PERFORM assert_eq(row->>'skipped','true','reapproval does not resume old revision');
  END LOOP;
  PERFORM assert_eq(public.buyer_email_command(actor,oc,'status',jsonb_build_object('requestId',request->'requestId'))#>>'{counts,skipped}','3','exclusive aggregate outcome');
- PERFORM public.recover_email_delivery();
+ PERFORM public.maintain_buyer_email();
  PERFORM assert_true((SELECT content IS NULL AND render_context IS NULL FROM public.buyer_email_batches WHERE id=batch),'completed content is erased');
  PERFORM pg_temp.buyer_mailbox_proof(f,'verified-actor@example.invalid');
  outcome:=public.buyer_email_command(actor,oc,'test',draft||jsonb_build_object('requestId',gen_random_uuid()));
