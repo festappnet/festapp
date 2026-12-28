@@ -1,5 +1,7 @@
 # Festapp
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/vstupenky-online-napoveda-ai-agenti-cbae8da2/badge.svg)](https://www.tensorblock.co/mcp/servers/vstupenky-online-napoveda-ai-agenti-cbae8da2)
+
 Festapp is an [MIT-licensed](LICENCE) platform for event ticketing, reserved
 seating and branded event apps. Organizers design seating plans and sell
 tickets. Attendees explore venue maps and build personal schedules on iOS,
