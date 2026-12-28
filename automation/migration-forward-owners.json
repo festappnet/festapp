@@ -5047,6 +5047,19 @@
           "public.note_first_login_candidate_internal(uuid)"
         ]
       }
+    },
+    {
+      "migration": "20261227203000_attach_form_group_variant_removal.sql",
+      "active": true,
+      "header": "-- Save a new form product group and its variant removals atomically.",
+      "sources": [
+        "eshop_forms/update_form.sql"
+      ],
+      "selectors": {
+        "eshop_forms/update_form.sql": [
+          "update_form_internal_v1"
+        ]
+      }
     }
   ]
 }
