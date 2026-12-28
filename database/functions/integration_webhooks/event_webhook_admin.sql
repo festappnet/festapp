@@ -40,7 +40,7 @@ REVOKE ALL ON FUNCTION public.event_webhook_ready_internal() FROM PUBLIC,anon,au
 CREATE OR REPLACE FUNCTION public.event_webhook_queued_internal(p_id uuid)
 RETURNS bigint LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
  SELECT count(*) FROM public.integration_webhook_events e JOIN public.integration_webhook_subscriptions s ON s.id=p_id
- WHERE e.payment_recipients @> ARRAY[p_id] AND e.body IS NOT NULL AND e.created_at>statement_timestamp()-interval '7 days'
+ WHERE e.pending_recipients @> ARRAY[coalesce(s.route_key,s.id)] AND e.body IS NOT NULL AND e.created_at>statement_timestamp()-interval '7 days'
   AND e.occasion=s.occasion AND e.organization=s.organization AND (s.form IS NULL OR e.form=s.form)
   AND NOT EXISTS(SELECT 1 FROM public.integration_webhook_deliveries d WHERE d.subscription=p_id AND d.event=e.id);
 $$;

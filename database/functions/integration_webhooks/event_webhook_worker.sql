@@ -40,7 +40,7 @@ BEGIN
    AND NOT EXISTS(SELECT 1 FROM public.integration_webhook_deliveries d WHERE d.subscription=x.id AND d.state='leased' AND d.lease_until>n)
    AND (EXISTS(SELECT 1 FROM public.integration_webhook_deliveries d WHERE d.subscription=x.id
      AND ((d.state='pending' AND d.next_due<=n) OR (d.state='leased' AND d.lease_until<=n)))
-    OR EXISTS(SELECT 1 FROM public.integration_webhook_events e WHERE e.payment_recipients @> ARRAY[x.id]
+    OR EXISTS(SELECT 1 FROM public.integration_webhook_events e WHERE e.pending_recipients @> ARRAY[coalesce(x.route_key,x.id)]
      AND e.body IS NOT NULL AND e.created_at>n-interval '7 days' AND e.organization=x.organization AND e.occasion=x.occasion
      AND (x.form IS NULL OR e.form=x.form)))
   ORDER BY x.last_served_at NULLS FIRST,x.id LIMIT 1 FOR NO KEY UPDATE OF x SKIP LOCKED;

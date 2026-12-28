@@ -155,7 +155,7 @@ BEGIN
  SELECT grant_id,(x->>'actor')::uuid,organization,id,unit,(x->>'form')::bigint,repeat('a',64),clock_timestamp()+interval '1 day',ARRAY['net.festapp.order.payment_received.v1']
  FROM public.occasions WHERE id=oc;
  PERFORM pg_temp.payment_pair(x,700);
- SELECT body INTO original FROM public.integration_webhook_events WHERE order_id=(x->>'order')::bigint AND payment_recipients @> ARRAY[grant_id];
+ SELECT body INTO original FROM public.integration_webhook_events WHERE order_id=(x->>'order')::bigint AND pending_recipients @> ARRAY[pg_temp.webhook_route(grant_id)];
  PERFORM assert_eq(original::jsonb#>>'{data,customer,email}','buyer@example.invalid','OAuth snapshot unchanged');
  c:=pg_temp.event_claim(sid);
  PERFORM assert_eq((c->>'body')::jsonb#>'{data,customer}','{"name":null,"surname":null,"email":null,"phone":null}'::jsonb,'shared receipt redacts event delivery');
@@ -246,13 +246,13 @@ BEGIN
  sid:=(pg_temp.event_create(x,gen_random_uuid(),form2)#>>'{webhook,id}')::uuid;
  whole_id:=(pg_temp.event_create(x)#>>'{webhook,id}')::uuid;
  PERFORM pg_temp.payment_pair(x,300);
- PERFORM assert_eq((SELECT count(*) FROM public.integration_webhook_events WHERE payment_recipients @> ARRAY[sid]),0::bigint,'form routing isolated');
+ PERFORM assert_eq((SELECT count(*) FROM public.integration_webhook_events WHERE pending_recipients @> ARRAY[pg_temp.webhook_route(sid)]),0::bigint,'form routing isolated');
  UPDATE public.forms SET title=NULL WHERE id=form2;
  PERFORM assert_eq((SELECT v->>'formTitle' FROM jsonb_array_elements(public.get_event_webhooks(oc)->'webhooks') v WHERE v->>'id'=sid::text),'#'||form2,'untitled form stays distinguishable from all forms');
  PERFORM assert_true(NOT EXISTS(SELECT 1 FROM jsonb_array_elements(public.get_event_webhooks(oc)->'forms') v WHERE v->>'title' IS NULL),'every form choice has a label');
- PERFORM assert_eq((SELECT count(*) FROM public.integration_webhook_events WHERE payment_recipients @> ARRAY[whole_id]),1::bigint,'event-wide route');
+ PERFORM assert_eq((SELECT count(*) FROM public.integration_webhook_events WHERE pending_recipients @> ARRAY[pg_temp.webhook_route(whole_id)]),1::bigint,'event-wide route');
  PERFORM pg_temp.payment_pair(other,1);
- PERFORM assert_eq((SELECT count(*) FROM public.integration_webhook_events WHERE occasion=(other->>'occasion')::bigint AND payment_recipients @> ARRAY[whole_id]),0::bigint,'tenant routing isolated');
+ PERFORM assert_eq((SELECT count(*) FROM public.integration_webhook_events WHERE occasion=(other->>'occasion')::bigint AND pending_recipients @> ARRAY[pg_temp.webhook_route(whole_id)]),0::bigint,'tenant routing isolated');
  UPDATE public.integration_webhook_subscriptions SET state='paused' WHERE id=whole_id;
  PERFORM assert_eq((SELECT (v->>'queued')::int FROM jsonb_array_elements(public.get_event_webhooks(oc)->'webhooks') v WHERE v->>'id'=whole_id::text),1,'unmaterialized paused receipt counted');
  PERFORM public.set_event_webhook_state(oc,gen_random_uuid(),whole_id,1,'active');
@@ -267,7 +267,7 @@ BEGIN
  PERFORM assert_eq((c->>'body')::jsonb#>'{data,customer}','{"name":null,"surname":null,"email":null,"phone":null}'::jsonb,'oversized legacy contacts not stored');
  PERFORM pg_temp.event_authorize(c); PERFORM pg_temp.event_complete(c);
  PERFORM pg_temp.payment_pair(x,10);
- UPDATE public.integration_webhook_events SET created_at=clock_timestamp()-interval '8 days' WHERE payment_recipients @> ARRAY[whole_id];
+ UPDATE public.integration_webhook_events SET created_at=clock_timestamp()-interval '8 days' WHERE pending_recipients @> ARRAY[pg_temp.webhook_route(whole_id)];
  PERFORM public.purge_integration_webhooks_internal();
  PERFORM assert_true(EXISTS(SELECT 1 FROM public.integration_webhook_deliveries WHERE subscription=whole_id AND state='exhausted' AND error_category='expired'),'expired unmaterialized receipt retained as diagnostic');
  -- Cascaded forms never broaden an event filter; orphan secrets await bounded purge.
@@ -445,15 +445,14 @@ BEGIN
  SELECT legacy,(x->>'actor')::uuid,org,oc,unit,repeat('b',64),clock_timestamp()+interval '1 day' FROM public.occasions WHERE id=oc;
  WITH backlog AS (
   INSERT INTO public.integration_webhook_events(organization,occasion,event_type,body)
-  SELECT org,oc,'net.festapp.webhook.test.v1','{}' FROM generate_series(1,99999)
+  SELECT org,oc,'net.festapp.webhook.test.v1','{}' FROM generate_series(1,100000)
   RETURNING id
  )
  INSERT INTO public.integration_webhook_deliveries(subscription,event) SELECT legacy,id FROM backlog;
  PERFORM public.emit_order_webhook_internal(target_order);
- PERFORM assert_true(EXISTS(SELECT 1 FROM public.integration_webhook_deliveries d
-  JOIN public.integration_webhook_events e ON e.id=d.event
-  WHERE d.subscription=legacy AND e.order_id=target_order AND e.event_type='net.festapp.order.created.v1'),
-  'an event-owned webhook test does not consume the last OAuth checkout slot');
+ PERFORM assert_true(EXISTS(SELECT 1 FROM public.integration_webhook_events e
+  WHERE e.pending_recipients=ARRAY[pg_temp.webhook_route(legacy)] AND e.order_id=target_order AND e.event_type='net.festapp.order.created.v1'),
+  'legacy backlog and event-owned tests do not prevent an order-created receipt');
 END $$;
 
 DO $$

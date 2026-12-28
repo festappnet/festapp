@@ -4685,7 +4685,7 @@
       "authenticated": true,
       "service_role": false
     },
-    "public.materialize_webhook_payment_internal(public.integration_webhook_subscriptions,timestamptz)": {
+    "public.materialize_webhook_delivery_internal(public.integration_webhook_subscriptions,timestamptz,boolean,timestamptz)": {
       "anon": false,
       "authenticated": false,
       "service_role": false

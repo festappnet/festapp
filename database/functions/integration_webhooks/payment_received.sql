@@ -15,7 +15,7 @@ BEGIN
  SELECT * INTO STRICT o FROM eshop.orders WHERE id=p_order;
  IF coalesce(o.price,0)<=0 THEN RETURN; END IF;
  SELECT organization INTO STRICT org FROM public.occasions WHERE id=o.occasion;
- SELECT array_agg(s.id),bool_or(s.owner='grant') INTO recipients,has_grant FROM public.integration_webhook_subscriptions s
+ SELECT array_agg(coalesce(s.route_key,s.id)),bool_or(s.owner='grant') INTO recipients,has_grant FROM public.integration_webhook_subscriptions s
  WHERE s.organization=org AND s.occasion=o.occasion AND (s.form IS NULL OR s.form=o.form)
  AND typ=ANY(s.event_types) AND s.state='active'
  AND (s.owner='occasion' OR (s.owner='grant' AND s.expires_at>clock_timestamp()));
@@ -38,7 +38,7 @@ BEGIN
    'customer',customer))::text;
  -- Routing is frozen with the fact. The authorized worker materializes deliveries
  -- independently, so endpoint capacity never delays the financial transaction.
- INSERT INTO public.integration_webhook_events(id,organization,occasion,order_id,form,event_type,payment_movement,body,payment_recipients)
+ INSERT INTO public.integration_webhook_events(id,organization,occasion,order_id,form,event_type,payment_movement,body,pending_recipients)
  VALUES(ev,org,o.occasion,o.id,o.form,typ,p_movement,payload,recipients)
  ON CONFLICT(event_type,order_id,payment_movement) DO NOTHING;
 END $$;

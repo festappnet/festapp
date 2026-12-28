@@ -17,12 +17,21 @@ test('storage foreign keys precede the bounded NOWAIT webhook migration',()=>{
  assert.doesNotMatch(sql,/CREATE TABLE|CREATE TRIGGER/);
  assert(sql.indexOf('NOWAIT;')<sql.indexOf('ALTER TABLE'));
  const canonical=read(sources+'webhooks.sql');
- for(const prefix of ['ALTER TABLE public.integration_webhook_subscriptions\n','ALTER TABLE public.integration_webhook_deliveries ADD COLUMN']){
-  const start=canonical.indexOf(prefix);
-  const end=canonical.indexOf('CREATE TABLE IF NOT EXISTS',start);
-  assert(routing.header.includes(canonical.slice(start,end).trim()));
- }
+ const subscriptions=canonical.indexOf('ALTER TABLE public.integration_webhook_subscriptions\n');
+ const deliveries=canonical.indexOf('ALTER TABLE public.integration_webhook_deliveries ADD COLUMN');
+ assert(routing.header.includes(canonical.slice(subscriptions,canonical.indexOf(';',subscriptions)+1)));
+ assert(routing.header.includes(canonical.slice(deliveries,canonical.indexOf('CREATE TABLE IF NOT EXISTS',deliveries)).trim()));
  execFileSync('python3',['automation/assemble-event-webhooks-migration.py','--check']);
+});
+
+test('outbox migration preserves existing route keys without a backfill',()=>{
+ const sql=read('supabase/migrations/20261228220000_order_created_webhook_outbox.sql');
+ const ddl=sql.split('-- SOURCE:')[0];
+ assert.match(ddl,/NOWAIT;[\s\S]*?ADD COLUMN route_key uuid;/);
+ assert.match(ddl,/ALTER COLUMN route_key SET DEFAULT gen_random_uuid\(\);/);
+ assert.match(ddl,/RENAME COLUMN payment_recipients TO pending_recipients;/);
+ assert.doesNotMatch(ddl,/\b(?:UPDATE|INSERT|DELETE)\b/);
+ execFileSync('python3',['automation/assemble-order-created-webhook-outbox-migration.py','--check']);
 });
 
 test('the financial writer adds no delivery locks or secret dependencies',()=>{
