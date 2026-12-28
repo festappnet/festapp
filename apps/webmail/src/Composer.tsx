@@ -1,3 +1,4 @@
+import { MailSelect } from './MailSelect';
 import { createPortal } from 'react-dom';
 import { MailIcon } from './MailIcon';
 import { mailStorage } from './mobileFestapp';
@@ -8,7 +9,7 @@ import { getLocale } from './paraglide/runtime.js';
 import { Image } from '@tiptap/extension-image';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { isEditableDraft, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type Message } from './api';
 import { asDataUrl, bindHtmlSourceSignature, composedHtmlSource, composedMarkup, draftMarkup, hasHtmlSourceContent, htmlSourceImage, needsHtmlSource, pendingSignatureImage, splitReply, textMarkup } from './markup';
 import { MessageFrame } from './MessageFrame';
@@ -139,6 +140,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const htmlEditorId = useId();
   const scheduleId = useId();
   const formatToolbar = useRef<HTMLDivElement>(null);
+  const scheduleArea = useRef<HTMLDivElement>(null);
   const scheduleToggle = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const restore = useRef<HTMLButtonElement>(null);
@@ -169,6 +171,27 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const resizeLabel = mode === 'expanded' ? m.restoreNamedDraft({ subject: title }) : m.expandNamedDraft({ subject: title });
   const mounted = useRef(false);
   const [recoveryEpoch] = useState(() => recoveryEpochs.get(userId) ?? 0);
+
+  const closeSchedule = useCallback((restoreFocus: boolean) => {
+    setScheduleOpen(false);
+    setScheduled(null);
+    setScheduleExpired(false);
+    if (restoreFocus) scheduleToggle.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (!scheduleOpen || !visible || minimized || sending) return;
+    function dismissSchedule(event: MouseEvent) {
+      const target = event.target;
+      if (!(target instanceof Node) ||
+          scheduleArea.current?.contains(target) ||
+          scheduleToggle.current?.contains(target)) return;
+      closeSchedule(false);
+    }
+
+    document.addEventListener('click', dismissSchedule, true);
+    return () => document.removeEventListener('click', dismissSchedule, true);
+  }, [closeSchedule, minimized, scheduleOpen, sending, visible]);
 
   function backup(snapshot: Recovery) {
     if (!recovery.write(JSON.stringify(snapshot))) throw new MailError(m.backupFailed);
@@ -299,7 +322,6 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     if (!editor || editor.isDestroyed || fieldsDisabled || uploadInProgress.current) return;
     const { body } = splitReply(latest.current);
     if (htmlSource === null) {
-      setFormattingOpen(false);
       setHtmlSource(body.html || textMarkup(body.text));
       requestAnimationFrame(() => htmlInput.current?.focus());
       return;
@@ -692,13 +714,6 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     modeChanged(mode === 'expanded' ? 'docked' : 'expanded');
   }
 
-  function closeSchedule(restoreFocus: boolean) {
-    setScheduleOpen(false);
-    setScheduled(null);
-    setScheduleExpired(false);
-    if (restoreFocus) scheduleToggle.current?.focus();
-  }
-
   function handleEscape(event: KeyboardEvent) {
     if (event.key !== 'Escape' || minimized || event.defaultPrevented || event.nativeEvent.isComposing) return;
     event.preventDefault();
@@ -712,7 +727,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     onKeyDown={handleEscape}>
   <form className="composer panel" onSubmit={submit} onFocusCapture={(event) => {
     if (event.target instanceof HTMLElement && event.target.closest('.compose-body') &&
-        event.target.matches('input:not([type="file"]), select, textarea, [contenteditable="true"]')) lastBodyFocus.current = event.target;
+        event.target.matches('input:not([type="file"]), .mail-select-trigger, textarea, [contenteditable="true"]')) lastBodyFocus.current = event.target;
   }} onDragOver={(event) => {
     if (event.dataTransfer.types.includes('Files')) event.preventDefault();
   }} onDrop={(event) => {
@@ -744,9 +759,6 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
         </svg>
       </button>}
       <div className="compose-controls">
-        {!minimized && <button type="button" className="quiet compose-html-toggle" aria-pressed={htmlSource !== null}
-          aria-label={m.editMailHtml()} title={m.editMailHtml()} aria-controls={htmlEditorId}
-          disabled={!editor || fieldsDisabled || uploading} onClick={toggleHtmlEditor}>HTML</button>}
         {!inline && !minimized && <button type="button" className="quiet" aria-label={m.minimizeDraft()} title={m.minimizeDraft()}
           aria-controls={bodyId} aria-expanded={true} disabled={confirmingDiscard || discarding} onClick={minimize}>
           <svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
@@ -781,12 +793,12 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
         {draft.from && <small className="recipient-issue" role="status">{m.noSendingAddresses()}</small>}</div>
       : mailbox.sendAs.length === 1 && canSendFrom
       ? <div className="sender-address"><strong>{m.from()}</strong> <span>{draft.from}</span></div>
-      : <label>{m.from()}<select aria-label={m.from()} aria-describedby={!canSendFrom ? envelopeId + "-sender" : undefined} value={draft.from} onChange={(event) => {
-        update({ from: event.target.value });
-      }}>
-        {!canSendFrom && <option value={draft.from} disabled>{draft.from || m.from()}</option>}
-        {mailbox.sendAs.map((email) => <option key={email}>{email}</option>)}
-      </select>{!canSendFrom && <small id={envelopeId + "-sender"} className="recipient-issue" role="status">{m.senderUnavailable()}</small>}</label>}
+      : <label>{m.from()}<MailSelect label={m.from()} describedBy={!canSendFrom ? envelopeId + "-sender" : undefined}
+        value={draft.from} onChange={(from) => update({ from })}
+        options={[
+          ...(!canSendFrom ? [{ value: draft.from, label: draft.from || m.from(), disabled: true }] : []),
+          ...mailbox.sendAs.map((email) => ({ value: email, label: email })),
+        ]} />{!canSendFrom && <small id={envelopeId + "-sender"} className="recipient-issue" role="status">{m.senderUnavailable()}</small>}</label>}
     </div>
     <div id={envelopeId} className="compose-envelope" hidden={!showEnvelope}>
     {recipientEditor('to', m.to(), !extraRecipients && (
@@ -801,36 +813,39 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     </>}
     <label>{m.subject()}<input value={draft.subject} onChange={(event) => update({ subject: event.target.value })} maxLength={400} /></label>
     </div>
-    <div className="editor-shell" id={htmlEditorId}>
+    <div className="editor-shell">
+      <div className="toolbar" ref={formatToolbar} id={formattingId} hidden={!formattingOpen && !editingHtml} role="group" aria-label={m.formatting()}>
+        {!editingHtml && <>
+          <button type="button" onClick={() => editor?.chain().focus().toggleBold().run()}><strong>{m.bold()}</strong></button>
+          <button type="button" onClick={() => editor?.chain().focus().toggleItalic().run()}><em>{m.italic()}</em></button>
+          <button type="button" onClick={() => editor?.chain().focus().toggleUnderline().run()}><u>{m.underline()}</u></button>
+          <button type="button" onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}>{m.heading()}</button>
+          <button type="button" onClick={() => editor?.chain().focus().toggleBulletList().run()}>{m.bullets()}</button>
+          <button type="button" onClick={() => editor?.chain().focus().toggleOrderedList().run()}>{m.numbering()}</button>
+          <button type="button" onClick={() => editor?.chain().focus().toggleBlockquote().run()}>{m.quote()}</button>
+          <button type="button" onClick={() => {
+            const href = window.prompt(m.linkAddress());
+            if (href && /^(https?:\/\/|mailto:)/i.test(href)) editor?.chain().focus().extendMarkRange('link').setLink({ href }).run();
+          }}>{m.link()}</button>
+        </>}
+        <button type="button" disabled={uploading} onClick={() => imageInput.current?.click()}>{m.image()}</button>
+        <button type="button" className="compose-html-toggle" aria-pressed={htmlSource !== null}
+          aria-label={m.editMailHtml()} title={m.editMailHtml()} aria-controls={htmlEditorId}
+          disabled={!editor || fieldsDisabled || uploading} onClick={toggleHtmlEditor}>HTML</button>
+      </div>
+      {/* Handle Escape before the rich-text keymap consumes it. Recipient menus still dismiss first. */}
       {htmlSource !== null ? <div className="compose-html-source">
         <p id={`${htmlEditorId}-hint`}>{m.mailHtmlHint()}</p>
-        <textarea ref={htmlInput} aria-label={m.mailHtmlSource()} aria-describedby={`${htmlEditorId}-hint`}
+        <textarea id={htmlEditorId} ref={htmlInput} aria-label={m.mailHtmlSource()} aria-describedby={`${htmlEditorId}-hint`}
           spellCheck={false} autoCapitalize="off" readOnly={uploading} dir="ltr" value={htmlSource} onChange={(event) => {
             const source = event.target.value;
             setHtmlSource(source);
             setHtmlModeNotice(false);
             editHtmlSource(source);
           }} />
-        <button type="button" className="quiet compose-html-image" disabled={uploading} onClick={() => imageInput.current?.click()}>{m.image()}</button>
         {htmlModeNotice && <p role="status">{m.mailHtmlRichUnavailable()}</p>}
-      </div> : <>
-      <div className="toolbar" ref={formatToolbar} id={formattingId} hidden={!formattingOpen} role="group" aria-label={m.formatting()}>
-        <button type="button" onClick={() => editor?.chain().focus().toggleBold().run()}><strong>{m.bold()}</strong></button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleItalic().run()}><em>{m.italic()}</em></button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleUnderline().run()}><u>{m.underline()}</u></button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}>{m.heading()}</button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleBulletList().run()}>{m.bullets()}</button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleOrderedList().run()}>{m.numbering()}</button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleBlockquote().run()}>{m.quote()}</button>
-        <button type="button" onClick={() => {
-          const href = window.prompt(m.linkAddress());
-          if (href && /^(https?:\/\/|mailto:)/i.test(href)) editor?.chain().focus().extendMarkRange('link').setLink({ href }).run();
-        }}>{m.link()}</button>
-        <button type="button" disabled={uploading} onClick={() => imageInput.current?.click()}>{m.image()}</button>
-      </div>
-      {/* Handle Escape before the rich-text keymap consumes it. Recipient menus still dismiss first. */}
-      <EditorContent editor={editor} className="editor-content" onKeyDownCapture={handleEscape} />
-      </>}
+      </div> :
+        <EditorContent editor={editor} id={htmlEditorId} className="editor-content" onKeyDownCapture={handleEscape} />}
     </div>
     {parts.quote && <details className="reply-quote" onToggle={(event) => {
       if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: 'start' });
@@ -868,7 +883,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       <div className="actions"><button type="button" disabled={uploading || copying} onClick={() => chooseVersion(true)}>{m.useMine()}</button><button type="button" disabled={uploading || copying} onClick={() => chooseVersion(false)}>{m.useServer()}</button></div></div>}
     {error && <p className="error" role="alert">{error}</p>}
     </div>
-    {(scheduleOpen || scheduled) && <div className="compose-schedule-area" hidden={!scheduleOpen || minimized}>
+    {(scheduleOpen || scheduled) && <div ref={scheduleArea} className="compose-schedule-area" hidden={!scheduleOpen || minimized}>
       <ScheduleSendPanel id={scheduleId} open={scheduleOpen && !minimized && visible} selection={scheduled}
         disabled={fieldsDisabled} confirmDisabled={sendDisabled} needsRecipient={needsRecipient} configuredTimeZone={timeZone}
         expired={scheduleExpired} cancel={() => closeSchedule(true)} confirm={(date) => void send(date)} select={(value) => {

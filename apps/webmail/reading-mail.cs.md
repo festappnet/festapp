@@ -36,16 +36,23 @@ Volbou **Zpět na zprávu** se vrátíte ke zprávě, kterou jste otevřeli.
 
 Prázdnou novou zprávu zavřete ikonou koše bez potvrzení. Pokud už zpráva obsahuje příjemce, předmět, text nebo přílohu, Pošta se před zahozením zeptá.
 
-Tlačítko **HTML** v záhlaví rozepsané zprávy přepne tělo do úpravy zdrojového
-kódu. Pošta ukládá podporované formátování, tabulky, vybrané styly a vložené
-obrázky připojené k této zprávě. Stejným tlačítkem se vrátíte do vizuálního
-editoru, pokud umí formátování zachovat. Koncept s tabulkou nebo styly můžete
-otevřít a odeslat přímo v režimu HTML.
+Otevřete **Formátování zprávy** a v liště nad textem vyberte **HTML**.
+Tím přejdete k úpravě zdrojového kódu zprávy. Pošta ukládá podporované
+formátování, tabulky, vybrané styly a vložené obrázky připojené k této zprávě.
+Stejným tlačítkem se vrátíte do vizuálního editoru, pokud umí formátování
+zachovat. Koncept s tabulkou nebo styly můžete otevřít a odeslat přímo
+v režimu HTML.
+
+Pokud má schránka více adres pro odesílání, vyberte adresu v nabídce **Od**.
+V rozbalovacích nabídkách se pohybujete šipkami, výběr potvrdíte klávesou
+Enter a nabídku zavřete klávesou Escape.
 
 Po kliknutí na **Odeslat** se zobrazí oznámení **Odesílá se…**. Jakmile
 služba přijme zprávu k odeslání všem příjemcům, stejné oznámení se změní
 na **Zpráva byla odeslána.** Doručení do schránek příjemců může nastat
 později. Po volbě **Naplánovat odeslání** Pošta potvrdí naplánování zvlášť.
+Kliknutím mimo panel **Odeslat později** ho zavřete a můžete pokračovat
+v úpravě konceptu.
 
 Při vyčerpání limitu odesílání zůstane zpráva v konceptu. Pošta uvede důvod
 a čas dalšího pokusu, pokud jej lze určit.

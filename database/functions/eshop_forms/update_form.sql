@@ -195,10 +195,7 @@ BEGIN
         FROM jsonb_array_elements_text(COALESCE(input_data->'deleted_product_ids', '[]'::jsonb));
 
         IF EXISTS (SELECT 1 FROM unnest(deleted_fields) AS removed(id) WHERE NOT EXISTS (
-            SELECT 1 FROM public.form_fields ff WHERE ff.id = removed.id AND ff.form = form_id))
-          OR EXISTS (SELECT 1 FROM unnest(deleted_products) AS removed(id) WHERE NOT EXISTS (
-            SELECT 1 FROM eshop.products p JOIN public.form_fields ff ON ff.product_type = p.product_type
-            WHERE p.id = removed.id AND ff.form = form_id)) THEN
+            SELECT 1 FROM public.form_fields ff WHERE ff.id = removed.id AND ff.form = form_id)) THEN
             RAISE EXCEPTION 'FORM_DELETE_changed';
         END IF;
 
@@ -210,10 +207,30 @@ BEGIN
 
         -- Serialize product-type references and product FK insertions before checking
         -- usage, including ON DELETE CASCADE inventory links.
-        PERFORM 1 FROM eshop.product_types pt WHERE pt.id IN (
+        PERFORM 1 FROM eshop.product_types pt WHERE pt.occasion = occasion_id AND pt.id IN (
             SELECT ff.product_type FROM public.form_fields ff WHERE ff.id = ANY(deleted_fields)
             UNION SELECT p.product_type FROM eshop.products p WHERE p.id = ANY(deleted_products)
         ) ORDER BY pt.id FOR UPDATE;
+        -- A draft can attach an unused catalog group and remove one of its
+        -- variants in the same save. The submitted group must be ours and
+        -- have no existing form references if it is not already on this form.
+        IF EXISTS (SELECT 1 FROM unnest(deleted_products) AS removed(id) WHERE NOT EXISTS (
+            SELECT 1 FROM eshop.products p
+            JOIN eshop.product_types pt ON pt.id = p.product_type AND pt.occasion = occasion_id
+            WHERE p.id = removed.id AND p.occasion = occasion_id AND (
+              EXISTS (SELECT 1 FROM public.form_fields ff WHERE ff.product_type = pt.id AND ff.form = form_id)
+              OR (
+                NOT EXISTS (SELECT 1 FROM public.form_fields ff WHERE ff.product_type = pt.id)
+                AND EXISTS (
+                  SELECT 1 FROM jsonb_array_elements(COALESCE(input_data->'form_fields', '[]'::jsonb)) field
+                  WHERE field->>'type' = 'product_type' AND NOT field ? 'product_type_id'
+                    AND (field#>>'{product_type,id}')::bigint = pt.id
+                )
+              )
+            )
+        )) THEN
+            RAISE EXCEPTION 'FORM_DELETE_changed';
+        END IF;
         SELECT deleted_products || COALESCE(array_agg(p.id), '{}'::bigint[]) INTO deleted_products
         FROM eshop.products p JOIN public.form_fields ff ON ff.product_type = p.product_type
         WHERE ff.id = ANY(deleted_fields);

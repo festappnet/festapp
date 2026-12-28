@@ -1,3 +1,4 @@
+import { MailSelect } from './MailSelect';
 import { positiveId } from './newsletterApi';
 import { dialogBackdrop } from './dialogBackdrop';
 import { MailError, useNotice } from './notice';
@@ -165,7 +166,9 @@ export function Login({ connection, callback }: { connection: Connection; callba
           {dedicatedOrganization && <p>{dedicatedOrganization.name}</p>}
         </div>
         {connection.organizations.length ? <>
-          {!googleStep && !dedicatedOrganization && <label>{m.organization()}<select disabled={busy} value={organizationId} onChange={(event) => setOrganizationId(Number(event.target.value))}>{connection.organizations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
+          {!googleStep && !dedicatedOrganization && <label>{m.organization()}<MailSelect label={m.organization()} disabled={busy} value={organizationId}
+            onChange={(value) => setOrganizationId(Number(value))}
+            options={connection.organizations.map((item) => ({ value: item.id, label: item.name }))} /></label>}
           {!googleStep && (canGoogle || canPasskey) && <div className="login-methods">
             {canGoogle && <button className="login-google" type="button" disabled={busy} onClick={() => void googleLogin()}>{m.googleSignIn()}</button>}
             {canPasskey && <button type="button" disabled={busy} onClick={() => void passkey()}>{m.passkey()}</button>}

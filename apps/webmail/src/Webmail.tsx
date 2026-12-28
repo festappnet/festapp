@@ -1,3 +1,4 @@
+import { MailSelect } from './MailSelect';
 import { NewsletterStudio } from './NewsletterStudio';
 import { newsletterUnits, newsletterUrl, positiveId } from './newsletterApi';
 import { AbsenceBanner } from './AbsencePanel';
@@ -961,7 +962,11 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
         <MailBrandLabel /><span className="mail-sr-only"> - {m.folderInbox()}</span>
       </button> : <MailBrandLabel />}
       {Boolean(context?.organizations.length) && <div className="mailbox-switcher">
-        {(context?.organizations.length ?? 0) > 1 && <label><span>{m.organization()}</span><select aria-label={m.organization()} value={organizationId ?? ''} onChange={(event) => { setOrganizationId(Number(event.target.value)); navigateFolder('', ''); }}>{context?.organizations.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>}
+        {(context?.organizations.length ?? 0) > 1 && <label><span>{m.organization()}</span>
+          <MailSelect label={m.organization()} value={organizationId ?? ''} onChange={(value) => {
+            setOrganizationId(Number(value)); navigateFolder('', '');
+          }} options={context?.organizations.map((item) => ({ value: item.id, label: item.name })) ?? []} />
+        </label>}
         <MailboxSwitcher key={organizationId} items={mailboxes} value={mailboxId} counts={mailboxCounts?.counts}
           unavailable={mailboxCounts?.unavailable} change={(id) => navigateFolder('inbox', id)} />
       </div>}
@@ -971,17 +976,15 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
         {query && <button type="button" aria-label={m.clearSearch()} title={m.clearSearch()} onClick={() => { setSearch(''); setQuery(''); changePage(0); }}>
           <MailIcon name="close" />
         </button>}
-        {mailboxes.length > 1 && <label className="search-scope" data-scope={searchScope}
-          title={`${m.searchScope()} - ${searchScope === 'all' ? m.allMailboxes() : m.currentMailbox()}`}>
-          <MailIcon name="sliders" />
-          <select aria-label={m.searchScope()} value={searchScope} onChange={(event) => {
-            setSearchScope(event.target.value === 'all' ? 'all' : 'current');
+        {mailboxes.length > 1 && <MailSelect className="search-scope" searchScope label={m.searchScope()}
+          value={searchScope} onChange={(value) => {
+            setSearchScope(value === 'all' ? 'all' : 'current');
             if (query) { setError(); changePage(0); }
-          }}>
-            <option value="all">{m.allMailboxes()}</option>
-            <option value="current">{m.currentMailbox()}</option>
-          </select>
-        </label>}
+          }} options={[
+            { value: 'all', label: m.allMailboxes() },
+            { value: 'current', label: m.currentMailbox() },
+          ]} />}
+
       </form>
       <div className="actions"><button ref={foldersButton} className="mobile-only" aria-label={m.folders()} aria-expanded={showFolders} aria-controls="mail-folders" onClick={() => setShowFolders(!showFolders)}><MailIcon name="menu" /></button>
       <AccountMenu profile={context?.profile} organization={organization?.name}
@@ -1041,11 +1044,13 @@ function Desk({ api, connection, userId, signOut, tenant, configuredOrganization
                 ? mailbox.manage && selectedInTrash && <button type="button" onClick={() => setTrashSelection({ ids: selectedIds, navigation })}>{m.deletePermanently()}</button>
                 : <button onClick={() => void update(selectedIds, { folder: 'trash' }, true)}>{m.trash()}</button>}
               <button onClick={() => void update(selectedIds, { read: false })}>{m.markUnread()}</button>
-              <select aria-label={m.moveToFolder()} value="" onChange={(event) => event.target.value && void update(selectedIds, { folder: event.target.value }, true)}><option value="">{m.move()}</option>{moveFolders.filter(([key]) => key !== folder).map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select>
-              {(mailbox.labels?.length ?? 0) > 0 && <select aria-label={m.addLabel()} value="" onChange={(event) => {
-                const label = event.target.value;
+              <MailSelect label={m.moveToFolder()} value="" placeholder={m.move()}
+                onChange={(folder) => void update(selectedIds, { folder }, true)}
+                options={moveFolders.filter(([key]) => key !== folder).map(([value, label]) => ({ value, label }))} />
+              {(mailbox.labels?.length ?? 0) > 0 && <MailSelect label={m.addLabel()} value="" onChange={(label) => {
                 if (label) void Promise.all(selectedIds.map((id) => update([id], { labels: [...new Set([...(mailboxRows.find((item) => item.id === id)?.labels ?? []), label])] })));
-              }}><option value="">{m.addLabel()}</option>{mailbox.labels.map((label) => <option key={label}>{label}</option>)}</select>}</>}
+              }} options={mailbox.labels.map((label) => ({ value: label, label }))} />}</>}
+
             {(showPager || total !== undefined) && <div className="actions pagination">
               {total !== undefined ? <span>{m.messageRangeTotal({ range, total })}</span> : mailboxRows.length > 0 && <span>{range}</span>}
               {showPager && <>

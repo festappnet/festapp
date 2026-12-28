@@ -11,21 +11,27 @@ class CopyButton extends StatefulWidget {
   final String value;
   final bool showLabel;
   final String? primaryLabel;
+  final bool allowManualFallback;
   const CopyButton({
     super.key,
     required this.value,
     this.showLabel = false,
     this.primaryLabel,
+    this.allowManualFallback = true,
   });
 
   /// Canonical clipboard action for widgets and menu commands. Returns true
   /// only after a successful system write; denied access offers manual copying.
-  static Future<bool> copy(BuildContext context, String value) async {
+  static Future<bool> copy(
+    BuildContext context,
+    String value, {
+    bool allowManualFallback = true,
+  }) async {
     if (value.isEmpty) return false;
     try {
       await Clipboard.setData(ClipboardData(text: value));
     } on PlatformException {
-      if (!context.mounted) return false;
+      if (!allowManualFallback || !context.mounted) return false;
       final controller = TextEditingController(text: value)
         ..selection = TextSelection(baseOffset: 0, extentOffset: value.length);
       final route = DialogRoute<void>(
@@ -84,7 +90,12 @@ class _CopyButtonState extends State<CopyButton> {
 
   Future<void> _copy() async {
     final value = widget.value;
-    if (!await CopyButton.copy(context, value)) return;
+    final copied = await CopyButton.copy(
+      context,
+      value,
+      allowManualFallback: widget.allowManualFallback,
+    );
+    if (!copied) return;
     if (!mounted || widget.value != value) return;
     _timer?.cancel();
     setState(() {

@@ -1,3 +1,4 @@
+import { MailSelect } from './MailSelect';
 import { Image } from '@tiptap/extension-image';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
@@ -117,10 +118,9 @@ export function SignatureSettings({ mailbox, value, change }: {
   }
   return <fieldset><legend>{m.signature()}</legend>
     {hasTemplate && <label htmlFor={modeId}>{m.signatureSource()}
-      <select id={modeId} value={value.custom ? 'custom' : 'organization'} onChange={(event) => change({ custom: event.target.value === 'custom' })}>
-        <option value="organization">{m.signatureOrganization()}</option>
-        <option value="custom">{m.signatureCustom()}</option>
-      </select>
+      <MailSelect id={modeId} label={m.signatureSource()} value={value.custom ? 'custom' : 'organization'}
+        onChange={(choice) => change({ custom: choice === 'custom' })}
+        options={[{ value: 'organization', label: m.signatureOrganization() }, { value: 'custom', label: m.signatureCustom() }]} />
     </label>}
     {!hasTemplate || value.custom ? <SignatureEditor value={value} change={change} /> : <>
       {template === 'portrait' && <div className="actions">

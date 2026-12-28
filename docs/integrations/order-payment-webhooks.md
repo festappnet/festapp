@@ -72,3 +72,96 @@ The organizer is responsible for selecting the recipient, establishing the legal
 basis for customer-data disclosure and agreeing on data protection and retention.
 Receiver setup, signature verification, retries and key rotation are described in
 the localized webhook guides in `automation/release/help/`.
+
+## Event-owned payment webhooks
+
+In event administration, open Settings → Advanced → Webhooks. An organizer
+needs both event-settings editing and order-management permission in the same
+organization. Create a subscription with a label, public HTTPS destination and
+optional form filter. The subscription belongs to the event: it keeps working
+when its creator leaves or loses access. Changes record the acting organizer.
+OAuth subscriptions continue to depend on their original grant and permissions.
+Event-owned subscriptions support only Payment received and a synthetic test;
+there are no additional public API or MCP management operations.
+
+The payment envelope and signing protocol above also apply here. In an
+event-owned payment, `customer` is always
+`{"name":null,"surname":null,"email":null,"phone":null}`. Buyer answers and
+contacts are never sent. Tests contain no buyer data. Verify signatures over the
+original bytes and deduplicate by `webhook-id`; retries reuse that delivery ID.
+Separate payment movements have separate events, even for one order. Delivery
+can be duplicated or arrive out of order, so neither arrival order nor
+`fullyPaid` is an instruction to overwrite newer accounting state.
+
+Copy the signing secret when creating or rotating it. Rotation allows the
+previous key for one hour, during which another rotation is rejected. An
+identical command receipt may reveal the same key for 15 minutes while its
+version is unchanged; after losing that window, rotate or recreate. Destination
+changes require a new subscription and secret; existing queued deliveries never
+move. HTTP 410 disables a subscription; an organizer can resume it.
+
+Pause stops new events from being queued. Existing queued deliveries wait;
+resume can deliver them within the seven-day body-retention window. Pause,
+rotation and deletion stop an attempt that has not passed final authorization.
+An already authorized request can still arrive. The 72-hour retry window keeps
+running during a pause, with at most 16 authorized attempts. Bodies expire after
+seven days, delivery history remains for 30 days, and change audit for two years.
+The audit shows an event-scoped actor reference when the account name is no
+longer available. Delivery details show the ID used in the receiver's
+`webhook-id` header and the order ID for payments. An event can send at most
+100 synthetic tests per rolling hour, including tests from deleted subscriptions.
+The per-subscription limit is 10 tests per hour with one outstanding test.
+Deleting a subscription immediately removes its destination and signing keys.
+Deleting a form also deletes its filtered subscriptions; deleting an event
+removes its subscriptions. Unfiltered subscriptions are unaffected by deleting
+another form. Recreate a filtered subscription explicitly when replacing a form.
+
+### Runtime rollout and operations
+
+Apply migration A (`20261228090000_event_webhook_storage.sql`) and then B
+(`20261228090100_event_webhooks.sql`). Add a random 32-byte base64url
+`eventWebhookWorkerKey` (43 characters) to the protected runtime secrets file;
+`secrets init` includes it for new installations. Never put the key in SQL or
+logs. Obtain only its SHA-256 digest with:
+
+```sh
+node tools/festapp/src/remote/main.mjs secrets webhook-worker-hash /protected/runtime-secrets.json
+```
+
+As postgres, provision that hex digest with
+`provision_event_webhook_worker_internal(p_key_hash text)`, retaining its returned
+key UUID for revocation. Deploy and start the runtime after provisioning. It
+uses each configured backend's public API key for POST RPC
+`event_webhook_worker_v1(p_key, p_action, p_input)`, with only `claim`, `authorize`
+and `complete` actions. Claim returns the body, destination host, scope, version
+and lease; authorize returns the signing keys, attempt and first-attempt time.
+A denied authorization withholds delivery and makes no completion call. No
+service-role key is needed. The UI becomes ready after the first heartbeat;
+readiness expires after five minutes without one. Creation and tests are blocked
+until ready. A missing runtime key leaves only OAuth dispatch running.
+
+Each distinct backend has its own loop, shared across its configured contexts.
+Idle cost is one claim POST every five seconds per runtime/backend (720 per
+hour), with a heartbeat database write at most once per minute. A busy cycle
+runs at most four deliveries in parallel and is bounded to 16 deliveries.
+Missing RPC or an invalid worker key backs off to one claim per minute with one
+sanitized audit entry per outage. OAuth has a separate loop. Shutdown aborts
+requests and leaves durable leases for recovery after their 30-second expiry.
+A transport or validation failure before final authorization is authorized for
+attempt accounting before completion: invalid destinations or bodies become
+blocked, while network/deadline failures use normal retry backoff and exhaustion.
+If authorization is denied, no completion is submitted.
+
+For key rotation, provision the new digest first (at most two unrevoked keys),
+update protected secrets on the selected runtimes and restart them, verify
+heartbeat and delivery, then call
+`revoke_event_webhook_worker_internal(p_key_id uuid)` for the old UUID. Revoking
+both keys stops further event-owned authorization. Rotate receiver signing keys
+separately in event administration.
+
+For rollback, stop the event-owned runtime or remove its optional key and restart;
+revoke its provisioning UUID if necessary. Keep both database migrations in
+place: old runtimes ignore occasion-owned rows and OAuth continues. Pausing
+subscriptions before rollback also prevents new receipts from accumulating;
+retention continues while dispatch is stopped. Resume with a valid provisioned
+key and compatible runtime before bodies expire.

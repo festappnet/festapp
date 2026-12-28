@@ -1,3 +1,4 @@
+import { MailSelect } from './MailSelect';
 import type { JSONContent } from '@tiptap/react';
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { AccountMenu } from './AccountMenu';
@@ -199,9 +200,9 @@ export function NewsletterStudio({ api, userId, userEmail, organization, tenant,
         : <UnitCampaigns key={route.unit} api={api} route={route} navigate={navigate} back={back} completed={completed}
           guard={guard} lock={setLocked} requestLeave={requestLeave}
           organizerPicker={<label className="newsletter-unit">{m.newsletterOrganizer()}
-            <select value={route.unit} disabled={locked} onChange={(event) => navigate({ unit: Number(event.target.value), view: 'history' })}>
-              {units.map((row) => <option value={row.id} key={row.id}>{row.title}</option>)}
-            </select>
+            <MailSelect label={m.newsletterOrganizer()} value={route.unit} disabled={locked}
+              onChange={(value) => navigate({ unit: Number(value), view: 'history' })}
+              options={units.map((row) => ({ value: row.id, label: row.title }))} />
           </label>} />}
     </main>
     {discard && <NewsletterConfirmation title={m.newsletterDiscard()} description={m.newsletterDiscardDescription()}
@@ -604,11 +605,14 @@ function UnitCampaigns({ api, route, navigate, back, completed, guard, lock, req
                 <label>{m.subject()}<input required maxLength={160} value={draft.subject} onChange={(event) => changeDraft({ subject: event.target.value })} /></label>
                 <details className="newsletter-template-choice newsletter-delivery-settings">
                   <summary>{m.newsletterDeliverySettings()} <span>{campaign.formIds.length + Number(campaign.includeExternal)}</span></summary>
-                <label>{m.newsletterSender()}<select value={campaign.senderId ?? ''} onChange={(event) => changeCampaign({ senderId: event.target.value || null })}>
-                  <option value="">{catalog.defaultFrom}</option>
-                  {campaign.senderId && !catalog.senders.some((row) => row.id === campaign.senderId) && <option value={campaign.senderId} disabled>{m.senderUnavailable()}</option>}
-                  {catalog.senders.map((row) => <option value={row.id} key={row.id}>{row.address}</option>)}
-                </select></label>
+                <label>{m.newsletterSender()}<MailSelect label={m.newsletterSender()} value={campaign.senderId ?? ''}
+                  onChange={(value) => changeCampaign({ senderId: value || null })}
+                  options={[
+                    { value: '', label: catalog.defaultFrom },
+                    ...(campaign.senderId && !catalog.senders.some((row) => row.id === campaign.senderId)
+                      ? [{ value: campaign.senderId, label: m.senderUnavailable(), disabled: true }] : []),
+                    ...catalog.senders.map((row) => ({ value: row.id, label: row.address })),
+                  ]} /></label>
                 <div className="newsletter-audience">
                   <strong>{m.newsletterAudience()}</strong>
                   <div className="newsletter-audience-options">

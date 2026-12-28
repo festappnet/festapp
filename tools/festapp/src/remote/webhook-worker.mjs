@@ -6,7 +6,8 @@ import { READ_SCOPE } from './config.mjs';
 import { Operations } from '../operations/catalog.mjs';
 import { webhookBinding, webhookRpc } from '../operations/webhooks.mjs';
 import { createWebhookSender } from './webhook-delivery.mjs';
-import { nextWebhookAttempt, WEBHOOK_LIMITS, WEBHOOK_TYPES } from './webhook-protocol.mjs';
+import { WEBHOOK_LIMITS, WEBHOOK_TYPES } from './webhook-protocol.mjs';
+import { webhookCompletion } from './webhook-outcome.mjs';
 import { check } from '../errors.mjs';
 
 /** A server-side continuation of the original stored consent, not a new OAuth
@@ -68,11 +69,9 @@ export function createWebhookWorker({config,storage,fetchImpl,audit=()=>{},send=
                         check(proof.authorized,'FORBIDDEN');valid();
                     }});
                 if(closing)return; // Leave the durable lease to restart recovery.
-                const due=nextWebhookAttempt({attempt:job.attempt,firstAttemptAt:Date.parse(job.firstAttemptAt),now:Math.max(Date.now(),Date.parse(job.firstAttemptAt)),retryAfterSeconds:outcome.retryAfterSeconds??0});
-                const state=outcome.status>=200&&outcome.status<300?'succeeded':
-                    ['destination','revoked'].includes(outcome.errorCategory)?'blocked':outcome.status===410||due===null?'exhausted':'pending';
+                const {state,nextDue}=webhookCompletion(outcome,job);
                 const completion=await webhookRpc(owner,client,record.occasionId,'complete',{subscriptionId:record.id,deliveryId:job.id,lease:job.lease,state,
-                    httpStatus:outcome.status,errorCategory:outcome.errorCategory,nextDue:state==='pending'?new Date(due).toISOString():null});
+                    httpStatus:outcome.status,errorCategory:outcome.errorCategory,nextDue});
                 if(completion.completed&&outcome.status===410){const live=local();storage.putUntil('WebhookSubscription',record.binding+':'+record.id,{...live,state:'disabled',version:job.version+1},live.expiresAt);}
                 audit({event:'webhook_attempt',outcome:state,status:outcome.status,attempt:job.attempt});
             }));

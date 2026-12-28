@@ -500,6 +500,8 @@
     "eshop/product_selection_contract.sql",
     "eshop_stripe/ingest.sql",
     "payment_providers/payment_due_at.sql",
-    "integration_webhooks/payment_received.sql"
+    "integration_webhooks/payment_received.sql",
+    "integration_webhooks/event_webhook_admin.sql",
+    "integration_webhooks/event_webhook_worker.sql"
   ]
 }
