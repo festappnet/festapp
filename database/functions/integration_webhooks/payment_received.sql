@@ -4,7 +4,7 @@ CREATE OR REPLACE FUNCTION public.emit_payment_received_webhook_internal(
  p_late boolean,p_awaiting_decision boolean)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE o eshop.orders; org bigint; ev uuid:=gen_random_uuid(); total numeric; balance numeric;
- purchase_id text; recipients uuid[]; customer jsonb; payload text; typ constant text:='net.festapp.order.payment_received.v1';
+ purchase_id text; recipients uuid[]; has_grant boolean; customer jsonb; payload text; typ constant text:='net.festapp.order.payment_received.v1';
 BEGIN
  IF p_amount::text IN ('NaN','Infinity','-Infinity') THEN
   RAISE invalid_parameter_value USING MESSAGE='invalid payment webhook amount'; END IF;
@@ -15,9 +15,10 @@ BEGIN
  SELECT * INTO STRICT o FROM eshop.orders WHERE id=p_order;
  IF coalesce(o.price,0)<=0 THEN RETURN; END IF;
  SELECT organization INTO STRICT org FROM public.occasions WHERE id=o.occasion;
- SELECT array_agg(s.id) INTO recipients FROM public.integration_webhook_subscriptions s
+ SELECT array_agg(coalesce(s.route_key,s.id)),bool_or(s.owner='grant') INTO recipients,has_grant FROM public.integration_webhook_subscriptions s
  WHERE s.organization=org AND s.occasion=o.occasion AND (s.form IS NULL OR s.form=o.form)
- AND typ=ANY(s.event_types) AND s.state='active' AND s.expires_at>clock_timestamp();
+ AND typ=ANY(s.event_types) AND s.state='active'
+ AND (s.owner='occasion' OR (s.owner='grant' AND s.expires_at>clock_timestamp()));
  IF recipients IS NULL THEN RETURN; END IF;
 
  SELECT net_received INTO STRICT total FROM public.payment_financial_totals_internal(o.payment_info);
@@ -25,7 +26,7 @@ BEGIN
  purchase_id:=public.form_purchase_datalayer_internal(p_order)#>>'{ecommerce,transaction_id}';
  -- Order edits may contain arbitrary text. Bound each optional contact before
  -- encoding the receipt so legacy data cannot exceed the outbox body limit.
- SELECT jsonb_object_agg(field,CASE WHEN octet_length(o.data->>field)<=4096 THEN o.data->>field END)
+ SELECT jsonb_object_agg(field,CASE WHEN has_grant AND octet_length(o.data->>field)<=4096 THEN o.data->>field END)
  INTO customer FROM unnest(ARRAY['name','surname','email','phone']) fields(field);
  payload:=jsonb_build_object('specversion','1.0','id',ev,'source','https://api.festapp.net/integrations/organizations/'||org,
   'type',typ,'subject','orders/'||o.id,'time',to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
@@ -37,7 +38,7 @@ BEGIN
    'customer',customer))::text;
  -- Routing is frozen with the fact. The authorized worker materializes deliveries
  -- independently, so endpoint capacity never delays the financial transaction.
- INSERT INTO public.integration_webhook_events(id,organization,occasion,order_id,form,event_type,payment_movement,body,payment_recipients)
+ INSERT INTO public.integration_webhook_events(id,organization,occasion,order_id,form,event_type,payment_movement,body,pending_recipients)
  VALUES(ev,org,o.occasion,o.id,o.form,typ,p_movement,payload,recipients)
  ON CONFLICT(event_type,order_id,payment_movement) DO NOTHING;
 END $$;

@@ -1,0 +1,49 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { createServer } from 'vite';
+import { createNativeBrowser } from './native_browser.mjs';
+
+const root = path.resolve(import.meta.dirname, '..');
+const owner = await createNativeBrowser();
+let server;
+try {
+    server = await createServer({
+        root, configFile: false, logLevel: 'error', server: { host: '127.0.0.1', port: 0 },
+        plugins: [{ name: 'volunteer-signup-fixture', configureServer(vite) {
+            vite.middlewares.use(async (request, response, next) => {
+                if (request.url === '/test-translations.json') {
+                    response.setHeader('content-type', 'application/json');
+                    response.end(await readFile(path.resolve(root, '../assets/translations/cs.json')));
+                } else if (request.url === '/shifts/podzimni_slavnosti') {
+                    response.setHeader('content-type', 'text/html');
+                    response.end('<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><div id="app"></div><div id="form-page-container"></div><script type="module" src="/tests/fixtures/volunteer_signup.js"></script>');
+                } else next();
+            });
+        } }],
+    });
+    await server.listen();
+    const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
+    owner.allow(origin);
+    const context = await owner.context();
+    const page = await context.newPage();
+    await owner.setTopLevelColorScheme(page, 'light');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(origin + '/shifts/podzimni_slavnosti');
+    await page.getByRole('heading', { name: 'Podzimní slavnosti' }).waitFor();
+    await page.getByRole('button', { name: 'Přihlásit se na aktivitu' }).click();
+    await page.getByRole('button', { name: 'Zkusit znovu' }).click();
+    await page.getByText('2 / 4 bodů').waitFor();
+    const commandIds = await page.evaluate(() => window.commandIds);
+    assert.equal(commandIds[0], commandIds[1]);
+    await page.getByRole('button', { name: 'Moje aktivity' }).click();
+    await page.getByRole('button', { name: 'Zrušit přihlášku' }).click();
+    await page.getByText('0 / 4 bodů').waitFor();
+    await page.getByText('Žádné aktivity').waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    console.log('PASS volunteer signup route, precise retry, points, cancellation and mobile layout');
+} finally {
+    await server?.close();
+    await owner.close();
+}

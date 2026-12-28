@@ -15,16 +15,39 @@ date, and a short preview. Select a summary to read the message and select it
 again to collapse it. Use **Load older messages** for earlier messages and
 **Jump to new message** when another reply arrives while you are reading.
 
+
+The message header keeps the sender visible when collapsed or expanded. Use
+message details to see complete recipient and delivery information. Less
+frequent message actions are available from the message's action menu.
+
+Use **Show quoted history** beneath a reply to reveal its recognized quotation.
+**Conversation attachments** lists files by source message, including messages
+outside the currently loaded conversation page.
+
+Open an attachment and use the preview arrows or the Left and Right Arrow keys
+to browse files in the same message. **Download** saves the current file.
+
 To open one message at a time, choose **Individual messages** under
 **Inbox view** in your personal mailbox settings. Search results and
 direct message links also open the exact message. Choose **Show conversation**
 to read its context and **Back to message** to return to the message you
 opened. Your Inbox view is saved for your account in this browser.
 
+Use the trash icon to close an empty new message immediately. Mail asks you to confirm if you added recipients, a subject, a message body or an attachment.
+
+Open **Message formatting** and select **HTML** in the toolbar above the
+message body to edit the source. Select **HTML** again to return to the visual
+editor when it can preserve the formatting.
+
+If the mailbox has multiple sending addresses, select **From** to choose
+one. In this and other dropdowns, use the arrow keys to navigate, Enter to
+confirm, or Escape to close the list.
+
 After you select **Send**, the notification shows **Sending…**. It changes
 to **Message sent.** once the sending service accepts the message for all
 recipients. Delivery to their inboxes may take longer. **Schedule send**
-confirms scheduling separately.
+confirms scheduling separately. Click outside **Send later** to close the
+panel and continue editing your draft.
 
 If you reach a sending limit, the message stays in Drafts. Mail explains the
 limit and shows when to try again if a retry time is available.
@@ -81,15 +104,18 @@ For vstupenky.online, set the selected tenant’s `WEBMAIL_ORIGIN` to
 `https://mail.festapp.net`. Add organization 3 with
 `appOrigin: "https://vstupenky.online"`, the matching `mailOrigin`, and
 `newsletterOnly: true` to `LOGIN_ORGANIZATIONS`. Preserve the existing
-organization entries. With that flag, authorized organizers land in the
-newsletter workspace when they open the host directly. The deploy check
+organization entries. The shared Festapp Mail host offers all configured
+platforms. On the sign-in page, **Platform** defaults to the platform from the
+launch link or referring app when recognized. Visitors can choose a different
+platform from the list. With the newsletter-only flag, authorized organizers
+land in the newsletter workspace for their selected platform. The deploy check
 requires an organization administrator who can open Newslettery for a
 verified organizer. This route uses the existing newsletter queue and sender
 settings.
 
 ## Shared mailboxes
 
-When someone opens a conversation in a shared mailbox, the messages shown are marked as read for everyone with access to that mailbox. **Mark as unread** also applies to everyone. New replies arrive unread. Stars are personal.
+When someone opens a conversation in a shared mailbox, the messages shown are marked as read for everyone with access to that mailbox. **Mark as unread** also applies to everyone. New replies arrive unread. Stars are personal. In Sent, everyone with read access to the shared mailbox can see the blind-copy recipients. The address list stays private from other recipients when the message is delivered. In incoming mail, an original with a blind-copy header is withheld to protect other recipients. Attachments follow the usual mailbox permissions.
 
 A delivered mobile notification is cleared when its recipient reads the message and the app synchronizes. Other members' notifications stay on their devices until they read the message themselves. The same personal read state suppresses queued notifications.
 
@@ -137,7 +163,7 @@ For unwanted mail, open **More message actions > Move to spam**. To report a phi
 
 An administrator can enable classification and set a monthly budget in USD under **Edit organization > Mail**. The default budget is USD 1, and the feature is disabled on installation. The initial rollout covers only Absolventský Velehrad (organization 8). A warning appears when less than 20% of the budget remains. If the budget cannot cover another check, normal mail delivery continues until the limit increases or a new month begins in UTC.
 
-Once a reservation is approved, the Worker sends the subject (up to 200 characters), a snippet (up to 2,000 characters), the sender's domain, up to eight link domains, and up to four pairs of link text and destination domain to [Cloudflare Clef Flash](https://developers.cloudflare.com/workers-ai/models/clef-flash/). It extracts link domains without opening the links and omits paths and parameters. Attachments and the original message are excluded. After a successful check, the model's category determines the delivery. Mail without warning signs arrives without a label. Suspected spam arrives in Inbox with a **Suspected spam** label, visible in the message list and detail. Clear spam goes to Spam with a **Clear spam** label and can be restored. Mail catches the known fake Meta badge pattern even if the model misses it. An explicit folder rule takes priority. Errors and timeouts allow normal delivery without a spam label. Classification skips imports and silent mail restoration.
+Once a reservation is approved, the Worker sends the subject (up to 200 characters), a snippet (up to 2,000 characters), the sender's domain, up to eight link domains, and up to four pairs of link text and destination domain to [Cloudflare Clef Flash](https://developers.cloudflare.com/workers-ai/models/clef-flash/). It extracts link domains without opening the links. Visible URLs can also appear in the subject, snippet or link label. Attachments and the original message are excluded. After a successful check, the model's category determines the delivery. Mail without warning signs arrives without a label. Suspected spam arrives in Inbox with a **Suspected spam** label, visible in the message list and detail. Clear spam goes to Spam with a **Clear spam** label and can be restored. Mail catches the known fake Meta badge pattern even if the model misses it. An explicit folder rule takes priority. Errors and timeouts allow normal delivery without a spam label. Classification skips imports and silent mail restoration.
 
 With automatic spam classification enabled, a clear spam verdict that files a
 message in Spam or a manual move to Spam creates a 30-day rule. Matching
@@ -150,6 +176,8 @@ for 30 days. The existing sender allowlists and explicit folder rules take prior
 live deliveries after the database migration and Worker update.
 
 The Worker's global `WEBMAIL_SPAM_ALLOWLIST_DOMAINS` list contains the exact domains `absolventskyvelehrad.cz` and `festapp.net`. If Cloudflare verifies DMARC for the same domain as the From header, the message skips the reservation and the Clef Flash call. Mailbox rules that move messages to Spam are skipped for these messages. Labels, other folders, and manual moves still work. [Cloudflare inbound authentication results](https://developers.cloudflare.com/email-service/api/route-emails/email-handler/#authentication-results).
+
+The `WEBMAIL_SPAM_LINK_EVIDENCE_DOMAINS` setting selects the structured prompt input for exact recipient domains. The initial rollout covers `absolventskyvelehrad.cz`. The Worker reads the links locally, then sends their domains and signals such as a login path, redirection or a mismatch between label and destination. Query values, credentials, fragments and unrecognized path segments are excluded from URL evidence. Verify the prompt on an approved synthetic comparison set before adding another domain.
 
 The estimate uses the list price of USD 0.038 per million input tokens before the free allowance and discounts. Each attempt temporarily reserves the cost of the full 24,576-token context (USD 0.000933888). Once the model reports usage, the estimate counts the reported input tokens even if the response is invalid. If the cost is unknown, the reservation continues to count against the monthly limit. Administrators can see numbers of checks, errors, and skips, token usage, average response time, and the time and category of the last error. Exhausting Cloudflare's free allowance or needing a paid plan is separate from reaching the organization's limit. The private attempt record stores the prompt and pricing versions, the attempt ID, and the provider request ID when available. It excludes message content and the raw model response. When the price or model changes, update the rate, reservation, and response validation together in SQL and in the Worker.
 

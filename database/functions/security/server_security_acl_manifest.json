@@ -3050,6 +3050,11 @@
       "authenticated": false,
       "service_role": true
     },
+    "public.continue_notification_center()": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
     "public.configure_notification_center_worker(text)": {
       "anon": false,
       "authenticated": false,
@@ -4295,6 +4300,11 @@
       "authenticated": false,
       "service_role": true
     },
+    "public.webmail_inbound_inventory(text[])": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
     "public.webmail_inbound_receipts(text[])": {
       "anon": false,
       "authenticated": false,
@@ -4539,6 +4549,146 @@
       "anon": false,
       "authenticated": true,
       "service_role": false
+    },
+    "public.cancel_revoked_volunteer_shifts_internal()": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.can_book_volunteer_shift(bigint)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.get_volunteer_signup_admin(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.set_volunteer_signup_settings(bigint,boolean,integer)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.get_public_volunteer_signup(bigint,text,boolean)": {
+      "anon": true,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.change_volunteer_signup(bigint,text,uuid,uuid,boolean,uuid)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.can_manage_event_webhooks(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.provision_event_webhook_worker_internal(text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.revoke_event_webhook_worker_internal(uuid)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.event_webhook_worker_v1(text,text,jsonb)": {
+      "anon": true,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.webhook_subscription_dto_internal(uuid)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.emit_order_webhook_internal(bigint)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.webhook_delivery_internal(text,uuid,text,jsonb)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.purge_integration_webhooks_internal()": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.event_webhook_url_host_internal(text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.event_webhook_vault_internal(text,uuid,jsonb,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.event_webhook_ready_internal()": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.event_webhook_queued_internal(uuid)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.event_webhook_dto_internal(uuid)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.get_event_webhooks(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.event_webhook_command_internal(bigint,uuid,uuid,text,jsonb)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.create_event_webhook(bigint,uuid,uuid,text,text,bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.set_event_webhook_state(bigint,uuid,uuid,integer,text)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.rotate_event_webhook_secret(bigint,uuid,uuid,integer)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.delete_event_webhook(bigint,uuid,uuid,integer)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.test_event_webhook(bigint,uuid,uuid)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.get_event_webhook_activity(bigint,uuid,jsonb)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.materialize_webhook_delivery_internal(public.integration_webhook_subscriptions,timestamptz,boolean,timestamptz)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
     }
   },
   "extension_client_execute": {
@@ -4654,7 +4804,8 @@
     "database/functions/user_permissions/my_account_security.sql",
     "database/functions/user_permissions/account_passkey_recovery.sql",
     "database/functions/user_permissions/organization_passkeys.sql",
-    "database/functions/user_permissions/manager_passkey_policies.sql"
+    "database/functions/user_permissions/manager_passkey_policies.sql",
+    "database/functions/activities/volunteer_signup.sql"
   ],
   "monitor": "public.get_festapp_monitoring_health_v1(text)",
   "monitor_credential_table": "public.festapp_monitoring_credentials",

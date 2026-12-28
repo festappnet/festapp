@@ -253,15 +253,21 @@ class ClientSyncRuntime {
   }
 
   static Future<Map<String, dynamic>?> readPublic(
-      ClientSyncComponent component) async {
+      ClientSyncComponent component, {String? publicScope}) async {
     final context = _context;
-    if (!_v1Selected || context == null) return null;
+    if (!_v1Selected || context == null ||
+        (publicScope != null && publicScope != context.publicScope)) {
+      return null;
+    }
     final type = component == ClientSyncComponent.livePublic
         ? SyncFreshnessClass.live
         : SyncFreshnessClass.catalog;
     final stored =
         await _store.readComponent(context.publicScope, type, component);
-    if (stored is! Map) return null;
+    if (stored is! Map ||
+        (publicScope != null && (!_v1Selected || _context != context))) {
+      return null;
+    }
     final artifact = stored.cast<String, dynamic>();
     final payload = artifact['payload'];
     return payload is Map ? payload.cast<String, dynamic>() : artifact;

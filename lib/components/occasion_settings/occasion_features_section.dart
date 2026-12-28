@@ -41,6 +41,7 @@ class OccasionFeaturesSection extends StatefulWidget {
   final int settingsSaveRevision;
   final bool isSaving;
   final Future<bool> Function(Feature, bool)? onSaveToggle;
+  final Future<bool> Function(Feature, bool)? onSaveFeature;
   final Future<void> Function(TicketFeature)? onSaveTicket;
   final TicketLayoutService? ticketLayoutService;
   final OccasionFeaturesController controller;
@@ -56,6 +57,7 @@ class OccasionFeaturesSection extends StatefulWidget {
     this.settingsSaveRevision = 0,
     this.isSaving = false,
     this.onSaveToggle,
+    this.onSaveFeature,
     this.onReveal,
     this.loadPaymentTimingForms = DbForms.getPaymentTimingForms,
     this.onSaveTicket,
@@ -74,6 +76,7 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
   NewsletterCampaignOccasion? _newsletterCampaignOccasion;
   int _newsletterAccessRequest = 0;
   bool _confirmingToggle = false;
+  bool? _dialogEnabled;
 
   Feature? get _newsletterFeature => _supported
       .where((feature) => feature.code == FeatureConstants.newsletterCollection)
@@ -228,7 +231,6 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
   final Map<String, GlobalKey> _hosts = {};
   String? _selected;
   bool _dialogAttached = false, _closing = false;
-  BuildContext? _dialogContext;
   StateSetter? _refreshDialog;
   ModalRoute<dynamic>? _dialogRoute;
   NavigatorState? _dialogNavigator;
@@ -377,13 +379,13 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
       _selected = feature.code;
       _visited.add(feature.code);
       _dialogAttached = true;
+      _dialogEnabled = feature.isEnabled;
     });
     final future = showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, refresh) {
-          _dialogContext = dialogContext;
           _refreshDialog = refresh;
           _dialogRoute = ModalRoute.of(dialogContext);
           _dialogNavigator = Navigator.of(dialogContext);
@@ -443,6 +445,26 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
                                 : const SizedBox.shrink(),
                           ),
                         ),
+                        if (widget.isEditingEnabled &&
+                            widget.onSaveFeature != null) ...[
+                          const Divider(height: 1),
+                          Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: padding,
+                              vertical: 12,
+                            ),
+                            child: AppDialogActions(
+                              actions: [
+                                FilledButton(
+                                  onPressed: widget.isSaving || _closing
+                                      ? null
+                                      : () => _saveDialog(feature),
+                                  child: Text(CommonStrings.save),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ],
                     );
                   },
@@ -459,7 +481,7 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
       await future;
     } finally {
       _dialogDone = null;
-      _dialogContext = null;
+      _dialogEnabled = null;
       _refreshDialog = null;
       _dialogRoute = null;
       _dialogNavigator = null;
@@ -481,6 +503,17 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
     });
   }
 
+  Future<void> _saveDialog(Feature feature) async {
+    final route = _dialogRoute;
+    final saved = await widget.onSaveFeature!(
+      feature,
+      _dialogEnabled ?? feature.isEnabled,
+    );
+    if (mounted && saved && identical(_dialogRoute, route)) {
+      await _closeDialog();
+    }
+  }
+
   Future<void> _closeDialog() async {
     if (_root != null && isVisibleRouteInstance(context)) {
       await _writeSelection(null, replace: true);
@@ -492,18 +525,20 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
   Future<void> _dismissDialog() async {
     if (_closing || !_dialogAttached) return;
     _closing = true;
-    final dialogContext = _dialogContext;
+    final route = _dialogRoute;
+    final navigator = _dialogNavigator;
     // Reparent the live Form back into its hidden page host in the same frame.
     // Controllers, invalid input and ticket drafts survive dialog dismissal.
     _refreshDialog?.call(() => _dialogAttached = false);
     if (mounted) setState(() => _selected = null);
     await WidgetsBinding.instance.endOfFrame;
-    if (dialogContext?.mounted == true) {
-      final route = _dialogRoute!;
-      final navigator = _dialogNavigator!;
+    if (navigator != null &&
+        navigator.mounted &&
+        route != null &&
+        route.isActive) {
       if (route.isCurrent) {
         navigator.pop();
-      } else if (route.isActive) {
+      } else {
         navigator.removeRoute(route);
       }
     }
@@ -572,73 +607,84 @@ class _OccasionFeaturesSectionState extends State<OccasionFeaturesSection> {
     super.dispose();
   }
 
-  Widget _host(Feature feature, bool visible) => KeyedSubtree(
-    key: _hosts[feature.code],
-    child: OccasionFeatureEditorHost(
-      key: ValueKey('feature-host-${feature.code}'),
-      feature: feature,
-      controller: widget.controller,
-      visible: visible,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (visible) ...[
-            Text(FeatureMetadata.getDescription(feature.code)),
-            const SizedBox(height: 8),
-          ],
-          if (feature.canBeDisabled || !feature.isEnabled) ...[
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                feature.isEnabled
-                    ? OccasionSettingsStrings.enabled
-                    : OccasionSettingsStrings.disabled,
-              ),
-              subtitle:
-                  feature.code == FeatureConstants.newsletterCollection &&
-                      !feature.isEnabled &&
-                      !_newsletterVerified
-                  ? Text(newsletterText('verificationRequired'))
-                  : null,
-              value: feature.isEnabled,
-              onChanged: _canToggle(feature)
-                  ? (value) => _toggle(feature, value)
-                  : null,
-            ),
-            const Divider(height: 24),
-          ],
-          if (visible &&
-              feature.code == FeatureConstants.newsletterCollection &&
-              feature.isEnabled) ...[
-            if (_newsletterCampaignOccasion case final occasion?)
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: _newsletterCampaignButton(occasion),
-              )
-            else if (!_savedNewsletterEnabled)
-              Text(newsletterText('saveCollectionFirst'))
-            else if (_newsletterAccessFailed)
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                  onPressed: _loadNewsletterCampaignAccess,
-                  icon: const Icon(Icons.refresh),
-                  label: Text(newsletterText('retryCampaignAccess')),
+  Widget _host(Feature feature, bool visible) {
+    final stagesToggle = visible && widget.onSaveFeature != null;
+    final enabled = (stagesToggle ? _dialogEnabled : null) ?? feature.isEnabled;
+    return KeyedSubtree(
+      key: _hosts[feature.code],
+      child: OccasionFeatureEditorHost(
+        key: ValueKey('feature-host-${feature.code}'),
+        feature: feature,
+        controller: widget.controller,
+        visible: visible,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (visible) ...[
+              Text(FeatureMetadata.getDescription(feature.code)),
+              const SizedBox(height: 8),
+            ],
+            if (feature.canBeDisabled || !enabled) ...[
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  enabled
+                      ? OccasionSettingsStrings.enabled
+                      : OccasionSettingsStrings.disabled,
                 ),
+                subtitle:
+                    feature.code == FeatureConstants.newsletterCollection &&
+                        !feature.isEnabled &&
+                        !_newsletterVerified
+                    ? Text(newsletterText('verificationRequired'))
+                    : null,
+                value: enabled,
+                onChanged: _canToggle(feature)
+                    ? (value) {
+                        if (stagesToggle) {
+                          _refreshDialog?.call(() => _dialogEnabled = value);
+                        } else {
+                          _toggle(feature, value);
+                        }
+                      }
+                    : null,
               ),
-            const SizedBox(height: 12),
-          ],
-          ExcludeFocus(
-            excluding: !widget.isEditingEnabled,
-            child: AbsorbPointer(
-              absorbing: !widget.isEditingEnabled,
-              child: _editor(feature, visible),
+              const Divider(height: 24),
+            ],
+            if (visible &&
+                feature.code == FeatureConstants.newsletterCollection &&
+                enabled) ...[
+              if (_newsletterCampaignOccasion case final occasion?)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: _newsletterCampaignButton(occasion),
+                )
+              else if (!_savedNewsletterEnabled)
+                Text(newsletterText('saveCollectionFirst'))
+              else if (_newsletterAccessFailed)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: _loadNewsletterCampaignAccess,
+                    icon: const Icon(Icons.refresh),
+                    label: Text(newsletterText('retryCampaignAccess')),
+                  ),
+                ),
+              const SizedBox(height: 12),
+            ],
+            ExcludeFocus(
+              excluding: !widget.isEditingEnabled || widget.isSaving,
+              child: AbsorbPointer(
+                absorbing: !widget.isEditingEnabled || widget.isSaving,
+                child: _editor(feature, visible),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
+
   Widget _tile(Feature feature) {
     final selected = _selected == feature.code;
     final colors = Theme.of(context).colorScheme;

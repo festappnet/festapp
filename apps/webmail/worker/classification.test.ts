@@ -88,6 +88,32 @@ test('link evidence excludes quoted destinations and caps the number of hosts', 
   assert.equal(excerpt({ subject, text, html: '' }).linkDomains.split(' ').length, 8);
 });
 
+test('structured requests retain risk signals without URL credentials or personalized values', async () => {
+  const evidence = excerpt({
+    subject: 'Přihlášení https://example.net/reset/SUBJECT_SECRET?token=TOKEN_SECRET',
+    text: 'Platba https://bank.example/payment/ORDER_SECRET#FRAGMENT_SECRET',
+    html: '<a href="http://USER_SECRET:PASS_SECRET@landing.example/verify-account?next=https%3A%2F%2Ftarget.example%2FREDIRECT_SECRET&amp;id=QUERY_SECRET">' +
+      'https&#58;//bank.example/login/LABEL_SECRET</a>',
+    from: 'sender@example.net',
+  }, true);
+  assert.match(evidence.linkSignals, /landing\.example .*verify-account/);
+  assert.match(evidence.linkSignals, /redirect to target\.example/);
+  assert.match(evidence.linkSignals, /label shows bank\.example/);
+  assert.match(evidence.linkSignals, /bank\.example .*payment/);
+  assert.match(evidence.linkSignals, /example\.net .*reset/);
+  const base = model('suspicious', {}, 227, evidence);
+  const receipt = await classifySpam({
+    async run(name, input, options) {
+      const serialized = JSON.stringify(input);
+      assert.doesNotMatch(serialized, /_SECRET/);
+      assert.match(serialized, /embedded credentials/);
+      return await base.run(name, input, options);
+    },
+  }, evidence, undefined, true);
+  assert.equal(receipt.promptVersion, 'mail-spam-v3');
+  assert.equal(receipt.outcome, 'suspicious');
+});
+
 test('metering survives rejected answers and wrapped Cloudflare receipts', async () => {
   const valid = { type: 'choice', choice: 'spam', confidence: 1, probabilities: { spam: 1, suspicious: 0, keep: 0 } };
   const reply = (overrides = {}) => classifySpam({ async run() {

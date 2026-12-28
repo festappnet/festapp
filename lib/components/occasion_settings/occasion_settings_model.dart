@@ -4,7 +4,12 @@ import 'package:fstapp/components/occasion/occasion_model.dart';
 import 'package:fstapp/components/occasion_services/service_item_model.dart';
 import 'package:fstapp/database_tables/tb.dart';
 
+typedef PublicOccasionIdentity = ({int id, String link, int organization});
+
 class OccasionSettingsModel {
+  static const _offlineIdentityKey = 'offline_public_occasion';
+  final PublicOccasionIdentity? offlineIdentity;
+
   DateTime? eventStartTime;
   DateTime? eventEndTime;
   Map<String, dynamic>? services;
@@ -23,6 +28,7 @@ class OccasionSettingsModel {
   static const String globalSettingsOffline = "globalSettingsOffline";
 
   OccasionSettingsModel({
+    this.offlineIdentity,
     this.eventStartTime,
     this.eventEndTime,
     this.services,
@@ -49,7 +55,17 @@ class OccasionSettingsModel {
         gameSettings[Tb.occasions.data_game_start] as String?;
     final gameEndString = gameSettings[Tb.occasions.data_game_end] as String?;
 
+    final identity = _readOfflineIdentity(
+      occasion.isOpen
+          ? {
+              'id': occasion.id,
+              'link': occasion.link,
+              'organization': occasion.organization,
+            }
+          : null,
+    );
     return OccasionSettingsModel(
+      offlineIdentity: identity,
       eventStartTime: occasion.startTime,
       eventEndTime: occasion.endTime,
       services: servicesPart,
@@ -82,6 +98,7 @@ class OccasionSettingsModel {
     var hiddenFlag = dataPart[Tb.occasions.is_hidden] as bool?;
 
     return OccasionSettingsModel(
+      offlineIdentity: _readOfflineIdentity(json[_offlineIdentityKey]),
       eventStartTime: json[Tb.occasions.start_time] != null
           ? DateTime.tryParse(json[Tb.occasions.start_time])
           : null,
@@ -112,12 +129,34 @@ class OccasionSettingsModel {
       },
     };
 
+    final identity = offlineIdentity;
     return {
+      if (identity != null)
+        _offlineIdentityKey: {
+          'id': identity.id,
+          'link': identity.link,
+          'organization': identity.organization,
+        },
       Tb.occasions.services: services,
       Tb.occasions.features: features?.map((f) => f.toJson()).toList(),
       Tb.occasions.is_hidden: isHidden,
       Tb.occasions.data: dataMap,
     };
+  }
+
+  static PublicOccasionIdentity? _readOfflineIdentity(Object? value) {
+    if (value
+        case {
+          'id': final int id,
+          'link': final String link,
+          'organization': final int organization,
+        }
+        when id > 0 &&
+            organization > 0 &&
+            RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(link)) {
+      return (id: id, link: link, organization: organization);
+    }
+    return null;
   }
 
   static OccasionSettingsModel defaultSettings = OccasionSettingsModel();

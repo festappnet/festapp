@@ -36,7 +36,16 @@ test('actual save, subscription, maintenance and unsubscribe transactions serial
   assert.equal(saved.code,200,JSON.stringify(saved));
   const verifyDuringSave=right.query("SELECT public.sale_opening_notification_command('subscribe',$1)",[payload]);
   await waiting(db,pid);await left.query('COMMIT');await verifyDuringSave;
-  await db.query("UPDATE public.forms SET data=jsonb_set(data,'{schedule,start_time}',to_jsonb(now()-interval '1 minute')) WHERE id=$1",[form]);
+  // A due candidate selected before a concurrent postponement must recheck the saved window.
+  await db.query('UPDATE public.sale_opening_campaigns SET next_maintenance_at=clock_timestamp() WHERE form_id=$1',[form]);
+  await left.query('BEGIN');
+  const postponed=await value(left,"SELECT public.update_form_internal_v1($1) result",[{id:form,occasion,settings:{schedule:{start_time:new Date(Date.now()+3600000).toISOString()}}}]);
+  assert.equal(postponed.code,200,JSON.stringify(postponed));
+  const maintenance=right.query('SELECT public.maintain_sale_opening_notifications(100)');
+  await waiting(db,pid);await left.query('COMMIT');await maintenance;
+  assert.equal(await value(db,"SELECT phase='armed' AND next_maintenance_at>clock_timestamp() result FROM public.sale_opening_campaigns WHERE form_id=$1",[form]),true);
+  const opened=await value(db,"SELECT public.update_form_internal_v1($1) result",[{id:form,occasion,settings:{schedule:{start_time:new Date(Date.now()-60000).toISOString()}}}]);
+  assert.equal(opened.code,200,JSON.stringify(opened));
   await Promise.all([left.query('SELECT public.maintain_sale_opening_notifications(100)'),right.query('SELECT public.maintain_sale_opening_notifications(100)')]);
   const message=await value(db,"SELECT to_jsonb(m) result FROM public.email_messages m WHERE m.occasion=$1 AND m.message_kind='sale_opening_opened'",[occasion]);
   assert.ok(message);

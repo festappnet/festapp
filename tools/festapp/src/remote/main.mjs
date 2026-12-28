@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import { readFile, open, lstat } from 'node:fs/promises';
 import { resolve, isAbsolute, dirname } from 'node:path';
-import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { parseRemoteConfig, remoteContexts } from './config.mjs';
 import { privateRoot } from '../context/profile.mjs';
 import { safeError, check } from '../errors.mjs';
 import { migrateLayoutIntents } from './migrate-layout-intents.mjs';
 import { openRemoteStorage } from './storage.mjs';
 import { createRemoteApp } from './server.mjs';
+import { validateEventWebhookWorkerKey } from './event-webhook-worker.mjs';
 import { inspectorConfiguration } from './inspector.mjs';
 
 try {
@@ -19,11 +20,19 @@ try {
         const secrets = { schemaVersion: 1,
             storageKey: randomBytes(32).toString('base64url'),
             brokerSecret: randomBytes(32).toString('base64url'),
+            eventWebhookWorkerKey: randomBytes(32).toString('base64url'),
             cookieKeys: [randomBytes(48).toString('base64url'), randomBytes(48).toString('base64url')],
             jwks: { keys: [{ ...privateKey.export({ format: 'jwk' }), kid: randomUUID(), use: 'sig', alg: 'RS256' }] } };
         const f = await open(args[2], 'wx', 0o600);
         try { await f.writeFile(JSON.stringify(secrets)); await f.sync(); } finally { await f.close(); }
         process.stdout.write('{"ok":true,"secretsCreated":true}\n');
+    } else if (args[0] === 'secrets' && args[1] === 'webhook-worker-hash' && args.length === 3) {
+        const stat=await lstat(args[2]);
+        check(stat.isFile()&&!stat.isSymbolicLink()&&!(stat.mode&0o077)&&(!process.getuid||stat.uid===process.getuid()),'INSECURE_SECRET_FILE');
+        const secrets=JSON.parse(await readFile(args[2],'utf8'));
+        validateEventWebhookWorkerKey(secrets.eventWebhookWorkerKey);
+        check(secrets.schemaVersion===1&&secrets.eventWebhookWorkerKey!==undefined,'INVALID_WEBHOOK_WORKER_KEY');
+        process.stdout.write(createHash('sha256').update(secrets.eventWebhookWorkerKey).digest('hex')+'\n');
     } else if (args[0] === 'client' && args[1] === 'inspector' && args.length === 5 && args[3] === '--origin') {
         const config = parseRemoteConfig(JSON.parse(await readFile(args[2], 'utf8')));
         process.stdout.write(JSON.stringify(inspectorConfiguration(config, args[4]), null, 2) + '\n');
@@ -39,7 +48,7 @@ try {
             const stat=await lstat(file);
             check(stat.isFile()&&!stat.isSymbolicLink()&&!(stat.mode&0o077)&&(!process.getuid||stat.uid===process.getuid()),'INSECURE_SECRET_FILE');
             const value=JSON.parse(await readFile(file,'utf8'));
-            check(value.schemaVersion===1&&/^[A-Za-z0-9_-]{43}$/.test(value.storageKey),'INVALID_STORAGE_KEY');return value;
+            check(value.schemaVersion===1&&/^[A-Za-z0-9_-]{43}$/.test(value.storageKey),'INVALID_STORAGE_KEY');validateEventWebhookWorkerKey(value.eventWebhookWorkerKey);return value;
         };
         const old=await readProtected(resolve(args[2])),next=await readProtected(resolve(args[4]));
         const withoutStorage=({storageKey,...rest})=>rest;
@@ -54,6 +63,7 @@ try {
         const stat=await lstat(secretPath);
         check(stat.isFile()&&!stat.isSymbolicLink()&&!(stat.mode&0o077)&&(!process.getuid||stat.uid===process.getuid()),'INSECURE_SECRET_FILE');
         const secrets=JSON.parse(await readFile(secretPath,'utf8'));
+        validateEventWebhookWorkerKey(secrets.eventWebhookWorkerKey);
         check(secrets.schemaVersion===1&&/^[A-Za-z0-9_-]{43}$/.test(secrets.storageKey),'INVALID_STORAGE_KEY');
         const storage=await openRemoteStorage(root,Buffer.from(secrets.storageKey,'base64url'));
         try { process.stdout.write(JSON.stringify({ok:true,...await migrateLayoutIntents(config,storage)})+'\n'); }
@@ -64,6 +74,7 @@ try {
         const stat = await lstat(secretPath);
         check(stat.isFile() && !stat.isSymbolicLink() && !(stat.mode & 0o077) && (!process.getuid || stat.uid === process.getuid()), 'INSECURE_SECRET_FILE');
         const secrets = JSON.parse(await readFile(secretPath, 'utf8'));
+        validateEventWebhookWorkerKey(secrets.eventWebhookWorkerKey);
         check(secrets.schemaVersion === 1 && /^[A-Za-z0-9_-]{43}$/.test(secrets.storageKey), 'INVALID_STORAGE_KEY');
         const storage = await openRemoteStorage(root, Buffer.from(secrets.storageKey, 'base64url'));
         try { process.stdout.write(JSON.stringify({ ok: true, ...storage.invalidateRestoredState(), reconsentRequired: true }) + '\n'); }
@@ -79,23 +90,24 @@ try {
         check(stat.isFile() && !stat.isSymbolicLink() && !(stat.mode & 0o077) &&
             (!process.getuid || stat.uid === process.getuid()), 'INSECURE_SECRET_FILE');
         const secrets = JSON.parse(await readFile(secretPath, 'utf8'));
+        validateEventWebhookWorkerKey(secrets.eventWebhookWorkerKey);
         check(secrets.schemaVersion === 1 && /^[A-Za-z0-9_-]{43}$/.test(secrets.storageKey), 'INVALID_STORAGE_KEY');
         const storage = await openRemoteStorage(root, Buffer.from(secrets.storageKey, 'base64url'));
         try {
-            const { app, webhooks } = createRemoteApp(config, storage, { ...secrets,
+            const { app, webhooks, eventWebhooks } = createRemoteApp(config, storage, { ...secrets,
                 audit: record => process.stderr.write(JSON.stringify(record) + '\n') });
-            const listener = app.listen(port, '127.0.0.1', () => { webhooks.start(); process.stderr.write('Festapp MCP listening on loopback\n'); });
+            const listener = app.listen(port, '127.0.0.1', () => { webhooks.start(); eventWebhooks.start(); process.stderr.write('Festapp MCP listening on loopback\n'); });
             let closing = false;
             const close = () => {
                 if (closing) return;
                 closing = true;
                 const timer = setTimeout(() => listener.closeAllConnections(), 30000);
                 timer.unref();
-                const workerClosed = webhooks.close();
+                const workerClosed = Promise.all([webhooks.close(),eventWebhooks.close()]);
                 listener.close(async () => { clearTimeout(timer); await workerClosed; await storage.close(); });
             };
             process.once('SIGINT', close); process.once('SIGTERM', close);
-            listener.on('error', async () => { await webhooks.close(); await storage.close(); process.exitCode = 1; });
+            listener.on('error', async () => { await Promise.all([webhooks.close(),eventWebhooks.close()]); await storage.close(); process.exitCode = 1; });
         } catch (e) { await storage.close(); throw e; }
     }
 } catch (error) {

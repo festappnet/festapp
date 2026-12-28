@@ -54,7 +54,9 @@ export function createWebhookSender({ resolve = lookup, requestImpl = request, t
                 return {status:null,errorCategory:'destination',retryAfterSeconds:0};
             const chosen = answers[0];
             // Checks occur after DNS and immediately before actual network dispatch.
-            await within(Promise.resolve().then(()=>beforeSend()),controller.signal);
+            const authorization=await within(Promise.resolve().then(()=>beforeSend()),controller.signal);
+            if(authorization?.authorized===false)return {withheld:true};
+            if(authorization?.secrets)secrets=authorization.secrets;
             if (controller.signal.aborted) throw aborted(controller.signal);
             const headers = signWebhook({deliveryId,body,secrets,timestamp:Math.floor(Date.now()/1000)});
             const result = await new Promise((done,fail)=>{

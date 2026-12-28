@@ -65,19 +65,28 @@ export async function parseInbound(raw: ArrayBuffer, envelopeFrom: string, recip
     references: ids(mime.references),
   };
   const timestamp = mime.date ? Date.parse(mime.date) : NaN;
-  // Use message content and addressing, excluding mutable transport headers.
-  const identity = await digest(JSON.stringify({ envelopeFrom, ...headers, date: mime.date,
+  // The bounded projection is for reading. Keep the existing identity for
+  // messages that fit it and version the identity when the full body differs.
+  const completeBody = (mime.text?.length ?? 0) <= 600_000 && (mime.html?.length ?? 0) <= 600_000;
+  const complete = completeBody && (mime.subject?.length ?? 0) <= 998;
+  const stable = { envelopeFrom, ...headers, date: mime.date,
     nonce: !headers.messageId && !mime.date ? deliveryId ?? crypto.randomUUID() : null,
-    attachments: attachments.map(({ name, cid, digest }) => ({ name, cid, digest })) }));
-  // Multiple parents cannot establish one direct edge. Keep the legacy digest
-  // so reprocessing an existing delivery remains idempotent.
+    attachments: attachments.map(({ name, cid, digest }) => ({ name, cid, digest })) };
+  const legacyDigest = await digest(JSON.stringify(stable));
+  let identity = legacyDigest;
+  if (!complete) {
+    const [subject, text, html] = await Promise.all([
+      digest(mime.subject ?? ''), digest(mime.text ?? ''), digest(mime.html ?? ''),
+    ]);
+    identity = await digest(JSON.stringify({ version: 2, ...stable, subject, text, html }));
+  }
+  // Multiple parents cannot establish one direct edge. Keep legacy ancestry
+  // fields in the identity so that reprocessing existing mail is stable.
   const parents = mime.headers.filter(({ key }) => key === 'in-reply-to');
   const singleParent = parents.length === 1 && parents[0].value.trim() === headers.inReplyTo;
-  // Preserve the deployed retry fingerprint across the metadata upgrade.
   const fromName = mime.from?.address ? senderDisplayName(mime.from.name) : undefined;
-  const completeBody = (mime.text?.length ?? 0) <= 600_000 && (mime.html?.length ?? 0) <= 600_000;
   return { ...headers, inReplyTo: parents.length === 1 && ids(parents[0].value).length === 1 ? headers.inReplyTo : undefined,
-    fromName, recipient, digest: identity, attachments, completeBody,
+    fromName, recipient, digest: identity, ...(!complete && { legacyDigest }), attachments, completeBody,
     singleParent: singleParent && !mime.headers.some(({ key }) => key === 'references'),
     digestEligible: envelopeFrom.includes('@') && !automatedMail(mime.headers, headers.from) &&
       !mime.headers.some(({ key, value }) => key === 'x-spam-flag' && /^yes/i.test(value.trim())),

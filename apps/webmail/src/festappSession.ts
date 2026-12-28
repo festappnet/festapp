@@ -16,6 +16,21 @@ export function exactAppOrigin(value: string) {
   } catch { return null; }
 }
 
+export function initialLoginPlatform(
+  organizations: LoginOrganization[], requested: number | undefined, referrer: string, mailOrigin: string,
+) {
+  const linked = organizations.find(({ id }) => id === requested);
+  if (linked) return linked.id;
+  if (referrer) {
+    try {
+      const { origin } = new URL(referrer);
+      const matches = organizations.filter(({ appOrigin }) => appOrigin === origin);
+      if (matches.length === 1) return matches[0].id;
+    } catch { /* The requester can still select a platform. */ }
+  }
+  return organizations.find((entry) => entry.mailOrigin === mailOrigin)?.id ?? organizations[0]?.id;
+}
+
 // Password reset belongs to the selected application even when managed
 // passkey recovery is unavailable. Never put the mailbox address in the URL.
 export function recoveryUrl(tenant?: LoginOrganization) {

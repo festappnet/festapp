@@ -1,11 +1,12 @@
 import { prepareWebmailMime, webmailMimeBytes, type WebmailContext } from '../../../supabase/functions/_shared/webmailMime.ts';
 import { UUID } from './mail';
+import { originalWithoutBcc } from './original';
 import { archiveFolders, writeExportArchive, type ExportRecord, type ExportSource } from './exportArchive';
 
 type Rpc = <T>(action: string, args: object) => Promise<T>;
 type Scope = { folders: string[]; from: string | null; to: string | null };
 type Claim = { id: string; lease: string; mailboxId: string; scope: Scope; total: number };
-type Row = ExportRecord & { source: null | { rawKey: string | null } | { context: WebmailContext; bcc?: string[] } };
+type Row = ExportRecord & { source: null | { rawKey: string | null; allowRawBcc?: boolean } | { context: WebmailContext; bcc?: string[] } };
 type Garbage = { key: string; uploadId?: string };
 const PART_SIZE = 8 * 1024 * 1024;
 const MAX_ARCHIVE = 2_000_000_000;
@@ -43,7 +44,9 @@ async function exportSource(mail: R2Bucket, mailbox: string, row: Row): Promise<
     }
     const original = await mail.get(key);
     if (!original || !original.size) return { kind: 'unavailable', reason: 'original_unavailable' };
-    return { kind: 'original', bytes: streamBytes(original.body) };
+    const body = source.allowRawBcc ? original.body : await originalWithoutBcc(original.body);
+    return body ? { kind: 'original', bytes: streamBytes(body) }
+      : { kind: 'unavailable', reason: 'original_unavailable' };
   }
   let missingAttachments = 0;
   try {
@@ -115,7 +118,7 @@ export async function buildExport(id: string, mail: R2Bucket, objects: R2Bucket,
     if (used) parts.push(await upload.uploadPart(parts.length + 1, buffer.subarray(0, used)));
     const object = await upload.complete(parts);
     if (object.size !== length || object.key !== key) throw new Error('export_size_mismatch');
-    const result = await rpc<{ stored: boolean } | null>('finish', { ...credentials, counts });
+    const result = await rpc<{ stored: boolean } | null>('finish', { ...credentials, counts: { ...counts, originalHeadersChecked: true } });
     stored = result?.stored === true;
     // A lost finish response may already have published the object. SQL owns
     // cleanup in all cases, including interrupted requests and expired leases.

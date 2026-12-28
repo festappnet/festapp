@@ -264,7 +264,9 @@
     {
       "migration": "20261113190000_apple_ticket_wallet_updates.sql",
       "manifest": "apple-ticket-wallet-updates-migration.json",
-      "active": true
+      "active": false,
+      "checkSources": true,
+      "sha256": "224eca1282ac8a0871aa8bca2f9293412aa8c78154e69b5fe582107c75d74013"
     },
     {
       "migration": "20261114010000_ticket_wallet_collections.sql",
@@ -750,11 +752,12 @@
     },
     {
       "migration": "20261120130000_organization_favorites_in_app_config.sql",
-      "active": true,
+      "active": false,
       "header": "-- Include organization favorites in the existing app context response.",
       "sources": [
         "others/get_app_config.sql"
-      ]
+      ],
+      "sha256": "f171fa9107f3581f67f799a3ceaa7e2a13167e11a15c29f7c5f44ab0803c2049"
     },
     {
       "migration": "20261119050000_scope_form_blueprints_on_copy.sql",
@@ -3217,12 +3220,20 @@
         "webmail/push.sql"
       ],
       "selectors": {
-        "webmail/rpc.sql": ["webmail"],
-        "webmail/push.sql": ["admit_webmail_push_internal"]
+        "webmail/rpc.sql": [
+          "webmail"
+        ],
+        "webmail/push.sql": [
+          "admit_webmail_push_internal"
+        ]
       },
       "privilegeSelectors": {
-        "webmail/rpc.sql": ["public.webmail(text,jsonb)"],
-        "webmail/push.sql": ["public.admit_webmail_push_internal(public.log_notifications)"]
+        "webmail/rpc.sql": [
+          "public.webmail(text,jsonb)"
+        ],
+        "webmail/push.sql": [
+          "public.admit_webmail_push_internal(public.log_notifications)"
+        ]
       }
     },
     {
@@ -3236,8 +3247,12 @@
         "cancellation_settlement/preview.sql"
       ],
       "selectors": {
-        "cancellation_settlement/calculation.sql": ["calculate_cancellation_internal"],
-        "cancellation_settlement/preview.sql": ["get_cancellation_context"]
+        "cancellation_settlement/calculation.sql": [
+          "calculate_cancellation_internal"
+        ],
+        "cancellation_settlement/preview.sql": [
+          "get_cancellation_context"
+        ]
       }
     },
     {
@@ -3246,7 +3261,9 @@
       "sha256": "5d7b0b7848273bcba244eae7aff164e41d4c50eba80f237dd671f21df55cc22f",
       "checkSources": true,
       "header": "-- Resolve organizer, occasion and form cancellation conditions for new purchases.",
-      "sources": ["cancellation_settlement/policy.sql"]
+      "sources": [
+        "cancellation_settlement/policy.sql"
+      ]
     },
     {
       "migration": "20261215190000_cancellation_existing_bookings.sql",
@@ -3270,9 +3287,15 @@
         "cancellation_settlement/commands.sql"
       ],
       "selectors": {
-        "cancellation_settlement/calculation.sql": ["calculate_cancellation_internal"],
-        "cancellation_settlement/preview.sql": ["preview_cancellation_internal"],
-        "cancellation_settlement/commands.sql": ["enqueue_cancellation_settlement_internal"]
+        "cancellation_settlement/calculation.sql": [
+          "calculate_cancellation_internal"
+        ],
+        "cancellation_settlement/preview.sql": [
+          "preview_cancellation_internal"
+        ],
+        "cancellation_settlement/commands.sql": [
+          "enqueue_cancellation_settlement_internal"
+        ]
       }
     },
     {
@@ -3287,10 +3310,22 @@
         "cancellation_settlement/commands.sql"
       ],
       "selectors": {
-        "cancellation_settlement/calculation.sql": ["calculate_cancellation_internal"],
-        "cancellation_settlement/preview.sql": ["cancellation_movements_internal", "preview_cancellation_internal", "get_cancellation_context"],
-        "cancellation_settlement/finance.sql": ["cancellation_case_balance_internal"],
-        "cancellation_settlement/commands.sql": ["enqueue_cancellation_settlement_internal", "confirm_cancellation_settlement", "save_cancellation_review"]
+        "cancellation_settlement/calculation.sql": [
+          "calculate_cancellation_internal"
+        ],
+        "cancellation_settlement/preview.sql": [
+          "cancellation_movements_internal",
+          "preview_cancellation_internal",
+          "get_cancellation_context"
+        ],
+        "cancellation_settlement/finance.sql": [
+          "cancellation_case_balance_internal"
+        ],
+        "cancellation_settlement/commands.sql": [
+          "enqueue_cancellation_settlement_internal",
+          "confirm_cancellation_settlement",
+          "save_cancellation_review"
+        ]
       }
     },
     {
@@ -3298,14 +3333,26 @@
       "active": false,
       "sha256": "221aaabe81181f7e5304948d9e817e455e63b391836eae07f46e78facae8373c",
       "header": "-- Opt-in Cloudflare mail classification with a per-organization USD budget.",
-      "sources": ["webmail/classification.sql", "webmail/manage.sql", "webmail/transport.sql"],
+      "sources": [
+        "webmail/classification.sql",
+        "webmail/manage.sql",
+        "webmail/transport.sql"
+      ],
       "selectors": {
-        "webmail/manage.sql": ["webmail_admin_internal"],
-        "webmail/transport.sql": ["webmail_receive"]
+        "webmail/manage.sql": [
+          "webmail_admin_internal"
+        ],
+        "webmail/transport.sql": [
+          "webmail_receive"
+        ]
       },
       "privilegeSelectors": {
-        "webmail/manage.sql": ["public.webmail_admin_internal(text,jsonb)"],
-        "webmail/transport.sql": ["public.webmail_resolve_recipient(text),public.webmail_register_upload(jsonb),\n public.webmail_receive(jsonb),public.webmail_verify_domain(bigint,text,boolean,boolean)"]
+        "webmail/manage.sql": [
+          "public.webmail_admin_internal(text,jsonb)"
+        ],
+        "webmail/transport.sql": [
+          "public.webmail_resolve_recipient(text),public.webmail_register_upload(jsonb),\n public.webmail_receive(jsonb),public.webmail_verify_domain(bigint,text,boolean,boolean)"
+        ]
       }
     },
     {
@@ -3326,22 +3373,61 @@
         "payment_providers/operations.sql"
       ],
       "selectors": {
-        "cancellation_settlement/contracts.sql": ["cancellation_capture_onsite_internal"],
-        "cancellation_settlement/policy.sql": ["capture_cancellation_contract_internal"],
-        "cancellation_settlement/backfill.sql": ["cancellation_backfill_plan_internal"],
-        "cancellation_settlement/calculation.sql": ["calculate_cancellation_internal"],
-        "cancellation_settlement/instructions.sql": ["cancellation_creditor_internal", "issue_cancellation_payment_internal"],
-        "cancellation_settlement/finance.sql": ["cancellation_case_balance_internal", "cancellation_additional_refund_limit_internal", "check_cancellation_refund_internal"],
-        "cancellation_settlement/preview.sql": ["cancellation_movements_internal", "cancellation_refund_accounts_internal", "preview_cancellation_internal", "cancellation_email_snapshot_internal", "preview_cancellation_settlement", "get_cancellation_context"],
-        "cancellation_settlement/commands.sql": ["enqueue_cancellation_settlement_internal", "confirm_cancellation_settlement", "save_cancellation_review"],
-        "payment_providers/operation_contexts.sql": ["payment_method_contexts_internal"],
-        "payment_providers/operations.sql": ["preview_payment_operation"]
+        "cancellation_settlement/contracts.sql": [
+          "cancellation_capture_onsite_internal"
+        ],
+        "cancellation_settlement/policy.sql": [
+          "capture_cancellation_contract_internal"
+        ],
+        "cancellation_settlement/backfill.sql": [
+          "cancellation_backfill_plan_internal"
+        ],
+        "cancellation_settlement/calculation.sql": [
+          "calculate_cancellation_internal"
+        ],
+        "cancellation_settlement/instructions.sql": [
+          "cancellation_creditor_internal",
+          "issue_cancellation_payment_internal"
+        ],
+        "cancellation_settlement/finance.sql": [
+          "cancellation_case_balance_internal",
+          "cancellation_additional_refund_limit_internal",
+          "check_cancellation_refund_internal"
+        ],
+        "cancellation_settlement/preview.sql": [
+          "cancellation_movements_internal",
+          "cancellation_refund_accounts_internal",
+          "preview_cancellation_internal",
+          "cancellation_email_snapshot_internal",
+          "preview_cancellation_settlement",
+          "get_cancellation_context"
+        ],
+        "cancellation_settlement/commands.sql": [
+          "enqueue_cancellation_settlement_internal",
+          "confirm_cancellation_settlement",
+          "save_cancellation_review"
+        ],
+        "payment_providers/operation_contexts.sql": [
+          "payment_method_contexts_internal"
+        ],
+        "payment_providers/operations.sql": [
+          "preview_payment_operation"
+        ]
       },
       "privilegeSelectors": {
-        "cancellation_settlement/contracts.sql": ["public.cancellation_capture_onsite_internal(jsonb,jsonb,jsonb)"],
-        "cancellation_settlement/instructions.sql": ["public.cancellation_creditor_internal(bigint,text)"],
-        "cancellation_settlement/finance.sql": ["public.cancellation_additional_refund_limit_internal(bigint)"],
-        "cancellation_settlement/preview.sql": ["public.cancellation_refund_accounts_internal(bigint,uuid,text,jsonb)", "public.cancellation_email_snapshot_internal(jsonb,uuid,text,jsonb)"]
+        "cancellation_settlement/contracts.sql": [
+          "public.cancellation_capture_onsite_internal(jsonb,jsonb,jsonb)"
+        ],
+        "cancellation_settlement/instructions.sql": [
+          "public.cancellation_creditor_internal(bigint,text)"
+        ],
+        "cancellation_settlement/finance.sql": [
+          "public.cancellation_additional_refund_limit_internal(bigint)"
+        ],
+        "cancellation_settlement/preview.sql": [
+          "public.cancellation_refund_accounts_internal(bigint,uuid,text,jsonb)",
+          "public.cancellation_email_snapshot_internal(jsonb,uuid,text,jsonb)"
+        ]
       }
     },
     {
@@ -3372,9 +3458,13 @@
       "checkSources": true,
       "sha256": "db7c957b8e772dc5850184c63cf5e379922208fa7ea76d4565c4f8344b77da1e",
       "header": "-- Protect authenticated allowlisted mail from automatic filing to Spam.",
-      "sources": ["webmail/transport.sql"],
+      "sources": [
+        "webmail/transport.sql"
+      ],
       "selectors": {
-        "webmail/transport.sql": ["webmail_receive"]
+        "webmail/transport.sql": [
+          "webmail_receive"
+        ]
       }
     },
     {
@@ -3446,9 +3536,13 @@
       "migration": "20261216133000_cancellation_invoice_email_attachment.sql",
       "active": true,
       "header": "-- Bind the issued Fakturoid PDF to its confirmed cancellation notice.",
-      "sources": ["cancellation_settlement/commands.sql"],
+      "sources": [
+        "cancellation_settlement/commands.sql"
+      ],
       "selectors": {
-        "cancellation_settlement/commands.sql": ["enqueue_cancellation_settlement_internal"]
+        "cancellation_settlement/commands.sql": [
+          "enqueue_cancellation_settlement_internal"
+        ]
       }
     },
     {
@@ -3499,14 +3593,18 @@
       "migration": "20261216182000_cancellation_model_only_context.sql",
       "active": true,
       "header": "-- Expose the booked policy mode without changing settlement previews or fingerprints.",
-      "sources": ["cancellation_settlement/preview.sql"],
+      "sources": [
+        "cancellation_settlement/preview.sql"
+      ],
       "selectors": {
-        "cancellation_settlement/preview.sql": ["get_cancellation_context"]
+        "cancellation_settlement/preview.sql": [
+          "get_cancellation_context"
+        ]
       }
     },
     {
       "migration": "20261216184500_email_notification_failure_stages.sql",
-      "active": true,
+      "sha256": "3fa4a6daf60b6293ea9c823019dbf02381db7eca6b46fdedbd58a63f68d8aad9",
       "header": "-- Show whether an email incident happened during preparation, sending, or delivery.",
       "sources": [
         "notification_center/email.sql"
@@ -3515,11 +3613,12 @@
         "notification_center/email.sql": [
           "notification_center_email_internal"
         ]
-      }
+      },
+      "checkSources": true
     },
     {
       "migration": "20261216190000_email_confirmation_checkout_source.sql",
-      "active": true,
+      "sha256": "dd1632835100ab7ac29352228c30a8d16734212ad52ef5598e76aa8a1392aec6",
       "header": "-- Preserve the original checkout identity for repeat confirmations and payment documents.",
       "sources": [
         "eshop/get_order_details_for_email.sql",
@@ -3529,7 +3628,8 @@
         "emails/email_queue.sql": [
           "recover_email_delivery"
         ]
-      }
+      },
+      "checkSources": true
     },
     {
       "migration": "20261216191000_delete_local_cancellation_history_with_order.sql",
@@ -3542,9 +3642,15 @@
         "eshop_orders/delete_order.sql"
       ],
       "selectors": {
-        "eshop_transactions/payment_totals.sql": ["check_order_refund_delete_internal"],
-        "eshop_orders/get_order_deletion_context_v1.sql": ["get_order_deletion_context_v1"],
-        "eshop_orders/delete_order.sql": ["delete_order_internal_v1"]
+        "eshop_transactions/payment_totals.sql": [
+          "check_order_refund_delete_internal"
+        ],
+        "eshop_orders/get_order_deletion_context_v1.sql": [
+          "get_order_deletion_context_v1"
+        ],
+        "eshop_orders/delete_order.sql": [
+          "delete_order_internal_v1"
+        ]
       }
     },
     {
@@ -3747,7 +3853,7 @@
     },
     {
       "migration": "20261219160000_buyer_email_history.sql",
-      "active": true,
+      "sha256": "eb6590052a3454c5e7bc46fa31f6ada9aea9ccc3df1a852a01fceb3740e53bf3",
       "header": "-- Show scoped buyer email delivery outcomes and retain the accepted email snapshot for the address retention window.",
       "sources": [
         "buyer_email/history.sql",
@@ -3755,11 +3861,16 @@
         "buyer_email/maintenance.sql"
       ],
       "selectors": {
-        "buyer_email/commands.sql": ["buyer_email_command"]
+        "buyer_email/commands.sql": [
+          "buyer_email_command"
+        ]
       },
       "privilegeSelectors": {
-        "buyer_email/commands.sql": ["public.buyer_email_command(uuid,bigint,text,jsonb)"]
-      }
+        "buyer_email/commands.sql": [
+          "public.buyer_email_command(uuid,bigint,text,jsonb)"
+        ]
+      },
+      "checkSources": true
     },
     {
       "migration": "20261219160100_webmail_absence.sql",
@@ -3773,9 +3884,15 @@
         "webmail/transport.sql"
       ],
       "selectors": {
-        "webmail/projections.sql": ["webmail_box_internal"],
-        "webmail/rpc.sql": ["webmail"],
-        "webmail/transport.sql": ["webmail_receive"]
+        "webmail/projections.sql": [
+          "webmail_box_internal"
+        ],
+        "webmail/rpc.sql": [
+          "webmail"
+        ],
+        "webmail/transport.sql": [
+          "webmail_receive"
+        ]
       }
     },
     {
@@ -3975,9 +4092,15 @@
         "webmail/rpc.sql"
       ],
       "selectors": {
-        "webmail/classification.sql": ["webmail_settle_classification_internal"],
-        "webmail/transport.sql": ["webmail_receive"],
-        "webmail/rpc.sql": ["webmail"]
+        "webmail/classification.sql": [
+          "webmail_settle_classification_internal"
+        ],
+        "webmail/transport.sql": [
+          "webmail_receive"
+        ],
+        "webmail/rpc.sql": [
+          "webmail"
+        ]
       }
     },
     {
@@ -4037,7 +4160,7 @@
     },
     {
       "migration": "20261220190000_admin_grid_read_performance.sql",
-      "active": true,
+      "sha256": "7303c6de0bc3ac5504d37b0e53d651bbead69829c608b22f97a765a5ebd788ce",
       "header": "-- Reduce the work and payload needed by the organizer order, ticket, and program grids.\n\nCREATE INDEX IF NOT EXISTS event_users_saved_event_idx ON public.event_users_saved (event);",
       "sources": [
         "payment_providers/builtin.sql",
@@ -4048,13 +4171,22 @@
         "eshop_orders/get_orders_tab_data.sql"
       ],
       "selectors": {
-        "payment_providers/builtin.sql": ["bank_payment_provider_internal"],
-        "emails/email_reporting.sql": ["order_email_current_issues_bulk"],
-        "eshop_orders/get_orders_tab_data.sql": ["get_orders_tab_data"]
+        "payment_providers/builtin.sql": [
+          "bank_payment_provider_internal"
+        ],
+        "emails/email_reporting.sql": [
+          "order_email_current_issues_bulk"
+        ],
+        "eshop_orders/get_orders_tab_data.sql": [
+          "get_orders_tab_data"
+        ]
       },
       "privilegeSelectors": {
-        "eshop_orders/get_orders_tab_data.sql": ["public.get_orders_tab_data(text,jsonb)"]
-      }
+        "eshop_orders/get_orders_tab_data.sql": [
+          "public.get_orders_tab_data(text,jsonb)"
+        ]
+      },
+      "checkSources": true
     },
     {
       "migration": "20261220200000_webmail_spam_feedback.sql",
@@ -4082,7 +4214,7 @@
     },
     {
       "migration": "20261220210000_webmail_reuse_clear_spam.sql",
-      "active": true,
+      "sha256": "29b50c03ad4911b51b2e201eda099be223415b6af5f89ff38b31bbe8d5e52656",
       "header": "-- Reuse clear spam verdicts and honor manual corrections before classification.",
       "sources": [
         "webmail/spam_feedback.sql",
@@ -4095,7 +4227,8 @@
         "webmail/transport.sql": [
           "webmail_receive"
         ]
-      }
+      },
+      "checkSources": true
     },
     {
       "migration": "20261220220000_registration_without_organizer_unit.sql",
@@ -4332,7 +4465,7 @@
     },
     {
       "migration": "20261222093000_defer_payment_reminder_admission.sql",
-      "active": true,
+      "sha256": "b170a7ac1097224c06838d036e83a8bd0002028d156c31d32ee491ad7945ec2c",
       "header": "-- Defer automatically scheduled reminders when their transactional rate is temporarily exhausted.\nALTER TABLE public.email_messages ADD COLUMN admission_pending boolean NOT NULL DEFAULT false;",
       "sources": [
         "abuse/budgets.sql",
@@ -4364,7 +4497,8 @@
         "abuse/email.sql": [
           "public.admit_transactional_email_rate_internal(public.email_messages,boolean)"
         ]
-      }
+      },
+      "checkSources": true
     },
     {
       "migration": "20261222120000_webmail_aliases.sql",
@@ -4889,6 +5023,274 @@
         "buyer_email/audience.sql": [
           "public.buyer_email_waitlist_eligible_internal(eshop.orders)",
           "public.buyer_email_scoped_audience_internal(bigint,boolean)"
+        ]
+      }
+    },
+    {
+      "migration": "20261226100000_webmail_recipient_privacy.sql",
+      "sha256": "78c6187bfae1c38e84c904edf477123fafbf025c17b419f47f074c8d43966e83",
+      "active": false,
+      "checkSources": true,
+      "header": "-- Enforce recipient privacy on server projections and record the full-body identity transition.",
+      "sources": [
+        "webmail/projections.sql",
+        "webmail/rpc.sql",
+        "webmail/export_schema.sql",
+        "webmail/export_worker.sql",
+        "emails/email_reporting.sql",
+        "webmail/transport.sql",
+        "webmail/classification.sql"
+      ],
+      "selectors": {
+        "webmail/projections.sql": [
+          "webmail_sent_copy_internal",
+          "webmail_item_internal"
+        ],
+        "webmail/rpc.sql": [
+          "webmail"
+        ],
+        "webmail/export_schema.sql": [
+          "webmail_export_selection_internal",
+          "webmail_export_content_valid_internal"
+        ],
+        "webmail/export_worker.sql": [
+          "webmail_export_worker"
+        ],
+        "emails/email_reporting.sql": [
+          "get_email_delivery_page",
+          "get_email_delivery_detail"
+        ],
+        "webmail/transport.sql": [
+          "webmail_receive"
+        ],
+        "webmail/classification.sql": [
+          "webmail_settle_classification_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "webmail/projections.sql": [
+          "public.webmail_sent_copy_internal(mail.webmail_items)"
+        ]
+      }
+    },
+    {
+      "migration": "20261226120000_webmail_inbound_inventory.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Reconcile durable inbound receipts and private mail storage without modifying either.",
+      "sources": [
+        "webmail/inbound_inventory.sql"
+      ]
+    },
+    {
+      "migration": "20261226130000_webmail_reader.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Project conversation direction and page attachment metadata through the authorized thread reader.",
+      "sources": [
+        "webmail/projections.sql"
+      ],
+      "selectors": {
+        "webmail/projections.sql": [
+          "webmail_item_internal",
+          "webmail_thread_page_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "webmail/projections.sql": [
+          "public.webmail_thread_page_internal(uuid,uuid,uuid,jsonb)"
+        ]
+      }
+    },
+    {
+      "migration": "20261227020000_notification_center_wake_deadlines.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Recover notification work using indexed deadlines and bounded discovery.",
+      "sources": [
+        "notification_center/prepared_wake.sql",
+        "seed/crons.sql"
+      ]
+    },
+    {
+      "migration": "20261227090000_apple_wallet_change_scheduling.sql",
+      "manifest": "apple-wallet-change-scheduling-migration.json",
+      "active": true
+    },
+    {
+      "migration": "20261227110000_periodic_database_maintenance.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Rebase closed campaigns on their first remaining contact retention deadline.\nWITH retention AS (\n SELECT campaign_id,min(closed_at)+interval '30 days 1 microsecond' AS due_at\n FROM public.sale_opening_subscriptions WHERE closed_at IS NOT NULL GROUP BY campaign_id\n), deadlines AS (\n SELECT c.id,coalesce(r.due_at,'infinity') AS due_at FROM public.sale_opening_campaigns c\n LEFT JOIN retention r ON r.campaign_id=c.id WHERE c.closed_at IS NOT NULL\n)\nUPDATE public.sale_opening_campaigns c SET next_maintenance_at=d.due_at\nFROM deadlines d WHERE d.id=c.id AND c.closed_at IS NOT NULL AND c.next_maintenance_at IS DISTINCT FROM d.due_at;",
+      "sources": [
+        "abuse/email.sql",
+        "sale_opening_notifications/maintenance.sql",
+        "sale_opening_notifications/settings.sql",
+        "sale_opening_notifications/commands.sql",
+        "cron/apply_planned_changes.sql",
+        "others/update_occasion.sql",
+        "others/get_ticket_layout_write_contract_v1.sql"
+      ],
+      "selectors": {
+        "abuse/email.sql": [
+          "refresh_abuse_unit_evidence_v1"
+        ],
+        "sale_opening_notifications/settings.sql": [
+          "sync_sale_opening_settings_internal"
+        ],
+        "cron/apply_planned_changes.sql": [
+          "apply_planned_changes_client_sync_v1"
+        ]
+      }
+    },
+    {
+      "migration": "20261227110100_first_login_pending_profiles.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Derived from profiles and receipts. Updating a profile's tenant moves its\n-- candidate with it. GoTrue and its session writes have no dependency on this table.\nCREATE TABLE IF NOT EXISTS public.first_login_notification_candidates (\n  user_id uuid PRIMARY KEY,\n  organization bigint NOT NULL,\n  FOREIGN KEY(user_id,organization) REFERENCES public.user_info(id,organization)\n    ON UPDATE CASCADE ON DELETE CASCADE\n);\nCREATE INDEX IF NOT EXISTS first_login_candidates_organization_idx\n  ON public.first_login_notification_candidates(organization,user_id);\nALTER TABLE public.first_login_notification_candidates ENABLE ROW LEVEL SECURITY;\nREVOKE ALL ON public.first_login_notification_candidates FROM PUBLIC,anon,authenticated,service_role;\n\nINSERT INTO public.first_login_notification_candidates(user_id,organization)\nSELECT ui.id,ui.organization FROM public.user_info ui\nWHERE NOT EXISTS(SELECT 1 FROM public.first_login_notifications n WHERE n.user_id=ui.id)\nON CONFLICT(user_id) DO NOTHING;",
+      "sources": [
+        "users/first_login_notifications.sql",
+        "users/create_user_in_organization_with_data_pure.sql",
+        "users/create_companion_in_organization_internal_v1.sql",
+        "users/import_occasion_users_from_csv.sql",
+        "users/update_user.sql"
+      ],
+      "selectors": {
+        "users/first_login_notifications.sql": [
+          "note_first_login_candidate_internal",
+          "configure_first_login_notifications_v1",
+          "enqueue_first_login_notifications_v1"
+        ],
+        "users/create_user_in_organization_with_data_pure.sql": [
+          "create_user_in_organization_with_data_pure"
+        ],
+        "users/import_occasion_users_from_csv.sql": [
+          "import_occasion_users_from_csv_apply_v1"
+        ]
+      },
+      "privilegeSelectors": {
+        "users/first_login_notifications.sql": [
+          "public.note_first_login_candidate_internal(uuid)"
+        ]
+      }
+    },
+    {
+      "migration": "20261227203000_attach_form_group_variant_removal.sql",
+      "active": true,
+      "header": "-- Save a new form product group and its variant removals atomically.",
+      "sources": [
+        "eshop_forms/update_form.sql"
+      ],
+      "selectors": {
+        "eshop_forms/update_form.sql": [
+          "update_form_internal_v1"
+        ]
+      }
+    },
+    {
+      "migration": "20261228090000_event_webhook_storage.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Event-owned webhook audit and worker identity storage, outside webhook table locks.\nSET LOCAL lock_timeout='2s';",
+      "sources": [
+        "integration_webhooks/event_webhook_storage.sql"
+      ]
+    },
+    {
+      "migration": "20261228090100_event_webhooks.sql",
+      "active": false,
+      "checkSources": true,
+      "header": "-- Event-owned payment routing and private delivery core.\nSET LOCAL lock_timeout='2s';\nSET LOCAL statement_timeout='15s';\nLOCK TABLE public.integration_webhook_subscriptions,public.integration_webhook_events,public.integration_webhook_deliveries,public.integration_webhook_commands IN ACCESS EXCLUSIVE MODE NOWAIT;\nALTER TABLE public.integration_webhook_subscriptions\n ALTER COLUMN actor DROP NOT NULL, ALTER COLUMN binding DROP NOT NULL, ALTER COLUMN expires_at DROP NOT NULL,\n ADD COLUMN IF NOT EXISTS owner text NOT NULL DEFAULT 'grant', ADD COLUMN IF NOT EXISTS label text,\n ADD COLUMN IF NOT EXISTS destination_host text, ADD COLUMN IF NOT EXISTS vault_secret uuid,\n ADD COLUMN IF NOT EXISTS last_served_at timestamptz;\nALTER TABLE public.integration_webhook_deliveries ADD COLUMN IF NOT EXISTS lease_authorized boolean NOT NULL DEFAULT false;\nDO $$ BEGIN\n IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.integration_webhook_subscriptions'::regclass AND conname='integration_webhook_owner_shape') THEN\n  ALTER TABLE public.integration_webhook_subscriptions ADD CONSTRAINT integration_webhook_owner_shape CHECK(\n   (owner='grant' AND actor IS NOT NULL AND binding IS NOT NULL AND expires_at IS NOT NULL\n    AND label IS NULL AND destination_host IS NULL AND vault_secret IS NULL AND last_served_at IS NULL)\n   OR (owner='occasion' AND actor IS NULL AND binding IS NULL AND unit IS NULL AND label IS NOT NULL AND destination_host IS NOT NULL\n    AND event_types=ARRAY['net.festapp.order.payment_received.v1']::text[]\n    AND ((state='deleted' AND expires_at IS NOT NULL AND vault_secret IS NULL)\n      OR (state<>'deleted' AND expires_at IS NULL AND vault_secret IS NOT NULL))));\n END IF;\nEND $$;\nCREATE INDEX IF NOT EXISTS integration_webhook_occasion_claim ON public.integration_webhook_subscriptions(last_served_at NULLS FIRST,id)\n WHERE owner='occasion' AND state='active';\nCREATE INDEX IF NOT EXISTS integration_webhook_activity ON public.integration_webhook_deliveries(subscription,created_at DESC,id DESC);",
+      "sources": [
+        "user_permissions/operation_rules.sql",
+        "user_permissions/webhook_operations.sql",
+        "user_permissions/context_capabilities.sql",
+        "others/get_ticket_layout_write_contract_v1.sql",
+        "integration_webhooks/event_webhook_admin.sql",
+        "integration_webhooks/webhooks.sql",
+        "integration_webhooks/event_webhook_worker.sql",
+        "integration_webhooks/payment_received.sql"
+      ],
+      "selectors": {
+        "integration_webhooks/webhooks.sql": [
+          "webhook_subscription_dto_internal",
+          "emit_order_webhook_internal",
+          "materialize_webhook_payment_internal",
+          "webhook_delivery_internal",
+          "integration_webhook_api_v1",
+          "purge_integration_webhooks_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "integration_webhooks/webhooks.sql": [
+          "public.webhook_subscription_dto_internal(uuid)",
+          "public.emit_order_webhook_internal(bigint)",
+          "public.materialize_webhook_payment_internal(public.integration_webhook_subscriptions,timestamptz)",
+          "public.webhook_delivery_internal(text,uuid,text,jsonb)",
+          "public.integration_webhook_api_v1(bigint,bigint,bigint,text,text,jsonb)",
+          "public.purge_integration_webhooks_internal()"
+        ]
+      },
+      "sha256": "5c5511e0c4aaaa462c0fba7e19838af6f45e2c460ff01de2dfd03290fc7ba520"
+    },
+    {
+      "migration": "20261228215000_organization_picker_stable_order.sql",
+      "active": true,
+      "header": "-- Sort organizations with the same title by ID in app context.",
+      "sources": [
+        "others/get_app_config.sql"
+      ],
+      "selectors": {
+        "others/get_app_config.sql": [
+          "get_app_config_v218"
+        ]
+      }
+    },
+    {
+      "migration": "20261228220000_order_created_webhook_outbox.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Route order-created events through the shared deferred webhook outbox.\nSET LOCAL lock_timeout='2s';\nSET LOCAL statement_timeout='15s';\nLOCK TABLE public.integration_webhook_subscriptions,public.integration_webhook_events IN ACCESS EXCLUSIVE MODE NOWAIT;\nALTER TABLE public.integration_webhook_subscriptions ADD COLUMN route_key uuid;\nALTER TABLE public.integration_webhook_subscriptions ALTER COLUMN route_key SET DEFAULT gen_random_uuid();\nCREATE UNIQUE INDEX integration_webhook_subscription_route\n ON public.integration_webhook_subscriptions(coalesce(route_key,id));\nALTER TABLE public.integration_webhook_events RENAME COLUMN payment_recipients TO pending_recipients;\nALTER INDEX public.integration_webhook_payment_recipients RENAME TO integration_webhook_pending_recipients;\nDROP FUNCTION public.materialize_webhook_payment_internal(public.integration_webhook_subscriptions,timestamptz);",
+      "sources": [
+        "integration_webhooks/webhooks.sql",
+        "integration_webhooks/payment_received.sql",
+        "integration_webhooks/event_webhook_admin.sql",
+        "integration_webhooks/event_webhook_worker.sql"
+      ],
+      "selectors": {
+        "integration_webhooks/webhooks.sql": [
+          "emit_order_webhook_internal",
+          "materialize_webhook_delivery_internal",
+          "webhook_delivery_internal",
+          "integration_webhook_api_v1",
+          "purge_integration_webhooks_internal"
+        ],
+        "integration_webhooks/payment_received.sql": [
+          "emit_payment_received_webhook_internal"
+        ],
+        "integration_webhooks/event_webhook_admin.sql": [
+          "event_webhook_queued_internal"
+        ],
+        "integration_webhooks/event_webhook_worker.sql": [
+          "event_webhook_worker_v1"
+        ]
+      },
+      "privilegeSelectors": {
+        "integration_webhooks/webhooks.sql": [
+          "public.emit_order_webhook_internal(bigint)",
+          "public.materialize_webhook_delivery_internal(public.integration_webhook_subscriptions,timestamptz,boolean,timestamptz)",
+          "public.webhook_delivery_internal(text,uuid,text,jsonb)",
+          "public.integration_webhook_api_v1(bigint,bigint,bigint,text,text,jsonb)",
+          "public.purge_integration_webhooks_internal()"
+        ],
+        "integration_webhooks/payment_received.sql": [
+          "public.emit_payment_received_webhook_internal(bigint,text,text,numeric,text,timestamptz,boolean,boolean)"
+        ],
+        "integration_webhooks/event_webhook_admin.sql": [
+          "public.event_webhook_queued_internal(uuid)"
+        ],
+        "integration_webhooks/event_webhook_worker.sql": [
+          "public.event_webhook_worker_v1(text,text,jsonb)"
         ]
       }
     }

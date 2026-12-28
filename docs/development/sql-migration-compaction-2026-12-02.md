@@ -30,7 +30,7 @@ pg_dump headers and blank lines between statements. It preserves all 11,121
 SQL statements and every routine body. The schema, seed and new forward now
 total 90,869 SQL lines, down another 26,921 lines (22.9%).
 
-The [forward migration](../../supabase/migrations/20261202120000_retire_unused_private_functions.sql)
+The [forward migration](https://github.com/festappnet/festapp/blob/4152e2e8e2a9eafa88fa37f2929e6b407395fe66/supabase/migrations/20261202120000_retire_unused_private_functions.sql)
 removes six owner-only routines. They had no callers in application or
 database code, scheduled jobs, or catalog dependents. It uses `RESTRICT`
 and records their signatures in the canonical absence checks. The snapshot
@@ -58,7 +58,7 @@ compatible with released callers. The shortened response omits description
 and product-type title. The extended response includes them.
 
 This pass removes 136 lines from the maintained SQL. The
-[217-line forward](../../supabase/migrations/20261202130000_unify_notification_batches_and_form_catalog_reads.sql)
+[217-line forward](https://github.com/festappnet/festapp/blob/4152e2e8e2a9eafa88fa37f2929e6b407395fe66/supabase/migrations/20261202130000_unify_notification_batches_and_form_catalog_reads.sql)
 carries the unified definitions to existing databases. Catalog permissions,
 response fields, sales counts, notification history and scope authority were
 checked by six targeted tests on PostgreSQL 15 and three on PostgreSQL 17.

@@ -14,15 +14,15 @@
     "jose": "^6.3.1"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261214.1",
+    "@cloudflare/workers-types": "^5.20261217.1",
     "@types/node": "^25.9.13",
     "@types/pg": "^8.23.1",
     "esbuild": "0.28.2",
-    "miniflare": "5.20261210.1",
+    "miniflare": "5.20261217.1",
     "pg": "^8.23.1",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2",
-    "wrangler": "^4.175.0"
+    "wrangler": "^4.177.0"
   },
   "packageManager": "pnpm@11.24.0",
   "engines": {

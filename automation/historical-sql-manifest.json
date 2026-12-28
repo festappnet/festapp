@@ -3,7 +3,7 @@
   "sourceCommit": "eb1d94ac41b085218b8ed618814b9e0727525e62",
   "originalBaseline": "supabase/baseline/20260805230000_production_schema.sql",
   "originalBaselineVersion": "20260805230000",
-  "coveredThrough": "20261201150000",
+  "coveredThrough": "20261227110100",
   "files": [
     {
       "path": "supabase/baseline/20260805230000_production_schema.sql",
@@ -3008,6 +3008,886 @@
       "path": "supabase/migrations/20261201150000_payment_received_webhook.sql",
       "sha256": "2db9975009e9548aeb64fd94af3c14f6eec68b4a5ce927d16536590f5082f124",
       "sourceCommit": "fa2a59354906cde2262b3a77cdeb8a91c00e5c63"
+    },
+    {
+      "path": "supabase/migrations/20261202120000_retire_unused_private_functions.sql",
+      "sha256": "451869bcc6b8b37a48804adaab4378e768468938b820c765043cefb1f5a33806",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261202130000_unify_notification_batches_and_form_catalog_reads.sql",
+      "sha256": "c3f319f6b33a174102eaafc1779684f0e1884c087f450215444e6f20fcb90309",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261202140000_buyer_email.sql",
+      "sha256": "d4744e40a0b2a54a47a96130956b54b913f05a657a6ea583996a3609d4ed6606",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261203090000_ticket_transfer_domain.sql",
+      "sha256": "7cc8fdfc37eef39f022e1c7faaf6bc2fbac9132de4e4e96c1ef92f76cb61b7af",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261203090100_ticket_transfer_access.sql",
+      "sha256": "7a720f8ac5fa8aaf431d33b533e74aa6c24d03c7d8f2d4a409ce8c9c1372f10f",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261203123000_registration_products.sql",
+      "sha256": "0004217c44940872862c6dfd6465259b502936bf4ff4b03fb4d015beddd24f22",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261203143000_capacity_group_room_rules.sql",
+      "sha256": "62cecdb8deabe5b2f8a00000b676aa0335629c40db3f285ea083ba28e2dd6682",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261203170000_registration_revision.sql",
+      "sha256": "86dbd777d37496a6b49dd6d64399892f909d5f1cd9492b8bef65aa915d9e53c8",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261203180000_multipage_forms.sql",
+      "sha256": "6e7043863768eabd17dac92f2aaa46771ca6c65ae236bc89020c8541a51924e5",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261204150000_product_buyer_fields.sql",
+      "sha256": "bbf7a2bad8e3798586e4503c3b0c9102f92687e7fb53991cb3a83733adb67cde",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261204163000_product_buyer_validator_acl.sql",
+      "sha256": "fff72be576211a6b2c2dc4b502e11afbd8c550b15e3e9386fde75dfc45fded6f",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261205090000_festapp_live_registration_count.sql",
+      "sha256": "ea891ac40f60035967747c26f487425f2f276f10e7a71c2bed0b4406be4e134f",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261205200000_waitlist_offer_email_recovery.sql",
+      "sha256": "718dd2f792693050cc9047f39ac85115eee190dfba62e62cfb5dbf61cafb7343",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261206120000_occasion_feature_settings_patch.sql",
+      "sha256": "dc13f731f25f4b1596248e637c2b63a3685ed0a185f6d8ccfb30da96822a79a7",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261206143000_password_reset_link_validation.sql",
+      "sha256": "d5c9df949eaf8819c82e8eb4abd048b9be4d0f963ab89c4a13c44c01147bdd28",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261207010000_bank_email_exact_pairing.sql",
+      "sha256": "519d6e2e9480307d0be9ff40d10955a7aa6cf32f51dd50feed6d8390001ae67c",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261208110000_sign_in_email_rule_key.sql",
+      "sha256": "ed8d57c5335050258eba87802afeeff07e386aa814345160e40c97d9a904a6e2",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261208110100_sign_in_email_consumers.sql",
+      "sha256": "6efba8cacb490063ebdd625b6916794bbd2052d048dcd3caa6b8315f9a3ccfee",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261208115000_account_passkey_required.sql",
+      "sha256": "582c7f2b1c09f3a0c584233e96ed492e5ef54e9bb7731822132b925df166543e",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261208120000_organization_gmail_account_merges.sql",
+      "sha256": "5c1aa1e4e8b00feeb093439e7c9cd63c026be860239a8126742cd549eb534db8",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261208140000_waitlist_order_admin_detail.sql",
+      "sha256": "4c3120a648e070f651b7cc448e56c2edaf65414424bc0f697bcd4c1ad11fa478",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261208143000_gmail_merge_preserve_memberships.sql",
+      "sha256": "e1d08168addeb909dd45e0b5b71ad1d9318488f49e835e2f611e9840c7509c9d",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261208150000_order_capacity_places.sql",
+      "sha256": "3d05d00e1ee91d45cc8564745d0a07940d4cade9ac233ffcca47fb1008632f01",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261209163000_bank_sync_distinct_email_payments.sql",
+      "sha256": "5254d57a21d54e6aa66037d463de3b6a4f6d03e02c2da0cef3e3f68efc5e13c5",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261210110000_unit_verification_approval_email.sql",
+      "sha256": "d3e44cf043a6fd2e7fd48b48692bbc3ccbf29b1664e800d431306f0451d54606",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261210115000_password_reset_delivery_validity.sql",
+      "sha256": "5d8e1706435a370c288fd6515affc16dbf745353bfc44194b1938609f858cd80",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261211100000_occasion_report_product_capacity.sql",
+      "sha256": "e5e86564e400e48496d68dd3e07412f43e6c106bab31bb2bed00351ec94dcffa",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261211120000_mcp_order_privacy.sql",
+      "sha256": "d2d4ab501cf7aa5de6a7478718938abeefa8bc9b0167e7cf4c0c698dd6ae4126",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261212103000_customer_ticket_pdf_payment_compat.sql",
+      "sha256": "5bbc4dd3f7213ff4e37a3640c9f9bf1f21dab313f87ff82eb2e1a470c92a692a",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261212120000_account_passkey_pilot_members.sql",
+      "sha256": "db123ba20a7517d7ad8fa1dba9653706b1aec6015372b7798cc32ff8ec8af9a0",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261212130000_form_contribution.sql",
+      "sha256": "27f4c2315135fd82bb61c03b12ebc839b91a2457998cfb6599113c693ace4895",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261212135000_form_newsletter_consent.sql",
+      "sha256": "43df4789ec654384ab0fb27476dc5eb44a528879d788a2be134994bef46cc59e",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261212150000_newsletter_delivery.sql",
+      "sha256": "f04c5a8c4f7ec4b46988476d01446ebea1e01de04b8edcf0d5e49a594e318b5a",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261212153000_contribution_settings.sql",
+      "sha256": "aea4b732cd615299fe15e24647267ffc1da569d722493a214e9dd40093a3d886",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261212163000_newsletter_capacity.sql",
+      "sha256": "f6cf419e1970516789395c3b4b0b79908ee55fca5aa413c7b93dda0fdde37cab",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261212180000_newsletter_recipient_review.sql",
+      "sha256": "c0e35e95bc948f29e8ad183e47ee769fbc1baaf10806e8425f5738ec238320df",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261212201700_order_contribution_edit.sql",
+      "sha256": "224ed2ff08fff71f78e5549b9d71acdbdfbc3e21f4d4c61820d405ac47c9bd46",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261212210000_newsletter_external_contacts.sql",
+      "sha256": "657aef831aff6a109cd90938c498406208b3ff9b8b1615b9e4ed3d85c527f6cb",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261212222000_newsletter_save_contacts.sql",
+      "sha256": "9256a00a49f8da14c13c61eba4986a11b7183e066bf852b1310502e7091ed74e",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261212231500_contribution_defaults.sql",
+      "sha256": "42a45bb15b287401d681f8ce87aae1682e6d53eb8900fe560d2ff146c785549e",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261213001000_newsletter_layout_images.sql",
+      "sha256": "70343d001290d80df65314149f37bda771ccb057b9acb943eca2c178758dcf0a",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261213002500_contribution_currency_profiles.sql",
+      "sha256": "41b702f4ee4f8e82579b5ee2dd3da5acfafd59890a0cc05b038ebfae418d6dc1",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261213020000_newsletter_delivery_report.sql",
+      "sha256": "8fd06dd369c64c962398561ee6f2d3bebc1748543ac5b8a5fb9a68b0da7ac46b",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261213021000_newsletter_activity_tracking.sql",
+      "sha256": "99f2e97e7ea26a5374a148e0755b9ce688a20cda9aa86aa46679260d9f6a686d",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261213030000_newsletter_unit_lifecycle.sql",
+      "sha256": "8aa579463edc00d55f8dccae695b61dd475a7c271b598d6d8ab938d9ca5c85e0",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261213042000_form_room_guard_batch.sql",
+      "sha256": "36a73fdc713550cff65a181d3426d26c78b1f1428e882d07acd3d7f3bbe6c65e",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261213054000_operator_order_contribution.sql",
+      "sha256": "2bff553ac0b96d6cbc0a4f64ce1a00ac3fe6aae027923e62d65d4363603c8a1e",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261213055000_webmail.sql",
+      "sha256": "6ae7564503591af89f183b62c06c8e36abc1131b57cd56f5fe270faab5c6e3ad",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261213055100_webmail_workspace.sql",
+      "sha256": "6bd486990c9f45ffc8b0caa0121aec36e5f777aa12d04bb8d1f467db6b384b76",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261213055200_webmail_user_access.sql",
+      "sha256": "eac382cc1d04d18605c218711e005216635170811eb6cd7e57a268058063a92e",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261213122500_admin_digest_organizers.sql",
+      "sha256": "1931de9ad030f6b66e7fd5f716eb4ec5066be053acb6017494ee9b0217b7c3cf",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261213142000_webmail_recipient_suggestions.sql",
+      "sha256": "6d71d54338cb037d6e2468a632998a27f41e9087ca627f4ccdb9f597efaea4d5",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261213144000_scope_program_and_scanner_reads.sql",
+      "sha256": "b331964e73eab00b48670471663184cf9d4aef7b0550ec5780d2f4770a5bd681",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261213144500_webmail_recipient_directory.sql",
+      "sha256": "e94d59a2e4ac2da28c807c58263fa33a6b9403baa0f271d79112070dbbf939a2",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261213145000_restrict_general_rpc_access.sql",
+      "sha256": "5e3d1b7122a616f21b1ffe44169242d7412032d2eba739e413cd0451d078fcdb",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261213160000_webmail_mailbox_controls.sql",
+      "sha256": "932d470bd9a53312ade85a772449306cbc937c1eab4f03e4416a68b33ebc186a",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261213221000_shared_email_composition.sql",
+      "sha256": "3fbe957d6a50531a0e130bbe1244904709202046f716056a94d8d37e733225c7",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214120000_order_email_corrected_recipient.sql",
+      "sha256": "515038af3bf6eea3d137923e92bc381d96f219582862041a4f6fa3f7b7b2e066",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214123000_webmail_all_mail.sql",
+      "sha256": "86427b7dbd3f2215ee92ddd256d84b80b057020f5f11ff2c4cfd78f97aed2423",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214123100_webmail_push.sql",
+      "sha256": "37741872d5c8f9cc71ab5521b666be29df922f12e8c608701c7cfdada95ba177",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214123200_webmail_cross_mailbox_search.sql",
+      "sha256": "1eea1aa3253d769c173c992ab1e1a08c0a355601ea5fa708f0c472957c8aae88",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214123300_resolve_tenant_program_seo.sql",
+      "sha256": "972241f1058242d8846bb46aa57535efb247383fea0c198abb26126d53568bc9",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214123400_webmail_search_own_drafts.sql",
+      "sha256": "e4ecd543beab3627e948ec9d212e95b28d4dafb99b73576ae361bb024a1cf116",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214123500_webmail_transport_status.sql",
+      "sha256": "162444a5a246a85cc9e177061e6513be3bcbef5e88f0151ce0ecf3bc8b209213",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214123600_webmail_notification_preview_and_reply.sql",
+      "sha256": "7a794bee1fdcc4f4c958c7b9a13553865ab6e1e9504ee30513b52a0e3b582dff",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214123700_android_passkey_sign_in_scope.sql",
+      "sha256": "676b649f5f368a5c2cb851198d4d1aa9672dc213ae94c87f0e5cab773dd61c38",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214123900_webmail_reply_references.sql",
+      "sha256": "1e2d1123ca17e2354b54d8517db5aafc1f0ef0d008b46a7979da2f04647e5a44",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214124000_webmail_sender_profile.sql",
+      "sha256": "31a346651b382242d8d2244d07daeed64de8f99d5f0e1bb7e1154dd74bf263ca",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214125000_webmail_unread_digest.sql",
+      "sha256": "c82ff2bdfc30f442efb3d164217bdd5a550901c06d13f06ab4377e1487bbeea3",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214125100_webmail_directory_order.sql",
+      "sha256": "94043ca92cbc79c6090ed47c5f1b8c9df562b70ca1f5ab816270c9bdd2a52c4b",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214125200_webmail_unified_inbox.sql",
+      "sha256": "60351704cab83efec68680b280724eff78ffe6843b5c2f8eb6debc415cb5bdc7",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214125300_webmail_sender_names.sql",
+      "sha256": "74111c8acce8b8b8b332c6bd8fe710482511986602ce62b288e7e303a0a6cc01",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214125400_webmail_page_totals.sql",
+      "sha256": "1ffe22bcd27f5bb28d546c17767098de5546b8c7aabc202862dcd1609dc77174",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214125600_email_delivery_status_timestamps.sql",
+      "sha256": "d73d8b7b97e1cd55e3d3b8d714797cb545d5387f58c3b6b4896466a73de34d15",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214135500_webmail_delete_trash_selection.sql",
+      "sha256": "b630f396f80cd1cb9367adaeddb7bf518b7e17afc59a1b2effaf8bbde303b0a8",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214143000_cancelled_order_bank_unlink.sql",
+      "sha256": "09993490defc5adfd88d66dc553f0fea189dbda67b03c9f89f1c357ce99d5100",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214143100_webmail_inbound_receipts.sql",
+      "sha256": "1444a6a81c1d3da46b2f817c3182285ed5a409f67f01038d93180ead98ae89e2",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214213000_waitlist_customer_submitted_answers.sql",
+      "sha256": "5fc600ecfb4466c824bfc1c32cab8aa4e33356b784fb61339ce850cce4c7d176",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214213100_order_agreement_discount.sql",
+      "sha256": "3aff8f10143ebd1396ceacda2484f0f318642ff4177a742d491c490af52ce730",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214231000_waitlist_admin_delete_context.sql",
+      "sha256": "483e3817608270db583e9dfe75c0b6a34ecc359df483914963306ad4cfee5b3b",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261214234500_scope_seating_to_plan_evidence.sql",
+      "sha256": "403a36211758318e05be2d900cb8d748dbf8be4c035d07f0fa9ca9fe90f382e8",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261215101500_webmail_mailbox_navigation_groups.sql",
+      "sha256": "f0af87632650f623d72e4b43e837af78e12d3b9b2cdeb5d6cd78579ceecece22",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261215110000_customer_order_organizer.sql",
+      "sha256": "ed6ad46cb66a25c6aede8f7f059388b499259c0d7066366dfcfc641bfaff975f",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261215113000_customer_order_history_empty_items.sql",
+      "sha256": "3184d0be030468f384e8b77e83af18d921708190f77b61cf58ba34bd6d40e941",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261215120000_cancellation_settlement.sql",
+      "sha256": "9c10d9c4231f43c442430324dabe148db90b5f7479fd3ada32c501eef6ed68b4",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261215121000_webmail_push_preview_sender.sql",
+      "sha256": "b12900f404959a560fe412147d3844ce93991b2cd2d5b5ecc85d186396a88921",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261215122000_webmail_read_push_items.sql",
+      "sha256": "64961d8310000742c6902cf2689e7781b637b20eeb3d85455059bd1761d0fbfb",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261215130000_cancellation_policy_editor.sql",
+      "sha256": "622dca44b35550fbf5acb9de8c56f3dfb97759c7db9898307ad603b0100a0eaf",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261215150000_cancellation_policy_context.sql",
+      "sha256": "5d7b0b7848273bcba244eae7aff164e41d4c50eba80f237dd671f21df55cc22f",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261215190000_cancellation_existing_bookings.sql",
+      "sha256": "865ec3a6a846f9a7378919a6fbe5a7e9321f64e9881bbccafb9e7900c50f1903",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261215210000_cancellation_payment_message.sql",
+      "sha256": "a3f538ab0ae5596cfc1961f469f0d9dad21009eb53fa327a0189d0cdd720dbae",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261215220000_cancellation_manual_fx.sql",
+      "sha256": "a6f112689ae37fcf25e3b2a45e4227072b064cf1173389ccc563402dc992c648",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261215230000_webmail_classification.sql",
+      "sha256": "221aaabe81181f7e5304948d9e817e455e63b391836eae07f46e78facae8373c",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261215233000_cancellation_rendered_preview.sql",
+      "sha256": "de6a8975fee5e40383281bef48059f0146e32acd8e7b96a680dd2776b3734fdb",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261216092000_cancellation_previous_cnb_fixing.sql",
+      "sha256": "9a5abc1af1e66340da94a5f0cd46f4cd506a88d4c5ad20e8c0edaa009c822461",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261216092100_webmail_spam_allowlist.sql",
+      "sha256": "db7c957b8e772dc5850184c63cf5e379922208fa7ea76d4565c4f8344b77da1e",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261216110000_assigned_passkey_requirements.sql",
+      "sha256": "1e8de547baa8fb0eb277c9a932f82dafa0e6d22b3ff7b2c4baae4c966d206ca3",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261216113000_cancellation_fakturoid_collection.sql",
+      "sha256": "178fcc040bb7cd4c3867b9f27cc67dd5b02099f0046846bc95477534a4811d55",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261216133000_cancellation_invoice_email_attachment.sql",
+      "sha256": "a2adacf6c85e94dcc985cd8ad22fb64b4556c6919534f88091380505ae97255c",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261216150000_cancellation_settlement_default_template.sql",
+      "sha256": "ad14fe46b8bbc636015650f2dbea495d81d5b0e831aa852a832633dcdb1ad790",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261216170000_form_cancellation_inherit_organizer.sql",
+      "sha256": "dec2eb7a513fb484a91aa38431c10a45c77b8883cb03055bace1fee5be429100",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261216181000_webmail_spam_retention.sql",
+      "sha256": "0552ead482b5da684ae62ce93eebef58a73d30708ce4e90b9a12f32f1755eb39",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261216182000_cancellation_model_only_context.sql",
+      "sha256": "5f0acd5862a0c08669cc090110c5be92cbafbb16f2f5f22a415ef33268c83326",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261216184500_email_notification_failure_stages.sql",
+      "sha256": "3fa4a6daf60b6293ea9c823019dbf02381db7eca6b46fdedbd58a63f68d8aad9",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261216190000_email_confirmation_checkout_source.sql",
+      "sha256": "dd1632835100ab7ac29352228c30a8d16734212ad52ef5598e76aa8a1392aec6",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261216191000_delete_local_cancellation_history_with_order.sql",
+      "sha256": "8f72ab2d2adf4aef0c2130524a8d97d1ccac82461e5c464794b2ec3f3edbf363",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261216192000_cancelled_order_hidden_note.sql",
+      "sha256": "8f0e6f70009f93b7417c18d928a165cafd152ffaf9c7097f97abe2495a687cb4",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261216200000_delete_unpaid_cancellation_invoices.sql",
+      "sha256": "a23bd6ec6f4fe6f68e619a83f81b4067297dcd8b429d14c5548b443091047cd3",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261216201000_cancellation_invoice_event_title.sql",
+      "sha256": "18d69933a3cb78ecff52b11280c6777b6068c81bb6c3c503fc979798f52fdf60",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261217090000_cancellation_unpaid_reservations_and_policy_names.sql",
+      "sha256": "60fbbf1ddd25b072eb00f24666bc7a6bfb4c714a8079cfe2f1538233bebfa54e",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261218100000_customer_cancelled_order_balance.sql",
+      "sha256": "a67c9684354534228ec6ed4ee2da39311e8c6a275ca4ef9255c182ec74298bbd",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261218110000_scope_bank_resale_payout_visibility.sql",
+      "sha256": "da55894114ea1e7c4107e12618273549c668e790dd93d80785bdf08ab831ac99",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261219100000_cap_discounted_order_deposit.sql",
+      "sha256": "4d3baf798bcc759554d2514ec2837be39a9959e60a1cb9c59180f714bc3c0eea",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261219110000_webmail_shared_read.sql",
+      "sha256": "6b399fe7535f6897d5d742dc0cac4cfa7e041fc8a208ecb3406a1320b9c643ab",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261219140000_webmail_recipient_read.sql",
+      "sha256": "cc1092ec32eb5699ff5f7ea8276fb1e5028534920dffe205dd6f00baf688b0fd",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261219150000_webmail_signatures.sql",
+      "sha256": "14bbff4874dd765132cacd1a575f14b9ce7e57e21b773afc2a77aef7a8e306ee",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261219160000_buyer_email_history.sql",
+      "sha256": "eb6590052a3454c5e7bc46fa31f6ada9aea9ccc3df1a852a01fceb3740e53bf3",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261219160100_webmail_absence.sql",
+      "sha256": "840c8a12df3f9c7328720c84b38db8871d1af793cd670179ad0006e2d2568cc0",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261219161000_hide_participant_notifications_for_two_portals.sql",
+      "sha256": "602d3bc0a76c7d6f6d3c3120eb978dec15a1272321597fe8cc7080735f3ecb1b",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261219170000_stay_room_occupancy_rules.sql",
+      "sha256": "4a5b2d1cdc5213cea0beb1cd5149f8a142a9f0eca4d8218f6101d65e7e4e2bca",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261219170100_webmail_conversations.sql",
+      "sha256": "fde0f3852ea74f62cb07b557fdabb95bde57add88399c088890303b260e7e87b",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261219180000_unit_passkey_management.sql",
+      "sha256": "aa8ed44871d4c2cbcafabd86b297e4affadaa9099d0f7f05724d7d2428f5c363",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261219213000_organization_passkey_management.sql",
+      "sha256": "2807e8c41f13b306b9f79ba65f67cf50bdf394788b6ee8622596ceaa76dd534e",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261219230000_organization_admin_unit_passkey_column.sql",
+      "sha256": "18f4f38581edda68b4b05accb6da069da2258bce0211264efb4e0586582ba6a6",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261219233000_unit_passkey_effective_status.sql",
+      "sha256": "9d88457a19553f46d18a09ca812f3c0c9c71d87328ed7d2725526c0dda151293",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261220120000_webmail_spam_verdicts.sql",
+      "sha256": "a733899fb0d9fdd24cea85df5f794404ee5800612e7293913ef63619b97fea81",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261220130000_form_editor_read_performance.sql",
+      "sha256": "85f4c533e8fc8d3a4b556c0e9e1aca1dc8bdd9460a75f8ed3027ae888b507b6a",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261220170000_waitlist_offer_queue_positions.sql",
+      "sha256": "18ecec4824e0d4885022a25295c046ce17504dd868819dd5d98c8ebcc5e34f84",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261220180000_organization_buyer_email_status.sql",
+      "sha256": "ede96d86772513029b8b4cd7d92023e752ff1f754c61dd1fb0422221ca70fe8b",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261220183000_order_payment_action_parity.sql",
+      "sha256": "f463790c4148f63528fee084e6804d9b7f752e244265da31d9d6031967634a34",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261220190000_admin_grid_read_performance.sql",
+      "sha256": "7303c6de0bc3ac5504d37b0e53d651bbead69829c608b22f97a765a5ebd788ce",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261220200000_webmail_spam_feedback.sql",
+      "sha256": "09039d0d8fd1dc1ce934fb17d319f70f55d74b291734a86a5fa2363be29d4937",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261220210000_webmail_reuse_clear_spam.sql",
+      "sha256": "29b50c03ad4911b51b2e201eda099be223415b6af5f89ff38b31bbe8d5e52656",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261220220000_registration_without_organizer_unit.sql",
+      "sha256": "61c00e8e335472c10a168b8dfb0664f4bdc43b0ebfeb4ec0cc6840e13713507d",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261220235900_reset_room_occupancy_mode.sql",
+      "sha256": "ff577295734f4219b8677e975eba4ee81d6b836e53060c09f0eada6a10167550",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261221000000_newsletter_mail_workspace.sql",
+      "sha256": "cfa6a871d683eb5f0caf6de6218e3d7638ee9f84d091bf35b4976a809f806577",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261221001000_opt_in_registration_organizer_units.sql",
+      "sha256": "482bacf6590bd709ac7c37ea71898a1a488fd74c2527119b5970130adc5af1f9",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261221001900_organizer_sender_dns_recovery.sql",
+      "sha256": "3981287f4fea5648ba6199c7313ec159979125dfecc45c2b1bddfd5e6261a285",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261221002000_newsletter_audience_history.sql",
+      "sha256": "72b203239d6a9a1aac6a673274c932ad28a7e6b95d54c6793be7f5802394d5b3",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261221002700_organizer_sender_ses_authorization.sql",
+      "sha256": "bb48693beeeee815a7084c9a8da7efd931fa66af9ef4e35cf0c5592bc6b3e329",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261221003000_scope_form_payment_reminders.sql",
+      "sha256": "388f6c08e4bd0ed16e21e79070b1859a931ec5c3d790e76351b5c57b17da2854",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261221004000_renew_bank_deadline_on_order_edit.sql",
+      "sha256": "45fe9ad103e6830bb1afa4be15c5502c8b1f7365ae2e53f4f1d7550f61e796cf",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261221005000_newsletter_test_availability.sql",
+      "sha256": "59c77c0cad1e7a4b2a965cfb698c764641dd81f2d5f22adb14b4003f3c87aac3",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261221006000_newsletter_delete_draft.sql",
+      "sha256": "5958e7fa678e4aaf04564c63e806af0abba739c82935d6e235aff7ff634ecb3c",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261221223000_combine_registration_products.sql",
+      "sha256": "e0924d91500f166727335a9273af4e541f25d88cdc5031ea0a71e7d86703ebef",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261222093000_defer_payment_reminder_admission.sql",
+      "sha256": "b170a7ac1097224c06838d036e83a8bd0002028d156c31d32ee491ad7945ec2c",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261222120000_webmail_aliases.sql",
+      "sha256": "49bfab11cafb91f2bb33588e44da1983c807a141ac24a8ee2a8bb94f8045abf6",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261222130000_webmail_export.sql",
+      "sha256": "d8f2c5c96e4e2d84dd7626f35ac65725cfeea80d2b29c6d376840b7a92c703e9",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261222133000_webmail_threading.sql",
+      "sha256": "f3a559aa8a457e868c3686dbc9f0e60d23c67d152b32260a4f4cd58936f1d759",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261222143000_webmail_member_aliases.sql",
+      "sha256": "f7c79bd065900f70f97ed191d04101ec72bd14387ad6b79b84f48f7a02671f9b",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261222144500_webmail_export_managers.sql",
+      "sha256": "ebeeb30ee7c3dcd506e836bc5a0875700d6e2559cea037c5605c8eac42c42f7d",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261222150000_order_challenge_delivery.sql",
+      "sha256": "759294a9115a4112400c3618a7fc675a72d7145e6c43b0f89ba17066e2608691",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261222151000_limit_claim_expiry_sweep.sql",
+      "sha256": "8b54408c7be7cc1a419dd4de4aaaeea4c3c723d8fc2f273fd21f6e104e4c270e",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261222153000_webmail_manage_aliases.sql",
+      "sha256": "3cbf011485af3393a995b495db607963e8d174ee88cbe7e4aebe3db381f6ba98",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261222154500_webmail_manager_alias_senders.sql",
+      "sha256": "74c189b9d4553882e933984b39c7a2295b40f59d73310adea5b1da31f41de05b",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261222160000_account_recovery_routing.sql",
+      "sha256": "29b760eda001318efb0ef9c164cf6efd8e8e9e760675ae39b1cdb2a2c54ba967",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261222161500_manager_passkey_policies.sql",
+      "sha256": "0bac6ccb322cb020191634f8796baf93025d6fb1c3ad64135d778be6fdfc16d3",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261222170000_passkey_policy_admin_visibility.sql",
+      "sha256": "a3e84e8652cca80149b7505baa5a566112a6bd1452317b60cd912e1d211200c1",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261222173500_passkey_role_levels.sql",
+      "sha256": "fc9f769563179a7be117dd506d0b6c803ff78955b7f3ca3658be091f96eca4f4",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261222185500_passkey_preview_visible_count.sql",
+      "sha256": "7c3b7f53ef0d259240d808fff77dd70d9355262ce7a8d1542812a937345c06f5",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261222190000_webmail_send_limits.sql",
+      "sha256": "d15dbabb79a328336e03456ceca47eadb1a190f5a9804a2536c88dd9d9078c9b",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261223001000_checkout_limit_and_waitlist_receipts.sql",
+      "sha256": "877d1191549a6406b42fd14bb9d454eb4084d1223ef0cc7500e87dc94b4b75ee",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261223113000_active_registration_email.sql",
+      "sha256": "eae7b0b2cb5b27f3ddea42d7285ae3f11a078d10cbc6aec25036df4e721f21e8",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261223210000_organization_admin_directory.sql",
+      "sha256": "2ca29ad3564e315a11576d59fa0739067dd7a6034d7b7cb3cef5c53d4d016902",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261224090000_report_newsletter_test_recovery.sql",
+      "sha256": "cf54c83c5c7bafed9061eaa254ce1988ea1920b8e0b28185cfdfb8cc3dd37c28",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261224095500_hvezdamorska_legacy_native_landing.sql",
+      "sha256": "41d03bdd8ce24755d1871ae626694828e2aaaa64b46b1943e52713a9b17d6f58",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261226100000_webmail_recipient_privacy.sql",
+      "sha256": "78c6187bfae1c38e84c904edf477123fafbf025c17b419f47f074c8d43966e83",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261226120000_webmail_inbound_inventory.sql",
+      "sha256": "dc83552547278ae8fc600f74b640d8ea30cf1345a5fb0850c73278a47d2a7dcc",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261226130000_webmail_reader.sql",
+      "sha256": "5bba2f9388b037c43471d6ab4ce5c51a40efbb284ea0a5e38bb2422e9d18c147",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261226190000_activity_time_normalization_fast_path.sql",
+      "sha256": "e609a0622c714a6582ef3bf3c0741a2d436a19a18a4b0ec9d312a9ac2ae42591",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261226210000_volunteer_shift_signup.sql",
+      "sha256": "1fdbf8e808d902d61eeeb6625e5f0e18e2c75da147bdf01a4f5626115dc5ec0c",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261227013000_volunteer_activity_participants.sql",
+      "sha256": "c51321d3a33d220f430943dd0f4ea83cd48b215e2ddce626902aeea8a877b562",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261227020000_notification_center_wake_deadlines.sql",
+      "sha256": "f51fe5206ea68590137371c994573c8f2d1c822fd15d27a12d6deab8cc944538",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261227090000_apple_wallet_change_scheduling.sql",
+      "sha256": "379fe558e9b17dc50e0f809f4f2544ef88915291ff482dae06be9783b8d2d45d",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261227110000_periodic_database_maintenance.sql",
+      "sha256": "4d4fea07bf6ff76853b85ca502dace6a4933ba4c5fd02feaa97ab9aadc4d9d7a",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
+    },
+    {
+      "path": "supabase/migrations/20261227110100_first_login_pending_profiles.sql",
+      "sha256": "4a752679f9272c0e3612e8a4d5360f46ac8f3b332a92a6d2ad570969124f49cf",
+      "sourceCommit": "4152e2e8e2a9eafa88fa37f2929e6b407395fe66"
     }
   ],
   "emailRehearsalSnapshot": "c2c5634f72287a86a1b2f55e58ea63727f53ac0f",

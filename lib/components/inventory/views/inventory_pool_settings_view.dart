@@ -306,19 +306,8 @@ class _InventoryPoolSettingsViewState extends State<InventoryPoolSettingsView> {
     });
   }
 
-  /// Builds the pool-type selector limited to the types the occasion's
-  /// ServicesFeature permits. When exactly one type is permitted and the pool
-  /// already matches it, the selector is hidden ("exclusive" mode). A legacy
-  /// pool whose type is no longer permitted keeps its type as an extra option
-  /// so it can be migrated rather than silently misrepresented.
   Widget _buildTypeSelector(BuildContext context) {
-    final allowed = allowedInventoryPoolTypes();
-    if (allowed.length == 1 && allowed.first == _selectedType) {
-      return const SizedBox.shrink();
-    }
-    final types = allowed.contains(_selectedType)
-        ? allowed
-        : <InventoryPoolType>[_selectedType, ...allowed];
+    const types = InventoryPoolType.values;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

@@ -132,6 +132,11 @@ class AdministrationTabs {
     icon: Icons.history,
   );
 
+  static bool get _showsInventoryPools =>
+      RightsService.canSeeReservations() &&
+      FeatureService.isFeatureEnabled(FeatureConstants.services) &&
+      FeatureService.getServicesFeature()?.allowsCapacityGroups == true;
+
   static List<RoutedTabDefinition> get administration =>
       AppConfig.isAppSupported
       ? [
@@ -142,8 +147,10 @@ class AdministrationTabs {
           if (FeatureService.isFeatureEnabled(FeatureConstants.userGroups))
             groups,
           if (FeatureService.isFeatureEnabled(FeatureConstants.game)) game,
-          if (FeatureService.isFeatureEnabled(FeatureConstants.services))
+          if (FeatureService.isFeatureEnabled(FeatureConstants.services) &&
+              FeatureService.getServicesFeature()?.isStayMode != false)
             service,
+          if (_showsInventoryPools) inventoryPools,
           if (FeatureService.isFeatureEnabled(FeatureConstants.volunteers))
             volunteers,
           emailTemplates,
@@ -169,9 +176,7 @@ class AdministrationTabs {
     if (RightsService.hasCapability(AuthorizationCapabilities.formsCatalogRead))
       form,
     if (RightsService.canSeeReservations()) products,
-    if (RightsService.canSeeReservations() &&
-        FeatureService.isFeatureEnabled(FeatureConstants.services))
-      inventoryPools,
+    if (_showsInventoryPools) inventoryPools,
     if (RightsService.canSeeReservations()) report,
     emailTemplates,
     users,

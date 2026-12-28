@@ -197,6 +197,7 @@ BEGIN
                     v_data_patch->>'surname',
                     v_data_patch->>'sex'
                 );
+                PERFORM public.note_first_login_candidate_internal(v_user_id);
             END IF;
 
             IF v_is_occasion_member THEN

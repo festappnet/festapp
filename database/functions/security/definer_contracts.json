@@ -2941,6 +2941,10 @@
       "signature": "public.wake_notification_center()",
       "source": "database/functions/notification_center/prepared_wake.sql"
     },
+    "af7366d743bd92cf4f4e8b7fa2097f31fdff233e4d261fdd0021f7bfb189375b": {
+      "signature": "public.continue_notification_center()",
+      "source": "database/functions/notification_center/prepared_wake.sql"
+    },
     "d41716ad12fefa0725b670924c6ef4dcbf5dfd0b24db74a3044cbd38bf01cb9a": {
       "signature": "public.configure_notification_center_worker(text)",
       "source": "database/functions/notification_center/prepared_wake.sql"
@@ -3841,6 +3845,10 @@
       "signature": "public.webmail_reserve_classification(uuid,text,text)",
       "source": "database/functions/webmail/classification.sql"
     },
+    "05c188f534ae0a9ab388d6d04e3e27bb05b3075318e18faae8e75f7cf19222e4": {
+      "signature": "public.webmail_inbound_inventory(text[])",
+      "source": "database/functions/webmail/inbound_inventory.sql"
+    },
     "6c252e9c7ddfaf5653e3c56974ded90109c064fa39c929296cbe2e69bdf72c8d": {
       "signature": "public.webmail_inbound_receipts(text[])",
       "source": "database/functions/webmail/inbound_receipts.sql"
@@ -4036,6 +4044,66 @@
     "525118ebb5361f263ad7fad1dfd59c23a66a4cdd73ed3cadd40bf91f11c5356a": {
       "signature": "public.manage_passkey_role_policy_v2(bigint,bigint,text,boolean)",
       "source": "database/functions/user_permissions/manager_passkey_policies.sql"
+    },
+    "2cc25afe3063da0f8e754ea0a617ea0b39d850df7aefeca3a7880a10add1145f": {
+      "signature": "public.cancel_revoked_volunteer_shifts_internal()",
+      "source": "database/functions/activities/volunteer_signup.sql"
+    },
+    "10a1faf884ca16bdf0b5a0bd7d7750fc4a758bf7a055e1c7ee6b05531afe1810": {
+      "signature": "public.can_book_volunteer_shift(bigint)",
+      "source": "database/functions/activities/volunteer_signup.sql"
+    },
+    "fa9159651a957466f84f373f7cdaf4da9b59930e713f160fc723ab4f59191781": {
+      "signature": "public.get_volunteer_signup_admin(bigint)",
+      "source": "database/functions/activities/volunteer_signup.sql"
+    },
+    "c01c42477273591ef7d3c8d23a798eef92d1f468baa792e5d49d0da7997f3f78": {
+      "signature": "public.set_volunteer_signup_settings(bigint,boolean,integer)",
+      "source": "database/functions/activities/volunteer_signup.sql"
+    },
+    "985636bfdf2c3585a2851ca5e5eaed0e9ed69ebadbe4e6d8a8f1ebd3c8ea758b": {
+      "signature": "public.get_public_volunteer_signup(bigint,text,boolean)",
+      "source": "database/functions/activities/volunteer_signup.sql"
+    },
+    "cada935e141a6f16b5b1a180a6b62a6614030aaa51863d4584c6caaa16edcb10": {
+      "signature": "public.change_volunteer_signup(bigint,text,uuid,uuid,boolean,uuid)",
+      "source": "database/functions/activities/volunteer_signup.sql"
+    },
+    "ab7ada0f5a05f0667391dcdca13956731507c859a3821d35d54e8bceb8b656f0": {
+      "signature": "public.can_manage_event_webhooks(bigint)",
+      "source": "database/functions/user_permissions/webhook_operations.sql"
+    },
+    "b3b1b22e21aa10f5d6325a78ede621eeb4f6ed49108130bd1598bf10b04b3579": {
+      "signature": "public.event_webhook_worker_v1(text,text,jsonb)",
+      "source": "database/functions/integration_webhooks/event_webhook_worker.sql"
+    },
+    "03a3eb7051b8275aa2dc9d7c6adab9c432b9f4d6f078071fcf5bf57eb559deb2": {
+      "signature": "public.get_event_webhooks(bigint)",
+      "source": "database/functions/integration_webhooks/event_webhook_admin.sql"
+    },
+    "b17d7407541722804dd183c8d441d8b017813f855750211050210997fb44ada5": {
+      "signature": "public.create_event_webhook(bigint,uuid,uuid,text,text,bigint)",
+      "source": "database/functions/integration_webhooks/event_webhook_admin.sql"
+    },
+    "9dda3db40c6eb6dd2543aeb668bc31529b59a0e2ae45c99507166045389224b9": {
+      "signature": "public.set_event_webhook_state(bigint,uuid,uuid,integer,text)",
+      "source": "database/functions/integration_webhooks/event_webhook_admin.sql"
+    },
+    "4559a56d7fb6b7ae27486c34cc5eb23c21c0ff91afca876f7ae4eb95fe41cb87": {
+      "signature": "public.rotate_event_webhook_secret(bigint,uuid,uuid,integer)",
+      "source": "database/functions/integration_webhooks/event_webhook_admin.sql"
+    },
+    "2a8ce5ab044050e67fb6651f3c74375831857e11e34714563de4c31d9cc6ca24": {
+      "signature": "public.delete_event_webhook(bigint,uuid,uuid,integer)",
+      "source": "database/functions/integration_webhooks/event_webhook_admin.sql"
+    },
+    "547e8ceba3d57bbf2fb0c5e71b520fb2c7f0a5a3e3a2a8fd96bb81a96bfd2e4d": {
+      "signature": "public.test_event_webhook(bigint,uuid,uuid)",
+      "source": "database/functions/integration_webhooks/event_webhook_admin.sql"
+    },
+    "e8586b2ad63969b3653fecaad4c166ce78390e6500d89fe4a5ed7d80f9fca087": {
+      "signature": "public.get_event_webhook_activity(bigint,uuid,jsonb)",
+      "source": "database/functions/integration_webhooks/event_webhook_admin.sql"
     }
   }
 }

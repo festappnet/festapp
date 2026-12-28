@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fstapp/services/connectivity_service.dart';
 import 'package:fstapp/data_services/auth_service.dart';
 import 'package:fstapp/services/app_logger.dart';
@@ -181,17 +183,20 @@ class RightsService {
           RightsService.currentOccasion()?.data?["timezone"]);
       RouterService.currentOccasionLink = currentLink ?? "";
 
-      if (occasionLinkModel?.occasion != null) {
-        var globalSettings =
-            OccasionSettingsModel.fromOccasion(occasionLinkModel!.occasion!);
+      final occasion = checkedObject.occasion;
+      if (occasion != null) {
+        var globalSettings = OccasionSettingsModel.fromOccasion(occasion);
         SynchroService.globalSettingsModel = globalSettings;
         if (!checkedObject.demoReadOnly) {
           await OfflineDataService.saveGlobalSettings(globalSettings);
+          if (!refreshOffline) {
+            unawaited(SynchroService.preparePublicMapCatalog(occasion));
+          }
         }
         if (refreshOffline &&
             !checkedObject.demoReadOnly &&
             !ClientSyncRuntime.isV1Selected) {
-          await SynchroService.refreshOfflineData();
+          await SynchroService.refreshOfflineData(occasion: occasion);
         }
       } else {
         SynchroService.globalSettingsModel =

@@ -143,7 +143,7 @@ BEGIN
       AND visible.folder='sent'
      WHEN new_folder='inbox' THEN x.folder IN ('inbox','archive') AND public.webmail_inbox_item(history_boundary,x)
      ELSE new_folder IS NULL OR visible.folder=new_folder END)
-    AND (nullif(p_data->>'query','') IS NULL OR strpos(lower((x.content-ARRAY['html','spamVerdict'])::text),lower(p_data->>'query'))>0)
+    AND (nullif(p_data->>'query','') IS NULL OR strpos(lower((x.content-ARRAY['html','spamVerdict','bcc'])::text),lower(p_data->>'query'))>0)
     AND (p_data->>'after' IS NULL OR x.changed_at>=(p_data->>'after')::timestamptz)
     AND (p_data->>'before' IS NULL OR x.changed_at<(p_data->>'before')::timestamptz)
     AND (NOT coalesce((p_data->>'unread')::boolean,false) OR NOT coalesce(x.seen,(x.content->>'initialRead')::boolean,x.kind<>'received'))
@@ -294,7 +294,11 @@ BEGIN
   SELECT * INTO STRICT i FROM mail.webmail_items WHERE mailbox=box AND id=(p_data->>'messageId')::uuid AND deleted_at IS NULL;
   IF (p_data->>'raw')::boolean THEN
    IF i.kind<>'received' OR i.raw_key IS NULL THEN RAISE EXCEPTION 'webmail_original_missing'; END IF;
+   IF jsonb_array_length(coalesce(i.content->'bcc','[]'))>0
+    AND NOT public.webmail_sent_copy_internal(i)
+    THEN RAISE insufficient_privilege USING MESSAGE='webmail_original_denied'; END IF;
    RETURN jsonb_build_object('ok',true,'key',i.raw_key,'name',i.id||'.eml','type','message/rfc822',
+    'allowRawBcc',public.webmail_sent_copy_internal(i),
     'size',i.incoming_bytes-coalesce((SELECT sum((value->>'size')::bigint) FROM jsonb_array_elements(i.content->'attachments')),0));
   END IF;
   file_id:=(p_data->>'attachmentId')::uuid;

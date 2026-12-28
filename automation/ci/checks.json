@@ -172,6 +172,11 @@
             "automation/hetzner-supabase/runtime/restart-production-functions.py",
             "automation/hetzner-supabase/runtime/pins.json",
             "automation/tests/test_runtime_update.py",
+            "automation/hetzner-supabase/runtime/functions-main/index.ts",
+            "automation/hetzner-supabase/runtime/patch-function-monitoring.py",
+            "automation/tests/monitoring_router.test.mjs",
+            "supabase/functions/_shared/monitoring.ts",
+            "supabase/functions/_shared/monitoring-sdk/**",
             "packages/festapp_contracts/**",
             "workers/form-measurement/**",
             "automation/deploy_measurement_runtimes.sh",
@@ -410,7 +415,14 @@
             "web_client/pnpm-patches/**",
             "web_client/src/components/users/connection_page_styles.js",
             "web_client/src/theme_config.css",
-            "web_client/src/assets/fonts/**"
+            "web_client/src/assets/fonts/**",
+            "automation/assemble-event-webhooks-migration.py",
+            "database/functions/integration_webhooks/event_webhook_storage.sql",
+            "database/functions/integration_webhooks/event_webhook_admin.sql",
+            "database/functions/integration_webhooks/event_webhook_worker.sql",
+            "supabase/migrations/20261228090000_event_webhook_storage.sql",
+            "supabase/migrations/20261228090100_event_webhooks.sql",
+            "automation/tests/event_webhooks_contract.test.mjs"
           ]
         },
         {
@@ -856,7 +868,7 @@
       }
     },
     "webmail-browser-stack": {
-      "script": "deno check --frozen --lock=supabase/functions/deno.lock automation/email-delivery/newsletter-edge-fixture.ts\nnode web_client/scripts/test_newsletter_stack.mjs\n",
+      "script": "deno check --frozen --lock=supabase/functions/deno.lock automation/email-delivery/newsletter-edge-fixture.ts\nnode web_client/scripts/test_newsletter_stack.mjs\nFESTAPP_INBOUND_TEST_DB=1 pnpm --dir apps/webmail exec tsx --test worker/inbound.test.ts\n",
       "after": [
         "web-install",
         "webmail-build"
@@ -970,7 +982,7 @@
       }
     },
     "deploy-contract": {
-      "script": "node --test automation/tests/local_release_manifest.test.mjs automation/tests/web_build_cache.test.mjs automation/tests/web_build_receipt.test.mjs automation/tests/web_build_generators.test.mjs automation/tests/mcp_reference_digest.test.mjs\nbash automation/tests/deploy_workflow.test.sh\nbash automation/tests/deploy_direct.test.sh\nnode --test automation/tests/measurement_runtimes.test.mjs\nnode --test automation/tests/help_pages.test.mjs automation/tests/help_runtime.test.mjs automation/tests/help_search.test.mjs automation/tests/help_hosting_cache.test.mjs automation/tests/help_login_return.test.mjs automation/tests/help_branding_worker.test.mjs\nnode --test automation/tests/bundle_entries.test.mjs\nnode --test automation/tests/android_gradle_contract.test.mjs automation/tests/android_ci_release_contract.test.mjs\nnode --test automation/tests/canonical_mutation_inventory.test.mjs\npython3 -m unittest discover -s automation/tests -p test_runtime_update.py\n",
+      "script": "node --test automation/tests/local_release_manifest.test.mjs automation/tests/web_build_cache.test.mjs automation/tests/web_build_receipt.test.mjs automation/tests/web_build_generators.test.mjs automation/tests/mcp_reference_digest.test.mjs automation/tests/monitoring_router.test.mjs\nbash automation/tests/deploy_workflow.test.sh\nbash automation/tests/deploy_direct.test.sh\nnode --test automation/tests/measurement_runtimes.test.mjs\nnode --test automation/tests/help_pages.test.mjs automation/tests/help_runtime.test.mjs automation/tests/help_search.test.mjs automation/tests/help_hosting_cache.test.mjs automation/tests/help_login_return.test.mjs automation/tests/help_branding_worker.test.mjs\nnode --test automation/tests/bundle_entries.test.mjs\nnode --test automation/tests/android_gradle_contract.test.mjs automation/tests/android_ci_release_contract.test.mjs\nnode --test automation/tests/canonical_mutation_inventory.test.mjs\npython3 -m unittest discover -s automation/tests -p test_runtime_update.py\n",
       "after": [
         "renderer-install",
         "web-install"
@@ -1085,7 +1097,7 @@
       ]
     },
     "navigation-contract": {
-      "script": "fvm flutter test --no-pub --concurrency=1 automation/testing/navigation_ci.dart automation/testing/navigation_default.dart test/components/navigation/admin_breadcrumb_navigation_test.dart test/components/schedule/light_timeline_initial_day_cases.dart test/components/occasion/occasion_list_refresh_test.dart test/components/unit/unit_measurement_settings_cases.dart test/components/unit/unit_settings_save_test.dart test/components/organization/organization_admin_sections_test.dart test/components/eshop/order_email_repair_design_cases.dart test/components/eshop/order_detail_scroll_storage_cases.dart test/components/eshop/order_detail_viewer_cases.dart test/components/eshop/order_admission_editing_cases.dart test/components/eshop/cancellation_policy_editor_test.dart\n\nfvm flutter test --no-pub --concurrency=1 test/components/bank_accounts/bank_sync_email_queue_test.dart test/components/bank_accounts/ticket_resale_payouts_dialog_test.dart test/components/bank_accounts/unit_bank_accounts_load_test.dart\n\nfvm flutter test --no-pub --concurrency=1 test/components/eshop/order_detail_presentation_revision_test.dart --name 'Order cancellation opens the review while order terms are loading|product correction retries the same command and refreshes a conflict|empty hidden choices leave no empty form section|historical selections and unanswered visible fields remain|plan coverage on (overview|tickets) with linked plan='\n\nfvm flutter test --no-pub --concurrency=1 test/components/eshop/empty_orders_test.dart --plain-name 'confirmed deletion closes the open order and clears its URL'\n",
+      "script": "fvm flutter test --no-pub --concurrency=1 automation/testing/navigation_ci.dart automation/testing/navigation_default.dart test/components/navigation/admin_breadcrumb_navigation_test.dart test/components/schedule/light_timeline_initial_day_cases.dart test/components/occasion/occasion_list_refresh_test.dart test/components/unit/unit_measurement_settings_cases.dart test/components/unit/unit_settings_save_test.dart test/components/organization/organization_admin_sections_test.dart test/components/eshop/order_email_repair_design_cases.dart test/components/eshop/order_detail_scroll_storage_cases.dart test/components/eshop/order_detail_viewer_cases.dart test/components/eshop/order_admission_editing_cases.dart test/components/eshop/cancellation_policy_editor_test.dart test/components/webhooks/webhooks_test.dart\n\nfvm flutter test --no-pub --concurrency=1 test/components/bank_accounts/bank_sync_email_queue_test.dart test/components/bank_accounts/ticket_resale_payouts_dialog_test.dart test/components/bank_accounts/unit_bank_accounts_load_test.dart\n\nfvm flutter test --no-pub --concurrency=1 test/components/eshop/order_detail_presentation_revision_test.dart --name 'Order cancellation opens the review while order terms are loading|product correction retries the same command and refreshes a conflict|empty hidden choices leave no empty form section|historical selections and unanswered visible fields remain|plan coverage on (overview|tickets) with linked plan='\n\nfvm flutter test --no-pub --concurrency=1 test/components/eshop/empty_orders_test.dart --plain-name 'confirmed deletion closes the open order and clears its URL'\n",
       "after": [
         "navigation-install"
       ],
@@ -1437,7 +1449,7 @@
       ]
     },
     "seat-services": {
-      "script": "node web_client/scripts/run_db_tests.js --group seat-service-setup\npsql \"$FESTAPP_TEST_ADMIN_DATABASE_URL\" -X -v ON_ERROR_STOP=1 -f database/tests/performance/sale_status_product_scope.sql\nFESTAPP_AUTHORIZATION_DATABASE_URL=\"$DATABASE_URL\" FESTAPP_LOCAL_DB_PORT=\"${FESTAPP_LOCAL_DB_PORT:?owned runtime port required}\" FESTAPP_LOCAL_DB_PROJECT_ID=\"${FESTAPP_LOCAL_DB_PROJECT_ID:?owned runtime project required}\" FESTAPP_MCP_TEST_DATABASE_URL=\"$DATABASE_URL\" node --test --test-concurrency=1 tools/festapp/test/postgres-guard.test.mjs\nnode web_client/scripts/run_db_tests.js --group seat-service-contracts\nnode --test web_client/tests/database/retired_waitlist_registry.test.js\nnode --test --test-concurrency=1 web_client/tests/database/sql_runner.test.js\n\n\npython3 automation/assemble-order-bank-setup-migration.py --check\n\n\n\n\n\nnode --test database/tests/eshop_discounts/discount_codes_concurrency.test.mjs\n\npython3 automation/assemble-customer-order-changes-migration.py --check\npnpm --dir web_client exec node --test --test-concurrency=1 tests/database/cancellation_policy_concurrency.test.js tests/database/customer_order_changes_concurrency.test.js tests/database/form_pages_concurrency.test.js tests/database/product_buyer_fields_concurrency.test.js\n\npnpm --dir web_client exec node --test tests/forms/customer_order_changes.test.js tests/forms/ticket_transfer.test.js\n\nnode --test automation/tests/customer_cancellation_cutover.test.mjs\npython3 automation/assemble-customer-cancellation-cutover.py --check\npython3 automation/assemble-customer-cancellation-deadline.py --check\n",
+      "script": "node web_client/scripts/run_db_tests.js --group seat-service-setup\npsql \"$FESTAPP_TEST_ADMIN_DATABASE_URL\" -X -v ON_ERROR_STOP=1 -f database/tests/performance/sale_status_product_scope.sql\nFESTAPP_AUTHORIZATION_DATABASE_URL=\"$DATABASE_URL\" FESTAPP_LOCAL_DB_PORT=\"${FESTAPP_LOCAL_DB_PORT:?owned runtime port required}\" FESTAPP_LOCAL_DB_PROJECT_ID=\"${FESTAPP_LOCAL_DB_PROJECT_ID:?owned runtime project required}\" FESTAPP_MCP_TEST_DATABASE_URL=\"$DATABASE_URL\" node --test --test-concurrency=1 tools/festapp/test/postgres-guard.test.mjs\nnode web_client/scripts/run_db_tests.js --group seat-service-contracts\nnode --test web_client/tests/database/retired_waitlist_registry.test.js\nnode --test --test-concurrency=1 web_client/tests/database/sql_runner.test.js\n\n\npython3 automation/assemble-order-bank-setup-migration.py --check\n\n\n\n\n\nnode --test database/tests/eshop_discounts/discount_codes_concurrency.test.mjs\n\npython3 automation/assemble-customer-order-changes-migration.py --check\npnpm --dir web_client exec node --test --test-concurrency=1 tests/database/cancellation_policy_concurrency.test.js tests/database/customer_order_changes_concurrency.test.js tests/database/form_pages_concurrency.test.js tests/database/product_buyer_fields_concurrency.test.js tests/database/volunteer_signup_concurrency.test.js\n\npnpm --dir web_client exec node --test tests/forms/customer_order_changes.test.js tests/forms/ticket_transfer.test.js\n\nnode --test automation/tests/customer_cancellation_cutover.test.mjs\npython3 automation/assemble-customer-cancellation-cutover.py --check\npython3 automation/assemble-customer-cancellation-deadline.py --check\n",
       "after": [
         "database-services-install",
         "seat-database"
@@ -1468,6 +1480,7 @@
         "web_client/tests/database/cancellation_policy_concurrency.test.js",
         "web_client/tests/database/customer_order_changes_concurrency.test.js",
         "web_client/tests/database/form_pages_concurrency.test.js",
+        "web_client/tests/database/volunteer_signup_concurrency.test.js",
         "web_client/tests/database/product_buyer_fields_concurrency.test.js",
         "web_client/tests/forms/customer_order_changes.test.js",
         "web_client/tests/forms/ticket_transfer.test.js",
@@ -1785,7 +1798,7 @@
       ]
     },
     "mcp-auth-contract": {
-      "script": "pnpm --dir tools/festapp exec node --test --test-concurrency=2 test/connection-choice.test.mjs test/context.test.mjs test/app-landing.test.mjs test/measurement-setup.test.mjs test/information.test.mjs test/client-policy.test.mjs test/operations.test.mjs test/remote.test.mjs test/registration-products.test.mjs test/api-transport.test.mjs test/assurance.test.mjs test/layout-save.test.mjs test/api-storage.test.mjs test/api-contract.test.mjs test/api-docs.test.mjs test/forms.test.mjs\npnpm --dir tools/festapp exec node --test --test-concurrency=1 test/webhook-protocol.test.mjs test/webhook-delivery.test.mjs test/webhook-events.test.mjs test/webhook-receiver.test.mjs\n",
+      "script": "pnpm --dir tools/festapp exec node --test --test-concurrency=2 test/connection-choice.test.mjs test/context.test.mjs test/app-landing.test.mjs test/measurement-setup.test.mjs test/information.test.mjs test/client-policy.test.mjs test/operations.test.mjs test/remote.test.mjs test/registration-products.test.mjs test/api-transport.test.mjs test/assurance.test.mjs test/layout-save.test.mjs test/api-storage.test.mjs test/api-contract.test.mjs test/api-docs.test.mjs test/forms.test.mjs\npnpm --dir tools/festapp exec node --test --test-concurrency=1 test/event-webhook-worker.test.mjs test/webhook-protocol.test.mjs test/webhook-delivery.test.mjs test/webhook-events.test.mjs test/webhook-receiver.test.mjs\n",
       "after": [
         "mcp-api-prepare"
       ],
@@ -1816,7 +1829,7 @@
       }
     },
     "mcp-api-contract": {
-      "script": "pnpm --dir tools/festapp run docs:check\npython3 automation/assemble-mcp-completion-migration.py --check\npython3 automation/assemble-information-authoring-migration.py --check\npnpm --dir tools/festapp exec node scripts/check-api-contract.mjs\npnpm --dir tools/festapp run api:compatibility\npnpm --dir tools/festapp exec node ../../integrations/make/scripts/build.mjs --check\npython3 automation/assemble-integration-webhooks-migration.py --check\npython3 automation/assemble-ticket-layout-contract-refresh-migration.py --check\npython3 automation/check_api_artifacts.py\npython3 -m unittest automation.tests.test_api_artifacts\npnpm --dir tools/festapp exec node --test test/api-artifacts.test.mjs test/make-connector.test.mjs\npython3 automation/assemble-payment-received-webhook-migration.py --check\n",
+      "script": "pnpm --dir tools/festapp run docs:check\npython3 automation/assemble-mcp-completion-migration.py --check\npython3 automation/assemble-information-authoring-migration.py --check\npnpm --dir tools/festapp exec node scripts/check-api-contract.mjs\npnpm --dir tools/festapp run api:compatibility\npnpm --dir tools/festapp exec node ../../integrations/make/scripts/build.mjs --check\npython3 automation/assemble-integration-webhooks-migration.py --check\npython3 automation/assemble-ticket-layout-contract-refresh-migration.py --check\npython3 automation/check_api_artifacts.py\npython3 -m unittest automation.tests.test_api_artifacts\npnpm --dir tools/festapp exec node --test test/api-artifacts.test.mjs test/make-connector.test.mjs\npython3 automation/assemble-payment-received-webhook-migration.py --check\npython3 automation/assemble-event-webhooks-migration.py --check\nnode --test automation/tests/event_webhooks_contract.test.mjs\n",
       "after": [
         "mcp-api-prepare"
       ],
@@ -2437,7 +2450,8 @@
         "database/tests/eshop_orders/payment_product_transition_regression_test.sql",
         "database/tests/eshop_orders/refund_",
         "database/tests/eshop_orders/fakturoid_provider_reference_test.sql",
-        "database/tests/integration_webhooks/payment_received_test.sql"
+        "database/tests/integration_webhooks/payment_received_test.sql",
+        "database/tests/integration_webhooks/event_webhooks_test.sql"
       ]
     },
     "seat-order-seating": {
@@ -3055,7 +3069,8 @@
       "database/tests/users/profile_ownership_retirement_test.sql",
       "database/tests/users/profile_version_fanout_test.sql",
       "database/tests/users/reception_qr_login_test.sql",
-      "database/tests/users/reset_user_password_permissions_test.sql"
+      "database/tests/users/reset_user_password_permissions_test.sql",
+      "database/tests/integration_webhooks/event_webhooks_test.sql"
     ],
     "unselectedOwner": "automation/test_all.sh db"
   },
@@ -4146,6 +4161,7 @@
     "web_client/tests/database/cancellation_policy_concurrency.test.js",
     "web_client/tests/database/customer_order_changes_concurrency.test.js",
     "web_client/tests/database/form_pages_concurrency.test.js",
+    "web_client/tests/database/volunteer_signup_concurrency.test.js",
     "web_client/tests/database/product_buyer_fields_concurrency.test.js",
     "web_client/tests/database/disposable_database.test.js",
     "web_client/tests/database/email_variable_cutover.test.js",
@@ -4265,7 +4281,12 @@
     "web_client/tests/services/seo_service.test.js",
     "web_client/tests/services/stripe_callback_bootstrap.test.js",
     "web_client/tests/utils/html_sanitize.test.js",
-    "web_client/tests/utils/image_url_helper.test.js"
+    "web_client/tests/utils/image_url_helper.test.js",
+    "automation/tests/event_webhooks_contract.test.mjs",
+    "database/tests/integration_webhooks/event_webhooks_test.sql",
+    "test/components/webhooks/webhooks_test.dart",
+    "tools/festapp/test/event-webhook-worker.test.mjs",
+    "tools/festapp/test/event-webhooks-postgres.test.mjs"
   ],
   "sqlSharedSetups": [
     "database/tests/blueprint/fixtures.sql"
@@ -4277,7 +4298,8 @@
     "database/tests/eshop/product_price_": "product-price-scheduler",
     "database/tests/eshop/product_authoring_versions_test.sql": "product-price-scheduler",
     "database/tests/eshop/integration/product_price_scheduling_flow_test.sql": "product-price-scheduler",
-    "database/tests/integration_webhooks/payment_received_test.sql": "payment-lifecycle"
+    "database/tests/integration_webhooks/payment_received_test.sql": "payment-lifecycle",
+    "database/tests/integration_webhooks/event_webhooks_test.sql": "payment-lifecycle"
   },
   "sqlSetupResources": {
     "database/tests/helpers/high_volume_email_fixture.sql": "email-fixture-policy",
@@ -4287,7 +4309,8 @@
     "database/tests/buyer_email/capacity_test.sql",
     "database/tests/payment_providers/projections_configuration_test.sql",
     "database/tests/organization/get_my_admin_organization_id_test.sql",
-    "database/tests/integration_webhooks/payment_received_test.sql"
+    "database/tests/integration_webhooks/payment_received_test.sql",
+    "database/tests/integration_webhooks/event_webhooks_test.sql"
   ],
   "reusePolicy": {
     "maxAgeDays": 90

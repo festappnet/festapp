@@ -25,7 +25,7 @@ export const MAX_ATTACHMENT_BYTES = 7 * 1024 * 1024;
 export const MAX_ATTACHMENTS = 50;
 export type MessageSender = { from: string; fromName?: string | null; sentByViewer?: boolean };
 export type Message = MessageSender & {
-  id: string; mailboxId: string; threadId?: string; revision: number; folder: string;
+  id: string; mailboxId: string; threadId?: string; direction?: 'incoming' | 'outgoing'; revision: number; folder: string;
   to: string[]; cc: string[]; bcc: string[]; replyTo?: string[];
   subject: string; text: string; html: string; attachments: Attachment[];
   labels: string[]; read: boolean; readByViewer?: boolean | null; starred: boolean; date?: string; status?: string;
@@ -51,7 +51,7 @@ export type RecipientSuggestion = {
 };
 export type Context = { mailboxes: Mailbox[]; organizations: Organization[]; profile?: AccountProfile | null };
 export type LoginOrganization = { id: number; name: string; brandName?: string; prefixEmail?: boolean; appOrigin?: string; mailOrigin?: string; newsletterOnly?: boolean; palette?: unknown; timeZone?: string; iosStoreUrl?: string; androidStoreUrl?: string; mailboxNoticeSender?: string; mailboxNoticeWrapper?: string; mailboxNoticeGuide?: { login: string; mailbox: string } };
-type Config = { url: string; anonKey: string; organizations: LoginOrganization[] };
+type Config = { url: string; anonKey: string; organizations: LoginOrganization[]; shared?: true };
 
 export async function connect(fromFestapp = false, signal?: AbortSignal) {
   const result = await fetch('/mail-api/config', { cache: 'no-store', signal });
@@ -61,8 +61,8 @@ export async function connect(fromFestapp = false, signal?: AbortSignal) {
   const client = createClient(config.url, config.anonKey, fromFestapp ? {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
   } : undefined);
-  const tenant = config.organizations.find(({ mailOrigin }) => mailOrigin === location.origin);
-  return { client, organizations: config.organizations, tenant, origin: config.url, publicKey: config.anonKey };
+  const tenant = config.shared ? undefined : config.organizations.find(({ mailOrigin }) => mailOrigin === location.origin);
+  return { client, organizations: config.organizations, tenant, shared: config.shared, origin: config.url, publicKey: config.anonKey };
 }
 
 export type Connection = Awaited<ReturnType<typeof connect>>;
@@ -264,10 +264,8 @@ export function importedDraft(mailbox: Mailbox, source: Message): Message {
     subject: source.subject, text: source.text, html: source.html };
 }
 
-export function visibleBcc(mailbox: Mailbox, message: Message) {
-  const sent = message.folder === 'sent' && message.status !== 'received';
-  return sent && mailbox.sendAs.some((address) => address.toLowerCase() === message.from.toLowerCase())
-    ? message.bcc : [];
+export function visibleBcc(message: Message) {
+  return message.folder === 'sent' && message.status !== 'received' ? message.bcc : [];
 }
 
 export function replyRecipients(mailbox: Mailbox, message: Message) {

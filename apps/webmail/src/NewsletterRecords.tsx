@@ -1,3 +1,4 @@
+import { MailSelect } from './MailSelect';
 import { importNewsletterContacts, newsletterContactCsv, type NewsletterContactInput } from './newsletterContactsCsv';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { newsletterCampaignDisplayState, newsletterCommand, newsletterError, type Campaign, type Catalog } from './newsletterApi';
@@ -213,11 +214,12 @@ export function NewsletterDelivery({ api, unit, campaign, busy, stop, back }: {
     <div className="newsletter-record-filters">
       <label>{m.newsletterSearchRecipients()}<input type="search" maxLength={254} value={search} placeholder={m.newsletterSearchEmail()}
         onChange={(event) => { setPage(undefined); setCursor([]); setSelected(undefined); setSearch(event.target.value); }} /></label>
-      <label>{m.newsletterDeliveryState()}<select value={filter} onChange={(event) => changeFilter(event.target.value)}>
-        <option value="">{m.newsletterAllStates()}</option>
-        {[...new Set([...metrics.map(([state]) => state), ...(filter ? [filter] : []), 'open', 'click'])].map((state) =>
-          <option value={state} key={state}>{newsletterState(state)}</option>)}
-      </select></label>
+      <label>{m.newsletterDeliveryState()}<MailSelect label={m.newsletterDeliveryState()} value={filter} onChange={changeFilter}
+        options={[
+          { value: '', label: m.newsletterAllStates() },
+          ...[...new Set([...metrics.map(([state]) => state), ...(filter ? [filter] : []), 'open', 'click'])]
+            .map((state) => ({ value: state, label: newsletterState(state) })),
+        ]} /></label>
     </div>
     {error != null && <p className="error notice" role="alert">{newsletterError(error)}</p>}
     {page ? <><RecordTable title={m.newsletterDelivery()} headings={[
@@ -374,14 +376,15 @@ export function NewsletterContacts({ api, unit, forms, changed }: {
       <label>{m.newsletterContactSearch()}<input type="search" value={search} maxLength={254}
         placeholder={formId ? m.newsletterSearchEmail() : m.newsletterSearchContact()} disabled={busy}
         onChange={(event) => { setResult(undefined); setError(undefined); setOffset(0); setSearch(event.target.value); }} /></label>
-      <label>{m.newsletterContactSource()}<select disabled={busy} value={formId ?? ''}
-        onChange={(event) => {
+      <label>{m.newsletterContactSource()}<MailSelect label={m.newsletterContactSource()} disabled={busy} value={formId ?? ''}
+        onChange={(value) => {
           setResult(undefined); setError(undefined); setOffset(0); setSearch(''); setImporting(false);
-          setFormId(event.target.value ? Number(event.target.value) : undefined);
-        }}>
-        <option value="">{m.newsletterExternalSource()}</option>
-        {forms.map((row) => <option value={row.id} key={row.id}>{row.occasionTitle} · {row.title}</option>)}
-      </select></label>
+          setFormId(value ? Number(value) : undefined);
+        }}
+        options={[
+          { value: '', label: m.newsletterExternalSource() },
+          ...forms.map((row) => ({ value: row.id, label: `${row.occasionTitle} · ${row.title}` })),
+        ]} /></label>
     </div>
     {error != null && <p className="error notice" role="alert">{newsletterError(error)}</p>}
     {importing && <form onSubmit={importContacts} className="newsletter-section"><fieldset disabled={busy} className="newsletter-fields">

@@ -430,6 +430,26 @@ class HostSecurityUpdateTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "listener binding"):
             self.update.maintenance_config(config.replace("bind 127.0.0.1", "bind 0.0.0.0"))
 
+    def test_privileged_maintenance_uses_the_existing_local_operator_role(self):
+        target = self.update.Update.__new__(self.update.Update)
+        calls = []
+
+        def run(args, capture=False, data=None):
+            calls.append((args, data))
+            return "t"
+
+        target.run = run
+        target.sql("SELECT paused FROM public.email_capacity")
+        target.sql("UPDATE cron.job SET active=false WHERE active", "postgres", False)
+        target.sql("SELECT pg_switch_wal()", readonly=False)
+        self.assertEqual(len(calls), 3)
+        for args, _ in calls:
+            self.assertEqual(args[args.index("-U") + 1], "supabase_admin")
+            self.assertNotIn("-h", args)
+        self.assertTrue(calls[0][1].startswith("BEGIN READ ONLY;"))
+        self.assertEqual(calls[1][0][calls[1][0].index("-d") + 1], "postgres")
+        self.assertEqual(calls[2][1], "SELECT pg_switch_wal()\n")
+
     def test_return_is_rejected_after_admission_may_have_opened(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)

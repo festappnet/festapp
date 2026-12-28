@@ -456,6 +456,14 @@ FESTAPP_FUNCTION_BUNDLE_INSTALL_ACK=stage-verified-function-bundle-without-resta
   /opt/festapp-supabase/docker/install-production-function-bundle.sh
 ```
 
+If main advances while a selective Function rollout is in progress, run the
+builder from clean synchronized main and set
+`FESTAPP_FUNCTION_BUNDLE_SOURCE_SHA` to the verified release SHA. The pinned
+source must be on main's first-parent history and pass its exact-source release
+gate. The builder reads the selected files from that commit and still requires
+the installed lock and dependencies to match. Use this only for selected
+Functions, with the current installed runtime inventory.
+
 For a full Functions release that leaves routing unchanged, set
 `FESTAPP_FUNCTION_BUNDLE_ROUTER_MODE=preserve` on the installer. It copies the
 installed router, skips all router patches and verifies every router file before

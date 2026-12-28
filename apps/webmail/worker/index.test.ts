@@ -46,16 +46,22 @@ test('public config does not leak service credentials and invalid storage auth f
   assert.equal(protectedFile.status, 403);
 });
 
-test('a configured mail origin identifies only its own organization', async () => {
+test('dedicated mail origins identify one platform and the shared host lists every platform', async () => {
   const organizations = [
     { id: 8, name: 'Velehrad', mailOrigin: 'https://mail.example.org', appOrigin: 'https://app.example.org', timeZone: 'Europe/Prague' },
     { id: 3, name: 'Vstupenky', mailOrigin: 'https://mail.festapp.net', appOrigin: 'https://vstupenky.online', newsletterOnly: true },
   ];
   const env = { SUPABASE_URL: 'https://backend.example.org', SUPABASE_ANON_KEY: 'public',
     LOGIN_ORGANIZATIONS: JSON.stringify(organizations) } as Parameters<typeof worker.fetch>[1];
-  for (const [origin, expected] of [['https://mail.example.org', [organizations[0]]], ['https://mail.festapp.net', [organizations[1]]], ['https://other.example.org', []]] as const) {
+  for (const [origin, expected, shared] of [
+    ['https://mail.example.org', [organizations[0]], undefined],
+    ['https://mail.festapp.net', organizations, true],
+    ['https://other.example.org', [], undefined],
+  ] as const) {
     const config = await worker.fetch(new Request(`${origin}/mail-api/config`) as Parameters<typeof worker.fetch>[0], env);
-    assert.deepEqual((await config.json() as { organizations: unknown[] }).organizations, expected);
+    const data = await config.json() as { organizations: unknown[]; shared?: true };
+    assert.deepEqual(data.organizations, expected);
+    assert.equal(data.shared, shared);
   }
 });
 
@@ -63,6 +69,7 @@ test('mail favicon uses its own app icon and falls back without following redire
   const env = {
     LOGIN_ORGANIZATIONS: JSON.stringify([
       { id: 8, mailOrigin: 'https://mail.example.org', appOrigin: 'https://app.example.org' },
+      { id: 3, mailOrigin: 'https://mail.festapp.net', appOrigin: 'https://vstupenky.online' },
     ]),
     ASSETS: { async fetch(request: Request) {
       assert.equal(new URL(request.url).pathname, '/mail-icon.svg');
@@ -78,7 +85,7 @@ test('mail favicon uses its own app icon and falls back without following redire
   const icon = await read('mail.example.org');
   assert.equal(icon.headers.get('content-type'), 'image/png');
   assert.equal(await icon.text(), 'tenant icon');
-  assert.equal(await (await read('shared.example.org')).text(), 'mail envelope');
+  assert.equal(await (await read('mail.festapp.net')).text(), 'mail envelope');
   assert.equal(upstream.mock.callCount(), 1);
   upstream.mock.mockImplementation(async () => Response.redirect('https://elsewhere.example.org/icon.png'));
   assert.equal(await (await read('mail.example.org')).text(), 'mail envelope');
@@ -293,6 +300,33 @@ test('only an authenticated allowlisted From domain skips the reservation and mo
       raw: new Response(message).body, rawSize: message.length } as unknown as ForwardableEmailMessage, env);
   }
   assert.deepEqual(steps, ['allowlisted', ...Array.from({ length: 5 }, () => ['reserve', 'infer', 'error']).flat()]);
+});
+
+test('structured link evidence is limited to the configured recipient domain', async t => {
+  const submitted: string[] = [];
+  const env = {
+    SUPABASE_URL: 'https://link-evidence.example.org', WEBMAIL_TRANSPORT_TOKEN: 'test-secret',
+    WEBMAIL_SPAM_LINK_EVIDENCE_DOMAINS: 'example.org',
+    MAIL: { async put() {} },
+    AI: { async run(_model: string, input: unknown) {
+      submitted.push(JSON.stringify(input));
+      throw new Error('test model unavailable');
+    } },
+  } as unknown as Parameters<typeof worker.email>[1];
+  t.mock.method(globalThis, 'fetch', async (url: URL) => {
+    if (url.pathname.endsWith('resolve_recipient')) return Response.json({ mailboxId: box });
+    if (url.pathname.endsWith('reserve_classification')) return Response.json({ allowed: true });
+    return Response.json({ id: item, mailboxId: box });
+  });
+  const raw = example.replace('\r\n\r\nText', '\r\n\r\nhttps://portal.example/login?token=TEST_ONLY');
+  for (const to of ['hello@example.org', 'hello@sub.example.org']) {
+    const message = { from: 'sender@example.com', to, raw: new Response(raw).body, rawSize: raw.length };
+    await worker.email(message as unknown as ForwardableEmailMessage, env);
+  }
+  assert.equal(submitted.length, 2);
+  assert.match(submitted[0], /linkSignals/);
+  assert.doesNotMatch(submitted[0], /TEST_ONLY/);
+  assert.match(submitted[1], /TEST_ONLY/);
 });
 
 test('verified paid registration contact skips AI and reuses a positive mailbox cache entry', async t => {

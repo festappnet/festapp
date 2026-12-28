@@ -53,7 +53,7 @@ BEGIN
 END $$;
 
 CREATE FUNCTION pg_temp.payment_routes(sid uuid) RETURNS bigint LANGUAGE sql AS $$
- SELECT count(*) FROM public.integration_webhook_events WHERE payment_recipients @> ARRAY[sid];
+ SELECT count(*) FROM public.integration_webhook_events WHERE event_type='net.festapp.order.payment_received.v1' AND pending_recipients @> ARRAY[pg_temp.webhook_route(sid)];
 $$;
 CREATE FUNCTION pg_temp.webhook_observe_stripe(attempt uuid,received_at timestamptz,refunded boolean DEFAULT false,refund_cursor text DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE a eshop.stripe_checkout_attempts; c eshop.stripe_connections; event_id text; event jsonb; facts jsonb; movements jsonb;
@@ -108,7 +108,10 @@ BEGIN
  PERFORM assert_eq(pg_temp.payment_routes(sid),2::bigint,'deposit plus balance: two routed facts');
  PERFORM assert_eq((SELECT count(*) FROM public.integration_webhook_deliveries WHERE subscription=old_sid),0::bigint,'legacy created subscriber is not opted in');
  PERFORM public.emit_order_webhook_internal((x->>'order')::bigint);
- PERFORM assert_eq((SELECT count(*) FROM public.integration_webhook_deliveries WHERE subscription=old_sid),1::bigint,'existing created routing preserved');
+ PERFORM assert_true(EXISTS(SELECT 1 FROM public.integration_webhook_events
+  WHERE event_type='net.festapp.order.created.v1' AND order_id=(x->>'order')::bigint AND pending_recipients=ARRAY[pg_temp.webhook_route(old_sid)]),
+  'existing created routing is captured without a delivery row');
+ PERFORM assert_eq((SELECT count(*) FROM public.integration_webhook_deliveries WHERE subscription=old_sid),0::bigint,'no eager fanout');
  PERFORM assert_eq(pg_temp.payment_routes(sid),2::bigint,'payment-only subscriber excludes created');
  -- Real cash owner creates and pairs one movement in the same transaction.
  UPDATE eshop.payment_info SET deadline=now()-interval '1 day',deposit_deadline=now()-interval '1 hour' WHERE id=(x->>'payment')::bigint;
@@ -556,4 +559,58 @@ BEGIN
  PERFORM assert_true(public.payment_provider_call_internal('stripe','effect_context',jsonb_build_object('attemptId',attempt))
    ->'decisions' ? 'late_payment','complete observation requires late-payment decision');
  PERFORM assert_eq(pg_temp.payment_routes(sid),1::bigint,'later decision does not emit another receipt for the same payment');
+END $test$;
+
+DO $test$
+DECLARE x jsonb:=pg_temp.payment_fixture(); sid uuid; idle_sid uuid; ev uuid; did uuid; un bigint;
+ oc bigint:=(x->>'occasion')::bigint; org bigint:=(x->>'organization')::bigint;
+BEGIN
+ sid:=pg_temp.webhook_sub(x);
+ idle_sid:=pg_temp.webhook_sub(x);
+ SELECT unit INTO un FROM public.occasions WHERE id=oc;
+ UPDATE eshop.orders SET data=data||jsonb_build_object('name',repeat('x',262145)) WHERE id=(x->>'order')::bigint;
+ PERFORM public.emit_order_webhook_internal((x->>'order')::bigint);
+ SELECT id INTO STRICT ev FROM public.integration_webhook_events WHERE order_id=(x->>'order')::bigint AND event_type='net.festapp.order.created.v1';
+ PERFORM assert_eq((SELECT body FROM public.integration_webhook_events WHERE id=ev),'','oversized data is omitted from the order receipt');
+ PERFORM assert_eq(public.integration_webhook_api_v1(oc,org,un,repeat('a',64),'claim',jsonb_build_object('subscriptionId',sid)),
+  '{}'::jsonb,'oversized order event cannot be leased');
+ SELECT id INTO STRICT did FROM public.integration_webhook_deliveries
+  WHERE subscription=sid AND event=ev AND state='exhausted' AND error_category='payload_too_large' AND attempts=0;
+ BEGIN
+  PERFORM public.integration_webhook_api_v1(oc,org,un,repeat('a',64),'redeliver',
+   jsonb_build_object('subscriptionId',sid,'deliveryId',did,'commandId',gen_random_uuid()));
+  RAISE EXCEPTION 'oversized order delivery could be retried';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ UPDATE public.integration_webhook_events SET created_at=clock_timestamp()-interval '8 days' WHERE id=ev;
+ PERFORM public.purge_integration_webhooks_internal();
+ PERFORM assert_true(EXISTS(SELECT 1 FROM public.integration_webhook_deliveries
+  WHERE subscription=idle_sid AND event=ev AND state='exhausted' AND error_category='payload_too_large' AND attempts=0),
+  'retention preserves the reason for an unclaimed oversized order');
+END $test$;
+
+DO $test$
+DECLARE x jsonb:=pg_temp.payment_fixture(); sid uuid; job jsonb; un bigint;
+ oc bigint:=(x->>'occasion')::bigint; org bigint:=(x->>'organization')::bigint; target bigint:=(x->>'order')::bigint;
+ types text[]:=ARRAY['net.festapp.order.created.v1','net.festapp.order.payment_received.v1'];
+BEGIN
+ sid:=pg_temp.webhook_sub(x,types);
+ SELECT unit INTO un FROM public.occasions WHERE id=oc;
+ -- Existing subscriptions and their queued routes retain their original key.
+ UPDATE public.integration_webhook_subscriptions SET route_key=NULL WHERE id=sid;
+ PERFORM public.emit_payment_received_webhook_internal(target,'pre-upgrade','cash',10,'CZK',now(),false,false);
+ job:=public.integration_webhook_api_v1(oc,org,un,repeat('a',64),'claim_typed',jsonb_build_object('subscriptionId',sid));
+ PERFORM assert_true(job->>'id' IS NOT NULL,'a recipient key from before the migration still claims');
+ PERFORM public.emit_payment_received_webhook_internal(target,'stranded','cash',10,'CZK',now(),false,false);
+ PERFORM public.emit_order_webhook_internal(target);
+ -- Cascading account removal may delete the row before the snapshots expire.
+ DELETE FROM public.integration_webhook_subscriptions WHERE id=sid;
+ PERFORM public.integration_webhook_api_v1(oc,org,un,repeat('a',64),'create_typed',
+  jsonb_build_object('subscriptionId',sid,'commandId',gen_random_uuid(),'expiresAt',now()+interval '1 day','eventTypes',types));
+ PERFORM assert_true(pg_temp.webhook_route(sid)<>sid,'a recreated ID has a distinct routing key');
+ PERFORM assert_eq(public.integration_webhook_api_v1(oc,org,un,repeat('a',64),'claim_typed',jsonb_build_object('subscriptionId',sid)),
+  '{}'::jsonb,'replacement cannot claim any of the removed subscription snapshots');
+ UPDATE public.integration_webhook_events SET created_at=clock_timestamp()-interval '8 days' WHERE order_id=target;
+ PERFORM public.purge_integration_webhooks_internal();
+ PERFORM assert_true(NOT EXISTS(SELECT 1 FROM public.integration_webhook_deliveries WHERE subscription=sid),
+  'retention does not attribute the removed subscription history to its replacement');
 END $test$;

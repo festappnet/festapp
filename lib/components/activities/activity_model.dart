@@ -5,13 +5,15 @@ import 'package:uuid/uuid.dart';
 class ActivityPlaceModel {
   final int? id;
   final String? title;
+  final bool isHidden;
 
-  ActivityPlaceModel({this.id, this.title});
+  ActivityPlaceModel({this.id, this.title, this.isHidden = false});
 
   factory ActivityPlaceModel.fromJson(Map<String, dynamic> json) {
     return ActivityPlaceModel(
       id: json[Tb.places.id] as int?,
       title: json[Tb.places.title] as String?,
+      isHidden: json[Tb.places.is_hidden] == true,
     );
   }
 
@@ -334,7 +336,6 @@ class ActivityAssignmentModel {
       Tb.activity_assignments.title: title,
       Tb.activity_assignments.description: description,
       Tb.activity_assignments.data: data,
-      Tb.user_info.table: user?.toJson(),
     };
   }
 
@@ -375,12 +376,6 @@ class EditDataBundle {
     this.aggregateVersion = 0,
   });
 
-  void retainSessionFrom(EditDataBundle current) {
-    aggregateVersion = current.aggregateVersion;
-    parentHistoryId = current.parentHistoryId;
-    id = current.id;
-  }
-
   factory EditDataBundle.fromJson(Map<String, dynamic> j) {
     return EditDataBundle(
       id: j['id'] as int?,
@@ -414,85 +409,34 @@ class EditDataBundle {
     );
   }
 
-  factory EditDataBundle.fromJsonHistory(Map<String, dynamic> j) {
-    return EditDataBundle(
-      id: j['id'] as int?,
-      parentHistoryId: j['parent_history_id'] as int?,
-      aggregateVersion: (j['aggregate_version'] as num?)?.toInt() ?? 0,
-      activities: (j[Tb.activities.table] as List<dynamic>?)
-          ?.map((a) => ActivityModel.fromJson(a as Map<String, dynamic>))
-          .toList(),
-      activityAssignments: (j[Tb.activity_assignments.table] as List<dynamic>?)
-          ?.map((a) =>
-              ActivityAssignmentModel.fromJson(a as Map<String, dynamic>))
-          .toList(),
-      assignmentPlaceLinks: (j['assignmentPlaceLinks'] as List<dynamic>?)
-          ?.map((l) =>
-              AssignmentPlaceLinkModel.fromJson(l as Map<String, dynamic>))
-          .toList(),
-      assignmentEventLinks: (j['assignmentEventLinks'] as List<dynamic>?)
-          ?.map((l) =>
-              AssignmentEventLinkModel.fromJson(l as Map<String, dynamic>))
-          .toList(),
-    );
-  }
-
-  Map<String, dynamic> toJsonHistory() {
-    return {
-      'id': id,
-      'parent_history_id': parentHistoryId,
-      Tb.activities.table: activities?.map((a) => a.toJsonEditor()).toList(),
-      Tb.activity_assignments.table:
-          activityAssignments?.map((a) => a.toJson()).toList(),
-      'assignmentPlaceLinks':
-          assignmentPlaceLinks?.map((l) => l.toJson()).toList(),
-      'assignmentEventLinks':
-          assignmentEventLinks?.map((l) => l.toJson()).toList(),
-    };
-  }
-
   Map<String, dynamic> toJsonEditor() {
-    // First, get a flat list of all assignments from within all activities.
-    final allAssignments =
-        activities?.expand((activity) => activity.assignments ?? []).toList() ??
-            [];
-
-    // Create the list of place-to-assignment links.
-    final placeLinks = allAssignments
-        .expand((assignment) =>
-            // For each assignment, create a link model for each of its places.
-            assignment.places.map((place) => AssignmentPlaceLinkModel(
-                  assignmentId: assignment.id,
-                  placeId: place.id,
-                )))
-        .toList();
-
-    // Create the list of event-to-assignment links.
-    final eventLinks = allAssignments
-        .expand((assignment) =>
-            // For each assignment, create a link model for each of its events.
-            assignment.events.map((event) => AssignmentEventLinkModel(
-                  assignmentId: assignment.id,
-                  eventId: event.id,
-                )))
-        .toList();
+    final assignments = <Map<String, dynamic>>[];
+    final placeLinks = <Map<String, dynamic>>[];
+    final eventLinks = <Map<String, dynamic>>[];
+    for (final activity in activities ?? const <ActivityModel>[]) {
+      for (final assignment in activity.assignments ?? const <ActivityAssignmentModel>[]) {
+        assignments.add({...assignment.toJsonEditor(), 'activity_id': activity.id});
+        for (final place in assignment.places) {
+          placeLinks.add({'assignment_id': assignment.id, 'place_id': place.id});
+        }
+        for (final event in assignment.events) {
+          eventLinks.add({'assignment_id': assignment.id, 'event_id': event.id});
+        }
+      }
+    }
 
     return {
-      // Canonical history times use the same UTC instants as the live graph.
       'schemaVersion': 1,
       'timeBasis': 'UTC',
       'id': id,
       'parent_history_id': parentHistoryId,
-
-      Tb.activities.table: activities?.map((a) => a.toJson()).toList(),
-      Tb.activity_assignments.table: [
-        for (final activity in activities ?? <ActivityModel>[])
-          for (final assignment
-              in activity.assignments ?? <ActivityAssignmentModel>[])
-            {...assignment.toJson(), 'activity_id': activity.id}
+      Tb.activities.table: [
+        for (final activity in activities ?? const <ActivityModel>[])
+          activity.toJsonEditor(),
       ],
-      'assignmentPlaceLinks': placeLinks.map((l) => l.toJson()).toList(),
-      'assignmentEventLinks': eventLinks.map((l) => l.toJson()).toList(),
+      Tb.activity_assignments.table: assignments,
+      'assignmentPlaceLinks': placeLinks,
+      'assignmentEventLinks': eventLinks,
     };
   }
 }

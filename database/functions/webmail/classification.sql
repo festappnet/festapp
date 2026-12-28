@@ -78,7 +78,7 @@ DECLARE billed_month date; tokens integer; output_count integer; elapsed integer
  failure_code text; provider_id text; charged boolean; result text:=decision->>'outcome';
 BEGIN
  IF result IS NULL OR result NOT IN ('spam','keep','error') THEN RETURN false; END IF;
- IF result='keep' AND decision->>'verdict'='suspicious' AND decision->>'promptVersion'='mail-spam-v2' THEN
+ IF result='keep' AND decision->>'verdict'='suspicious' AND decision->>'promptVersion' IN ('mail-spam-v2','mail-spam-v3') THEN
   result:='suspicious';
  END IF;
  IF decision->>'model'='clef-flash' AND decision->>'tokens' ~ '^[1-9][0-9]{0,4}$' THEN
@@ -102,7 +102,7 @@ BEGIN
  -- attempt UUID remains the correlation key when the provider supplies none.
  UPDATE billing.webmail_ai_attempts SET finished_at=clock_timestamp(),outcome=result,failure=failure_code,
   input_tokens=tokens,output_tokens=output_count,latency_ms=elapsed,provider_request_id=provider_id,
-  prompt_version=CASE WHEN decision->>'promptVersion'='mail-spam-v2' THEN 'mail-spam-v2' ELSE prompt_version END
+  prompt_version=CASE WHEN decision->>'promptVersion' IN ('mail-spam-v2','mail-spam-v3') THEN decision->>'promptVersion' ELSE prompt_version END
  WHERE organization=org AND mailbox=box AND digest=fingerprint AND finished_at IS NULL
  RETURNING period INTO billed_month;
  IF NOT FOUND THEN RETURN false; END IF;

@@ -16,6 +16,7 @@ flock -n 9 || fail 'another runtime operation is active'
 readonly DNS=20261221001900_organizer_sender_dns_recovery
 readonly NEWSLETTER=20261221002000_newsletter_audience_history
 readonly SES=20261221002700_organizer_sender_ses_authorization
+readonly MIGRATION_SOURCE=4152e2e8e2a9eafa88fa37f2929e6b407395fe66
 readonly SCHEDULE="SELECT cron.schedule('festapp_organizer_sender_dns','*/5 * * * *','SELECT public.wake_organizer_sender_dns_checks()');"
 
 db() { docker exec -i supabase-db psql -X -U postgres -v ON_ERROR_STOP=1 "$@"; }
@@ -24,7 +25,12 @@ db() { docker exec -i supabase-db psql -X -U postgres -v ON_ERROR_STOP=1 "$@"; }
 [[ "$(db -d "$TARGET" -Atqc "SELECT NOT EXISTS(SELECT 1 FROM pg_extension WHERE extname='pg_cron') AND EXISTS(SELECT 1 FROM public.organizations WHERE id=3 AND data->>'DEFAULT_URL'='https://vstupenky.online')")" == t ]] ||
   fail 'unexpected application database or pg_cron topology'
 
-cd "$ROOT/supabase/migrations"
+staging="$(mktemp -d)"
+trap 'rm -rf -- "$staging"' EXIT
+cd "$staging"
+for migration in "$DNS" "$NEWSLETTER" "$SES"; do
+  python3 "$ROOT/automation/historical_inputs.py" read "$MIGRATION_SOURCE" "supabase/migrations/$migration.sql" > "$migration.sql"
+done
 sha256sum -c - <<EOF
 3981287f4fea5648ba6199c7313ec159979125dfecc45c2b1bddfd5e6261a285  $DNS.sql
 72b203239d6a9a1aac6a673274c932ad28a7e6b95d54c6793be7f5802394d5b3  $NEWSLETTER.sql
