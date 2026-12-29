@@ -5960,6 +5960,7 @@
     "pouzita": "Used",
     "zrusena": "Cancelled",
     "ceka_na_misto": "Waiting for a place",
+    "waitlist_status_unavailable": "Application status unavailable",
     "dosud_nepouzita": "Not used yet",
     "tistena_davka": "Printed batch",
     "stahnout_pdf": "Download PDF",
