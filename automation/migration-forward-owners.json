@@ -5478,7 +5478,12 @@
       "sources": [
         "security_monitoring/outbox.sql",
         "security_monitoring/observe.sql",
+        "security_monitoring/denials.sql",
         "security_monitoring/auth.sql",
+        "security_monitoring/webmail.sql",
+        "webmail/export.sql",
+        "webmail/export_worker.sql",
+        "abuse/auth.sql",
         "authoring/exports.sql",
         "groups/remove_occasion_user_domain.sql",
         "people/access_invitations.sql",

@@ -40,7 +40,7 @@ const pulse = `WITH config AS (SELECT $input j)
  ON CONFLICT(environment,source,organization) DO UPDATE SET observed_at=excluded.observed_at,health=excluded.health
  RETURNING to_jsonb(observed_at);`;
 
-export function collector({ db, writers, observers, operators, readIncident, acknowledge }) {
+export function collector({ db, writers, observers, operators, readIncident, acknowledge, archive }) {
   let active = 0;
   const server = createServer({ requestTimeout: 10_000, headersTimeout: 5000 }, async (request, response) => {
     if (active >= 8) return reply(response,503,{ error:"busy" });
@@ -110,6 +110,10 @@ export function collector({ db, writers, observers, operators, readIncident, ack
       // Canonical key order also gives overlapping sender batches one lock order.
       const events = payload.filter((event) => eventValid(event,kinds)).sort((a,b) => a.id.localeCompare(b.id));
       const outcomes = events.length ? await db(receive,{ environment,organization,source,events }) : [];
+      if (archive) {
+        const accepted = events.filter((_,index) => outcomes[index]==="recorded");
+        if (accepted.length) await archive({ environment,organization,source,events:accepted });
+      }
       const results = payload.map(() => "invalid");
       const positions = new Map(payload.map((value,index) => [value,index]));
       events.forEach((value,i) => { results[positions.get(value)] = outcomes[i]; });

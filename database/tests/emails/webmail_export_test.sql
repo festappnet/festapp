@@ -127,7 +127,21 @@ BEGIN
 
  data:=data||jsonb_build_object('exportId',id);
  PERFORM pg_temp.export_actor(actor,primary_id);
- PERFORM assert_eq(public.webmail_export('authorize',data)->>'lease',lease::text,'The fresh creation proof is attached to this export and session');
+ INSERT INTO security_monitoring.source_scope(organization,exports) VALUES(org,true);
+ receipt:=public.webmail_export('authorize',data);
+ PERFORM assert_eq(receipt->>'lease',lease::text,'The fresh creation proof is attached to this export and session');
+ PERFORM assert_true(receipt ? 'downloadId','authorized request carries a separate opaque audit identity');
+ PERFORM set_config('request.jwt.claim.role','service_role',true);
+ PERFORM assert_eq(public.webmail_export_worker('download_result',jsonb_build_object(
+   'downloadId',receipt->>'downloadId','state','stream_complete','bytes',253))->>'recorded','true','service records terminal outcome');
+ PERFORM assert_eq(public.webmail_export_worker('download_result',jsonb_build_object(
+   'downloadId',receipt->>'downloadId','state','stream_complete','bytes',253))->>'recorded','true','same observation replays');
+ PERFORM assert_eq(public.webmail_export_worker('download_result',jsonb_build_object(
+   'downloadId',receipt->>'downloadId','state','stream_cancelled','bytes',100))->>'recorded','false','outcome cannot be overwritten');
+ PERFORM assert_true((SELECT count(*)=1 FROM security_monitoring.outbox WHERE organization=org
+   AND kind='webmail_export' AND correlation=(receipt->>'downloadId')::uuid
+   AND context @> '{"state":"stream_complete","bytes":253}'),'only one scoped off-host observation');
+ PERFORM set_config('request.jwt.claim.role','authenticated',true);
  BEGIN
   UPDATE mail.webmail_exports e SET counts=e.counts-'originalHeadersChecked' WHERE e.id=(data->>'exportId')::uuid;
   PERFORM pg_temp.export_denied('authorize',data,'webmail_export_denied');

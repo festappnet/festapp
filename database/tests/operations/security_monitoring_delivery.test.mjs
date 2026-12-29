@@ -2,11 +2,16 @@ import assert from "node:assert/strict";
 import { execFileSync,spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import { mkdtemp,readFile,rm,writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { compare } from "../../../automation/security-monitoring/compare-snapshots.mjs";
+import { createArchive } from "../../../automation/security-monitoring/archive.mjs";
 import { collector } from "../../../automation/security-monitoring/collector.mjs";
+import { authenticatedDenial,createDenialRelay } from "../../../automation/security-monitoring/db-log.mjs";
 import { database } from "../../../automation/security-monitoring/db.mjs";
 import { acknowledge,deliver,readIncident } from "../../../automation/security-monitoring/delivery.mjs";
 import { post,sendAuth,sendOutbox } from "../../../automation/security-monitoring/sender.mjs";
@@ -15,8 +20,8 @@ import { inspectCollector } from "../../../automation/security-monitoring/watchd
 const sqlDir = new URL("../../../automation/security-monitoring/",import.meta.url);
 const fixtureEnvironment = "fixture";
 const writers = [
-  { token:randomUUID(),organization:"11",environment:fixtureEnvironment,source:"app-11",kinds:["permission_changed","export_page","auth"] },
-  { token:randomUUID(),organization:"22",environment:fixtureEnvironment,source:"app-22",kinds:["permission_changed","export_page","auth"] },
+  { token:randomUUID(),organization:"11",environment:fixtureEnvironment,source:"app-11",kinds:["permission_changed","export_page","auth","export_denied"] },
+  { token:randomUUID(),organization:"22",environment:fixtureEnvironment,source:"app-22",kinds:["permission_changed","export_page","auth","export_denied"] },
 ];
 const operator = { token:randomUUID(),environment:fixtureEnvironment,organization:"11",operator:"fixture-oncall" };
 const otherOperator = { ...operator,token:randomUUID(),organization:"22",operator:"fixture-other" };
@@ -91,7 +96,9 @@ test("isolated collector persists replay, rules, incidents, critical receipts, r
   broken.pathname += "_absent";
   const config = { writers,observers:[observer],operators:[operator,otherOperator],acknowledge,readIncident };
   let storage = runtime;
-  let server = collector({ ...config,db:(...args) => storage(...args) });
+  let archiveBlocked = false;
+  const archive = async () => { if (archiveBlocked) throw new Error("archive_readback_unavailable"); };
+  let server = collector({ ...config,db:(...args) => storage(...args),archive });
   let origin = await listen(t,server);
   const timeline = Math.floor(Date.now()/1000)*1000-45_000;
   const actor = randomUUID();
@@ -128,6 +135,11 @@ test("isolated collector persists replay, rules, incidents, critical receipts, r
   await assert.rejects(() => push([granted]),/destination_unavailable/);
   storage = runtime;
   assert.equal(await db(value("SELECT count(*) FROM security.events")),0);
+  archiveBlocked = true;
+  await assert.rejects(() => push([granted]),/destination_unavailable/);
+  assert.equal(await db(value("SELECT count(*) FROM security.events")),1,"database commit cannot acknowledge a failed off-host write");
+  archiveBlocked = false;
+
   assert.deepEqual((await push([...pages,granted,login,unknown,approval,routine,...slow])).results,Array(9).fill("recorded"));
   assert.deepEqual((await push([pages[0],pages[1]],writers[1])).results,["recorded","recorded"]);
   while (await runtime("SELECT to_jsonb(security.evaluate(10));")) {}
@@ -419,10 +431,11 @@ test("relays fence concurrent claims, survive lost ACKs, preserve late commits a
   await remote(`INSERT INTO security.policies(environment,organization,rule,mode,version,short_rows,long_rows)
     SELECT 'fixture',${organization},rule,'record',1,2,100 FROM
     unnest(ARRAY['permission_change','admin_auth','data_release','privileged_data_release']) rule;`);
-  const privilegedLogin = { id:randomUUID(),version:1,kind:"auth",outcome:"success",
-    occurredAt:new Date().toISOString(),actor:authId,subject:null,service:null,delegatedActor:null,correlation:null,
-    unit:String(seed.unit),occasion:String(seed.id),context:{ action:"login",privilege:true,contextChanged:true } };
-  await post(origin+"/v1/events",authWriter.token,[privilegedLogin]);
+  psql(adminURL,[],`UPDATE security_monitoring.source_scope SET auth_hooks=true WHERE organization=${organization};
+    SET ROLE supabase_auth_admin;
+    SELECT public.password_verification_attempt_v1(jsonb_build_object('user_id','${authId}','valid',false))
+    FROM generate_series(1,3);
+    SELECT public.password_verification_attempt_v1(jsonb_build_object('user_id','${authId}','valid',true));`);
   const changed = JSON.parse(psql(sourceURL,[],`${claims} SELECT public.save_profile_client_sync_v1(
     ${seed.id},'${member}','${randomUUID()}',0,
     jsonb_build_object('occasion',${seed.id},'user','${member}','is_editor_order',true,'data','{}'::jsonb));`));
@@ -433,10 +446,48 @@ test("relays fence concurrent claims, survive lost ACKs, preserve late commits a
     WITH one AS MATERIALIZED (SELECT ${readPage("NULL")} AS page)
     SELECT jsonb_build_array(page,${readPage("page->>'nextCursor'")}) FROM one;`));
   assert.equal(exports.flatMap((page) => page.rows).length,2);
-  assert.equal(await sendOutbox(relay,origin,credentials[0].token),3);
+  assert.equal(await sendOutbox(relay,origin,credentials[0].token),7);
   while (await remote("SELECT to_jsonb(security.evaluate(10));")) {}
   assert.equal(await remote(value("SELECT count(*) FROM security.incidents WHERE rule='privileged_data_release'")),1);
   assert.equal(await remote(value("SELECT count(*) FROM security.delivery")),0,"record mode produces evidence without delivery");
+  assert.equal(await remote(value("SELECT count(*) FROM security.incidents WHERE reason='verified_password_after_failures'")),1);
+
+  const logKey = Buffer.from(randomUUID().replaceAll("-","")+randomUUID().replaceAll("-",""),"hex");
+  psql(sourceURL,[],`INSERT INTO security_monitoring.log_signing_key(signing_key)
+    VALUES(decode('${logKey.toString("hex")}','hex'));`);
+  const outside = await outboxDb(`SELECT to_jsonb(public.create_user_in_organization_with_data_pure(
+    ${otherOrg},'no-export-access@example.invalid','synthetic-fixture-password','{}'));`);
+  const denied = spawn("psql",["-Xq","-v","ON_ERROR_STOP=1","-d",sourceURL],{ stdio:["pipe","ignore","pipe"] });
+  denied.stdin.end(`SET client_min_messages='log';
+    SET request.jwt.claim.role='authenticated'; SET request.jwt.claim.sub='${outside}'; SET ROLE authenticated;
+    SELECT ${readPage("NULL")};`);
+  let stderr = "";
+  denied.stderr.on("data",(bytes) => { stderr+=bytes; });
+  assert.equal(await new Promise((resolve,reject) => {
+    denied.once("error",reject);
+    denied.once("close",resolve);
+  }),3);
+  const eventLine = stderr.split("\n").find((line) => authenticatedDenial(line,logKey));
+  assert.ok(eventLine);
+  assert.equal(authenticatedDenial(eventLine,logKey).event.actor,null);
+  assert.equal(authenticatedDenial(eventLine.replace('people','orders'),logKey),null);
+  const folder = await mkdtemp(join(tmpdir(),"festapp-denials-"));
+  t.after(() => rm(folder,{ recursive:true,force:true }));
+  const cursor = join(folder,"checkpoint.json");
+  const config = { signatureKey:logKey.toString("hex"),container:"supabase-db",cursor,
+    startAt:new Date(Date.now()-10_000).toISOString(),origin,scopes:credentials };
+  const lost = async (url,token,body) => {
+    const reply = await post(url,token,body);
+    if (url.pathname==="/v1/events") throw new Error("synthetic_log_receipt_loss");
+    return reply;
+  };
+  await assert.rejects(() => createDenialRelay(config,{ read:async () => eventLine,transmit:lost })(),
+    /synthetic_log_receipt_loss/);
+  await assert.rejects(() => readFile(cursor),{ code:"ENOENT" });
+  await createDenialRelay(config,{ read:async () => eventLine })();
+  assert.ok(JSON.parse(await readFile(cursor)).last>0);
+  assert.equal(await remote(value("SELECT count(*) FROM security.events WHERE body->>'kind'='export_denied'")),1);
+
 
   const exercise = async (enabled) => {
     psql(sourceURL,[],`UPDATE security_monitoring.source_scope SET exports=${enabled} WHERE organization=${organization};`);
@@ -467,4 +518,41 @@ test("relays fence concurrent claims, survive lost ACKs, preserve late commits a
   assert.equal(emitted,200);
   t.diagnostic(`200 synthetic one-row pages in 4 sessions: off ${withoutMonitoring} ms, on ${withMonitoring} ms, drained ${emitted}`);
 
+});
+
+test("off-host archive requires an encrypted byte-for-byte readback and recognizes a verified replay",async (t) => {
+  const folder = await mkdtemp(join(tmpdir(),"festapp-archive-"));
+  t.after(() => rm(folder,{ recursive:true,force:true }));
+  const configFile = join(folder,"service-config");
+  await writeFile(configFile,"fixture",{ mode:0o600 });
+  const retained = new Map();
+  let breakReadback = true;
+  const run = async (tool,args,input) => {
+    if (tool==="age") {
+      assert.match(input,/"kind":"auth"/);
+      await writeFile(args[3],Buffer.from("synthetic encrypted fixture "+randomUUID()));
+      return Buffer.alloc(0);
+    }
+    const verb = args[2];
+    if (verb==="copyto") {
+      if (retained.has(args[4])) throw new Error("object_locked");
+      const data = await readFile(args[3]);
+      const metadata = Object.fromEntries(args.flatMap((arg,i) => arg==="--metadata-set"
+        ? [args[i+1].split("=")] : []));
+      retained.set(args[4],{ data,metadata });
+      return Buffer.alloc(0);
+    }
+    const stored = retained.get(args[3]);
+    if (verb==="lsjson") return Buffer.from(JSON.stringify({ Size:stored.data.length,Metadata:stored.metadata }));
+    assert.equal(verb,"cat");
+    return breakReadback ? Buffer.from(stored.data).fill(0) : stored.data;
+  };
+  const archive = await createArchive({
+    remote:"r2:fixture-bucket/security-audit/v1",configFile,recipient:"age1"+"a".repeat(58),
+  },{ run });
+  const batch = { environment:"production",organization:"11",source:"auth-11",events:[{ kind:"auth",id:randomUUID() }] };
+  await assert.rejects(() => archive(batch),/archive_readback_mismatch/);
+  breakReadback = false;
+  await archive(batch);
+  assert.equal(retained.size,1);
 });

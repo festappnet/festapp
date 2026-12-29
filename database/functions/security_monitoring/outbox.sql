@@ -6,7 +6,8 @@ CREATE TABLE IF NOT EXISTS security_monitoring.source_scope (
  sender name UNIQUE,
  permissions boolean NOT NULL DEFAULT false,
  exports boolean NOT NULL DEFAULT false,
- auth boolean NOT NULL DEFAULT false
+ auth boolean NOT NULL DEFAULT false,
+ auth_hooks boolean NOT NULL DEFAULT false
 );
 
 CREATE TABLE IF NOT EXISTS security_monitoring.capacity (
@@ -22,7 +23,7 @@ CREATE TABLE IF NOT EXISTS security_monitoring.outbox (
  organization bigint NOT NULL REFERENCES security_monitoring.source_scope,
  priority boolean NOT NULL,
  occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
- kind text NOT NULL CHECK (kind IN ('permission_changed','export_authorized','export_page','auth')),
+ kind text NOT NULL CHECK (kind IN ('permission_changed','export_authorized','export_page','auth','webmail_export')),
  unit_id bigint,
  occasion_id bigint,
  actor uuid,
@@ -61,7 +62,7 @@ DECLARE
  v_priority boolean := p_kind = 'permission_changed';
 BEGIN
  IF NOT EXISTS (SELECT FROM security_monitoring.source_scope s WHERE s.organization=p_organization
-   AND CASE WHEN v_priority THEN permissions ELSE exports END) THEN
+   AND CASE WHEN v_priority THEN permissions WHEN p_kind='auth' THEN auth_hooks ELSE exports END) THEN
   RETURN;
  END IF;
  INSERT INTO security_monitoring.capacity(organization,priority) VALUES(p_organization,v_priority)
@@ -82,7 +83,7 @@ BEGIN
  INSERT INTO security_monitoring.outbox(organization,priority,kind,unit_id,occasion_id,actor,service,delegated_actor,subject,correlation,context)
  VALUES(p_organization,v_priority,p_kind,p_unit,p_occasion,
    CASE WHEN auth.role()='service_role' THEN NULL ELSE p_actor END,
-   CASE WHEN auth.role()='service_role' THEN 'service_role' END,
+   CASE WHEN p_kind='auth' THEN 'gotrue' WHEN auth.role()='service_role' THEN 'service_role' END,
    CASE WHEN auth.role()='service_role' THEN p_actor END,p_subject,p_correlation,p_context);
 EXCEPTION WHEN disk_full OR out_of_memory OR io_error THEN
  IF p_required THEN RAISE; END IF;
@@ -118,7 +119,8 @@ BEGIN
   RETURNING o.*
  )
  SELECT coalesce(jsonb_agg(jsonb_build_object('lease',lease,'event',jsonb_build_object(
-   'id',id,'version',1,'occurredAt',to_char(occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'kind',kind,'outcome','success','unit',unit_id::text,
+   'id',id,'version',1,'occurredAt',to_char(occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'kind',kind,'outcome',CASE WHEN kind='auth' AND context->>'action'='failure' THEN 'failure'
+    WHEN kind='webmail_export' AND context->>'state'<>'stream_complete' THEN 'failure' ELSE 'success' END,'unit',unit_id::text,
    'occasion',occasion_id::text,'actor',actor,'service',service,'delegatedActor',delegated_actor,'subject',subject,
    'correlation',correlation,'context',context)) ORDER BY priority DESC,occurred_at,id), '[]') INTO result FROM claimed;
  RETURN result;

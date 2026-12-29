@@ -1253,7 +1253,7 @@ DO $$ BEGIN
 -- supabase/baseline/20261227110100_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_auth_email_context(uuid)') AND md5(btrim(prosrc,E' \n\r\t'))='539a04477d1e29471494515a7823472d'),'current SQL source parity: public.get_auth_email_context(uuid)');
 -- supabase/migrations/20261229150000_security_monitoring.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_authoring_export_page(bigint,bigint,bigint,text,jsonb,text,integer)') AND md5(btrim(prosrc,E' \n\r\t'))='20d2322ba0d862a780f7df35ce242cfe'),'current SQL source parity: public.get_authoring_export_page(bigint,bigint,bigint,text,jsonb,text,integer)');
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_authoring_export_page(bigint,bigint,bigint,text,jsonb,text,integer)') AND md5(btrim(prosrc,E' \n\r\t'))='6456e9008aca35c1dc8f69a603b5023e'),'current SQL source parity: public.get_authoring_export_page(bigint,bigint,bigint,text,jsonb,text,integer)');
 -- supabase/baseline/20261227110100_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.get_authoring_history(bigint,bigint,bigint,text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='6792bcd5f433e993f6e77d31b21d1fc9'),'current SQL source parity: public.get_authoring_history(bigint,bigint,bigint,text,jsonb)');
 -- supabase/baseline/20261227110100_schema.sql
@@ -2242,8 +2242,8 @@ DO $$ BEGIN
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.participant_contacts_read_rule(boolean,boolean,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='c371f5c035213b1fd9c8a5f15ba3c6e3'),'current SQL source parity: public.participant_contacts_read_rule(boolean,boolean,boolean)');
 -- supabase/migrations/20261228090100_event_webhooks.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.participant_manage_rule(boolean,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='2ddebfa1df2bdd7becf910d5b619a3c0'),'current SQL source parity: public.participant_manage_rule(boolean,boolean)');
--- supabase/baseline/20261227110100_schema.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.password_verification_attempt_v1(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='c2675a597edfb913dfb7a73f37a74a24'),'current SQL source parity: public.password_verification_attempt_v1(jsonb)');
+-- supabase/migrations/20261229150000_security_monitoring.sql
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.password_verification_attempt_v1(jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='721f7eeb374fa42174b157b7aeb3f2f2'),'current SQL source parity: public.password_verification_attempt_v1(jsonb)');
 -- supabase/baseline/20261227110100_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.pause_ticket_wallet(bigint,boolean)') AND md5(btrim(prosrc,E' \n\r\t'))='c7ebb496f02bb9462be3876a54ada16c'),'current SQL source parity: public.pause_ticket_wallet(bigint,boolean)');
 -- supabase/baseline/20261227110100_schema.sql
@@ -2539,7 +2539,7 @@ DO $$ BEGIN
 -- supabase/baseline/20261227110100_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.request_unit_meta_capi_approval(bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='cea32c07d0b213ca137b5c4dcaa363bd'),'current SQL source parity: public.request_unit_meta_capi_approval(bigint)');
 -- supabase/migrations/20261229150000_security_monitoring.sql
- PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.require_authoring_export_internal(bigint,bigint,bigint,text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='54265d8801ef83bf84db9b5aaf8d518a'),'current SQL source parity: public.require_authoring_export_internal(bigint,bigint,bigint,text,jsonb)');
+ PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.require_authoring_export_internal(bigint,bigint,bigint,text,jsonb)') AND md5(btrim(prosrc,E' \n\r\t'))='10ee41498fb3e9b2f40d7c969d493c54'),'current SQL source parity: public.require_authoring_export_internal(bigint,bigint,bigint,text,jsonb)');
 -- supabase/baseline/20261227110100_schema.sql
  PERFORM assert_true(EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('public.require_bank_authoring_scope_internal(bigint,bigint)') AND md5(btrim(prosrc,E' \n\r\t'))='d68b98b9dc24a8e402ccf3e1d8a3f207'),'current SQL source parity: public.require_bank_authoring_scope_internal(bigint,bigint)');
 -- supabase/baseline/20261227110100_schema.sql

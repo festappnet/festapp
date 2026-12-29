@@ -1,6 +1,9 @@
 # Bezpečnostní monitoring Festappu
 
-Pilot má jeden výslovně schválený rozsah organizace. Správce pilotu vede
+Produkční nasazení má výslovně schválený rozsah organizací na kanonickém
+backendu. Pro schválené plošné nasazení používejte inventář ID organizací
+ověřený bezprostředně před aktivací. Záznamový režim běží na témže produkčním
+backendu. Zásahy do platformových rolí mají vlastní schvalovací hranici. Správce pilotu vede
 v provozní evidenci identitu odpovědné osoby, zástupu, správce důkazů a DBA
 s pravomocí k nouzové revokaci. Kontakty, hesla, přístupové tokeny a exporty důkazů
 patří do chráněné evidence. Matice uvádí zdroj, test a hranici signálu.
@@ -16,8 +19,11 @@ patří do chráněné evidence. Matice uvádí zdroj, test a hranici signálu.
    toky, náklady, poskytovatele kritické služby a zástup. Ověřte dostupnost,
    limity a zpoždění každého zdroje v pilotu a samostatný odběr provozních
    chyb PostgreSQL. Teprve schválené hodnoty použijte níže.
-2. Zřiďte PostgreSQL pro sběrač mimo sledovaný host a samostatný proces
-   watchdogu s vlastním PostgreSQL mimo poruchovou doménu sběrače. Pro obě
+2. Zřiďte PostgreSQL pro sběrač a samostatný proces watchdogu. Primární
+   PostgreSQL může být při přímém produkčním nasazení na kanonickém hostu,
+   pokud schválený nezávislý watchdog zůstává mimo jeho poruchovou doménu
+   a každý ACK zapisovači čeká na ověřený šifrovaný zápis mimo host.
+   Pro obě
    databáze použijte v pořadí soubory v `automation/security-monitoring/`
    `store.sql`, `rules.sql`, `watchdog.sql`, `maintenance.sql`.
    Pomocí `psql -X -v ON_ERROR_STOP=1 -v runtime=ROLE -v retention=ROLE
@@ -37,7 +43,7 @@ patří do chráněné evidence. Matice uvádí zdroj, test a hranici signálu.
    vede vnitřní sítí a Postgres zůstává neveřejný.
 4. Instalujte `service.mjs` s Node 22 nebo novějším a `psql` pod samostatné
    účty jako spravované procesy s automatickým restartem. Příkaz je
-   `node automation/security-monitoring/service.mjs collector|relay|watchdog /cesta/ke/config.json`,
+   `node automation/security-monitoring/service.mjs collector|relay|denial-relay|watchdog /cesta/ke/config.json`,
    kde první argument je právě jeden režim. Uložte konfiguraci v adresáři
    s omezeným přístupem a souboru 0600. Příjem poslouchá na loopbacku.
    Schválený TLS ingress zpřístupní pouze nezbytné trasy a omezí rychlost,
@@ -47,7 +53,7 @@ patří do chráněné evidence. Matice uvádí zdroj, test a hranici signálu.
 5. Zapněte zapisovače pro schválenou organizaci přidáním řádku do
    `security_monitoring.source_scope`. `sender` je přihlašovací databázová
    role a SQL ji ověřuje přes `session_user`. `permissions`, `exports`,
-   `auth` jsou nezávislé a výchozí hodnoty jsou vypnuté. V collector DB
+   `auth` a `auth_hooks` jsou nezávislé a výchozí hodnoty jsou vypnuté. V collector DB
    založte po výslovném určení rozsahu řádky `security.policies` v režimu
    `record` pro `permission_change`, `admin_auth`, `data_release` a
    `privileged_data_release`. Watchdog DB vlastní pouze `collection_gap`.
@@ -69,7 +75,8 @@ patří do chráněné evidence. Matice uvádí zdroj, test a hranici signálu.
 | Proces | Povinné hodnoty |
 | --- | --- |
 | Relay | `database` DSN zdrojové role, `origin` kolektoru, `token` pro outbox, volitelný oddělený `authToken`, `intervalMs` |
-| Collector | `database` pro jeho PostgreSQL, `port`, `intervalMs`, pole `writers`, `observers`, `operators`, v režimu upozornění `delivery` |
+| Collector | `database` pro jeho PostgreSQL, `port`, `intervalMs`, pole `writers`, `observers`, `operators`, pro produkční zápis `archive`, v režimu upozornění `delivery` |
+| Denial relay | `origin`, `container: "supabase-db"`, `signatureKey`, absolutní `cursor`, časový `startAt`, `intervalMs` a pole `scopes` s `organization` a tokenem pouze pro `export_denied` |
 | Watchdog | Stejné schéma konfigurace služby se samostatnou DB a portem, `writers: []`, pole `targets` s `origin`, `token`, `environment`, `organization`, očekávanými `sources` a `grace` v sekundách |
 
 Každá schopnost má samostatný náhodný token a pevnou kombinaci `environment`
@@ -79,6 +86,26 @@ nastavte opakování podle požadované kapacity, typicky po 2-5 sekundách, a
 watchdogu sondu každou minutu. Výchozí pilotní tolerance je 180 sekund.
 Tělo HTTP nesmí dodat identitu organizace nebo zdroje. Evidenční a zdravotní
 trasy mají vlastní tokeny bez přístupu zákulisního role relaye.
+
+Produkční `archive` vyžaduje dedikovaný privátní R2 bucket s pravidlem
+uzamčení na dobu schválené retence a samostatnou objektovou identitou bez
+oprávnění měnit pravidlo zámku. Konfigurujte `remote` ve tvaru
+`r2:<bucket>/security-audit/v1`, absolutní `configFile` s rclone konfigurací
+0600 a veřejný `recipient` pro age. Privátní klíč k obnově uložte mimo
+kanonický host. Sběrač potvrdí přijaté události až po ověření šifrovaného
+objektu a jeho kontrolního součtu. V dokumentované zkoušce obnovte audit
+ze šifrovaných dávek do samostatné DB, neuvolňujte produkční notifikace
+a deduplikujte podle prostředí, zdroje a ID události. Ověřte také retenci
+a zákaz přepsání dříve přijaté dávky. [Cloudflare R2 bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/)
+
+Roli pro čtení kontejnerového logu zajistěte prostřednictvím omezené provozní
+jednotky. Klíč vložte jednou do `security_monitoring.log_signing_key` a
+uložte jej v chráněné konfiguraci deníkového relaye. Jeho kurzor vyžaduje
+vlastní trvalý adresář. Když rotace odstraní nepotvrzený časový úsek,
+zaznamenejte mezeru a dohrajte ji ze schváleného šifrovaného archivu
+provozních logů. Vydání webmailového lease, nenalezený objekt a dokončení
+streamu jsou samostatné skutečnosti. Instalujte doplněk webmailového Workeru
+schváleným postupem až po přesném zdrojovém release gate.
 
 `delivery` obsahuje `evidence` jako původ chráněného API, `monitoring`
 s `origin`, `token`, `service`, `release` a dvojici `critical` a
@@ -140,8 +167,10 @@ převzetí spouští samostatnou trvalou instrukci pro zástup.
 ## Meze před pilotem
 
 Záznamový vzorek GoTrue sám neprokazuje historickou roli, identitu u
-neúspěšného pokusu ani změnu kontextu. Kritická korelace z produkční
-autentizace vyžaduje schválený, ověřený zdroj těchto vstupů. Pouhé použití
+neúspěšného pokusu ani změnu kontextu. Stávající heslový hook může v rozsahu `auth_hooks` doplnit
+ověřenou identitu a privilegium v okamžiku kontroly hesla. Úspěšná kontrola
+hesla je před vydáním relace. Historické privilegium u dalších způsobů
+přihlášení a spolehlivá změna přihlašovacího kontextu zůstávají neznámé. Pouhé použití
 současných oprávnění zkresluje historické události. SQL stránka měří
 sestavené řádky. Skutečné přenesení, specializované exporty, přímé role a
 webmail jsou vyjmenované v matici. Odběr strukturovaných chyb

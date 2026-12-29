@@ -5,7 +5,10 @@ DECLARE
  failed_reason text; v_counts jsonb; complete_state text; deadline timestamptz;
 BEGIN
  PERFORM public.require_service_role();
- IF p_action='sweep' THEN
+ IF p_action='download_result' THEN
+  RETURN jsonb_build_object('recorded',public.security_monitoring_webmail_result_internal(
+    (p_data->>'downloadId')::uuid,p_data->>'state',(p_data->>'bytes')::bigint));
+ ELSIF p_action='sweep' THEN
   -- Use SKIP LOCKED so routine expiry never blocks creation or completion.
   WITH expired AS (
    SELECT id FROM mail.webmail_exports e

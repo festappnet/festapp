@@ -162,7 +162,7 @@ BEGIN
      AND g.body->>'subject'=v_actor AND security.scope_contains(g.body,e.body)
      AND g.occurred_at BETWEEN a.occurred_at AND e.occurred_at))
    AND a.body#>'{context,privilege}'='true'::jsonb
-   AND a.body#>>'{context,action}' IN ('login','mfa_enrolled','mfa_removed')
+   AND a.body#>>'{context,action}' IN ('login','password_verified','mfa_enrolled','mfa_removed')
    AND a.occurred_at BETWEEN e.occurred_at-interval '15 minutes' AND e.occurred_at+interval '15 minutes'
   ORDER BY a.occurred_at,a.id
  LOOP
@@ -180,7 +180,8 @@ BEGIN
     AND security.scope_contains(f.body,candidate.body)
     AND f.occurred_at BETWEEN candidate.occurred_at-interval '15 minutes' AND candidate.occurred_at;
    IF total>=3 THEN
-    auth_reason:='login_after_failures';
+    auth_reason:=CASE WHEN candidate.body#>>'{context,action}'='password_verified'
+       THEN 'verified_password_after_failures' ELSE 'login_after_failures' END;
     auth_proofs:=auth_proofs||proofs;
    END IF;
   END IF;
@@ -189,7 +190,7 @@ BEGIN
     'warning',auth_reason,candidate.occurred_at,auth_proofs);
 
   IF cfg.mode NOT IN ('record','alert') OR cfg.mode IS NULL
-     OR candidate.body#>>'{context,action}'<>'login' THEN CONTINUE; END IF;
+     OR candidate.body#>>'{context,action}' NOT IN ('login','password_verified') THEN CONTINUE; END IF;
   FOR grant_event IN SELECT g.* FROM security.events g
    WHERE (g.environment,g.organization,g.body->>'actor',g.body->>'kind')=(e.environment,e.organization,candidate.body->>'actor','permission_changed')
     AND g.occurred_at BETWEEN candidate.occurred_at AND candidate.occurred_at+interval '15 minutes'

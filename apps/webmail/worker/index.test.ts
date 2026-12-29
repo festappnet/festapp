@@ -402,3 +402,33 @@ test('manual spam feedback bypasses AI for a matching authenticated message', as
   assert.equal(deliveries[3].spamFingerprint, undefined);
   assert.equal(inferenceCalls, 3);
 });
+
+test('archive route observes missing objects and stream completion without calling them client receipts', async (t) => {
+  const events: unknown[] = [];
+  const reports: Promise<unknown>[] = [];
+  const context = { waitUntil: (promise: Promise<unknown>) => { reports.push(promise); } } as ExecutionContext;
+  let object = false;
+  const env = {
+    SUPABASE_URL: 'https://backend.example.org', SUPABASE_ANON_KEY: 'public', WEBMAIL_TRANSPORT_TOKEN: 'test-secret',
+    EXPORTS: { get: async () => object ? { size: 3, body: new Response('zip').body } : null },
+  } as unknown as Parameters<typeof worker.fetch>[1];
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    if (url.pathname==='/rest/v1/rpc/webmail_export') return Response.json({ lease: box, downloadId: item });
+    assert.equal(url.pathname, '/functions/v1/webmail-transport/webmail_export_worker');
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer test-secret');
+    events.push(JSON.parse(String(init.body)));
+    return Response.json({ recorded: true });
+  });
+  const request = () => new Request(`https://mail.example.org/mail-api/exports/${item}?mailbox=${box}&organization=3`, {
+    headers: { authorization: 'Bearer fixture-user' },
+  }) as Parameters<typeof worker.fetch>[0];
+  assert.equal((await worker.fetch(request(),env,context)).status,404);
+  object = true;
+  const received = await worker.fetch(request(),env,context);
+  assert.equal(await received.text(),"zip");
+  await Promise.all(reports);
+  assert.deepEqual(events,[
+    { p_action:"download_result",p_data:{ downloadId:item,state:"object_missing",bytes:0 } },
+    { p_action:"download_result",p_data:{ downloadId:item,state:"stream_complete",bytes:3 } },
+  ]);
+});

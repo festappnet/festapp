@@ -33,6 +33,26 @@ BEGIN
  page:=get_authoring_export_page(v_occasion,v_org,v_unit,'people','["userId"]',NULL,1);
  PERFORM assert_true(NOT EXISTS(SELECT FROM security_monitoring.outbox WHERE organization=v_org),'disabled by default');
  INSERT INTO security_monitoring.source_scope(organization,permissions,exports) VALUES(v_org,true,true);
+ -- The existing Auth hook observes attributable password attempts only when
+ -- the opted-in organization has a persisted elevated membership.
+ UPDATE security_monitoring.source_scope SET auth_hooks=true WHERE organization=v_org;
+ PERFORM assert_true(public.password_verification_attempt_v1(jsonb_build_object('user_id',v_actor,'valid',false))->>'decision'
+   ='continue','native Auth retains decision ownership');
+ PERFORM assert_true(public.password_verification_attempt_v1(jsonb_build_object('user_id',v_actor,'valid',true))->>'decision'
+   ='continue','correct verification remains usable');
+ PERFORM public.password_verification_attempt_v1(jsonb_build_object('user_id',v_outsider,'valid',false));
+ PERFORM public.password_verification_attempt_v1(jsonb_build_object('user_id',v_subject,'valid',true));
+ PERFORM assert_true((SELECT count(*)=2 AND count(DISTINCT context->>'action')=2 FROM security_monitoring.outbox
+   WHERE organization=v_org AND kind='auth' AND actor=v_actor AND service='gotrue'
+    AND context->'privilege'='true'::jsonb AND context->'contextChanged'='null'::jsonb),
+   'only the privileged scope is observed with its point-in-time proof');
+ PERFORM assert_true(NOT EXISTS(SELECT FROM security_monitoring.outbox WHERE kind='auth' AND
+   (organization=v_other OR actor=v_subject OR actor=v_outsider)), 'no other cohort observed');
+ UPDATE security_monitoring.source_scope SET auth_hooks=false WHERE organization=v_org;
+ PERFORM public.password_verification_attempt_v1(jsonb_build_object('user_id',v_actor,'valid',false));
+ PERFORM assert_true((SELECT count(*)=2 FROM security_monitoring.outbox WHERE organization=v_org AND kind='auth'),
+   'switch stops fresh native observations');
+
  v_data:=jsonb_build_object('occasion',v_occasion,'user',v_subject,'is_manager',true,'data','{}'::jsonb);
  BEGIN
   response:=save_profile_client_sync_v1(v_occasion,v_subject,v_cmd,0,v_data);
@@ -43,15 +63,15 @@ BEGIN
   RAISE SQLSTATE 'P0710';
  EXCEPTION WHEN SQLSTATE 'P0710' THEN NULL;
  END;
- PERFORM assert_true(NOT EXISTS(SELECT FROM security_monitoring.outbox WHERE organization=v_org),'audit rolled back');
+ PERFORM assert_true(NOT EXISTS(SELECT FROM security_monitoring.outbox WHERE organization=v_org AND kind='permission_changed'),'audit rolled back');
  PERFORM assert_true(NOT (SELECT is_manager FROM occasion_users WHERE occasion=v_occasion AND "user"=v_subject),'role rolled back');
  response:=save_profile_client_sync_v1(v_occasion,v_subject,v_cmd,0,v_data);
  PERFORM assert_true(response->>'status'='applied','reapplied after rollback');
  response:=save_profile_client_sync_v1(v_occasion,v_subject,v_cmd,0,v_data);
- PERFORM assert_true((SELECT count(*)=1 FROM security_monitoring.outbox WHERE organization=v_org),'command replay deduplicated');
+ PERFORM assert_true((SELECT count(*)=1 FROM security_monitoring.outbox WHERE organization=v_org AND kind='permission_changed'),'command replay deduplicated');
  result:=save_occasion_user_for_edit(v_data);
  PERFORM assert_true(result->>'code'='200','legacy facade works');
- PERFORM assert_true((SELECT count(*)=1 FROM security_monitoring.outbox WHERE organization=v_org),'unchanged roles excluded');
+ PERFORM assert_true((SELECT count(*)=1 FROM security_monitoring.outbox WHERE organization=v_org AND kind='permission_changed'),'unchanged roles excluded');
 
  result:=update_unit_user(jsonb_build_object('unit',v_unit,'user',v_subject,'is_manager',true,'is_editor',false,'is_editor_view',false));
  PERFORM assert_true(result->>'code'='200','unit grant applied');

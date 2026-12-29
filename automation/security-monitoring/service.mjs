@@ -1,13 +1,15 @@
 import { readFile, stat } from "node:fs/promises";
+import { createArchive } from "./archive.mjs";
 import { collector } from "./collector.mjs";
 import { scope,label } from "./contract.mjs";
 import { database } from "./db.mjs";
+import { createDenialRelay } from "./db-log.mjs";
 import { acknowledge,deliver,readIncident } from "./delivery.mjs";
 import { createEvaluator } from "./evaluator.mjs";
 import { sendAuth,sendOutbox } from "./sender.mjs";
 import { inspectCollector } from "./watchdog.mjs";
 
-const permittedKinds = ["permission_changed","export_authorized","export_denied","export_page","auth"];
+const permittedKinds = ["permission_changed","export_authorized","export_denied","export_page","auth","webmail_export"];
 function validToken(token) {
   return typeof token === "string" && /^[A-Za-z0-9._~+/-]{32,160}$/.test(token);
 }
@@ -67,14 +69,25 @@ process.once("SIGTERM",stop);
 process.once("SIGINT",stop);
 
 async function main() {
-  requireValue(["collector","relay","watchdog"].includes(mode) && configPath);
+  requireValue(["collector","relay","watchdog","denial-relay"].includes(mode) && configPath);
   const metadata = await stat(configPath);
   requireValue(metadata.isFile() && (metadata.mode & 0o077) === 0);
   const config = JSON.parse(await readFile(configPath,"utf8"));
-  const db = database(config.database);
+  const db = mode==="denial-relay" ? null : database(config.database);
   requireValue(Number.isInteger(config.intervalMs) && config.intervalMs >= 1000 && config.intervalMs <= 60_000);
   let jobs;
-  if (mode === "relay") {
+  if (mode === "denial-relay") {
+    endpoint(config.origin);
+    requireValue(/^[0-9a-f]{64}$/.test(config.signatureKey) && config.container==="supabase-db"
+      && typeof config.cursor==="string" && config.cursor.startsWith("/")
+      && Number.isFinite(Date.parse(config.startAt)) && Array.isArray(config.scopes) && config.scopes.length);
+    const organizations = new Set();
+    for (const entry of config.scopes) {
+      requireValue(scope(entry.organization) && validToken(entry.token) && !organizations.has(entry.organization));
+      organizations.add(entry.organization);
+    }
+    jobs = [createDenialRelay(config)];
+  } else if (mode === "relay") {
     const origin = endpoint(config.origin);
     requireValue(validToken(config.token) && (!config.authToken || validToken(config.authToken) && config.authToken !== config.token));
     jobs = [() => sendOutbox(db,origin,config.token)];
@@ -85,7 +98,10 @@ async function main() {
     else requireValue(!await db("SELECT to_jsonb(EXISTS(SELECT FROM security.policies WHERE mode='alert'));"));
     requireValue(Number.isInteger(config.port) && config.port > 0 && config.port <= 65535);
     await db("SELECT to_jsonb(count(*)) FROM security.policies;");
-    server = collector({ ...config,db,acknowledge,readIncident });
+    const productionWriter = config.writers.some((writer) => writer.environment==="production");
+    if (mode==="collector" && productionWriter) requireValue(config.archive);
+    const archive = config.archive && await createArchive(config.archive);
+    server = collector({ ...config,db,acknowledge,readIncident,archive });
     await new Promise((resolve,reject) => {
       server.once("error",reject);
       server.listen(config.port,"127.0.0.1",resolve);

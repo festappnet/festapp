@@ -21,7 +21,7 @@ provozní piny v `automation/hetzner-supabase/`.
 | Hromadný export lístků, reporty, `get_operator_orders_v1`, běžná čtení účastníků a objednávek | Samostatné exporty nebo read-only RPC a další klienti | Nejsou zástupně měřeny authoring stránkou. Pro měření na hraně je nutné doložit odpovídající výsledek bez změny read-only kontraktu. |
 | `webmail_export` a download cesta | Lease, audit webmailu a faktický přenos | Stávající audit lease zůstává samostatný. Lease nelze vykazovat jako stažení. |
 
-Pilot musí určit správce samostatného úložiště, pohotovost, zástup a správce
+Produkční rollout musí určit správce archivu mimo sledovaný host, pohotovost, zástup a správce
 výdeje provozních zdrojů. Kapacitu, šifrovanou zálohu, kvóty, retenci a ceny
 schvaluje správce konkrétního pilotu po měření špičky. Lokální příjemci,
 události a identity jsou syntetické.
@@ -30,3 +30,15 @@ Pro porovnání dvou privilegovaných stavů lze pod oprávněním DBA použít
 `grant-snapshot.sql` a `compare-snapshots.mjs`. Výstup obsahuje změnu
 mezi dvěma časy. Aktéra zápisu a přímé SQL lze určit až z odpovídajícího
 ověřeného provozního důkazu. Snímky nepokrývají změny vrácené mezi odběry.
+
+Produkční GoTrue již používá vlastníka `password_verification_attempt_v1`.
+Doplňující záznam v tomto hooku pokrývá ověřené i neověřené heslo u vymezených
+privilegovaných identit a zachovává rozhodnutí nativního řízení zneužití.
+Dokládá stav práv při kontrole hesla. Autentizované změny oprávnění a výdej
+dat v korelaci mají svoje samostatné důkazy. GoTrue audit zůstává také
+zdrojem událostí s neznámou historickou rolí.
+
+Podepsané odmítnutí authoring exportu přežije SQL rollback v provozním logu.
+Relay ověřuje podpis a posouvá kurzor až po potvrzení sběrače. Webmail
+zachovává audit vydání lease a doplňuje serverové výsledky streamu a chybějící
+objekt. Klientské převzetí celého souboru z těchto záznamů nelze odvodit.

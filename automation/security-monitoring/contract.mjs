@@ -28,7 +28,7 @@ export function eventValid(e, kinds) {
       || (e.delegatedActor !== null && e.service !== "service_role")) return false;
   const c = e.context;
   const outcome = e.kind === "export_denied" ? "denied" : e.kind === "auth" && c?.action === "failure" ? "failure"
-    : e.kind === "auth" && c?.action === "mfa_enroll_started" ? "attempt" : "success";
+    : e.kind === "auth" && c?.action === "mfa_enroll_started" ? "attempt" : e.kind === "webmail_export" && c?.state !== "stream_complete" ? "failure" : "success";
   if (e.outcome !== outcome) return false;
   if (e.kind === "permission_changed") {
     return e.unit !== null && e.subject !== null && keys(c,["before","after","path"])
@@ -42,8 +42,14 @@ export function eventValid(e, kinds) {
     return e.occasion !== null && keys(c,["dataset","rows"]) && datasets.has(c.dataset)
       && Number.isInteger(c.rows) && c.rows >= 0 && c.rows <= 50;
   }
+  if (e.kind === "webmail_export") {
+    return e.correlation !== null && keys(c,["state","bytes"])
+      && ["stream_complete","stream_error","stream_cancelled","object_missing"].includes(c.state)
+      && Number.isSafeInteger(c.bytes) && c.bytes>=0 && c.bytes<=2147483648
+      && (c.state!=="object_missing" || c.bytes===0);
+  }
   return e.kind === "auth" && keys(c,["action","privilege","contextChanged"])
-    && ["login","failure","mfa_enrolled","mfa_enroll_started","mfa_removed"].includes(c.action)
+    && ["login","password_verified","failure","mfa_enrolled","mfa_enroll_started","mfa_removed"].includes(c.action)
     && [true,false,null].includes(c.privilege) && [true,false,null].includes(c.contextChanged)
     && (e.actor !== null || c.privilege === null);
 }

@@ -15,20 +15,7 @@ BEGIN
  ELSE RAISE invalid_parameter_value USING MESSAGE='unsupported export dataset'; END IF;
  RETURN true;
 EXCEPTION WHEN insufficient_privilege THEN
- -- The request transaction is going to roll back. Emit only the closed
- -- operation and resolved scope to the source log, outside the outbox.
- IF p_dataset IN ('people','orders','report','feedback') THEN
-  DECLARE v_org bigint; v_unit bigint;
-  BEGIN
-   SELECT o.organization,o.unit INTO v_org,v_unit FROM public.occasions o
-   JOIN security_monitoring.source_scope s ON s.organization=o.organization AND s.exports
-   WHERE o.id=p_occasion;
-   IF FOUND THEN
-    RAISE LOG 'festapp_security_export_denied organization=% unit=% occasion=% dataset=% actor=%',
-      v_org,v_unit,p_occasion,p_dataset,auth.uid();
-   END IF;
-  END;
- END IF;
+ PERFORM public.security_monitoring_export_denied_internal(p_occasion,p_dataset);
  RAISE;
 END $$;
 REVOKE ALL ON FUNCTION public.require_authoring_export_internal(bigint,bigint,bigint,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
@@ -83,7 +70,10 @@ BEGIN
   IF jsonb_array_length(rows)=p_limit THEN next_cursor:=rows->-1->>'id'; END IF;
  ELSIF p_dataset='feedback' THEN
   result:=public.get_event_feedback_export_page_internal_v1(p_occasion,p_after::bigint,p_limit);
-  IF result->>'code'<>'200' THEN RAISE insufficient_privilege USING MESSAGE='feedback export denied'; END IF;
+  IF result->>'code'<>'200' THEN
+   PERFORM public.security_monitoring_export_denied_internal(p_occasion,p_dataset);
+   RAISE insufficient_privilege USING MESSAGE='feedback export denied';
+  END IF;
   -- Preserve the existing projection, but use stable feedback ID order for export pages.
   SELECT coalesce(jsonb_agg(r ORDER BY (r->>'feedback_id')::bigint),'[]'::jsonb) INTO rows FROM jsonb_array_elements(result->'data') r;
   IF jsonb_array_length(rows)=p_limit THEN next_cursor:=rows->-1->>'feedback_id'; END IF;

@@ -1,4 +1,5 @@
 import { buildExport, exportKey, exportQueue, sweepExports } from "./exportJob";
+import { observeExportStream, type ExportTransferState } from './exportTransfer';
 import { classifySpam, excerpt, type DecisionsAi } from './classification';
 import { digest, imageContentType, inlineType, MAX_MAIL_BYTES, MAX_UPLOAD_BYTES, parseInbound, tidyFilename, UUID } from './mail';
 import { authentication, dmarcAlignedSender } from './delivery';
@@ -438,7 +439,7 @@ async function webmailPage(request: Request, env: Env, origin: string) {
   return rewriter.transform(branded);
 }
 
-async function handle(request: Request, env: Env) {
+async function handle(request: Request, env: Env, context?: ExecutionContext) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith('/mail-api/') && !url.pathname.startsWith('/internal/')) {
     return webmailPage(request, env, url.origin);
@@ -498,11 +499,30 @@ async function handle(request: Request, env: Env) {
     if (!UUID.test(id) || !mailboxId || !UUID.test(mailboxId) || !Number.isSafeInteger(organization) || organization<1) {
       return response({ error: 'webmail_export_denied' }, 404);
     }
-    const { lease } = await supabase<{ lease: string }>(env, '/rest/v1/rpc/webmail_export', token,
+    const { lease, downloadId } = await supabase<{ lease: string; downloadId?: string }>(env, '/rest/v1/rpc/webmail_export', token,
       { p_action: 'authorize', p_data: { mailboxId, organization, exportId: id } });
-    const object = await env.EXPORTS.get(exportKey(id, lease));
-    if (!object) return response({ error: 'webmail_export_missing' }, 404);
-    return fileResponse(object, { name: 'festapp-mail.zip', type: 'application/zip' }, false);
+    const report = (state: ExportTransferState, bytes: number) => {
+      if (!downloadId) return;
+      const write = serviceRpc<{ recorded: boolean }>(env, 'webmail_export_worker', {
+        p_action: 'download_result', p_data: { downloadId, state, bytes },
+      }).then((result) => {
+        if (!result.recorded) console.error('webmail_export_observation_unrecorded');
+      }).catch(() => { console.error('webmail_export_observation_unavailable'); });
+      context?.waitUntil(write);
+    };
+    let object: R2ObjectBody | null;
+    try {
+      object = await env.EXPORTS.get(exportKey(id, lease));
+    } catch (error) {
+      report('stream_error', 0);
+      throw error;
+    }
+    if (!object) {
+      report('object_missing', 0);
+      return response({ error: 'webmail_export_missing' }, 404);
+    }
+    const body = downloadId ? observeExportStream(object.body, report) : object.body;
+    return fileResponse({ body, size: object.size }, { name: 'festapp-mail.zip', type: 'application/zip' }, false);
   }
   const file = url.pathname.match(/^\/mail-api\/files\/([^/]+)(?:\/([^/]+)\/([^/]+))?$/);
   if (!file) return response({ error: 'Cesta nebyla nalezena.' }, 404);
@@ -584,9 +604,9 @@ export default {
       if (outcomes.some(item => item.status === 'rejected')) throw new Error('webmail_scheduled_scan_failed');
     }
   },
-  async fetch(request, env) {
+  async fetch(request, env, context?: ExecutionContext) {
     try {
-      return await handle(request, env);
+      return await handle(request, env, context);
     } catch (error) {
       const status = error instanceof BackendError && [401, 403, 404].includes(error.status) ? error.status : 503;
       if (status === 503) {

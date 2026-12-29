@@ -113,3 +113,18 @@ Kritický scénář používá synteticky doložený privilegovaný přihlašova
 Přesné pokrytí včetně míst, kde produkce musí doplnit důkaz, a postup
 před autorizovaným zapnutím jsou v [matici](../operations/monitoring/security-coverage.md)
 a [runbooku](../operations/monitoring/security-monitoring.md).
+
+## Rozhodnutí o přímém produkčním rozsahu
+
+Uživatel schválil pokrytí všech současných organizací na kanonickém
+backendu a následně určil přímé produkční nasazení bez oddělené pilotní
+instance. Inventář potvrdil 21 organizací. Jmenný rozsah, nastavení
+logování a nainstalovaný Auth zaznamenává chráněný provozní protokol.
+Platformové role a přenos na host `napojse-prod-01` nejsou v rozsahu.
+
+Na produkčním hostu lze provozovat sběrač s vlastním PostgreSQL pod
+oddělenou identitou a současně potvrzovat auditní dávky až po ověřeném
+zašifrovaném zápisu do schváleného produkčního R2 archivu mimo host.
+Nezávislý watchdog a kritický kanál si zachovávají samostatné ověření.
+Ověření přesného release gate, dostupné infrastruktury, vlastníka důkazů
+a doručení před zapnutím upozornění platí dál.

@@ -62,6 +62,7 @@ BEGIN
     AND ui.organization=v_org
   WHERE (a.created_at,a.id)>(v_cursor.through_time,v_cursor.through_id)
    AND a.created_at<=v_cursor.ceiling
+   AND split_part(a.payload->>'actor_username','+',1)=v_org::text
    AND left(a.payload->>'actor_username',length(v_org::text)+1)=v_org::text||'+'
    AND (a.payload->>'action'<>'factor_unenrolled'
         OR a.payload#>>'{traits,factor_status}'='verified')
@@ -108,3 +109,32 @@ BEGIN
  RETURN true;
 END $$;
 REVOKE ALL ON FUNCTION public.security_monitoring_auth_finish(uuid) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Called by the existing GoTrue password abuse hook after applying its existing
+-- admission policy. Snapshot elevated rights in the same statement as the
+-- credential observation. Do not copy auth claims, addresses or passwords.
+CREATE OR REPLACE FUNCTION public.security_monitoring_password_internal(p_actor uuid,p_valid boolean)
+RETURNS void LANGUAGE plpgsql SET search_path = public, extensions SET lock_timeout = '50ms' AS $$
+DECLARE v_org bigint;
+BEGIN
+ SELECT ui.organization INTO v_org
+ FROM public.user_info ui JOIN auth.users identity ON identity.id=ui.id
+ JOIN security_monitoring.source_scope scope ON scope.organization=ui.organization AND scope.auth_hooks
+ WHERE ui.id=p_actor AND left(identity.email,length(ui.organization::text)+1)=ui.organization::text||'+'
+ AND (
+  EXISTS(SELECT FROM public.organization_users r WHERE r.organization=ui.organization
+    AND r."user"=ui.id AND r.is_admin)
+  OR EXISTS(SELECT FROM public.unit_users r JOIN public.units u ON u.id=r.unit
+    WHERE u.organization=ui.organization AND r."user"=ui.id AND (r.is_manager OR r.is_editor))
+  OR EXISTS(SELECT FROM public.occasion_users r JOIN public.occasions o ON o.id=r.occasion
+    WHERE o.organization=ui.organization AND r."user"=ui.id
+    AND (r.is_manager OR r.is_editor OR r.is_editor_order OR r.is_editor_order_view))
+ );
+ IF v_org IS NULL THEN RETURN; END IF;
+ PERFORM public.security_monitoring_enqueue_internal('auth',v_org,NULL,NULL,p_actor,NULL,NULL,
+   jsonb_build_object('action',CASE WHEN p_valid THEN 'password_verified' ELSE 'failure' END,
+      'privilege',true,'contextChanged',NULL),false);
+EXCEPTION WHEN OTHERS THEN
+ RAISE LOG 'festapp_security_monitoring_loss scope=% kind=auth reason=hook_observation', v_org;
+END $$;
+REVOKE ALL ON FUNCTION public.security_monitoring_password_internal(uuid,boolean) FROM PUBLIC, anon, authenticated, service_role;
