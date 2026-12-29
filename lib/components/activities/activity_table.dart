@@ -133,12 +133,32 @@ class _ActivityTableState extends State<ActivityTable> {
             (hidden == null || hidden == (row.activity.isHidden == true)),
       ),
       widget.query,
-      (row) => [
-        row.activity.title,
-        row.activity.type,
-        names[row.signup.placeId],
-        row.signup.description,
-      ].nonNulls.join(' '),
+      (row) {
+        final published = widget.publishedParticipants[row.activity.id];
+        return [
+          row.activity.title,
+          row.activity.type,
+          names[row.signup.placeId],
+          row.signup.description,
+          for (final item
+              in row.activity.assignments ??
+                  const <ActivityAssignmentModel>[]) ...[
+            published?[item.userInfo ?? item.user?.id]?.name ??
+                item.user?.toFullNameString(),
+            for (final place in item.places) place.title,
+            for (final event in item.events) ...[
+              event.title,
+              event.place?.title,
+            ],
+          ],
+          for (final shift in row.signup.shifts)
+            for (final person in widget.participants[shift.id] ?? const <Map>[])
+              person['name'] as String?,
+          for (final person
+              in published?.values ?? const <PublishedActivityParticipant>[])
+            if (person.registered) person.name,
+        ].nonNulls.join(' ');
+      },
     );
 
     Widget filter(

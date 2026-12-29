@@ -18,6 +18,8 @@ import 'package:fstapp/components/activities/timeline_painter.dart';
 import 'package:fstapp/components/activities/timeline_row.dart';
 import 'package:fstapp/components/activities/users_panel.dart';
 import 'package:fstapp/components/activities/volunteer_signup.dart';
+import 'package:fstapp/components/inventory/views/place_search_dialog.dart';
+import 'package:fstapp/components/map/place_picker_field.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
 import 'package:fstapp/widgets/time_data_range_picker.dart';
@@ -54,12 +56,18 @@ void main() {
           'hard': 'Těžká',
           'difficulty': 'Obtížnost',
           'place': 'Místo konání',
+          'noPlace': 'Bez místa',
+          'offerPlaceRequired': 'Pro termíny k přihlášení vyberte místo konání.',
           'points': 'Body: {count}',
           'differentTimes': 'Různé časy',
           'assignedParticipant': 'Přiřazení organizátorem',
           'editAssignmentTime': 'Upravit čas přiřazení',
           'removeManualParticipant': 'Odebrat z termínu',
           'start': 'Začátek', 'end': 'Konec', 'save': 'Uložit',
+        },
+        'Inventory': {
+          'searchDialogHint': 'Hledat místo',
+          'searchDialogTitlePlace': 'Vybrat místo',
         },
         'Common': {
           'start': 'Začátek',
@@ -76,6 +84,7 @@ void main() {
           'labelTotalTime': 'Celkový čas',
           'toastAssignmentsDeletedInDialog': 'Počet smazaných přiřazení: {count}',
           'tooltipDeleteAssignment': 'Smazat přiřazení',
+          'tooltipActivityOptions': 'Možnosti aktivity',
           'hintSearchUsers': 'Hledat dobrovolníky...',
           'hintSearchPlaces': 'Hledat místa...',
           'hintSearchEvents': 'Hledat události...',
@@ -1301,6 +1310,76 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgetsWithEnvironment(
+    () => environment,
+    'table search finds assignment details and both views share clearable place search',
+    (tester) async {
+      final editor = await _pumpEditor(tester, environment, _Server());
+      await tester.tap(find.text('Tabulka'));
+      await tester.pumpAndSettle();
+      final night = find.byKey(const ValueKey('activity-table-night'));
+      final morning = find.byKey(const ValueKey('activity-table-morning'));
+      final search = find.byWidgetPredicate(
+        (widget) => widget is TextField &&
+            widget.decoration?.hintText == ActivitiesComponentStrings.hintGlobalFilter,
+      );
+      for (final query in [' nocni sluzba ', 'jiri simek', 'nadvori', 'pulnocni koncert']) {
+        await tester.enterText(search, query);
+        await tester.pumpAndSettle();
+        expect(night, findsOneWidget);
+        expect(morning, findsNothing);
+      }
+      await tester.enterText(search, 'nenalezeno');
+      await tester.pumpAndSettle();
+      expect(night, findsNothing);
+      await tester.enterText(search, '');
+      await tester.pumpAndSettle();
+      expect(morning, findsOneWidget);
+
+      final field = find.byType(PlacePickerField);
+      final picker = find.byType(PlaceSearchDialog);
+      Finder inPicker(Finder child) => find.descendant(of: picker, matching: child);
+      await tester.tap(find.descendant(of: night, matching: find.byTooltip('Upravit aktivitu')));
+      await tester.pumpAndSettle();
+      expect(find.text('Bez místa'), findsOneWidget);
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      await tester.enterText(inPicker(find.byType(TextField)), 'nadvori');
+      await tester.pumpAndSettle();
+      await tester.tap(inPicker(find.text('Nádvoří')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<PlacePickerField>(field).selectedPlaceId, 1);
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      await tester.tap(inPicker(find.byIcon(Icons.close)));
+      await tester.pumpAndSettle();
+      expect(tester.widget<PlacePickerField>(field).selectedPlaceId, 1);
+      await tester.tap(find.text('Uložit'));
+      await tester.pumpAndSettle();
+      expect(VolunteerSignup.fromActivity(editor.activities.first).placeId, 1);
+
+      await tester.tap(find.text('Časová osa'));
+      await tester.pumpAndSettle();
+      final timelineActivity = find.byKey(const ValueKey('night'));
+      await tester.tap(find.descendant(
+        of: timelineActivity,
+        matching: find.byTooltip(ActivitiesComponentStrings.tooltipActivityOptions),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Upravit aktivitu'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<PlacePickerField>(field).selectedPlaceId, 1);
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      await tester.tap(inPicker(find.text('Bez místa')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<PlacePickerField>(field).selectedPlaceId, isNull);
+      await tester.tap(find.text('Uložit'));
+      await tester.pumpAndSettle();
+      expect(VolunteerSignup.fromActivity(editor.activities.first).placeId, isNull);
     },
   );
 

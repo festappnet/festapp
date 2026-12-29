@@ -6,6 +6,8 @@
     "addParticipant": "Add volunteer",
     "noMatchingParticipants": "No matching volunteers.",
     "addOffer": "Add a signup time",
+    "noPlace": "No place",
+    "offerPlaceRequired": "Choose a venue for signup times.",
     "noOfferPlaces": "Create a visible venue in the Places tab first.",
     "editAssignmentTime": "Edit assignment time",
     "removeManualParticipant": "Remove from this time",

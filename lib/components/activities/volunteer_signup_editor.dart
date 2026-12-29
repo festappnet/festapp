@@ -1,4 +1,6 @@
 import 'package:easy_localization/easy_localization.dart';
+import 'package:festapp_core/map.dart' show PlaceModel;
+import 'package:fstapp/components/map/place_picker_field.dart';
 import 'package:fstapp/services/time_helper.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
 import 'package:fstapp/widgets/time_data_range_picker.dart';
@@ -119,21 +121,13 @@ class _VolunteerSignupEditorState extends State<VolunteerSignupEditor> {
                   labelText: 'VolunteerSignup.description'.tr(),
                 ),
               ),
-              DropdownButtonFormField<int>(
-                initialValue: selectedPlace,
-                decoration: InputDecoration(
-                  labelText: 'VolunteerSignup.place'.tr(),
-                ),
-                items: [
-                  for (final place in widget.places)
-                    if (!place.isHidden && place.id != null)
-                      DropdownMenuItem(
-                        value: place.id,
-                        child: Text(place.title ?? ''),
-                      ),
-                ],
+              _VolunteerPlaceField(
+                places: widget.places,
+                selectedPlaceId: selectedPlace,
                 onChanged: (value) => setState(() => placeId = value),
               ),
+              if (shifts.isNotEmpty && selectedPlace == null)
+                Text('VolunteerSignup.offerPlaceRequired'.tr()),
               _DifficultyField(
                 value: difficulty,
                 onChanged: (value) => setState(() => difficulty = value),
@@ -185,6 +179,35 @@ class _VolunteerSignupEditorState extends State<VolunteerSignupEditor> {
           child: Text('VolunteerSignup.save'.tr()),
         ),
       ],
+    );
+  }
+}
+
+class _VolunteerPlaceField extends StatelessWidget {
+  const _VolunteerPlaceField({
+    required this.places,
+    required this.selectedPlaceId,
+    required this.onChanged,
+  });
+
+  final List<ActivityPlaceModel> places;
+  final int? selectedPlaceId;
+  final ValueChanged<int?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final noPlace = 'VolunteerSignup.noPlace'.tr();
+    return PlacePickerField(
+      places: [
+        for (final place in places)
+          if (place.id != null && !place.isHidden)
+            PlaceModel(id: place.id, title: place.title),
+      ],
+      selectedPlaceId: selectedPlaceId,
+      labelText: 'VolunteerSignup.place'.tr(),
+      placeholder: noPlace,
+      unassignLabel: noPlace,
+      onChanged: onChanged,
     );
   }
 }
@@ -323,21 +346,15 @@ class _ShiftEditorState extends State<_ShiftEditor> {
             }),
           ),
           if (widget.offerPlaces case final places?)
-            DropdownButtonFormField<int>(
-              initialValue: placeId,
-              isExpanded: true,
-              decoration: InputDecoration(
-                labelText: 'VolunteerSignup.place'.tr(),
-              ),
-              items: [
-                for (final place in places)
-                  DropdownMenuItem(
-                    value: place.id,
-                    child: Text(place.title ?? ''),
-                  ),
-              ],
+            _VolunteerPlaceField(
+              places: places,
+              selectedPlaceId: placeId,
               onChanged: (value) => setState(() => placeId = value),
             ),
+          if (widget.addingOffer &&
+              placeId == null &&
+              widget.offerPlaces?.isNotEmpty == true)
+            Text('VolunteerSignup.offerPlaceRequired'.tr()),
           if (widget.offerPlaces?.isEmpty == true)
             Text('VolunteerSignup.noOfferPlaces'.tr()),
           TextFormField(

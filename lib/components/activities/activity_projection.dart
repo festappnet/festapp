@@ -10,7 +10,8 @@ List<T> filterActivityCatalog<T>(
   String query,
   String? Function(T) label,
 ) {
-  final filter = _normalize(query);
+  final filter = _normalize(query.trim());
+  if (filter.isEmpty) return entries.toList();
   return entries
       .where((item) => _normalize(label(item)).contains(filter))
       .toList();
