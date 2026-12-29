@@ -4144,6 +4144,26 @@
     "88e67ec915c76a634fa641235b97ace0f122c3fbe39f49488198929848af3be1": {
       "signature": "public.create_event_webhook_v2(bigint,uuid,uuid,text,text,bigint,text[])",
       "source": "database/functions/integration_webhooks/event_webhook_admin.sql"
+    },
+    "b0f050e97ae4382e3cd54b5b0b05a4d890e6c5d1e540aa99497c0941e9a409e8": {
+      "signature": "public.security_monitoring_claim(integer)",
+      "source": "database/functions/security_monitoring/outbox.sql"
+    },
+    "eb07fe0c104e5575ccdc99c9f129bc35f84c37104c69b96f78b8323912b789f3": {
+      "signature": "public.security_monitoring_finish(uuid,uuid,text)",
+      "source": "database/functions/security_monitoring/outbox.sql"
+    },
+    "3571a03870cec718c7aabb8c9e4bf18610810ac4d2ee2b6327a6f8688a740108": {
+      "signature": "public.security_monitoring_source_health()",
+      "source": "database/functions/security_monitoring/outbox.sql"
+    },
+    "f5007bdf3b193fb9e323879ad4875e3047cdb358a08dd5071416b9eb2c370e1f": {
+      "signature": "public.security_monitoring_auth_claim()",
+      "source": "database/functions/security_monitoring/auth.sql"
+    },
+    "1a43a3a1cbdad0bfc65b7f4fb56a7c9f6a9ee36c59cb5268dd111242a0c43034": {
+      "signature": "public.security_monitoring_auth_finish(uuid)",
+      "source": "database/functions/security_monitoring/auth.sql"
     }
   }
 }

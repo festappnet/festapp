@@ -612,7 +612,11 @@
         "packages/festapp_core/lib/src/email_templates/waitlist_email_copy.dart",
         "lib/components/unit/unit_settings_fields.dart",
         "automation/lib/**",
-        "test/fixtures/**"
+        "test/fixtures/**",
+        "automation/security-monitoring/**",
+        "automation/migration-forward-owners.json",
+        "automation/migration_forward_owners.py",
+        "automation/migration_inputs.py"
       ]
     },
     "mcp-database-contracts": {
@@ -1794,7 +1798,7 @@
       ]
     },
     "seat-measurement": {
-      "script": "python3 automation/generate_email_variables.py --check\npython3 automation/assemble-email-variable-cutover-migration.py --check\npnpm --dir web_client exec node --test tests/database/email_variable_cutover.test.js tests/database/meta_purchase_order_consent_upgrade.test.js\npython3 automation/generate_communication_tone.py --check\npython3 automation/assemble-email-communication-migration.py --check\npython3 automation/assemble-form-measurement-consent-migration.py --check\npython3 automation/assemble-form-measurement-consent-bridge-migration.py --check\npython3 automation/assemble-measurement-approval-migration.py --check\npython3 automation/assemble-measurement-websites-migration.py --check\npython3 automation/assemble-measurement-request-lifecycle-migration.py --check\npython3 automation/assemble-measurement-unification-migration.py --check\npython3 automation/assemble-consent-scope-migration.py --check\npython3 automation/assemble-website-consent-bindings-migration.py --check\npython3 automation/assemble-self-service-consent-migration.py --check\nnode --test database/tests/eshop_forms/website_consent_concurrency.test.mjs\npython3 automation/assemble-configuration-migration.py --check\nnode web_client/scripts/run_db_tests.js --group seat-measurement-1\npython3 automation/assemble-access-membership-migration.py --check\nnode web_client/scripts/run_db_tests.js --group seat-measurement-access\nnode --test --test-concurrency=1 database/tests/people/access_migration.test.mjs database/tests/people/access_lifecycle_concurrency.test.mjs database/tests/people/unit_membership_concurrency.test.mjs\n",
+      "script": "python3 automation/generate_email_variables.py --check\npython3 automation/assemble-email-variable-cutover-migration.py --check\npnpm --dir web_client exec node --test tests/database/email_variable_cutover.test.js tests/database/meta_purchase_order_consent_upgrade.test.js\npython3 automation/generate_communication_tone.py --check\npython3 automation/assemble-email-communication-migration.py --check\npython3 automation/assemble-form-measurement-consent-migration.py --check\npython3 automation/assemble-form-measurement-consent-bridge-migration.py --check\npython3 automation/assemble-measurement-approval-migration.py --check\npython3 automation/assemble-measurement-websites-migration.py --check\npython3 automation/assemble-measurement-request-lifecycle-migration.py --check\npython3 automation/assemble-measurement-unification-migration.py --check\npython3 automation/assemble-consent-scope-migration.py --check\npython3 automation/assemble-website-consent-bindings-migration.py --check\npython3 automation/assemble-self-service-consent-migration.py --check\nnode --test database/tests/eshop_forms/website_consent_concurrency.test.mjs\npython3 automation/assemble-configuration-migration.py --check\nnode web_client/scripts/run_db_tests.js --group seat-measurement-1\npython3 automation/assemble-access-membership-migration.py --check\nnode web_client/scripts/run_db_tests.js --group seat-measurement-access\nnode --test --test-concurrency=1 database/tests/people/access_migration.test.mjs database/tests/people/access_lifecycle_concurrency.test.mjs database/tests/people/unit_membership_concurrency.test.mjs\npython3 automation/assemble-security-monitoring-migration.py --check\nnode web_client/scripts/run_db_tests.js database/tests/operations/security_monitoring_test.sql\nnode --test database/tests/operations/security_monitoring_delivery.test.mjs\n",
       "after": [
         "seat-runtime-contract"
       ],
@@ -3082,7 +3086,8 @@
       "database/tests/users/profile_version_fanout_test.sql",
       "database/tests/users/reception_qr_login_test.sql",
       "database/tests/users/reset_user_password_permissions_test.sql",
-      "database/tests/integration_webhooks/event_webhooks_test.sql"
+      "database/tests/integration_webhooks/event_webhooks_test.sql",
+      "database/tests/operations/security_monitoring_test.sql"
     ],
     "unselectedOwner": "automation/test_all.sh db"
   },
@@ -4298,7 +4303,9 @@
     "database/tests/integration_webhooks/event_webhooks_test.sql",
     "test/components/webhooks/webhooks_test.dart",
     "tools/festapp/test/event-webhook-worker.test.mjs",
-    "tools/festapp/test/event-webhooks-postgres.test.mjs"
+    "tools/festapp/test/event-webhooks-postgres.test.mjs",
+    "database/tests/operations/security_monitoring_test.sql",
+    "database/tests/operations/security_monitoring_delivery.test.mjs"
   ],
   "sqlSharedSetups": [
     "database/tests/blueprint/fixtures.sql"

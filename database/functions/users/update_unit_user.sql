@@ -17,6 +17,8 @@ DECLARE
     v_update_user_payload jsonb;
     v_update_user_result jsonb;
     v_final_user_uuid uuid;
+    v_before jsonb;
+    v_after jsonb;
 BEGIN
     -- 1. Extract and validate fields from the input JSONB
     v_user := (input_data->>'user')::uuid;
@@ -79,6 +81,8 @@ BEGIN
     END IF;
 
     PERFORM public.ensure_unit_membership_internal_v1(v_unit,v_final_user_uuid);
+    SELECT to_jsonb(m) INTO v_before FROM public.unit_users m
+    WHERE m.unit=v_unit AND m."user"=v_final_user_uuid FOR UPDATE;
 
     IF EXISTS(SELECT 1 FROM public.unit_users m WHERE m.unit=v_unit AND m."user"=v_final_user_uuid
       AND (m.is_manager AND NOT coalesce(v_is_manager,false) OR m.is_editor AND NOT coalesce(v_is_editor,false)
@@ -92,7 +96,10 @@ BEGIN
     SET is_manager     = EXCLUDED.is_manager,
         is_editor      = EXCLUDED.is_editor,
         is_editor_view = EXCLUDED.is_editor_view,
-        data           = EXCLUDED.data;
+        data           = EXCLUDED.data
+    RETURNING to_jsonb(unit_users) INTO v_after;
+    PERFORM public.security_monitoring_membership_internal(v_unit,NULL,v_final_user_uuid,
+      v_before,v_after,'unit_edit');
 
     -- 7. Return a final success response
     RETURN jsonb_build_object(

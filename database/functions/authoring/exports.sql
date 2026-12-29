@@ -1,7 +1,7 @@
 -- Export columns are generated from the shared closed contract. No selected SQL,
 -- table name, raw order snapshot, QR, hold secret or credential can be requested.
-CREATE OR REPLACE FUNCTION public.authorize_authoring_export(p_occasion bigint,p_organization bigint,p_unit bigint,p_dataset text,p_columns jsonb DEFAULT '[]')
-RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
+CREATE OR REPLACE FUNCTION public.require_authoring_export_internal(p_occasion bigint,p_organization bigint,p_unit bigint,p_dataset text,p_columns jsonb)
+RETURNS boolean LANGUAGE plpgsql SET search_path=public,extensions AS $$
 BEGIN
  PERFORM public.lock_people_scope_internal_v1(p_occasion,p_organization,p_unit);
  IF p_dataset IN ('report','orders') THEN
@@ -14,6 +14,18 @@ BEGIN
   IF NOT public.can_read_schedule_feedback(p_occasion) OR NOT public.get_is_event_feedback_enabled_on_occasion(p_occasion) THEN RAISE insufficient_privilege USING MESSAGE='feedback export denied'; END IF;
  ELSE RAISE invalid_parameter_value USING MESSAGE='unsupported export dataset'; END IF;
  RETURN true;
+EXCEPTION WHEN insufficient_privilege THEN
+ PERFORM public.security_monitoring_export_denied_internal(p_occasion,p_dataset);
+ RAISE;
+END $$;
+REVOKE ALL ON FUNCTION public.require_authoring_export_internal(bigint,bigint,bigint,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.authorize_authoring_export(p_occasion bigint,p_organization bigint,p_unit bigint,p_dataset text,p_columns jsonb DEFAULT '[]')
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
+BEGIN
+ PERFORM public.require_authoring_export_internal(p_occasion,p_organization,p_unit,p_dataset,p_columns);
+ PERFORM public.security_monitoring_export_internal(p_occasion,p_dataset,NULL);
+ RETURN true;
 END $$;
 REVOKE ALL ON FUNCTION public.authorize_authoring_export(bigint,bigint,bigint,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.authorize_authoring_export(bigint,bigint,bigint,text,jsonb) TO authenticated,service_role;
@@ -22,7 +34,7 @@ CREATE OR REPLACE FUNCTION public.get_authoring_export_page(p_occasion bigint,p_
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE spec jsonb:=public.authoring_export_columns_internal_v1();rows jsonb; result jsonb; next_cursor text;
 BEGIN
- PERFORM public.authorize_authoring_export(p_occasion,p_organization,p_unit,p_dataset,p_columns);
+ PERFORM public.require_authoring_export_internal(p_occasion,p_organization,p_unit,p_dataset,p_columns);
  IF (spec ? p_dataset) IS NOT TRUE OR p_limit NOT BETWEEN 1 AND 50 OR jsonb_typeof(p_columns) IS DISTINCT FROM 'array' OR jsonb_array_length(p_columns) NOT BETWEEN 1 AND 20
   OR EXISTS(SELECT 1 FROM jsonb_array_elements_text(p_columns) c WHERE NOT(spec->p_dataset->'columns' ? c))
   OR jsonb_array_length(p_columns)<>(SELECT count(DISTINCT c) FROM jsonb_array_elements_text(p_columns) c) THEN
@@ -58,7 +70,10 @@ BEGIN
   IF jsonb_array_length(rows)=p_limit THEN next_cursor:=rows->-1->>'id'; END IF;
  ELSIF p_dataset='feedback' THEN
   result:=public.get_event_feedback_export_page_internal_v1(p_occasion,p_after::bigint,p_limit);
-  IF result->>'code'<>'200' THEN RAISE insufficient_privilege USING MESSAGE='feedback export denied'; END IF;
+  IF result->>'code'<>'200' THEN
+   PERFORM public.security_monitoring_export_denied_internal(p_occasion,p_dataset);
+   RAISE insufficient_privilege USING MESSAGE='feedback export denied';
+  END IF;
   -- Preserve the existing projection, but use stable feedback ID order for export pages.
   SELECT coalesce(jsonb_agg(r ORDER BY (r->>'feedback_id')::bigint),'[]'::jsonb) INTO rows FROM jsonb_array_elements(result->'data') r;
   IF jsonb_array_length(rows)=p_limit THEN next_cursor:=rows->-1->>'feedback_id'; END IF;
@@ -66,6 +81,7 @@ BEGIN
  -- Drop unselected columns in SQL before any personal data crosses the boundary.
  SELECT coalesce(jsonb_agg((SELECT jsonb_object_agg(k,v) FROM jsonb_each(r) x(k,v) WHERE p_columns ? k) ORDER BY n),'[]'::jsonb) INTO rows
  FROM jsonb_array_elements(coalesce(rows,'[]')) WITH ORDINALITY x(r,n);
+ PERFORM public.security_monitoring_export_internal(p_occasion,p_dataset,jsonb_array_length(rows));
  RETURN jsonb_build_object('columns',p_columns,'rows',rows,'nextCursor',next_cursor);
 END $$;
 REVOKE ALL ON FUNCTION public.get_authoring_export_page(bigint,bigint,bigint,text,jsonb,text,integer) FROM PUBLIC,anon,authenticated,service_role;

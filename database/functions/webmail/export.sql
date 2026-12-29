@@ -116,7 +116,8 @@ BEGIN
    IF p_action='begin_download' THEN RETURN '{"verified":true}'; END IF;
    INSERT INTO mail.webmail_audit(organization,actor,action,mailbox,target)
     VALUES(org,who,'export_download',box,jsonb_build_object('export',j.id,'scope',j.scope,'counts',j.counts)::text);
-   RETURN jsonb_build_object('lease',j.lease);
+   RETURN jsonb_strip_nulls(jsonb_build_object('lease',j.lease,
+    'downloadId',public.security_monitoring_webmail_lease_internal(j.id,org,who)));
   END IF;
   IF p_action='authorize' THEN RAISE insufficient_privilege USING MESSAGE='webmail_export_proof_required'; END IF;
   scope:=j.scope;

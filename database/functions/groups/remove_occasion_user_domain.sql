@@ -1,7 +1,7 @@
 -- One occasion-user teardown handler. Authorization and receipt belong to its callers.
 CREATE OR REPLACE FUNCTION public.remove_occasion_user_domain_internal_v1(p_occasion bigint,p_user uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE groups bigint[]; impacts jsonb;
+DECLARE groups bigint[]; impacts jsonb; v_before jsonb;
 BEGIN
  PERFORM public.invalidate_member_access_invitations_internal_v1((SELECT unit FROM public.occasions WHERE id=p_occasion),p_occasion,p_user);
  PERFORM public.lock_activity_aggregate_internal_v1(p_occasion);
@@ -25,7 +25,10 @@ BEGIN
  USING public.occasions o
  WHERE o.id=p_occasion AND e.organization=o.organization AND e.occasion=o.id
    AND e.kind='occasion_joined' AND e.data->>'userId'=p_user::text;
- DELETE FROM public.occasion_users WHERE "user"=p_user AND occasion=p_occasion;
+ DELETE FROM public.occasion_users WHERE "user"=p_user AND occasion=p_occasion
+ RETURNING to_jsonb(occasion_users) INTO v_before;
+ PERFORM public.security_monitoring_membership_internal(NULL,p_occasion,p_user,
+  v_before,NULL,'occasion_remove');
  DELETE FROM public.client_sync_private_scopes WHERE occasion=p_occasion AND user_id=p_user;
  DELETE FROM public.client_aggregate_versions WHERE aggregate_type='occasion_user' AND scope_type='occasion' AND scope_id=p_occasion AND aggregate_id=p_user::text;
  RETURN impacts;
