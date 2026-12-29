@@ -31,6 +31,21 @@ test('parses Czech MIME, envelope routing, references and CID without retaining 
   assert.equal(mail.digestEligible, true);
 });
 
+test('preserves the decoded bytes of a calendar attachment', async () => {
+  const raw = [
+    'From: alice@example.net', 'To: archive@example.org', 'MIME-Version: 1.0',
+    'Content-Type: multipart/mixed; boundary=example', '',
+    '--example', 'Content-Type: text/plain', '', 'Ahoj',
+    '--example', 'Content-Type: text/calendar; charset=UTF-8; method=REQUEST',
+    'Content-Disposition: attachment; filename=invite.ics', '',
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'END:VCALENDAR', '--example--', '',
+  ].join('\r\n');
+  const mail = await parseInbound(bytes(raw), 'alice@example.net', 'archive@example.org');
+  const [event] = mail.attachments;
+  assert.equal(event.name, 'invite.ics');
+  assert.equal(new TextDecoder().decode(event.content), 'BEGIN:VCALENDAR\nVERSION:2.0\nEND:VCALENDAR\n');
+});
+
 test('decodes display names without changing retry identity or accepting controls', async () => {
   const parse = (from: string) => parseInbound(bytes(body.replace('Alice <alice@example.net>', from)), 'alice@example.net', 'a@example.org');
   const named = await parse('=?UTF-8?B?xb1sw7p0w70ga8WvxYg=?= <alice@example.net>');

@@ -39,9 +39,11 @@ export function senderDisplayName(name?: string) {
 export async function parseInbound(raw: ArrayBuffer, envelopeFrom: string, recipient: string, deliveryId?: string) {
   const mime = await PostalMime.parse(raw, { maxNestingDepth: 20, maxHeadersSize: 128 * 1024 });
   const attachments = await Promise.all(mime.attachments.map(async (attachment) => {
-    if (!(attachment.content instanceof ArrayBuffer)) throw new Error('Invalid attachment payload');
+    const content = attachment.content instanceof Uint8Array
+      ? Uint8Array.from(attachment.content).buffer
+      : attachment.content;
+    if (!(content instanceof ArrayBuffer)) throw new Error('Invalid attachment payload');
     const cid = attachment.contentId?.replace(/^<|>$/g, '');
-    const content = attachment.content;
     return {
       name: tidyFilename(attachment.filename || 'příloha'),
       type: imageContentType(new Uint8Array(content, 0, Math.min(12, content.byteLength))) || 'application/octet-stream',
