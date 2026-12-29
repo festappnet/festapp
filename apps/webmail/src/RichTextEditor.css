@@ -1,0 +1,21 @@
+.rich-text-image-drop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 8px;
+  padding: 14px;
+  border: 1px dashed var(--control-line);
+  border-radius: 8px;
+  background: var(--secondary-surface);
+  font-size: 13px;
+}
+.rich-text-image-drop[data-drag-active=true] {
+  border-color: var(--focus);
+  background: var(--selected);
+}
+[data-file-drag-active=true] > .tiptap.ProseMirror {
+  outline: 2px dashed var(--focus);
+  outline-offset: -2px;
+}

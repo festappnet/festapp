@@ -43,6 +43,11 @@ Stejným tlačítkem se vrátíte do vizuálního editoru, pokud umí formátov�
 zachovat. Koncept s tabulkou nebo styly můžete otevřít a odeslat přímo
 v režimu HTML.
 
+V e-mailu i newsletteru můžete přetáhnout obrázek přímo na místo v textu.
+Tlačítko **+ Obrázek** otevře plochu, na kterou můžete soubory přetáhnout
+nebo kliknout na **Vybrat obrázky**. V e-mailu najdete tlačítko v nabídce
+**Formátování zprávy**.
+
 Pokud má schránka více adres pro odesílání, vyberte adresu v nabídce **Od**.
 V rozbalovacích nabídkách se pohybujete šipkami, výběr potvrdíte klávesou
 Enter a nabídku zavřete klávesou Escape.
