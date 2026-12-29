@@ -122,6 +122,8 @@
             "automation/deploy_webmail.sh",
             "automation/email-delivery/webmail-domain.mjs",
             "automation/email-delivery/webmail-copy.mjs",
+            "automation/email-delivery/webmail-palette.mjs",
+            "automation/email-delivery/webmail-platform.mjs",
             "automation/hetzner-supabase/runtime/configure-webmail.py",
             "automation/hetzner-supabase/runtime/configure-apple-wallet.py",
             "automation/hetzner-supabase/runtime/restart-production-functions.py",

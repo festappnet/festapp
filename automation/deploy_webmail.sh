@@ -75,6 +75,7 @@ fi
 # flag. Confirm it through the scoped organization administrator session first.
 if node --input-type=module <<'JS'
 import { readFileSync, statSync } from 'node:fs';
+import { resolveWebmailPlatform } from './automation/email-delivery/webmail-platform.mjs';
 
 const {
   BACKEND_ACTIVATION_CANONICAL_SUPABASE_URL: api,
@@ -103,9 +104,10 @@ try {
   const state = organizations.find((row) => row.id === Number(id) && row.admin === true);
   if (!state) throw new Error('Mail settings are outside this administrator session.');
   const scope = settings && !(statSync(settings).mode & 0o077)
-    ? JSON.parse(JSON.parse(readFileSync(settings, 'utf8')).LOGIN_ORGANIZATIONS)
-      .find((row) => row.id === Number(id) && row.mailOrigin === mailOrigin && row.appOrigin === appOrigin)
+    ? resolveWebmailPlatform(JSON.parse(JSON.parse(readFileSync(settings, 'utf8')).LOGIN_ORGANIZATIONS),
+      { id: Number(id), mailOrigin, appOrigin })
     : undefined;
+  if (settings && !scope) throw new Error('Mail settings do not match the selected platform.');
   if (scope?.newsletterOnly === true) {
     const { units } = await rpc('get_operator_access_v1', { p_organization: Number(id) });
     let allowed = false;
