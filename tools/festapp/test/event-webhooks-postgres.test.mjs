@@ -89,3 +89,35 @@ test('a form-scoped webhook command and an event settings save take locks in one
  await db.query('select 1 from occasions where id=$1 for update',[f.occasion]);
  await db.query('COMMIT');assert.equal((await pending).webhook.state,'paused');await command.query('COMMIT');
 });
+
+test('the organizer catalog drives signed check-in and cancellation deliveries from real transitions',options,async t=>{
+ const s=await setup(t),{db,f,made}=s,sink=await webhookReceiver(t);
+ const worker=runtime(s,sink.send);t.after(()=>worker.close());
+ await worker.drain();
+ const settings=(await db.query('select get_event_webhooks($1) value',[f.occasion])).rows[0].value;
+ const types=['net.festapp.ticket.checked_in.v1','net.festapp.order.cancelled.v1'];
+ for(const type of types){
+  assert(settings.supportedEventTypes.includes(type));
+  assert(settings.eventCatalog.find(item=>item.id===type)?.labels.en);
+ }
+ await db.query("select set_event_webhook_state($1,$2,$3,1,'paused')",[f.occasion,randomUUID(),s.sid]);
+ const created=(await db.query('select create_event_webhook_v2($1,$2,$3,$4,$5,$6,$7) value',
+  [f.occasion,randomUUID(),randomUUID(),'Admission','https://hooks.example.com/entry',made.formId,types])).rows[0].value;
+ const orderId=await payment(s);
+ const ticketId=Number((await db.query('select distinct ticket from eshop.order_product_ticket where "order"=$1',[orderId])).rows[0].ticket);
+ await db.query('SET LOCAL ROLE authenticated');
+ await db.query('select update_ticket_to_used_ws($1)',[ticketId]);
+ await db.query('select update_ticket_to_unused_ws($1)',[ticketId]);
+ const cancel=await db.query('select storno_order_client_sync_v1($1,$2) value',[orderId,randomUUID()]);
+ assert.equal(cancel.rows[0].value.status,'applied');
+ await worker.drain();
+ assert.equal(sink.receipts.length,2);
+ const expected={orderId,occasionId:Number(f.occasion),formId:Number(made.formId)};
+ for(const [index,receipt] of sink.receipts.entries()){
+  sink.verify(receipt,created.signingSecret);
+  const event=JSON.parse(receipt.body);
+  assert.equal(event.type,types[index]);
+  assert.equal(event.subject,index===0?`tickets/${ticketId}`:`orders/${orderId}`);
+  assert.deepEqual(event.data,index===0?{...expected,ticketId}:expected);
+ }
+});

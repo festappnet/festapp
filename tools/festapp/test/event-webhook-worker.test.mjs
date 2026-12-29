@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createEventWebhookWorker } from '../src/remote/event-webhook-worker.mjs';
 import { createWebhookWorker } from '../src/remote/webhook-worker.mjs';
 import { createWebhookSender } from '../src/remote/webhook-delivery.mjs';
+import { organizerWebhookTypes, validateWebhookEvent } from '../src/remote/webhook-events.mjs';
 import { WEBHOOK_TYPES } from '../src/remote/webhook-protocol.mjs';
 import { webhookReceiver } from './webhook-tls-fixture.mjs';
 const key=Buffer.alloc(32,7).toString('base64url'),secret='whsec_'+Buffer.alloc(32,1).toString('base64');
@@ -26,7 +27,9 @@ test('event worker signs exact contact-free order and payment bodies with keys f
  const payment=job();
  const orderEnvelope={...JSON.parse(payment.body),type:WEBHOOK_TYPES.orderCreated,data:{orderId:1,occasionId:2,formId:3}};
  const order=job({body:JSON.stringify(orderEnvelope)});
- for(const item of [payment,order]){
+ const cancelled=job({body:JSON.stringify({...orderEnvelope,type:'net.festapp.order.cancelled.v1'})});
+ const admitted=job({body:JSON.stringify({...orderEnvelope,type:'net.festapp.ticket.checked_in.v1',subject:'tickets/7',data:{...orderEnvelope.data,ticketId:7}})});
+ for(const item of [payment,order,cancelled,admitted]){
   const s=setup({jobs:[item],send:sink.send});t.after(()=>s.worker.close());
   await s.worker.drain();
   sink.verify(sink.receipts.at(-1),secret);
@@ -34,7 +37,15 @@ test('event worker signs exact contact-free order and payment bodies with keys f
   assert.equal(s.calls.find(c=>c.action==='authorize').input.version,1);
   assert(!JSON.stringify(s.audit).includes(secret));assert(!JSON.stringify(s.audit).includes('https://'));
  }
- assert.equal(sink.receipts.length,2);
+ assert.equal(sink.receipts.length,4);
+ for(const item of [cancelled,admitted]){
+  const event=JSON.parse(item.body);
+  assert(organizerWebhookTypes.includes(event.type));
+  assert.throws(()=>validateWebhookEvent(event,2),'organizer-only event rejected by OAuth worker');
+  for(const changed of [{...event,subject:'tickets/99'},{...event,data:{...event.data,ticketSymbol:'private'}},{...event,data:{...event.data,customer:{}}}])
+   assert.throws(()=>validateWebhookEvent(changed,2,{strict:true}));
+ }
+ assert(!organizerWebhookTypes.includes(WEBHOOK_TYPES.test));
 });
 test('invalid body, contacts, host, source and occasion complete as blocked after authorization',async()=>{
  for(const change of [j=>{const b=JSON.parse(j.body);b.data.customer.email='private@example.com';j.body=JSON.stringify(b);},j=>j.destinationHost='other.example.com',j=>j.organizationId=3,j=>j.occasionId=4,j=>j.body='{invalid']){
@@ -83,7 +94,7 @@ test('supabase-js uses public profile key and POST RPC; close aborts the RPC',as
  }});
  const running=worker.drain();await ready;await worker.close();await running;assert(aborted);
  assert.equal(calls.length,1);const {url,init}=calls[0];assert(url.endsWith('/rest/v1/rpc/event_webhook_worker_v1'));assert.equal(init.method,'POST');assert.equal(new Headers(init.headers).get('apikey'),profile.publicApiKey);
- assert.deepEqual(JSON.parse(init.body),{p_key:key,p_action:'claim',p_input:{orderCreated:true}});
+ assert.deepEqual(JSON.parse(init.body),{p_key:key,p_action:'claim',p_input:{orderCreated:true,eventTypes:organizerWebhookTypes}});
 });
 test('a timeout after authorization completes with retry metadata from authorize',async()=>{
  const s=setup({send:async args=>{await args.beforeSend();return {status:null,errorCategory:'timeout',retryAfterSeconds:0};}});

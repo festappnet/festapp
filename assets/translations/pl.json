@@ -4603,7 +4603,7 @@
     "orderId": "Identyfikator zamówienia",
     "deliveryId": "Identyfikator dostarczenia",
     "title": "Webhooki",
-    "intro": "Wysyłaj powiadomienia o zamówieniach i płatnościach do własnej usługi.",
+    "intro": "Wysyłaj powiadomienia o wybranych zdarzeniach do własnej usługi.",
     "unavailable": "Usługa dostarczania webhooków jest obecnie niedostępna.",
     "empty": "Nie ma jeszcze webhooków.",
     "add": "Dodaj webhook",

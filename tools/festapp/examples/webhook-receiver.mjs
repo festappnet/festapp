@@ -1,5 +1,5 @@
 // Minimal receiver behind an HTTPS reverse proxy. node >=22.13.
-// FESTAPP_WEBHOOK_SECRET is the existing key returned by webhooks.create.
+// FESTAPP_WEBHOOK_SECRET is the signing key from event settings or webhooks.create.
 // The SQLite inbox is the durable acceptance boundary; process pending business
 // actions from this inbox separately, using source/event_id for deduplication.
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -32,7 +32,13 @@ export function receiver({secret,file='festapp-webhook-inbox.sqlite'}){
    if(!verifyWebhook(raw,req.headers,secret)){res.writeHead(401);res.end();return;}
    let event;try{event=JSON.parse(raw.toString('utf8'));}catch{res.writeHead(400);res.end();return;}
    if(event.specversion!=='1.0'||typeof event.id!=='string'||typeof event.source!=='string'||
-     !['net.festapp.order.created.v1','net.festapp.order.payment_received.v1','net.festapp.webhook.test.v1'].includes(event.type)){res.writeHead(400);res.end();return;}
+     ![
+       'net.festapp.order.created.v1',
+       'net.festapp.order.payment_received.v1',
+       'net.festapp.order.cancelled.v1',
+       'net.festapp.ticket.checked_in.v1',
+       'net.festapp.webhook.test.v1',
+     ].includes(event.type)){res.writeHead(400);res.end();return;}
    try{
     // INSERT OR IGNORE is atomic and the unique constraints deduplicate retries
     // and the same occurrence arriving through two subscriptions.

@@ -60,3 +60,46 @@ test('example receiver durably accepts payment notifications and deduplicates ev
   assert.deepEqual(rows.map(x=>x.state),['pending','pending']);
  }finally{db.close();}
 });
+
+test('example receiver persists signed organizer cancellation and check-in notifications',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'festapp-organizer-receiver-'));
+ const file=join(dir,'inbox.sqlite');
+ const server=receiver({secret,file});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(async()=>{
+  await new Promise(resolve=>server.close(resolve));
+  await rm(dir,{recursive:true,force:true});
+ });
+ const url=`http://127.0.0.1:${server.address().port}/webhooks/festapp`;
+ const timestamp=Math.floor(Date.now()/1000);
+ const cancellation={
+  specversion:'1.0',
+  id:deliveryId,
+  source:'https://api.festapp.net/integrations/organizations/1',
+  type:'net.festapp.order.cancelled.v1',
+  subject:'orders/7',
+  time:new Date().toISOString(),
+  datacontenttype:'application/json',
+  data:{orderId:7,occasionId:8,formId:null},
+ };
+ const checkIn={
+  ...cancellation,
+  id:'22222222-2222-4222-8222-222222222222',
+  type:'net.festapp.ticket.checked_in.v1',
+  subject:'tickets/9',
+  data:{...cancellation.data,ticketId:9},
+ };
+ for(const event of [cancellation,checkIn]){
+  const body=JSON.stringify(event);
+  const headers=signWebhook({body,deliveryId:event.id,secrets:[secret],timestamp});
+  for(let attempt=0;attempt<2;attempt++){
+   assert.equal((await fetch(url,{method:'POST',headers,body})).status,202);
+  }
+ }
+ const db=new DatabaseSync(file);
+ try{
+  const rows=db.prepare('select body,state from inbox order by event_id').all();
+  assert.deepEqual(rows.map(row=>JSON.parse(row.body)),[cancellation,checkIn]);
+  assert.deepEqual(rows.map(row=>row.state),['pending','pending']);
+ }finally{db.close();}
+});

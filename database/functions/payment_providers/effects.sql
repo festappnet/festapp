@@ -20,6 +20,7 @@ BEGIN
  UPDATE eshop.orders SET state=p_state,email_payment_version=email_payment_version+1,
   updated_at=clock_timestamp() WHERE id=o.id;
  PERFORM public.cancel_order_email_intents(o.id);
+ IF p_state='storno' THEN PERFORM public.emit_admission_webhook_internal(o.id,NULL); END IF;
  RETURN coalesce(cancelled,'{}');
 END $$;
 REVOKE ALL ON FUNCTION public.cancel_online_order_admission_internal(bigint,text)

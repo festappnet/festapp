@@ -499,3 +499,103 @@ BEGIN
   RAISE EXCEPTION 'a replacement subscription reset the event test budget';
  EXCEPTION WHEN program_limit_exceeded THEN NULL; END;
 END $$;
+
+DO $$
+DECLARE x jsonb:=pg_temp.event_fixture(); oc bigint:=(x->>'occasion')::bigint; oid bigint:=(x->>'order')::bigint;
+ tid bigint:=(x->>'ticket')::bigint; f bigint:=(x->>'form')::bigint; other_form bigint; sid uuid:=gen_random_uuid();
+ cancelled constant text:='net.festapp.order.cancelled.v1'; admitted constant text:='net.festapp.ticket.checked_in.v1';
+ caps jsonb:=jsonb_build_object('eventTypes',public.event_webhook_types_internal());
+ settings jsonb; c jsonb; retry jsonb; body jsonb; cmd uuid:=gen_random_uuid(); bad text[];
+BEGIN
+ UPDATE public.integration_webhook_subscriptions SET state='paused' WHERE owner='occasion' AND state='active';
+ PERFORM assert_true(NOT has_function_privilege('authenticated','public.emit_admission_webhook_internal(bigint,bigint)','EXECUTE'),'private producer');
+ PERFORM assert_true(NOT (public.get_event_webhooks(oc)->'supportedEventTypes' ? admitted),'legacy worker does not advertise check-in');
+ BEGIN
+  PERFORM public.create_event_webhook_v2(oc,gen_random_uuid(),sid,'Admissions','https://receiver.example',f,ARRAY[admitted]);
+  RAISE EXCEPTION 'incompatible destination accepted';
+ EXCEPTION WHEN SQLSTATE '55000' THEN NULL; END;
+ PERFORM public.event_webhook_worker_v1(repeat('k',43),'claim',caps);
+ settings:=public.get_event_webhooks(oc);
+ PERFORM assert_eq(settings->'supportedEventTypes',caps->'eventTypes','new worker enables full catalog');
+ PERFORM assert_true(EXISTS(SELECT 1 FROM jsonb_array_elements(settings->'eventCatalog') e
+  WHERE e->>'id'=cancelled AND e#>>'{labels,cs}'='Storno objednávky'),'localized catalog');
+ FOREACH bad SLICE 1 IN ARRAY ARRAY[['*'],['net.festapp.webhook.test.v1'],['unknown'],[NULL]]::text[][] LOOP
+  BEGIN
+   PERFORM public.create_event_webhook_v2(oc,gen_random_uuid(),sid,'Admissions','https://receiver.example',f,bad);
+   RAISE EXCEPTION 'unsupported type accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ END LOOP;
+ PERFORM public.create_event_webhook_v2(oc,gen_random_uuid(),sid,'Admissions','https://receiver.example',f,ARRAY[admitted,cancelled]);
+ INSERT INTO public.forms(occasion,title,link) VALUES(oc,'Other form',gen_random_uuid()::text) RETURNING id INTO other_form;
+ PERFORM public.create_event_webhook_v2(oc,gen_random_uuid(),gen_random_uuid(),'Other form','https://receiver.example',other_form,ARRAY[admitted,cancelled]);
+ PERFORM pg_temp.event_create(x);
+ PERFORM public.update_ticket_to_used_ws(tid);
+ BEGIN
+  PERFORM public.scanner_admit_ticket_internal(tid); RAISE EXCEPTION 'duplicate admission accepted';
+ EXCEPTION WHEN raise_exception THEN PERFORM assert_eq(SQLERRM,'already_used','duplicate scan refused'); END;
+ PERFORM assert_eq((SELECT pending_recipients FROM public.integration_webhook_events WHERE order_id=oid AND event_type=admitted),
+  ARRAY[pg_temp.webhook_route(sid)],'only explicit same-form route');
+ PERFORM assert_eq(public.event_webhook_worker_v1(repeat('k',43),'claim','{"orderCreated":true}'),'{}'::jsonb,'old worker leaves the new delivery intact');
+ c:=public.event_webhook_worker_v1(repeat('k',43),'claim',caps);
+ body:=(c->>'body')::jsonb;
+ PERFORM assert_eq(body->>'subject','tickets/'||tid,'admission ticket subject');
+ PERFORM assert_eq(body->'data',jsonb_build_object('orderId',oid,'occasionId',oc,'formId',f,'ticketId',tid),'no ticket symbols or contact data');
+ PERFORM pg_temp.event_authorize(c);
+ PERFORM public.event_webhook_worker_v1(repeat('k',43),'complete',jsonb_build_object('deliveryId',c->'id','lease',c->'lease',
+  'state','pending','retryInMs',5000,'httpStatus',503,'errorCategory','http'));
+ UPDATE public.integration_webhook_deliveries SET next_due=clock_timestamp()-interval '1 second' WHERE id=(c->>'id')::uuid;
+ retry:=public.event_webhook_worker_v1(repeat('k',43),'claim',caps);
+ PERFORM assert_eq(retry->'id',c->'id','retry keeps delivery identity');
+ PERFORM assert_eq(retry->'body',c->'body','retry keeps exact snapshot');
+ PERFORM pg_temp.event_authorize(retry);
+ PERFORM pg_temp.event_complete(retry);
+ PERFORM public.update_ticket_to_unused_ws(tid);
+ PERFORM public.update_ticket_to_used_ws(tid);
+ PERFORM assert_eq((SELECT count(*) FROM public.integration_webhook_events WHERE order_id=oid AND event_type=admitted),2::bigint,'readmission is a distinct event');
+ c:=public.event_webhook_worker_v1(repeat('k',43),'claim',caps);
+ PERFORM pg_temp.event_authorize(c);
+ PERFORM pg_temp.event_complete(c);
+ PERFORM public.update_ticket_to_unused_ws(tid);
+ PERFORM public.storno_order_client_sync_v1(oid,cmd);
+ PERFORM public.storno_order_client_sync_v1(oid,cmd);
+ PERFORM assert_eq((SELECT count(*) FROM public.integration_webhook_events WHERE order_id=oid AND event_type=cancelled),1::bigint,'one cancellation on replay');
+ c:=public.event_webhook_worker_v1(repeat('k',43),'claim',caps);
+ body:=(c->>'body')::jsonb;
+ PERFORM assert_eq(body->>'subject','orders/'||oid,'cancellation order subject');
+ PERFORM assert_eq(body->'data',jsonb_build_object('orderId',oid,'occasionId',oc,'formId',f),'minimal cancellation snapshot');
+ PERFORM assert_eq(public.get_event_webhook_activity(oc,sid)#>>'{deliveries,0,eventType}',cancelled,'typed activity');
+ PERFORM pg_temp.event_authorize(c);
+ PERFORM pg_temp.event_complete(c);
+ UPDATE public.event_webhook_worker_keys SET advertised_at=clock_timestamp()-interval '6 minutes';
+ PERFORM assert_true(NOT (public.get_event_webhooks(oc)->'supportedEventTypes' ? admitted),'legacy heartbeat cannot keep stale capability alive');
+ PERFORM assert_eq(public.event_webhook_dto_internal(sid)->'deliveryReady','false'::jsonb,'no compatible worker for this subscription');
+ BEGIN
+  PERFORM public.test_event_webhook(oc,gen_random_uuid(),sid);
+  RAISE EXCEPTION 'synthetic test queued without a compatible worker';
+ EXCEPTION WHEN SQLSTATE '55000' THEN NULL; END;
+ PERFORM public.event_webhook_worker_v1(repeat('k',43),'claim',caps);
+ PERFORM assert_eq(public.event_webhook_dto_internal(sid)->'deliveryReady','true'::jsonb,'compatible worker recovered');
+ PERFORM public.test_event_webhook(oc,gen_random_uuid(),sid);
+ c:=public.event_webhook_worker_v1(repeat('k',43),'claim',caps);
+ PERFORM assert_eq((c->>'body')::jsonb->>'type','net.festapp.webhook.test.v1','synthetic test remains separate');
+ PERFORM pg_temp.event_authorize(c);
+ PERFORM pg_temp.event_complete(c);
+END $$;
+
+DO $$
+DECLARE x jsonb; oc bigint; oid bigint; conn uuid; transition text; sid uuid;
+BEGIN
+ FOREACH transition IN ARRAY ARRAY['expired','storno'] LOOP
+  x:=pg_temp.event_fixture(); oc:=(x->>'occasion')::bigint; oid:=(x->>'order')::bigint; sid:=gen_random_uuid();
+  INSERT INTO eshop.stripe_connections(organization_id,unit_id,account_id,livemode,state)
+  SELECT organization,unit,'acct_'||replace(gen_random_uuid()::text,'-',''),true,'connected'
+  FROM public.occasions WHERE id=oc RETURNING id INTO conn;
+  UPDATE eshop.payment_info SET payment_method='stripe',stripe_connection_id=conn,bank_account=NULL,
+   variable_symbol=NULL,creditor_reference=NULL,deposit_amount=NULL WHERE id=(x->>'payment')::bigint;
+  PERFORM public.create_event_webhook_v2(oc,gen_random_uuid(),sid,'Cancelled orders','https://receiver.example',NULL,ARRAY['net.festapp.order.cancelled.v1']);
+  PERFORM public.cancel_online_order_admission_internal(oid,transition);
+  PERFORM public.cancel_online_order_admission_internal(oid,transition);
+  PERFORM assert_eq((SELECT count(*) FROM public.integration_webhook_events WHERE order_id=oid AND event_type='net.festapp.order.cancelled.v1'
+   AND pending_recipients=ARRAY[pg_temp.webhook_route(sid)]),CASE WHEN transition='storno' THEN 1 ELSE 0 END::bigint,'only full online cancellation emits once');
+ END LOOP;
+END $$;

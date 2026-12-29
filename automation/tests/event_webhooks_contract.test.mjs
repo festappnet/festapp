@@ -33,6 +33,7 @@ test('outbox migration preserves existing route keys without a backfill',()=>{
  assert.match(ddl,/RENAME COLUMN payment_recipients TO pending_recipients;/);
  assert.doesNotMatch(ddl,/\b(?:UPDATE|INSERT|DELETE)\b/);
  execFileSync('python3',['automation/assemble-order-created-webhook-outbox-migration.py','--check']);
+ execFileSync('python3',['automation/assemble-event-webhook-catalog-migration.py','--check']);
  execFileSync('python3',['automation/assemble-occasion-order-created-webhooks-migration.py','--check']);
 });
 

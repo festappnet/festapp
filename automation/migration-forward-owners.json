@@ -5297,7 +5297,6 @@
     },
     {
       "migration": "20261229090000_occasion_order_created_webhooks.sql",
-      "active": true,
       "checkSources": true,
       "header": "-- Enable redacted order creation for event-owned webhook subscriptions.\nSET LOCAL lock_timeout='2s';\nSET LOCAL statement_timeout='15s';\nLOCK TABLE public.integration_webhook_subscriptions,public.integration_webhook_events,public.event_webhook_worker_keys IN ACCESS EXCLUSIVE MODE NOWAIT;\nALTER TABLE public.integration_webhook_events ADD COLUMN occasion_body text;\nALTER TABLE public.event_webhook_worker_keys ADD COLUMN order_created_seen_at timestamptz;\nALTER TABLE public.integration_webhook_subscriptions DROP CONSTRAINT integration_webhook_owner_shape;\nALTER TABLE public.integration_webhook_subscriptions ADD CONSTRAINT integration_webhook_owner_shape CHECK(\n   (owner='grant' AND actor IS NOT NULL AND binding IS NOT NULL AND expires_at IS NOT NULL\n    AND label IS NULL AND destination_host IS NULL AND vault_secret IS NULL AND last_served_at IS NULL)\n   OR (owner='occasion' AND actor IS NULL AND binding IS NULL AND unit IS NULL AND label IS NOT NULL AND destination_host IS NOT NULL\n    AND ((state='deleted' AND expires_at IS NOT NULL AND vault_secret IS NULL)\n      OR (state<>'deleted' AND expires_at IS NULL AND vault_secret IS NOT NULL))));",
       "sources": [
@@ -5342,7 +5341,8 @@
         "integration_webhooks/event_webhook_worker.sql": [
           "public.event_webhook_worker_v1(text,text,jsonb)"
         ]
-      }
+      },
+      "sha256": "191ded7d27b283464a4759d4882ed64826714dccb8bf58f94839efeb6f475d1c"
     },
     {
       "migration": "20261229100000_webmail_lark_archive.sql",
@@ -5364,6 +5364,69 @@
       "privilegeSelectors": {
         "webmail/projections.sql": [
           "public.webmail_sent_copy_internal(mail.webmail_items)"
+        ]
+      }
+    },
+    {
+      "migration": "20261229120000_event_webhook_catalog.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Explicit event-owned subscriptions. Preserve every existing route and queued delivery.\nSET LOCAL lock_timeout='2s';\nSET LOCAL statement_timeout='15s';\nLOCK TABLE public.integration_webhook_subscriptions,public.integration_webhook_events,public.event_webhook_worker_keys IN ACCESS EXCLUSIVE MODE NOWAIT;",
+      "sources": [
+        "integration_webhooks/event_catalog.sql",
+        "integration_webhooks/admission_events.sql",
+        "integration_webhooks/webhooks.sql",
+        "integration_webhooks/event_webhook_admin.sql",
+        "integration_webhooks/event_webhook_worker.sql",
+        "eshop_orders/update_order_and_tickets_to_storno.sql",
+        "payment_providers/effects.sql",
+        "scanning/admission.sql"
+      ],
+      "selectors": {
+        "integration_webhooks/webhooks.sql": [
+          "webhook_delivery_internal"
+        ],
+        "integration_webhooks/event_webhook_admin.sql": [
+          "event_webhook_ready_internal",
+          "event_webhook_order_created_ready_internal",
+          "event_webhook_dto_internal",
+          "get_event_webhooks",
+          "event_webhook_command_internal",
+          "get_event_webhook_activity"
+        ],
+        "integration_webhooks/event_webhook_worker.sql": [
+          "event_webhook_worker_v1"
+        ],
+        "eshop_orders/update_order_and_tickets_to_storno.sql": [
+          "cancel_order_domain_internal_v1"
+        ],
+        "payment_providers/effects.sql": [
+          "cancel_online_order_admission_internal"
+        ],
+        "scanning/admission.sql": [
+          "scanner_admit_ticket_internal"
+        ]
+      },
+      "privilegeSelectors": {
+        "integration_webhooks/webhooks.sql": [
+          "public.webhook_delivery_internal(text,uuid,text,jsonb)"
+        ],
+        "integration_webhooks/event_webhook_admin.sql": [
+          "public.event_webhook_ready_internal()",
+          "public.event_webhook_order_created_ready_internal()",
+          "public.event_webhook_dto_internal(uuid)",
+          "public.get_event_webhooks(bigint)",
+          "public.event_webhook_command_internal(bigint,uuid,uuid,text,jsonb)",
+          "public.get_event_webhook_activity(bigint,uuid,jsonb)"
+        ],
+        "integration_webhooks/event_webhook_worker.sql": [
+          "public.event_webhook_worker_v1(text,text,jsonb)"
+        ],
+        "eshop_orders/update_order_and_tickets_to_storno.sql": [
+          "public.cancel_order_domain_internal_v1(bigint,boolean)"
+        ],
+        "payment_providers/effects.sql": [
+          "public.cancel_online_order_admission_internal(bigint,text)"
         ]
       }
     }

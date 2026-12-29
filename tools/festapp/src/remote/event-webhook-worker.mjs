@@ -1,9 +1,12 @@
 import { createClient } from '@supabase/supabase-js';
 import { remoteContexts } from './config.mjs';
 import { createWebhookSender } from './webhook-delivery.mjs';
-import { validateWebhookEvent } from './webhook-events.mjs';
+import { organizerWebhookTypes, validateWebhookEvent } from './webhook-events.mjs';
 import { webhookCompletion } from './webhook-outcome.mjs';
 import { check } from '../errors.mjs';
+
+// orderCreated is retained for backends deployed before event discovery.
+const capabilities={orderCreated:true,eventTypes:organizerWebhookTypes};
 
 export function validateEventWebhookWorkerKey(key){
     check(key===undefined||typeof key==='string'&&/^[A-Za-z0-9_-]{43}$/.test(key)&&Buffer.from(key,'base64url').toString('base64url')===key,'INVALID_WEBHOOK_WORKER_KEY');
@@ -63,13 +66,13 @@ export function createEventWebhookWorker({config,eventWebhookWorkerKey,fetchImpl
             if(closing||now()<backoffUntil)return;
             more=false;
             try{
-                const first=await rpc('claim',{orderCreated:true});
+                const first=await rpc('claim',capabilities);
                 unavailable=false;
                 if(!first.id&&!first.skipped)return;
                 // Four rounds bound a busy cycle; each lane claims only after its send.
                 const results=await Promise.allSettled(Array.from({length:4},async(_,lane)=>{
                     for(let round=0;round<4&&!closing;round++){
-                        const job=lane===0&&round===0?first:await rpc('claim',{orderCreated:true});
+                        const job=lane===0&&round===0?first:await rpc('claim',capabilities);
                         if(job.skipped)continue;
                         if(!job.id)return;
                         await one(job);

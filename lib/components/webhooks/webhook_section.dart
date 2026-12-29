@@ -214,7 +214,7 @@ class _WebhookListState extends State<_WebhookList> {
       access: access,
       service: widget.service,
       forms: data!['forms'] as List,
-      supportedTypes: data!['supportedEventTypes'] as List?,
+      catalog: WebhookCatalog.fromSettings(data!),
     ),
   );
 
@@ -300,7 +300,8 @@ class _WebhookListState extends State<_WebhookList> {
       access: access,
       service: widget.service,
       webhook: row,
-      ready: data!['ready'] == true,
+      catalog: WebhookCatalog.fromSettings(data!),
+      ready: data!['ready'] == true && row['deliveryReady'] != false,
     ),
   );
 
@@ -424,31 +425,17 @@ Future<void> _secret(
   ),
 );
 
-enum _WebhookEventType {
-  payment('net.festapp.order.payment_received.v1', 'payment'),
-  orderCreated('net.festapp.order.created.v1', 'orderCreated');
-
-  const _WebhookEventType(this.wireValue, this.label);
-  final String wireValue;
-  final String label;
-
-  static String describe(List? types) => values
-      .where((type) => types?.contains(type.wireValue) ?? type == payment)
-      .map((type) => WebhookStrings.value(type.label))
-      .join(' · ');
-}
-
 class _CreateDialog extends StatefulWidget {
   final _WebhookAccess access;
   int get occasionId => access.occasionId;
   final WebhookService service;
   final List forms;
-  final List? supportedTypes;
+  final WebhookCatalog catalog;
   const _CreateDialog({
     required this.access,
     required this.service,
     required this.forms,
-    required this.supportedTypes,
+    required this.catalog,
   });
   @override
   State<_CreateDialog> createState() => _CreateDialogState();
@@ -458,7 +445,7 @@ class _CreateDialogState extends State<_CreateDialog> {
   final name = TextEditingController(), url = TextEditingController();
   final form = GlobalKey<FormState>();
   int? formId;
-  final selectedTypes = {_WebhookEventType.payment};
+  late final selectedTypes = {...widget.catalog.defaults};
   bool busy = false, uncertain = false, alreadyCreated = false;
   String? error;
   WebhookCommand? command;
@@ -477,7 +464,7 @@ class _CreateDialogState extends State<_CreateDialog> {
       return;
     }
     command ??= WebhookCommand(
-      widget.supportedTypes == null
+      widget.catalog.supported == null
           ? 'create_event_webhook'
           : 'create_event_webhook_v2',
       {
@@ -486,10 +473,10 @@ class _CreateDialogState extends State<_CreateDialog> {
         'p_label': name.text.trim(),
         'p_url': url.text.trim(),
         'p_form': formId,
-        if (widget.supportedTypes != null)
+        if (widget.catalog.supported != null)
           'p_event_types': [
-            for (final type in _WebhookEventType.values)
-              if (selectedTypes.contains(type)) type.wireValue,
+            for (final id in widget.catalog.supported!)
+              if (selectedTypes.contains(id)) id,
           ],
       },
     );
@@ -637,25 +624,26 @@ class _CreateDialogState extends State<_CreateDialog> {
                       : (v) => setState(() => formId = v),
                 ),
                 const SizedBox(height: 16),
-                if (widget.supportedTypes case final types?) ...[
+                if (widget.catalog.supported case final types?) ...[
                   Text(WebhookStrings.eventTypes),
-                  for (final type in _WebhookEventType.values)
-                    if (types.contains(type.wireValue))
-                      CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        title: Text(WebhookStrings.value(type.label)),
-                        value: selectedTypes.contains(type),
-                        onChanged: command != null
-                            ? null
-                            : (checked) => setState(() {
-                                if (checked == true) {
-                                  selectedTypes.add(type);
-                                } else {
-                                  selectedTypes.remove(type);
-                                }
-                              }),
+                  for (final type in types)
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: Text(
+                        widget.catalog.label(type, context.locale.languageCode),
                       ),
+                      value: selectedTypes.contains(type),
+                      onChanged: command != null
+                          ? null
+                          : (checked) => setState(() {
+                              if (checked == true) {
+                                selectedTypes.add(type);
+                              } else {
+                                selectedTypes.remove(type);
+                              }
+                            }),
+                    ),
                   const SizedBox(height: 8),
                 ],
                 Text(WebhookStrings.rules, style: _muted(context)),
@@ -702,11 +690,13 @@ class _DetailDialog extends StatefulWidget {
   int get occasionId => access.occasionId;
   final WebhookService service;
   final Map<String, dynamic> webhook;
+  final WebhookCatalog catalog;
   final bool ready;
   const _DetailDialog({
     required this.access,
     required this.service,
     required this.webhook,
+    required this.catalog,
     required this.ready,
   });
   @override
@@ -715,6 +705,7 @@ class _DetailDialog extends StatefulWidget {
 
 class _DetailDialogState extends State<_DetailDialog> {
   late Map<String, dynamic> row;
+  late WebhookCatalog catalog;
   late bool ready;
   Map<String, dynamic>? activity;
   final List<Map> deliveries = [];
@@ -727,6 +718,7 @@ class _DetailDialogState extends State<_DetailDialog> {
   void initState() {
     super.initState();
     row = widget.webhook;
+    catalog = widget.catalog;
     ready = widget.ready;
     load();
   }
@@ -755,7 +747,8 @@ class _DetailDialogState extends State<_DetailDialog> {
           return;
         }
         row = Map<String, dynamic>.from(rows.first);
-        ready = data['ready'] == true;
+        catalog = WebhookCatalog.fromSettings(data);
+        ready = data['ready'] == true && row['deliveryReady'] != false;
       }
       final value = await widget.service.activity(
         widget.occasionId,
@@ -1011,9 +1004,10 @@ class _DetailDialogState extends State<_DetailDialog> {
 
   Widget _delivery(BuildContext context, Map d) {
     final icon = _stateIcon(context, d['state']);
-    final title = Text(
-      '${WebhookStrings.value(d['type'])} · ${WebhookStrings.value(d['state'])}',
-    );
+    final event = d['eventType'] is String && d['type'] != 'test'
+        ? catalog.label(d['eventType'], context.locale.languageCode)
+        : WebhookStrings.value(d['type']);
+    final title = Text('$event · ${WebhookStrings.value(d['state'])}');
     final subtitle = Text(
       [
         _date(context, d['createdAt']),
@@ -1064,7 +1058,13 @@ class _DetailDialogState extends State<_DetailDialog> {
       Text(
         '${row['destinationHost']} · ${row['formTitle'] ?? WebhookStrings.allForms}',
       ),
-      Text(_WebhookEventType.describe(row['eventTypes'] as List?)),
+      Text(
+        (row['eventTypes'] as List?)
+                ?.whereType<String>()
+                .map((id) => catalog.label(id, context.locale.languageCode))
+                .join(' · ') ??
+            WebhookStrings.value('payment'),
+      ),
       for (final note in notes) ...[
         const SizedBox(height: 12),
         WarningPanel(child: Text(note)),

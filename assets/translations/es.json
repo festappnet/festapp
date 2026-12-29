@@ -6834,7 +6834,7 @@
     "orderId": "ID del pedido",
     "deliveryId": "ID de entrega",
     "title": "Webhooks",
-    "intro": "Envíe avisos de pedidos y pagos a su propio servicio.",
+    "intro": "Envíe avisos sobre los eventos seleccionados a su propio servicio.",
     "unavailable": "El servicio de entrega de webhooks no está disponible en este momento.",
     "empty": "Todavía no hay webhooks.",
     "add": "Añadir webhook",
