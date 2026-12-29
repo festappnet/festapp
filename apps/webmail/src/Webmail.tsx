@@ -22,7 +22,7 @@ import { initials, MessageHeader, ReaderToolbar, ReplyActions, senderDetails, se
 import { contentId } from './readerImages';
 import { useMailImagePreferences, type MailImageSettings } from './mailImagePreferences';
 import { MessageFrame } from './MessageFrame';
-import { festappSession, FestappSessionDenied, initialLoginPlatform, tokenIdentity } from './festappSession';
+import { festappSession, FestappSessionDenied, initialLoginPlatform, mailAccountPlatform, tokenIdentity } from './festappSession';
 import { mailTheme, type MailColorMode } from './theme';
 import { ChangeMailAppearance, mailAppearanceKey, MailAppearance, readMailAppearance, writeMailAppearance } from './mailAppearance';
 import { clearMessageFilters, MessageFilters, type MessageFilterState } from './MessageFilters';
@@ -36,7 +36,7 @@ import { submissionReceipt, watchSubmission, type SendReceipt } from './sendConf
 import { useMailRefresh } from './useMailRefresh';
 import { MailListCache } from './mailListCache';
 import { MailboxSwitcher, UnreadCount } from './MailboxSwitcher';
-import { readLastMailOrganization, readMailLocation, resolveMailLocation, saveMailLocation, type MailLocation } from './mailLocation';
+import { readMailLocation, resolveMailLocation, saveMailLocation, type MailLocation } from './mailLocation';
 import { conversationPreference, mergeThreadRows, threadRows, type ThreadPage } from './threadReading';
 import { listenToMailHistory, readMailRoute, writeMailRoute, type MailboxSettingsSection, type MailRoute } from './mailRoute';
 
@@ -126,21 +126,22 @@ async function download(api: MailApi, mail: Pick<Message, 'id' | 'mailboxId'>, a
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-function Desk({ api, connection, userId, signOut, tenant, loginPlatform, configuredOrganizations, offlineImages }: {
+function Desk({ api, connection, userId, signOut, organizationId, configuredOrganizations, offlineImages }: {
   connection: Connection;
-  api: MailApi; userId: string; signOut: () => void; tenant?: number; configuredOrganizations: LoginOrganization[];
-  loginPlatform?: number; offlineImages?: boolean;
+  api: MailApi; userId: string; signOut: () => void; organizationId: number; configuredOrganizations: LoginOrganization[];
+  offlineImages?: boolean;
 }) {
-  const link = useMemo(() => new URLSearchParams(location.search), []);
+  const link = useMemo(() => {
+    const params = new URLSearchParams(location.search);
+    const requested = params.get('organization');
+    return requested === null || positiveId(requested) === organizationId ? params : new URLSearchParams();
+  }, [organizationId]);
   const imageSettings = useMailImagePreferences(userId);
   const [context, setContext] = useState<Context | null>(null);
-  const requestedOrganization = (tenant ?? loginPlatform ?? Number(link.get('organization'))) || null;
-  const [initialRoute] = useState(() => readMailRoute(userId, requestedOrganization ?? undefined));
+  const [initialRoute] = useState(() => readMailRoute(userId, organizationId));
   const notificationReply = !initialRoute && link.get('action') === 'reply' && link.get('festapp') === '1' && !!mobileFestapp();
-  const [organizationId, setOrganizationId] = useState<number | null>(initialRoute?.organization ?? requestedOrganization);
   const [newsletterOrganization, setNewsletterOrganization] = useState<number>();
   useEffect(() => {
-    if (!organizationId) return;
     const controller = new AbortController();
     void newsletterUnits(api, organizationId, controller.signal).then((units) => {
       if (!controller.signal.aborted) setNewsletterOrganization(units.length ? organizationId : undefined);
@@ -230,7 +231,7 @@ function Desk({ api, connection, userId, signOut, tenant, loginPlatform, configu
       owner: initialRoute?.owner || mailboxId, mailboxId, organization: organizationId } : null;
   });
   const [linkedId, setLinkedId] = useState(target?.message);
-  const mailboxes = context?.mailboxes.filter((item) => item.organization === organizationId) ?? [];
+  const mailboxes = context?.mailboxes ?? [];
   const globalSearch = Boolean(query) && searchScope === 'all' && mailboxes.length > 1;
   const byId = new Map(mailboxes.map((item) => [item.id, item]));
   const mailbox = byId.get(mailboxId);
@@ -268,7 +269,7 @@ function Desk({ api, connection, userId, signOut, tenant, loginPlatform, configu
   }, [context, view, organization?.admin]);
   const canSavePosition = Boolean(organization?.enabled && mailbox);
   useEffect(() => {
-    if (canSavePosition && organizationId !== null) saveMailLocation(userId, organizationId, position);
+    if (canSavePosition) saveMailLocation(userId, organizationId, position);
   }, [canSavePosition, organizationId, position, userId]);
 
   const mailboxCounts = unread?.organization === organizationId && organization?.enabled ? unread : undefined;
@@ -343,36 +344,24 @@ function Desk({ api, connection, userId, signOut, tenant, loginPlatform, configu
   const accessScope = JSON.stringify(context?.mailboxes
     .filter((item) => context.organizations.some((org) => org.enabled && org.id === item.organization))
     .map(({ organization, id }) => `${organization}/${id}`).sort());
-  const listCache = useMemo(() => new MailListCache(), [api, userId, tenant, accessScope]);
+  const listCache = useMemo(() => new MailListCache(), [api, userId, organizationId, accessScope]);
   const navigation = useMemo(() => ({}), [listCache, organizationId, organization?.enabled, mailboxId, view, folder, query, globalSearch, page, filters, historyCutoff]);
   const listNavigation = useMemo(() => ({}), [navigation, conversations]);
   const readerLoading = pendingReader?.navigation === navigation;
   const currentNavigation = useRef(navigation);
   useLayoutEffect(() => { currentNavigation.current = navigation; }, [navigation]);
 
-  const contextScope = useMemo(() => ({}), [api, organizationId, tenant]);
+  const contextScope = useMemo(() => ({}), [api, organizationId]);
   const refreshContext = useMailRefresh(contextScope, 60_000, async (signal, interactive) => {
     try {
       const response = await api.call<Context>('context', {}, signal);
       if (signal.aborted) return;
-      const data = tenant ? {
-        profile: response.profile,
-        organizations: response.organizations.filter(({ id }) => id === tenant),
-        mailboxes: response.mailboxes.filter(({ organization }) => organization === tenant),
-      } : response;
-      setContext(data);
-      const selectedFromUrl = organizationId === null ? data.mailboxes.find((item) => item.id === mailboxId) : undefined;
-      const wantedOrganization = organizationId ?? selectedFromUrl?.organization ?? readLastMailOrganization(userId);
-      const matchingOrganization = data.organizations.find((item) => item.id === wantedOrganization);
-      if (!matchingOrganization && requestedOrganization && organizationId === requestedOrganization) return;
-      const org = matchingOrganization ?? data.organizations.at(0);
-      if (organizationId !== null && org?.id !== organizationId) navigateFolder('', '');
-      setOrganizationId(org?.id ?? null);
-      const options = data.mailboxes.filter((item) => item.organization === org?.id);
-      const saved = org?.enabled ? readMailLocation(userId, org.id) : null;
-      const hasHistoryCutoff = Boolean(org?.historyCutoff);
+      const org = response.organizations.find(({ id }) => id === organizationId);
+      const options = org ? response.mailboxes.filter(({ organization }) => organization === org.id) : [];
+      setContext({ profile: response.profile, organizations: org ? [org] : [], mailboxes: options });
+      const saved = org?.enabled ? readMailLocation(userId, organizationId) : null;
       const standardFolders = folders().map(([name]) => name);
-      setPosition((previous) => resolveMailLocation(options, standardFolders, previous, saved, hasHistoryCutoff));
+      setPosition((previous) => resolveMailLocation(options, standardFolders, previous, saved, Boolean(org?.historyCutoff)));
     } catch (reason) { if (!signal.aborted && interactive) reportError(reason); }
   });
 
@@ -580,7 +569,7 @@ function Desk({ api, connection, userId, signOut, tenant, loginPlatform, configu
   // Back/Forward restores the list first. Only the resulting authorized navigation
   // may load its reader, using the same request sequence as a row click.
   const restoreRoute = useEffectEvent(() => {
-    const route = readMailRoute(userId, tenant);
+    const route = readMailRoute(userId, organizationId);
     if (!context) return;
     const org = context.organizations.find((item) => item.id === route?.organization && item.enabled);
     const options = context.mailboxes.filter((item) => item.organization === org?.id);
@@ -592,7 +581,6 @@ function Desk({ api, connection, userId, signOut, tenant, loginPlatform, configu
     ++openSequence.current;
     replaceRoute.current = true;
     returnToList.current = readerOpen && route.view === 'mail' && !route.message;
-    setOrganizationId(org.id);
     setPosition(resolveMailLocation(options, folders().map(([name]) => name),
       { mailboxId: route.mailboxId, folder: route.folder, edition: route.edition }, null, !!org.historyCutoff));
     setSearch(route.query); setQuery(route.query); setSearchScope(route.scope);
@@ -608,7 +596,7 @@ function Desk({ api, connection, userId, signOut, tenant, loginPlatform, configu
   useEffect(() => listenToMailHistory(() => restoreRoute()), []);
 
   useLayoutEffect(() => {
-    if (!canSavePosition || !organizationId || !folder || target || (view === 'admin' && !organization?.admin)) return;
+    if (!canSavePosition || !folder || target || (view === 'admin' && !organization?.admin)) return;
     const message = view === 'mail' ? readerMessage : undefined;
     writeMailRoute({ organization: organizationId, mailboxId, folder, edition, view, settingsSection, page, filters: filterFields,
       query, scope: searchScope, message: message?.id, owner: message?.mailboxId, conversation: threadView }, userId, replaceRoute.current);
@@ -961,13 +949,8 @@ function Desk({ api, connection, userId, signOut, tenant, loginPlatform, configu
       {canSavePosition ? <button type="button" className="brand-home" title={m.folderInbox()} onClick={() => navigateFolder('inbox')}>
         <MailBrandLabel /><span className="mail-sr-only"> - {m.folderInbox()}</span>
       </button> : <MailBrandLabel />}
-      {Boolean(context?.organizations.length) && <div className="mailbox-switcher">
-        {(context?.organizations.length ?? 0) > 1 && <label><span>{m.organization()}</span>
-          <MailSelect label={m.organization()} value={organizationId ?? ''} onChange={(value) => {
-            setOrganizationId(Number(value)); navigateFolder('', '');
-          }} options={context?.organizations.map((item) => ({ value: item.id, label: item.name })) ?? []} />
-        </label>}
-        <MailboxSwitcher key={organizationId} items={mailboxes} value={mailboxId} counts={mailboxCounts?.counts}
+      {Boolean(mailboxes.length) && <div className="mailbox-switcher">
+        <MailboxSwitcher items={mailboxes} value={mailboxId} counts={mailboxCounts?.counts}
           unavailable={mailboxCounts?.unavailable} change={(id) => navigateFolder('inbox', id)} />
       </div>}
       <form role="search" className="search" onSubmit={searchMail}>
@@ -1390,7 +1373,7 @@ function FestappMailSession({ connection, organization }: {
       if (error?.status === 401 || error?.status === 403 || error?.status === 404) throw new FestappSessionDenied();
       if (error) throw error;
       if (!data.user) throw new FestappSessionDenied();
-      const assurance = await api.client.rpc('get_account_assurance_v1', newsletters ? { p_organization: organization } : {}).abortSignal(signal);
+      const assurance = await api.client.rpc('get_account_assurance_v1', { p_organization: organization }).abortSignal(signal);
       if (signal.aborted) return;
       if (assurance.status === 401 || assurance.status === 403) throw new FestappSessionDenied();
       if (assurance.error) throw assurance.error;
@@ -1464,7 +1447,7 @@ function FestappMailSession({ connection, organization }: {
   return <>
     {reconnecting && <SessionStatus message={m.mobileSessionReconnecting()} action={m.reload()} activate={verify} />}
     {!user && !reconnecting && <SessionStatus message={m.verifying()} />}
-    {user && <div hidden={reconnecting}><Desk key={user.id} api={api} connection={connection} userId={user.id} tenant={connection.tenant?.id}
+    {user && <div hidden={reconnecting}><Desk key={user.id} api={api} connection={connection} userId={user.id} organizationId={organization}
       offlineImages={offlineImages} configuredOrganizations={connection.organizations} signOut={signOut} /></div>}
   </>;
 }
@@ -1480,16 +1463,12 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
   const initialPlatform = initialLoginPlatform(connection.organizations, callback?.organization || requestedPlatform?.id,
     document.referrer, location.origin);
   const loginOrganization = connection.tenant?.id ?? loginPlatform ?? initialPlatform ?? 0;
-  const accountPlatform = connection.shared
-    ? connection.organizations.find(({ id }) => session?.user.email?.startsWith(id + '+'))
-    : undefined;
-  const scope = loginPlatform ?? requestedPlatform?.id ?? accountPlatform?.id;
-  const scopedTenant = connection.tenant ?? connection.organizations.find(({ id }) => id === scope);
+  const scopedTenant = mailAccountPlatform(connection.organizations, connection.tenant, session?.user.email);
   const newsletterLink = params.get('view') === 'newsletters' &&
     (connection.tenant || !requestedPlatform || requestedPlatform.id === scopedTenant?.id);
   const newsletterOrganization = scopedTenant && (scopedTenant.newsletterOnly || newsletterLink)
     ? scopedTenant.id : undefined;
-  const organization = newsletterOrganization ?? connection.tenant?.id;
+  const organization = scopedTenant?.id;
   const currentIdentity = token && tokenIdentity(token);
   const sameScope = checked?.organization === organization;
   const assurance = sameScope && checked?.token === token ? checked?.decision : undefined;
@@ -1508,9 +1487,9 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
   }, [connection]);
 
   useEffect(() => {
-    if (!token) return;
+    if (!token || !organization) return;
     let live = true;
-    void connection.client.rpc('get_account_assurance_v1', organization ? { p_organization: organization } : {}).then(({ data, error }) => {
+    void connection.client.rpc('get_account_assurance_v1', { p_organization: organization }).then(({ data, error }) => {
       if (live) setChecked({ token, organization, decision: !error && typeof data === 'string' ? data : 'unavailable' });
     });
     return () => { live = false; };
@@ -1536,8 +1515,8 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
   if (assurance === 'passkey_enrollment_required') return <PasskeyEnrollment connection={connection} email={session.user.email ?? ''} signOut={signOut} />;
   if (assurance === 'passkey_required') return <PasskeyVerification connection={connection} userId={session.user.id} email={session.user.email ?? ''} signOut={signOut} />;
   if (assurance === 'mfa_required' || assurance === 'proof_required') return <Verification connection={connection} signOut={signOut} />;
-  if (!assurance && !checkingSameSession) return <SessionStatus message={m.verifying()} />;
-  if (assurance && assurance !== 'allowed') return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1><MailBrandLabel /></h1><p>{m.verificationRequired()}</p><button onClick={signOut}>{m.signOut()}</button></div></main>;
+  if (organization && !assurance && !checkingSameSession) return <SessionStatus message={m.verifying()} />;
+  if (!organization || (assurance && assurance !== 'allowed')) return <main className="login-wrap"><div className="panel login"><LanguagePicker /><h1><MailBrandLabel /></h1><p>{m.verificationRequired()}</p><button onClick={signOut}>{m.signOut()}</button></div></main>;
   if (newsletterOrganization) {
     return <NewsletterStudio key={session.user.id} api={api} userId={session.user.id} userEmail={session.user.email}
       organization={newsletterOrganization} tenant={scopedTenant} signOut={signOut} />;
@@ -1545,8 +1524,8 @@ function DirectMailSession({ connection, callback }: { connection: Connection; c
   return <>
     {checkingSameSession && <SessionStatus message={m.verifying()} />}
     <div hidden={checkingSameSession} style={{ display: checkingSameSession ? 'none' : 'contents' }}>
-      <Desk key={currentIdentity || session.user.id} api={api} connection={connection} userId={session.user.id} tenant={connection.tenant?.id}
-        loginPlatform={connection.shared ? loginPlatform : undefined} configuredOrganizations={connection.organizations} signOut={signOut} />
+      <Desk key={currentIdentity || session.user.id} api={api} connection={connection} userId={session.user.id} organizationId={organization}
+        configuredOrganizations={connection.organizations} signOut={signOut} />
     </div>
   </>;
 }

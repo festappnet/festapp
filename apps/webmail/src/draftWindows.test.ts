@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { Message } from './api';
 import { changeDraftMode, clearDraftWorkspace, draftKey, draftPlacement, insertSubmittedReply, mergeDraftWorkspace, openDraftWindow, readDraftWorkspace,
   saveDraftWorkspace, type DraftWindow } from './draftWindows';
-import { readLastMailOrganization, saveMailLocation } from './mailLocation';
+import { readMailLocation, saveMailLocation } from './mailLocation';
 
 const mailboxA = '12345678-1000-4000-8000-0123456789ab';
 const mailboxB = '12345678-2000-4000-8000-0123456789ab';
@@ -32,8 +32,8 @@ test('stores window identity and mode without copying message content, scoped to
   const more = openDraftWindow(openDraftWindow(expanded, second), other);
   saveDraftWorkspace('operator', more, mailboxB);
   saveMailLocation('operator', 8, { mailboxId: mailboxB, folder: 'sent' });
-  assert.equal(readLastMailOrganization('operator'), 8);
-  assert.equal(readLastMailOrganization('different'), null);
+  assert.deepEqual(readMailLocation('operator', 8), { mailboxId: mailboxB, folder: 'sent' });
+  assert.equal(readMailLocation('different', 8), null);
   const restored = readDraftWorkspace('operator');
   assert.equal(restored.owner, mailboxB);
   assert.deepEqual(restored.windows.map(({ id, mode, restoreMode }) => ({ id, mode, restoreMode })), [
@@ -58,7 +58,7 @@ test('stores window identity and mode without copying message content, scoped to
   ]);
   clearDraftWorkspace('operator');
   assert.deepEqual(readDraftWorkspace('operator'), { windows: [], owner: '' });
-  assert.equal(readLastMailOrganization('operator'), 8);
+  assert.deepEqual(readMailLocation('operator', 8), { mailboxId: mailboxB, folder: 'sent' });
 });
 
 test('reuses the existing draft window and preserves actions during asynchronous restoration', () => {

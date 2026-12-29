@@ -34,6 +34,8 @@ const writes = [];
 const mailbox = (id, name, address) => ({ id, name, address, organization: 8, extendedPreview: false, unreadDigest: true, sendAs: [address], aliases: [], folders: [], labels: [], notify: true, signature: '', manage: true, rules: [], vacation: '', absence: null });
 const first = mailbox('fb10b929-3fe0-440d-a4b3-e556c6f3e650', 'Registrace', 'registrace@example.org');
 const second = { ...mailbox('146bf891-cc32-467b-a6f3-746c9d70e395', 'Přednášky', 'prednasky@example.org'), labels: ['Program'] };
+const otherOrganization = { id: 3, name: 'Festival', enabled: true, receive: true, admin: true };
+const otherMailbox = { ...mailbox('68a7a5fe-e07d-4c97-a351-e833a7b68220', 'Pořadatelé', 'poradatele@example.org'), organization: otherOrganization.id };
 const memberId = '874f53c6-6040-48bf-bb2c-d830c1863a08';
 let assignedUser = { userId: memberId, name: 'Jana Nováková', email: 'jana@example.org', revision: 'v1', mailboxes: [] };
 const ownUser = { userId: user.id, name: 'Petr Dvořák', email: 'petr@example.org', revision: 'self-1', mailboxes: [] };
@@ -445,8 +447,8 @@ const server = createServer(async (request, response) => {
     if (pathname === '/rest/v1/rpc/webmail') {
       const { p_action: action, p_data: data } = JSON.parse(await body(request));
       if (action === 'context') return json(response, { profile: { name: ownUser.name, email: ownUser.email },
-        organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: organizationAdmin, digestAgeHours: 48, digestIntervalHours: 24, historyCutoff: editionCutoff, ...mobileAccess }],
-        mailboxes: contextMailboxes.map((item) => item.manage
+        organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: organizationAdmin, digestAgeHours: 48, digestIntervalHours: 24, historyCutoff: editionCutoff, ...mobileAccess }, otherOrganization],
+        mailboxes: [...contextMailboxes, otherMailbox].map((item) => item.manage
           ? { ...item, sendAs: [...new Set([...item.sendAs, ...item.aliases])] }
           : item) });
       if (action === 'recipient_suggestions') {
@@ -685,6 +687,14 @@ try {
       await page.getByRole('menuitemradio', { name: new RegExp(target.name) }).click();
     };
     await selectedMailbox.getByText('99+', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('combobox', { name: 'Organizace', exact: true }).count(), 0);
+    if (scenario === 'desktop-and-origins') {
+      const wrongOrganization = loopback(server) + '/?organization=3&mailbox=' + otherMailbox.id +
+        '#mail/3/' + otherMailbox.id + '/inbox';
+      await page.goto(wrongOrganization);
+      await selectedMailbox.getByText(first.address, { exact: true }).waitFor();
+      assert.equal(assuranceOrganization, first.organization);
+    }
     if (viewport === desktopViewport && scenario !== 'aliases') await assertNewsletters(browser, page);
     if (scenario !== 'aliases') {
       const readingPage = await browser.newPage({ viewport, colorScheme: 'light', isMobile: viewport.width < 500,
@@ -700,6 +710,7 @@ try {
     await switcher.press('ArrowDown');
     const firstOption = page.getByRole('menuitemradio', { name: /Registrace/ });
     assert.equal(await firstOption.getAttribute('aria-checked'), 'true');
+    assert.equal(await page.getByRole('menuitemradio', { name: /Pořadatelé/ }).count(), 0);
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-prepinac-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
     await firstOption.press('End');
     const secondOption = page.getByRole('menuitemradio', { name: /Přednášky/ });

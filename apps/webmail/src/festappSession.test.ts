@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initialLoginPlatform, recoveryUrl } from './festappSession';
+import { initialLoginPlatform, mailAccountPlatform, recoveryUrl } from './festappSession';
 
 test('webmail recovery opens the selected application without a passkey capability or mailbox address', () => {
   const av = { id: 8, name: 'AV', appOrigin: 'https://av.example.test', mailOrigin: 'https://mail.av.example.test' };
@@ -28,4 +28,18 @@ test('platform defaults use configured link IDs, exact referrer origins and the 
   assert.equal(initialLoginPlatform(organizations, undefined, 'https://app.absolventskyvelehrad.cz.example.org/', shared), 3);
   assert.equal(initialLoginPlatform(organizations, undefined, '', shared), 3);
   assert.equal(initialLoginPlatform([], 3, velehrad, shared), undefined);
+});
+
+test('a signed-in shared Mail account resolves only to the platform in its Auth identity', () => {
+  const festapp = { id: 1, name: 'Festapp' };
+  const festival = { id: 8, name: 'Festival' };
+  const legacy = { id: 12, name: 'Legacy', prefixEmail: false };
+  const organizations = [festival, legacy, festapp];
+
+  assert.equal(mailAccountPlatform(organizations, undefined, '1+person@example.test'), festapp);
+  assert.equal(mailAccountPlatform(organizations, undefined, '8+person@example.test'), festival);
+  assert.equal(mailAccountPlatform(organizations, undefined, '31+person@example.test'), undefined);
+  assert.equal(mailAccountPlatform(organizations, undefined, 'person@example.test'), legacy);
+  assert.equal(mailAccountPlatform([...organizations, { ...legacy, id: 13 }], undefined, 'person@example.test'), undefined);
+  assert.equal(mailAccountPlatform(organizations, undefined, undefined), undefined);
 });

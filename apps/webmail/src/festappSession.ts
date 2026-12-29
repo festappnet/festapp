@@ -31,6 +31,18 @@ export function initialLoginPlatform(
   return organizations.find((entry) => entry.mailOrigin === mailOrigin)?.id ?? organizations[0]?.id;
 }
 
+// A signed-in Mail session uses the tenant of the authenticated account.
+export function mailAccountPlatform(
+  organizations: LoginOrganization[], dedicated: LoginOrganization | undefined, email: string | undefined,
+) {
+  if (dedicated) return dedicated;
+  if (!email) return undefined;
+  const prefix = /^([1-9]\d*)\+/.exec(email);
+  if (prefix) return organizations.find(({ id }) => String(id) === prefix[1]);
+  const unprefixed = organizations.filter(({ prefixEmail }) => prefixEmail === false);
+  return unprefixed.length === 1 ? unprefixed[0] : undefined;
+}
+
 // Password reset belongs to the selected application even when managed
 // passkey recovery is unavailable. Never put the mailbox address in the URL.
 export function recoveryUrl(tenant?: LoginOrganization) {

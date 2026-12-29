@@ -900,8 +900,6 @@ form.mailbox-settings {
 .filter-actions > button:first-child:nth-last-child(3) { margin-inline-end: auto; padding-inline: 3px; }
 .empty > button, .empty > p + p { margin-top: 12px; }
 .mailbox-switcher { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.mailbox-switcher label { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.mailbox-switcher .mail-select { width: auto; max-width: 255px; min-width: 125px; }
 
 .mail-skeleton > div {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, .35fr);
@@ -1008,7 +1006,7 @@ form.mailbox-settings {
   .bulk { position: static; max-height: none; }
 }
 @media (max-width: 950px) { .topbar { flex-wrap: wrap; } .search { order: 2; width: 100%; } }
-@media (max-width: 700px) { .mailbox-switcher { order: 1; width: 100%; } .mailbox-switcher label { flex: 1 1 0; } .mailbox-switcher .mail-select { width: 100%; min-width: 0; max-width: none; } .mailbox-picker, .mailbox-switcher > .mailbox-choice { flex: 1 1 0; max-width: none; } .mailbox-choice { max-width: none; } }
+@media (max-width: 700px) { .mailbox-switcher { order: 1; width: 100%; } .mailbox-picker, .mailbox-switcher > .mailbox-choice { flex: 1 1 0; max-width: none; } .mailbox-choice { max-width: none; } }
 @media (max-width: 700px) {
   .message-filters { gap: 5px; padding-inline: 8px; }
   .message-filters > button, .filter-period > button { gap: 4px; padding-inline: 7px; }

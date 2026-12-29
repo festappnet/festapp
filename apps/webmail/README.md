@@ -127,6 +127,10 @@ Click **Sender profile** on an incoming message to see the sender's events and r
 
 ## Returning to a mailbox
 
+After sign-in, Mail opens the organization tied to your account. The mailbox picker lists the mailboxes you can access in that organization. To use Mail with another organization's account, sign out and select that account's platform on the sign-in page.
+
+Po přihlášení otevře Festapp Pošta organizaci Vašeho účtu. V nabídce schránek uvidíte schránky, ke kterým v této organizaci máte přístup. Pro poštu jiného účtu se odhlaste a na přihlašovací stránce vyberte jeho platformu.
+
 When you reopen Mail or refresh the page, the browser restores the last mailbox and folder you used in that organization. A direct link to a mailbox takes priority. If you have lost access to the saved mailbox, Mail opens the first available one. If the saved folder no longer exists, Mail opens Inbox.
 
 When you return to a recently opened folder, the message list appears immediately and refreshes in the background. Placeholder rows appear the first time you load a folder or open a message. The open tab temporarily caches message lists in memory.
