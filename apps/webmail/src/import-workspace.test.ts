@@ -163,7 +163,7 @@ test('Workspace apply checks all archive counts and destinations before writing'
 
     const larkOriginal = 'X-Gmail-Labels: Sent,Spam\r\n' + pending;
     const larkHash = createHash('sha256').update(larkOriginal).digest('hex');
-    await writeFile(join(tmp, 'lark.mbox'), 'From archive@example.org Sun Dec 13 10:00:00 +0000 2026\n' + larkOriginal);
+    await writeFile(join(tmp, 'lark.mbox'), 'From archive@example.org Sun, 13 Dec 2026 10:00:00 +0000 (UTC)\n' + larkOriginal);
     const larkMetadata = { sourceId: 'original-123', folder: 'inbox', sentCopy: false, spam: false,
       date: '2026-12-13T10:00:00Z', labels: ['Lark/Program'] };
     const writeLark = (metadata: unknown) => writeFile(manifest, JSON.stringify({

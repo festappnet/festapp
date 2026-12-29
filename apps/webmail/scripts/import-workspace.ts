@@ -69,7 +69,7 @@ async function* readSourceMessages(base: string, source: Source, mailbox: number
   const unmatchedEmlLabels = new Set(Object.keys(source.emlLabelsBySha256 ?? {}));
   const unmatchedLarkMessages = new Set(Object.keys(source.larkMessagesBySha256 ?? {}));
   const sourceAddress = source.source.trim().toLowerCase();
-  for await (const raw of readArchiveMessages(base, source)) {
+  for await (const raw of readArchiveMessages(base, source, source.larkMessagesBySha256 ? 'lark' : 'workspace')) {
     const rawSha256 = digest(raw);
     const bytes = Uint8Array.from(raw).buffer;
     const parsed = await PostalMime.parse(bytes, { maxHeadersSize: 128 * 1024, maxNestingDepth: 20 });
