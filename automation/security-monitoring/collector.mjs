@@ -63,6 +63,11 @@ export function collector({ db, writers, observers, operators, readIncident, ack
                 FROM security.events e WHERE evaluated_at IS NULL
                 AND (e.environment,e.organization)=(j->>'environment',(j->>'organization')::bigint)
               ) stats WHERE lag IS NOT NULL),'[]'),
+            'sourceLagSeconds',coalesce((SELECT jsonb_object_agg(lag.source,lag.seconds) FROM (
+              SELECT source,greatest(0,extract(epoch FROM max(e.received_at-e.occurred_at))) AS seconds
+              FROM security.events e WHERE (e.environment,e.organization)=(j->>'environment',(j->>'organization')::bigint)
+               AND e.received_at>=clock_timestamp()-interval '15 minutes' GROUP BY e.source
+            ) lag),'{}'),
             'deliveryOldestSeconds',coalesce((SELECT extract(epoch FROM clock_timestamp()-min(d.first_due_at))
               FROM security.delivery d JOIN security.incidents i ON i.id=d.incident
               WHERE (i.environment,i.organization)=(j->>'environment',(j->>'organization')::bigint)

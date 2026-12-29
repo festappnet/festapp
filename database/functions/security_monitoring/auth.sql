@@ -77,6 +77,7 @@ BEGIN
         (SELECT id FROM page ORDER BY created_at DESC,id DESC LIMIT 1), max(created_at), array_agg(id)
  INTO v_events,v_id,v_time,v_receipts FROM page;
  v_pulse:=jsonb_build_object('pending',0,'quarantined',0,'lost','0','oldestSeconds',0,
+   'remainingPriority',NULL,'remainingStandard',NULL,
    'cursorStalled',v_id IS NOT NULL AND v_cursor.ceiling < clock_timestamp()-interval '3 minutes');
  UPDATE security_monitoring.auth_cursor
  SET lease=gen_random_uuid(),lease_until=clock_timestamp()+interval '30 seconds',

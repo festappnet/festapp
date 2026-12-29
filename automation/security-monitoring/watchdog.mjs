@@ -40,6 +40,7 @@ export async function inspectCollector(db, target, { now=Date.now, fetcher=fetch
       delay = Number.isFinite(received) ? 0 : grace;
     } else if (row.health.cursorStalled) reason = "source_cursor_stalled";
     else if (row.health.quarantined) reason = "source_quarantined";
+    else if (row.health.remainingPriority===0 || row.health.remainingStandard===0) reason = "source_outbox_full";
     else if (row.health.oldestSeconds >= grace) reason = "source_outbox_stale";
     await db(observe,{ environment,organization,target:`source-${source}`,reason,grace:delay,lost:fresh ? row.health.lost : null });
   }

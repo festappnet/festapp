@@ -49,8 +49,9 @@ export function eventValid(e, kinds) {
 }
 
 export function healthValid(value) {
-  return keys(value, ["pending","lost","quarantined","oldestSeconds","cursorStalled"])
+  return keys(value, ["pending","lost","quarantined","oldestSeconds","cursorStalled","remainingPriority","remainingStandard"])
     && [value.pending,value.quarantined,value.oldestSeconds].every((n) => Number.isSafeInteger(n) && n >= 0)
     && typeof value.lost === "string" && /^\d{1,19}$/.test(value.lost)
-    && typeof value.cursorStalled === "boolean";
+    && typeof value.cursorStalled === "boolean"
+    && [value.remainingPriority,value.remainingStandard].every((n) => n === null || Number.isSafeInteger(n) && n >= 0);
 }

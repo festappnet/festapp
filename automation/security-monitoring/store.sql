@@ -17,6 +17,7 @@ CREATE TABLE security.events (
 );
 CREATE INDEX events_pending ON security.events(received_at) WHERE evaluated_at IS NULL;
 CREATE INDEX events_scope_time ON security.events(environment,organization,occurred_at);
+CREATE INDEX events_recent_receipts ON security.events(environment,organization,received_at);
 CREATE INDEX events_retention ON security.events(received_at) WHERE evaluated_at IS NOT NULL;
 
 CREATE TABLE security.pulses (

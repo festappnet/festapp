@@ -111,7 +111,8 @@ převzetí spouští samostatnou trvalou instrukci pro zástup.
   na samotném databázovém zápisu, v tom případě postup řídí DBA.
 - Ve cvičení zastavte příjem nebo jeho DB, ponechte relay běžet a pozorujte
   neúspěšné potvrzenky, rostoucí stáří, ztracené ACK a watchdog. Po návratu
-  zkontrolujte `pending`, `quarantined`, `lost`, nejstarší položku,
+  zkontrolujte `pending`, `quarantined`, `lost`, `remainingPriority`, `remainingStandard`,
+  nejstarší položku, `sourceLagSeconds`,
   čas přijetí a počet unikátních událostí. Poškozenou položku nepřepisujte
   pod stejným ID, pokud ji příjem už zaznamenal. V případě doložené chyby
   a odsouhlaseného přehrání odložte prvotní záznam do důkazů. U položky,

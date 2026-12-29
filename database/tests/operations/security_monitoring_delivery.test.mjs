@@ -213,7 +213,7 @@ test("isolated collector persists replay, rules, incidents, critical receipts, r
   assert.equal(deliveries.size,1,"acknowledged alert is not escalated");
 
   const target = { origin,token:observer.token,environment:"fixture",organization:"11",sources:["app-11"],grace:180 };
-  const pulse = { pending:0,lost:"0",quarantined:0,oldestSeconds:0,cursorStalled:false };
+  const pulse = { pending:0,lost:"0",quarantined:0,oldestSeconds:0,cursorStalled:false,remainingPriority:1000,remainingStandard:5000 };
   await post(origin+"/v1/pulse",writers[0].token,pulse);
   await inspectCollector(watchRuntime,target);
   assert.equal(await watch(value("SELECT count(*) FROM security.incidents")),0);
@@ -454,7 +454,10 @@ test("relays fence concurrent claims, survive lost ACKs, preserve late commits a
   };
   const withoutMonitoring = await exercise(false);
   const withMonitoring = await exercise(true);
-  assert.equal((await relay("SELECT public.security_monitoring_source_health();")).pending,200);
+  const queued = await relay("SELECT public.security_monitoring_source_health();");
+  assert.equal(queued.pending,200);
+  assert.equal(queued.remainingStandard,4800);
+  assert.equal(queued.remainingPriority,1000);
   let emitted = 0;
   while ((await relay("SELECT public.security_monitoring_source_health();")).pending) {
     const next = await sendOutbox(relay,origin,credentials[0].token);

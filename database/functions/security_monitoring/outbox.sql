@@ -158,6 +158,10 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extens
 DECLARE scope_id bigint := public.security_monitoring_sender_scope_internal();
 BEGIN
  RETURN jsonb_build_object(
+  'remainingPriority',greatest(0,1000-coalesce((SELECT pending FROM security_monitoring.capacity
+   WHERE organization=scope_id AND priority),0)),
+  'remainingStandard',greatest(0,5000-coalesce((SELECT pending FROM security_monitoring.capacity
+   WHERE organization=scope_id AND NOT priority),0)),
   'pending',coalesce((SELECT sum(pending) FROM security_monitoring.capacity WHERE organization=scope_id),0),
   'lost',(SELECT coalesce(sum(lost),0)::text FROM security_monitoring.capacity WHERE organization=scope_id),
   'quarantined',(SELECT count(*) FROM security_monitoring.outbox WHERE organization=scope_id AND quarantined_at IS NOT NULL),

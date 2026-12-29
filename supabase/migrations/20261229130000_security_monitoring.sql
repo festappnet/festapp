@@ -161,6 +161,10 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extens
 DECLARE scope_id bigint := public.security_monitoring_sender_scope_internal();
 BEGIN
  RETURN jsonb_build_object(
+  'remainingPriority',greatest(0,1000-coalesce((SELECT pending FROM security_monitoring.capacity
+   WHERE organization=scope_id AND priority),0)),
+  'remainingStandard',greatest(0,5000-coalesce((SELECT pending FROM security_monitoring.capacity
+   WHERE organization=scope_id AND NOT priority),0)),
   'pending',coalesce((SELECT sum(pending) FROM security_monitoring.capacity WHERE organization=scope_id),0),
   'lost',(SELECT coalesce(sum(lost),0)::text FROM security_monitoring.capacity WHERE organization=scope_id),
   'quarantined',(SELECT count(*) FROM security_monitoring.outbox WHERE organization=scope_id AND quarantined_at IS NOT NULL),
@@ -320,6 +324,7 @@ BEGIN
         (SELECT id FROM page ORDER BY created_at DESC,id DESC LIMIT 1), max(created_at), array_agg(id)
  INTO v_events,v_id,v_time,v_receipts FROM page;
  v_pulse:=jsonb_build_object('pending',0,'quarantined',0,'lost','0','oldestSeconds',0,
+   'remainingPriority',NULL,'remainingStandard',NULL,
    'cursorStalled',v_id IS NOT NULL AND v_cursor.ceiling < clock_timestamp()-interval '3 minutes');
  UPDATE security_monitoring.auth_cursor
  SET lease=gen_random_uuid(),lease_until=clock_timestamp()+interval '30 seconds',
