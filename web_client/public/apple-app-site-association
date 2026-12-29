@@ -1,12 +1,12 @@
 {
   "applinks": {
     "apps": [
-      "8WKBB6L8LT.festapp.festapp"
+      "8WKBB6L8LT.festapp.absolventskyvelehrad"
     ],
     "details": [
       {
         "appIDs": [
-          "8WKBB6L8LT.festapp.festapp"
+          "8WKBB6L8LT.festapp.absolventskyvelehrad"
         ],
         "components": [
           {
@@ -15,6 +15,14 @@
           },
           {
             "/": "/app/web-google-auth",
+            "exclude": true
+          },
+          {
+            "/": "/activities/*",
+            "exclude": true
+          },
+          {
+            "/": "/shifts/*",
             "exclude": true
           },
           {
@@ -50,7 +58,7 @@
   },
   "webcredentials": {
     "apps": [
-      "8WKBB6L8LT.festapp.festapp"
+      "8WKBB6L8LT.festapp.absolventskyvelehrad"
     ]
   }
 }
