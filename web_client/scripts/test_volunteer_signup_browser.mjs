@@ -53,6 +53,37 @@ try {
     assert.equal(await page.getByText('Body: 0', { exact: true }).count(), 0);
     const cardLogin = page.getByRole('article').getByRole('button', { name: 'Přihlásit se k účtu' });
     assert.ok((await cardLogin.boundingBox()).height >= 44);
+    // Representative AV palette. The generated tenant stylesheet supplies these seeds in production.
+    const palette = await cardLogin.evaluate(button => {
+        const colors = () => {
+            const style = getComputedStyle(button);
+            return [style.backgroundColor, style.color].map(color => {
+                const canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 1;
+                const context = canvas.getContext('2d');
+                context.fillStyle = color;
+                context.fillRect(0, 0, 1, 1);
+                return Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3);
+            });
+        };
+        const fallback = colors();
+        document.documentElement.style.setProperty('--seed-3', '#BA5D3F');
+        document.documentElement.style.setProperty('--seed-2', '#E0B73B');
+        const light = colors();
+        document.body.classList.add('dark-mode');
+        const dark = colors();
+        document.body.classList.remove('dark-mode');
+        return { fallback, light, dark };
+    });
+    const luminance = rgb => rgb.map(value => value / 255)
+        .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
+        .reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
+    assert.notDeepEqual(palette.light[0], palette.fallback[0], 'Tenant primary color affects the action');
+    assert.notDeepEqual(palette.dark[0], palette.light[0], 'Dark mode uses the tenant dark primary');
+    for (const [background, foreground] of [palette.light, palette.dark]) {
+        const [low, high] = [luminance(background), luminance(foreground)].sort((a, b) => a - b);
+        assert.ok((high + .05) / (low + .05) >= 4.5, 'The action retains readable text contrast');
+    }
     await cardLogin.click();
     await page.locator('login-modal').waitFor({ state: 'attached' });
     assert.equal(await fitsViewport(), true);
