@@ -772,6 +772,15 @@ void main() {
           (widget) => widget is ExpansionTile && widget.title is Text,
         ),
       );
+      for (final row in [night, roster('0:55'), roster('1:00')]) {
+        final tile = tester.widget<ExpansionTile>(row);
+        expect(tile.shape, const Border());
+        expect(tile.collapsedShape, const Border());
+      }
+      expect(
+        find.descendant(of: night, matching: find.byType(Divider)),
+        findsOneWidget,
+      );
       Finder badge(String name, {Finder? within}) => find.ancestor(
         of: find.descendant(of: within ?? night, matching: find.text(name)),
         matching: find.byType(InputChip),
@@ -829,9 +838,9 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(AlertDialog),
-          matching: find.text('Účastníci: 1'),
+          matching: find.textContaining('Účastníci:'),
         ),
-        findsOneWidget,
+        findsNothing,
       );
       await tester.tap(
         find.descendant(
@@ -875,9 +884,9 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(AlertDialog),
-          matching: find.text('Účastníci: 3'),
+          matching: find.textContaining('Účastníci:'),
         ),
-        findsOneWidget,
+        findsNothing,
       );
       final range = find.byType(TimeDateRangePicker);
       Finder rangeField(String label) => find.descendant(

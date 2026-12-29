@@ -519,10 +519,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         session.canEdit && session.revision == revision &&
         session.planGeneration == generation;
 
-    final people = {
-      for (final item in assignments) item.userInfo ?? item.user?.id,
-    }.length;
-    final updated = await showVolunteerAssignmentTime(context, time, people);
+    final updated = await showVolunteerAssignmentTime(context, time);
     if (!isCurrent() || updated == null) return;
     if (session.edit((plan) {
       var changed = false;

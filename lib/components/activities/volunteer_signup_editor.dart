@@ -376,7 +376,6 @@ class _ShiftEditorState extends State<_ShiftEditor> {
 Future<VolunteerParticipantTime?> showVolunteerAssignmentTime(
   BuildContext context,
   VolunteerParticipantTime initial,
-  int people,
 ) {
   var value = initial;
   return showDialog<VolunteerParticipantTime>(
@@ -385,19 +384,9 @@ Future<VolunteerParticipantTime?> showVolunteerAssignmentTime(
       builder: (context, update) => AppAlertDialog(
         title: Text('VolunteerSignup.editAssignmentTime'.tr()),
         scrollable: true,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'VolunteerSignup.participantCount'.tr(
-                namedArgs: {'count': '$people'},
-              ),
-            ),
-            _VolunteerTimeFields(
-              value: value,
-              onChanged: (next) => update(() => value = next),
-            ),
-          ],
+        content: _VolunteerTimeFields(
+          value: value,
+          onChanged: (next) => update(() => value = next),
         ),
         actions: [
           FilledButton(

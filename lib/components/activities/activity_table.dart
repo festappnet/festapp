@@ -442,6 +442,8 @@ class _ActivityTableState extends State<ActivityTable> {
                       dense: true,
                       visualDensity: VisualDensity.compact,
                       minTileHeight: 40,
+                      shape: const Border(),
+                      collapsedShape: const Border(),
                       title: Row(
                         children: [
                           Expanded(child: Text(title)),
@@ -474,8 +476,10 @@ class _ActivityTableState extends State<ActivityTable> {
                       children: [
                         if (orderedTerms.isEmpty)
                           _RosterMessage('VolunteerSignup.emptyActivity'.tr()),
-                        for (final term in orderedTerms)
+                        for (final (index, term) in orderedTerms.indexed) ...[
+                          if (index > 0) const Divider(height: 1, indent: 16),
                           termRow(term, rosters[term]!),
+                        ],
                       ],
                     );
                   },
@@ -552,12 +556,8 @@ class _TermRoster extends StatelessWidget {
         dense: true,
         visualDensity: VisualDensity.compact,
         minTileHeight: 40,
-        shape: Border(
-          bottom: BorderSide(color: theme.colorScheme.outlineVariant),
-        ),
-        collapsedShape: Border(
-          bottom: BorderSide(color: theme.colorScheme.outlineVariant),
-        ),
+        shape: const Border(),
+        collapsedShape: const Border(),
         title: Text(title, style: theme.textTheme.titleSmall),
         subtitle: Wrap(
           spacing: 10,
