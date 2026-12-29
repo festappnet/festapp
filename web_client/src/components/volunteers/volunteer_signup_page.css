@@ -191,6 +191,47 @@ body.dark-mode .volunteer-signup {
     text-wrap: pretty;
 }
 .signup-info .signup-meta { color: var(--muted); margin-block-start: .25rem; }
+.signup-points { display: inline-flex; align-items: center; white-space: nowrap; }
+.volunteer-signup button.signup-points-info {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 2rem;
+    min-block-size: 2rem;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    font: 1.15rem / 1 system-ui, sans-serif;
+    color: var(--accent);
+}
+.volunteer-points-help {
+    box-sizing: border-box;
+    inline-size: min(30rem, calc(100% - 2rem));
+    max-block-size: calc(100% - 2rem);
+    padding: 1.25rem;
+    border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+    border-radius: var(--radius-md, 15px);
+    background: var(--surface-color, #fff);
+    color: var(--text-color, #151d2b);
+    font-size: calc(1rem * var(--font-scale, 1));
+    line-height: 1.5;
+}
+.volunteer-points-help::backdrop { background: rgb(0 0 0 / 45%); }
+.volunteer-points-help h2 { margin: 0; font-size: 1.3em; line-height: 1.2; }
+.volunteer-points-help p { margin: .875rem 0; }
+.volunteer-points-help button {
+    display: block;
+    margin-inline-start: auto;
+    min-block-size: 2.75rem;
+    padding-inline: 1rem;
+    border: 1px solid currentColor;
+    border-radius: var(--radius-sm, 10px);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.volunteer-points-help button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .signup-info .volunteer-signup-description {
     max-inline-size: 62ch;
     margin-block-start: .625rem;
