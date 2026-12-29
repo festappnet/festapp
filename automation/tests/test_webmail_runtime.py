@@ -120,6 +120,28 @@ class WebmailRuntimeTest(unittest.TestCase):
             self.assertEqual(migrate.call_args.kwargs['organization'], 8)
 
 
+class WebmailPlatformTest(unittest.TestCase):
+    def test_shared_mail_host_uses_exact_tenant_and_keeps_other_platforms(self):
+        subprocess.run(["node", "--input-type=module", "-e", """
+            import assert from 'node:assert/strict';
+            import { resolveWebmailPlatform } from './automation/email-delivery/webmail-platform.mjs';
+            const shared = 'https://mail.festapp.net';
+            const festapp = { id: 1, appOrigin: 'https://live.festapp.net' };
+            const tickets = { id: 3, appOrigin: 'https://vstupenky.online', mailOrigin: shared, newsletterOnly: true };
+            const festival = { id: 8, appOrigin: 'https://example.org', mailOrigin: 'https://mail.example.org' };
+            const platforms = [tickets, festival, festapp];
+            const request = { ...festapp, mailOrigin: shared };
+            assert.equal(resolveWebmailPlatform(platforms, request), festapp);
+            assert.equal(resolveWebmailPlatform(platforms, tickets), tickets);
+            assert.equal(resolveWebmailPlatform(platforms, festival), festival);
+            assert.equal(resolveWebmailPlatform(platforms, { ...request, appOrigin: tickets.appOrigin }), undefined);
+            assert.equal(resolveWebmailPlatform(platforms, { ...request, mailOrigin: festival.mailOrigin }), undefined);
+            assert.equal(resolveWebmailPlatform(platforms, { ...festival, mailOrigin: shared }), undefined);
+            assert.equal(resolveWebmailPlatform([...platforms, { ...festival, id: 2 }], festival), undefined);
+            assert.equal(resolveWebmailPlatform([...platforms, { ...festapp }], request), undefined);
+        """], cwd=ROOT, check=True)
+
+
 class WebmailDomainTest(unittest.TestCase):
     def test_literal_cloudflare_routing_contract(self):
         subprocess.run(["node", "--input-type=module", "-e", '''
