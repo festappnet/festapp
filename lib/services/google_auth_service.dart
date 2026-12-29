@@ -45,6 +45,11 @@ class GoogleAuthService {
       ValueNotifier(const GoogleLoginState(GoogleLoginStatus.idle));
   static const _storage = FlutterSecureStorage();
   static const _key = 'festapp-google-attempt-v1';
+  static const nativeCallbackPath = '/app/google-auth';
+  static const browserCallbackPath = '/app/web-google-auth';
+
+  static bool isCallbackPath(String path) =>
+      path == nativeCallbackPath || path == browserCallbackPath;
   static Map<String, dynamic>? _pending;
   static Uri? _callback;
   static Future<void>? _flight;
@@ -76,21 +81,11 @@ class GoogleAuthService {
         defaultTargetPlatform != TargetPlatform.iOS) {
       return;
     }
-    final cached = await _storage.read(key: _key);
-    if (cached != null) {
-      try {
-        if ((jsonDecode(cached) as Map)['expires'] <=
-            DateTime.now().millisecondsSinceEpoch) {
-          await _storage.delete(key: _key);
-        }
-      } catch (_) {
-        await _storage.delete(key: _key);
-      }
-    }
     _lifecycle ??= AppLifecycleListener(onResume: () {
+      final opening = state.value;
+      if (opening.status != GoogleLoginStatus.openingGoogle) return;
       Future<void>.delayed(const Duration(seconds: 1), () {
-        if (!hasCallback &&
-            state.value.status == GoogleLoginStatus.openingGoogle) {
+        if (!hasCallback && identical(state.value, opening)) {
           state.value = const GoogleLoginState(GoogleLoginStatus.cancelled,
               error: 'provider_cancelled');
         }
@@ -108,12 +103,25 @@ class GoogleAuthService {
         RouterService.router.pushPath('/login');
       }
     });
+    try {
+      final cached = await _storage.read(key: _key);
+      if (cached != null && !hasCallback && _flight == null) {
+        final data = jsonDecode(cached);
+        if (data is! Map ||
+            data['expires'] is! int ||
+            data['expires'] <= DateTime.now().millisecondsSinceEpoch) {
+          await _storage.delete(key: _key);
+        }
+      }
+    } on FormatException {
+      if (!hasCallback && _flight == null) await _storage.delete(key: _key);
+    }
   }
 
   static bool captureCallback(Uri uri) {
     if (uri.scheme != 'https' ||
         uri.origin != Uri.parse(AppConfig.webLink).origin ||
-        uri.path != '/app/google-auth' ||
+        uri.path != nativeCallbackPath ||
         (!uri.queryParameters.containsKey('google_code') &&
             !uri.queryParameters.containsKey('google_error'))) {
       return false;
@@ -181,8 +189,11 @@ class GoogleAuthService {
 
   static Future<void> _start(String intent, String returnPath) async {
     final verifier = _secret();
-    final response = await _request(
-        'start', {'challenge': _hash(verifier), 'intent': intent});
+    final response = await _request('start', {
+      'challenge': _hash(verifier),
+      'intent': intent,
+      if (kIsWeb) 'browserReturn': true,
+    });
     final destination = Uri.parse(response['url'] as String);
     if (destination.scheme != 'https' ||
         destination.path != '/functions/v1/google-auth-start' ||
@@ -209,8 +220,11 @@ class GoogleAuthService {
   }
 
   static Future<void> finishPending() async {
-    if (_callback == null || _flight != null) return;
-    final callback = _callback!;
+    if (_callback == null) return;
+    // The OS can deliver the app link before the launcher call has returned.
+    await _flight;
+    final callback = _callback;
+    if (callback == null || _flight != null) return;
     _callback = null;
     state.value = const GoogleLoginState(GoogleLoginStatus.completing);
     _flight = _finish(callback).catchError((Object error) {
@@ -222,23 +236,28 @@ class GoogleAuthService {
   static Future<void> _finish(Uri callback) async {
     final encoded =
         kIsWeb ? readGoogleBrowserAttempt() : await _storage.read(key: _key);
+    final error = callback.queryParameters['google_error'];
+    final pending = encoded == null
+        ? null
+        : Map<String, dynamic>.from(jsonDecode(encoded) as Map);
+    final attempt = callback.queryParameters['google_attempt'];
+    if (pending == null ||
+        pending['expires'] <= DateTime.now().millisecondsSinceEpoch ||
+        (pending['attempt'] != attempt &&
+            !(kIsWeb && attempt == null && error == 'provider_cancelled'))) {
+      throw const AuthException('attempt_expired');
+    }
     if (kIsWeb) {
       clearGoogleBrowserAttempt();
     } else {
       await _storage.delete(key: _key);
     }
-    final error = callback.queryParameters['google_error'];
     if (error != null) {
       throw AuthException(error == 'provider_cancelled'
           ? 'provider_cancelled'
           : 'invalid_provider_proof');
     }
-    if (encoded == null) throw const AuthException('attempt_expired');
-    _pending = Map<String, dynamic>.from(jsonDecode(encoded) as Map);
-    if (_pending!['expires'] <= DateTime.now().millisecondsSinceEpoch ||
-        _pending!['attempt'] != callback.queryParameters['google_attempt']) {
-      throw const AuthException('attempt_expired');
-    }
+    _pending = pending;
     await _accept(await _request('complete', {
       ..._pending!,
       'operation': 'claim',
@@ -355,6 +374,7 @@ class GoogleAuthService {
     }
     final uri = Uri.tryParse(value);
     if (uri == null ||
+        isCallbackPath(uri.path) ||
         uri.hasScheme ||
         uri.hasAuthority ||
         uri.hasFragment ||

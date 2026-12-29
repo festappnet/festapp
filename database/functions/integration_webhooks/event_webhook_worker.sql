@@ -24,18 +24,24 @@ GRANT EXECUTE ON FUNCTION public.revoke_event_webhook_worker_internal(uuid) TO p
 CREATE OR REPLACE FUNCTION public.event_webhook_worker_v1(p_key text,p_action text,p_input jsonb DEFAULT '{}')
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE worker uuid; s public.integration_webhook_subscriptions; n timestamptz:=clock_timestamp();
+ supports_order_created boolean:=p_action='claim' AND coalesce(p_input->'orderCreated'='true'::jsonb,false);
 BEGIN
  SELECT key_id INTO worker FROM public.event_webhook_worker_keys
  WHERE p_key ~ '^[A-Za-z0-9_-]{43}$' AND key_hash=encode(extensions.digest(convert_to(p_key,'UTF8'),'sha256'),'hex') AND revoked_at IS NULL;
  IF worker IS NULL THEN RAISE insufficient_privilege USING MESSAGE='webhook worker unavailable'; END IF;
  WITH heartbeat AS (SELECT key_id FROM public.event_webhook_worker_keys WHERE key_id=worker AND revoked_at IS NULL
-  AND (last_seen_at IS NULL OR last_seen_at<n-interval '60 seconds') FOR UPDATE SKIP LOCKED)
- UPDATE public.event_webhook_worker_keys k SET last_seen_at=n FROM heartbeat h WHERE k.key_id=h.key_id;
+  AND (last_seen_at IS NULL OR last_seen_at<n-interval '60 seconds'
+   OR (supports_order_created AND (order_created_seen_at IS NULL OR order_created_seen_at<n-interval '60 seconds')))
+  FOR UPDATE SKIP LOCKED)
+ UPDATE public.event_webhook_worker_keys k SET last_seen_at=n,
+  order_created_seen_at=CASE WHEN supports_order_created THEN n ELSE k.order_created_seen_at END
+ FROM heartbeat h WHERE k.key_id=h.key_id;
  IF p_action IS NULL OR p_action NOT IN ('claim','authorize','complete') OR jsonb_typeof(p_input) IS DISTINCT FROM 'object'
   OR octet_length(p_input::text)>4096 THEN RAISE invalid_parameter_value USING MESSAGE='invalid webhook worker operation'; END IF;
  IF p_action='claim' THEN
   SELECT x.* INTO s FROM public.integration_webhook_subscriptions x
   WHERE x.owner='occasion' AND x.state='active'
+   AND (supports_order_created OR 'net.festapp.order.created.v1'<>ALL(x.event_types))
    AND EXISTS(SELECT 1 FROM public.occasions o WHERE o.id=x.occasion AND o.organization=x.organization)
    AND NOT EXISTS(SELECT 1 FROM public.integration_webhook_deliveries d WHERE d.subscription=x.id AND d.state='leased' AND d.lease_until>n)
    AND (EXISTS(SELECT 1 FROM public.integration_webhook_deliveries d WHERE d.subscription=x.id

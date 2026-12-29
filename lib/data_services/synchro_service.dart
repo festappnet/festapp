@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:fstapp/data_services/auth_service.dart';
 import 'package:fstapp/app_config.dart';
 import 'package:fstapp/components/cleaning/db_cleaning.dart';
@@ -51,14 +50,9 @@ class SynchroService {
 
   static Future<void> preparePublicMapCatalog(OccasionModel occasion) async {
     final scope = publicMapCatalogScope(occasion, AppConfig.organization);
-    if (kIsWeb ||
-        !AppConfig.isAppSupported ||
+    if (!AppConfig.isAppSupported ||
         ClientSyncRuntime.isV1Selected ||
-        scope == null ||
-        !FeatureService.isFeatureEnabled(
-          FeatureConstants.map,
-          features: occasion.features,
-        )) {
+        scope == null) {
       return;
     }
     try {
@@ -83,14 +77,11 @@ class SynchroService {
     if (occasionId == null || (occasion != null && occasion.id != occasionId)) {
       return;
     }
-    final scope = !kIsWeb
-        ? publicMapCatalogScope(occasion, AppConfig.organization)
-        : null;
+    final scope = publicMapCatalogScope(occasion, AppConfig.organization);
     if (scope != null) {
       await DbPlaces.publicCatalog.refresh(scope);
     } else {
-      final places = await DbPlaces.getAllPlaces();
-      await OfflineDataService.saveAllPlaces(places);
+      await OfflineDataService.refreshRestrictedPlaces(occasion);
       final paths = await DbPlaces.getAllPathGroups();
       await OfflineDataService.saveAllPathGroups(paths);
       final icons = await DbPlaces.getAllIcons();

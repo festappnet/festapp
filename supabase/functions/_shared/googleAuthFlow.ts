@@ -265,7 +265,17 @@ export async function handleGoogleAuth(
         .select("*").eq("client_id", stored.client_id).eq("enabled", true)
         .single();
       if (!client) throw new Error("provider_unavailable");
+      const proof = JSON.parse(
+        await encryptedProof(stored.verifier_encrypted, cfg.encryption, true),
+      );
       const redirect = new URL(client.redirect_uri);
+      if (
+        proof.browserReturn === true && client.platform === "flutter-web" &&
+        redirect.href === client.origin + "/app/google-auth"
+      ) {
+        redirect.pathname = "/app/web-google-auth";
+      }
+      redirect.searchParams.set("google_attempt", stored.id);
       if (url.searchParams.has("error")) {
         await admin.from("external_login_attempts").update({
           status: "failed",
@@ -273,9 +283,6 @@ export async function handleGoogleAuth(
         }).eq("id", stored.id).eq("status", "bootstrapped");
         redirect.searchParams.set("google_error", "provider_cancelled");
       } else {
-        const proof = JSON.parse(
-          await encryptedProof(stored.verifier_encrypted, cfg.encryption, true),
-        );
         const code = url.searchParams.get("code");
         if (!code || code.length > 4096) {
           throw new Error("invalid_provider_proof");
@@ -310,7 +317,6 @@ export async function handleGoogleAuth(
           handoffHash: await hash(handoff),
         });
         redirect.searchParams.set("google_code", handoff);
-        redirect.searchParams.set("google_attempt", stored.id);
       }
       return new Response(null, {
         status: 303,
@@ -416,7 +422,13 @@ export async function handleGoogleAuth(
         stateHash: await hash(state),
         nonceHash: await hash(nonce),
         verifierEncrypted: await encryptedProof(
-          JSON.stringify({ state, nonce, verifier }),
+          JSON.stringify({
+            state,
+            nonce,
+            verifier,
+            browserReturn: client.platform === "flutter-web" &&
+              body.browserReturn === true,
+          }),
           cfg.encryption,
         ),
       });

@@ -392,13 +392,15 @@ async function appVersion(appOrigin?: string) {
     ? response({ version }) : response(null, 502);
 }
 
+const sharedMailOrigin = 'https://mail.festapp.net';
+
 function webmailBrand(name: unknown) {
   return typeof name === 'string' && name.length <= 80 ? name : undefined;
 }
 
 async function webmailPage(request: Request, env: Env, origin: string) {
   const organizations = JSON.parse(env.LOGIN_ORGANIZATIONS || '[]') as OrganizationConfig[];
-  const dedicated = organizations.filter(({ mailOrigin }) => mailOrigin === origin);
+  const dedicated = origin === sharedMailOrigin ? [] : organizations.filter(({ mailOrigin }) => mailOrigin === origin);
   const brand = dedicated.length === 1 ? webmailBrand(dedicated[0].brandName) : undefined;
   if (!['GET', 'HEAD'].includes(request.method)) return env.ASSETS.fetch(request);
   if (new URL(request.url).pathname === '/favicon.ico') {
@@ -453,17 +455,19 @@ async function handle(request: Request, env: Env) {
   }
   if (request.method === 'GET' && ['/mail-api/config', '/mail-api/brand-logo', '/mail-api/app-version'].includes(url.pathname)) {
     const organizations = JSON.parse(env.LOGIN_ORGANIZATIONS || '[]') as OrganizationConfig[];
-    const dedicated = organizations.filter((organization) => organization.mailOrigin === url.origin);
+    const shared = url.origin === sharedMailOrigin;
+    const dedicated = shared ? [] : organizations.filter(({ mailOrigin }) => mailOrigin === url.origin);
     if (dedicated.length > 1) throw new BackendError('organization_origin', 503);
     if (url.pathname === '/mail-api/brand-logo') {
       return await tenantBrandImage('/brand-logo-light.svg', 'image/svg+xml', dedicated[0]?.appOrigin);
     }
-    const selected = dedicated.length ? dedicated : organizations.filter((organization) => !organization.mailOrigin);
+    const selected = shared ? organizations
+      : dedicated.length ? dedicated : organizations.filter((organization) => !organization.mailOrigin);
     if (url.pathname === '/mail-api/app-version') {
       const organization = selected.find(({ id }) => String(id) === url.searchParams.get('organization'));
       return await appVersion(organization?.appOrigin);
     }
-    return response({ url: env.SUPABASE_URL, anonKey: env.SUPABASE_ANON_KEY,
+    return response({ url: env.SUPABASE_URL, anonKey: env.SUPABASE_ANON_KEY, shared: shared || undefined,
       organizations: selected.map(({ id, name, brandName, mailOrigin, appOrigin, newsletterOnly, prefixEmail, palette, timeZone, iosStoreUrl, androidStoreUrl, mailboxNoticeSender, mailboxNoticeWrapper, mailboxNoticeGuide }) => ({
         id, name, brandName: webmailBrand(brandName),
         mailOrigin, appOrigin, newsletterOnly: newsletterOnly === true || undefined, prefixEmail, palette: readMailPalette(palette) ?? undefined,

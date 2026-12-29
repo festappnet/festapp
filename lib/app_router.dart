@@ -112,6 +112,7 @@ class AppRouter extends RootStackRouter {
       path: sl(ForgotPasswordPage.ROUTE),
     ),
     RedirectRoute(path: '/app/google-auth', redirectTo: '/login'),
+    RedirectRoute(path: '/app/web-google-auth', redirectTo: '/login'),
     AutoRoute(page: LoginRoute.page, path: sl(LoginPage.ROUTE)),
     AutoRoute(
       page: OccasionTeamInvitationRoute.page,

@@ -125,7 +125,9 @@ String nativeInitialRoute(String value) {
 }
 
 String initialRouteForUri(Uri uri) {
-  if (uri.path == '/app/google-auth') return '/login';
+  if (GoogleAuthService.isCallbackPath(uri.path)) {
+    return '/login';
+  }
   final path = uri.path == '/' && AppConfig.forceOccasionLink != null
       ? '/${AppConfig.forceOccasionLink}'
       : uri.path;
@@ -286,7 +288,7 @@ Future<void> initializeEverything({ResolvedBackend? backend}) async {
   final skipInitialOccasion =
       kIsWeb &&
       (isUnitAdminStartupRoute(RouterService.getCurrentBrowserUri()) ||
-          RouterService.getCurrentBrowserUri().path == '/app/google-auth');
+          GoogleAuthService.isCallbackPath(RouterService.getCurrentBrowserUri().path));
 
   WidgetsFlutterBinding.ensureInitialized();
   AppLogger.debug('Widgets binding initialized');

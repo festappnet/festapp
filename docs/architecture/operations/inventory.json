@@ -17,7 +17,7 @@
       "Migration/baseline lookup is a fallback for missing authored definitions, not runtime precedence proof. Tests and operator automation are excluded. SQL declarations include internal helpers and overloads, not just callable APIs."
     ]
   },
-  "scannedFiles": 1790,
+  "scannedFiles": 1791,
   "rpc": [
     {
       "name": "accept_access_invitation",
@@ -682,7 +682,7 @@
       "references": [
         {
           "file": "lib/components/activities/volunteer_signup_admin.dart",
-          "line": 169,
+          "line": 171,
           "via": "rpc"
         },
         {
@@ -793,7 +793,7 @@
       "references": [
         {
           "file": "lib/data_services/auth_service.dart",
-          "line": 745,
+          "line": 747,
           "via": "rpc"
         },
         {
@@ -2542,7 +2542,7 @@
         },
         {
           "file": "lib/data_services/auth_service.dart",
-          "line": 324,
+          "line": 326,
           "via": "rpc"
         },
         {
@@ -4047,17 +4047,17 @@
         },
         {
           "file": "lib/components/icons/db_place_types.dart",
-          "line": 23,
+          "line": 33,
           "via": "rpc"
         },
         {
           "file": "lib/components/map/db_places.dart",
-          "line": 49,
+          "line": 68,
           "via": "rpc"
         },
         {
           "file": "lib/components/map/db_places.dart",
-          "line": 158,
+          "line": 186,
           "via": "rpc"
         }
       ],
@@ -4093,7 +4093,7 @@
       "references": [
         {
           "file": "lib/data_services/auth_service.dart",
-          "line": 358,
+          "line": 360,
           "via": "rpc"
         },
         {
@@ -5987,7 +5987,7 @@
       "references": [
         {
           "file": "lib/components/activities/volunteer_signup_admin.dart",
-          "line": 56,
+          "line": 58,
           "via": "rpc"
         }
       ],
@@ -7852,7 +7852,7 @@
       "references": [
         {
           "file": "lib/data_services/auth_service.dart",
-          "line": 729,
+          "line": 731,
           "via": "rpc"
         }
       ],
@@ -8773,7 +8773,7 @@
       "references": [
         {
           "file": "lib/data_services/auth_service.dart",
-          "line": 754,
+          "line": 756,
           "via": "rpc"
         },
         {
@@ -8802,7 +8802,7 @@
       "references": [
         {
           "file": "lib/components/activities/volunteer_signup_admin.dart",
-          "line": 78,
+          "line": 80,
           "via": "rpc"
         }
       ],
@@ -10389,7 +10389,7 @@
       "references": [
         {
           "file": "lib/data_services/auth_service.dart",
-          "line": 721,
+          "line": 723,
           "via": "invoke"
         },
         {
@@ -10495,7 +10495,7 @@
       "references": [
         {
           "file": "lib/data_services/auth_service.dart",
-          "line": 553,
+          "line": 555,
           "via": "invoke"
         }
       ],
@@ -10590,7 +10590,7 @@
       "references": [
         {
           "file": "lib/data_services/auth_service.dart",
-          "line": 527,
+          "line": 529,
           "via": "invoke"
         },
         {
@@ -10615,7 +10615,7 @@
       "references": [
         {
           "file": "lib/data_services/auth_service.dart",
-          "line": 537,
+          "line": 539,
           "via": "invoke"
         }
       ],
@@ -10982,7 +10982,7 @@
         },
         {
           "file": "lib/components/map/db_places.dart",
-          "line": 80,
+          "line": 99,
           "via": "from-Tb"
         }
       ]
@@ -11107,7 +11107,12 @@
       "references": [
         {
           "file": "lib/components/map/db_places.dart",
-          "line": 151,
+          "line": 169,
+          "via": "from-Tb"
+        },
+        {
+          "file": "lib/components/map/db_places.dart",
+          "line": 179,
           "via": "from-Tb"
         }
       ]
@@ -11117,7 +11122,12 @@
       "references": [
         {
           "file": "lib/components/icons/db_place_types.dart",
-          "line": 17,
+          "line": 15,
+          "via": "from-Tb"
+        },
+        {
+          "file": "lib/components/icons/db_place_types.dart",
+          "line": 27,
           "via": "from-Tb"
         }
       ]
@@ -11127,17 +11137,17 @@
       "references": [
         {
           "file": "lib/components/map/db_places.dart",
-          "line": 22,
+          "line": 41,
           "via": "from-Tb"
         },
         {
           "file": "lib/components/map/db_places.dart",
-          "line": 38,
+          "line": 57,
           "via": "from-Tb"
         },
         {
           "file": "lib/components/map/db_places.dart",
-          "line": 69,
+          "line": 88,
           "via": "from-Tb"
         }
       ]
@@ -11147,7 +11157,7 @@
       "references": [
         {
           "file": "lib/data_services/auth_service.dart",
-          "line": 602,
+          "line": 604,
           "via": "from-Tb"
         }
       ]
@@ -11167,7 +11177,7 @@
       "references": [
         {
           "file": "lib/data_services/auth_service.dart",
-          "line": 672,
+          "line": 674,
           "via": "from-Tb"
         },
         {
@@ -11543,7 +11553,7 @@
     },
     {
       "file": "lib/data_services/synchro_service.dart",
-      "line": 149,
+      "line": 170,
       "kind": "rpc",
       "expression": "functionName",
       "via": "rpc"
@@ -18163,8 +18173,19 @@
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
-          "line": 180,
+          "line": 201,
           "arguments": "p_occasion bigint,p_command uuid,p_id uuid,p_label text,p_url text,p_form bigint DEFAULT NULL"
+        }
+      ]
+    },
+    {
+      "name": "create_event_webhook_v2",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
+          "line": 208,
+          "arguments": "p_occasion bigint,p_command uuid,p_id uuid,p_label text,p_url text,p_form bigint,p_event_types text[]"
         }
       ]
     },
@@ -18653,7 +18674,7 @@
         {
           "schema": "public",
           "file": "database/functions/buyer_email/maintenance.sql",
-          "line": 47,
+          "line": 97,
           "arguments": "p_occasion bigint"
         }
       ]
@@ -18807,7 +18828,7 @@
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
-          "line": 201,
+          "line": 230,
           "arguments": "p_occasion bigint,p_command uuid,p_id uuid,p_expected_version int"
         }
       ]
@@ -20197,7 +20218,7 @@
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
-          "line": 79,
+          "line": 89,
           "arguments": "p_occasion bigint,p_command uuid,p_id uuid,p_action text,p_input jsonb"
         }
       ]
@@ -20208,7 +20229,7 @@
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
-          "line": 49,
+          "line": 56,
           "arguments": "p_id uuid"
         }
       ]
@@ -20225,12 +20246,23 @@
       ]
     },
     {
-      "name": "event_webhook_queued_internal",
+      "name": "event_webhook_order_created_ready_internal",
       "locations": [
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
           "line": 40,
+          "arguments": ""
+        }
+      ]
+    },
+    {
+      "name": "event_webhook_queued_internal",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
+          "line": 47,
           "arguments": "p_id uuid"
         }
       ]
@@ -22427,7 +22459,7 @@
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
-          "line": 215,
+          "line": 244,
           "arguments": "p_occasion bigint,p_id uuid,p_before jsonb DEFAULT NULL"
         }
       ]
@@ -22438,7 +22470,7 @@
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
-          "line": 67,
+          "line": 74,
           "arguments": "p_occasion bigint"
         }
       ]
@@ -26232,7 +26264,7 @@
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/webhooks.sql",
-          "line": 300,
+          "line": 311,
           "arguments": "p_occasion bigint,p_organization bigint,p_unit bigint,p_binding text,p_action text,p_input jsonb DEFAULT '{}'"
         }
       ]
@@ -26905,12 +26937,45 @@
       ]
     },
     {
+      "name": "maintain_buyer_email",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/buyer_email/maintenance.sql",
+          "line": 88,
+          "arguments": ""
+        }
+      ]
+    },
+    {
       "name": "maintain_buyer_email_internal",
       "locations": [
         {
           "schema": "public",
           "file": "database/functions/buyer_email/maintenance.sql",
           "line": 1,
+          "arguments": ""
+        }
+      ]
+    },
+    {
+      "name": "maintain_email_feedback_history",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/emails/maintenance.sql",
+          "line": 114,
+          "arguments": ""
+        }
+      ]
+    },
+    {
+      "name": "maintain_email_history",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/emails/maintenance.sql",
+          "line": 40,
           "arguments": ""
         }
       ]
@@ -27416,7 +27481,7 @@
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/webhooks.sql",
-          "line": 131,
+          "line": 140,
           "arguments": "s public.integration_webhook_subscriptions,n timestamptz,p_include_payment boolean,p_before timestamptz"
         }
       ]
@@ -30827,7 +30892,7 @@
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/webhooks.sql",
-          "line": 426,
+          "line": 437,
           "arguments": ""
         }
       ]
@@ -31064,7 +31129,7 @@
         {
           "schema": "public",
           "file": "database/functions/emails/email_queue.sql",
-          "line": 806,
+          "line": 766,
           "arguments": "p_message uuid,p_decision text,p_evidence text,p_provider_id text DEFAULT NULL"
         }
       ]
@@ -31286,6 +31351,17 @@
           "file": "database/functions/eshop_forms/recover_form_save_client_sync_v1.sql",
           "line": 4,
           "arguments": "p_form jsonb, p_command_id uuid"
+        }
+      ]
+    },
+    {
+      "name": "recover_scheduled_emails",
+      "locations": [
+        {
+          "schema": "public",
+          "file": "database/functions/emails/maintenance.sql",
+          "line": 14,
+          "arguments": ""
         }
       ]
     },
@@ -32495,7 +32571,7 @@
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
-          "line": 194,
+          "line": 223,
           "arguments": "p_occasion bigint,p_command uuid,p_id uuid,p_expected_version int"
         }
       ]
@@ -33568,7 +33644,7 @@
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
-          "line": 187,
+          "line": 216,
           "arguments": "p_occasion bigint,p_command uuid,p_id uuid,p_expected_version int,p_state text"
         }
       ]
@@ -34278,7 +34354,7 @@
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/event_webhook_admin.sql",
-          "line": 208,
+          "line": 237,
           "arguments": "p_occasion bigint,p_command uuid,p_id uuid"
         }
       ]
@@ -35895,7 +35971,7 @@
         {
           "schema": "public",
           "file": "database/functions/integration_webhooks/webhooks.sql",
-          "line": 160,
+          "line": 169,
           "arguments": "p_owner text,sid uuid,p_action text,p_input jsonb"
         }
       ]

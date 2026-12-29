@@ -118,6 +118,7 @@
           ],
           "inputs": [
             "apps/webmail/**",
+            "assets/icons/fstappicon.png",
             "automation/deploy_webmail.sh",
             "automation/email-delivery/webmail-domain.mjs",
             "automation/email-delivery/webmail-copy.mjs",
@@ -417,6 +418,8 @@
             "web_client/src/theme_config.css",
             "web_client/src/assets/fonts/**",
             "automation/assemble-event-webhooks-migration.py",
+            "automation/assemble-occasion-order-created-webhooks-migration.py",
+            "supabase/migrations/20261229090000_occasion_order_created_webhooks.sql",
             "database/functions/integration_webhooks/event_webhook_storage.sql",
             "database/functions/integration_webhooks/event_webhook_admin.sql",
             "database/functions/integration_webhooks/event_webhook_worker.sql",

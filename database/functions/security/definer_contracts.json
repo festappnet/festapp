@@ -4104,6 +4104,26 @@
     "e8586b2ad63969b3653fecaad4c166ce78390e6500d89fe4a5ed7d80f9fca087": {
       "signature": "public.get_event_webhook_activity(bigint,uuid,jsonb)",
       "source": "database/functions/integration_webhooks/event_webhook_admin.sql"
+    },
+    "763f42a51c1625762470007d0e74c051c060fddc228168e40ca4c860cf532dab": {
+      "signature": "public.maintain_buyer_email()",
+      "source": "database/functions/buyer_email/maintenance.sql"
+    },
+    "908360ea508a27bd7745ddffcf78f108cd9e839a6b3abb38667d8da2a1c6480c": {
+      "signature": "public.recover_scheduled_emails()",
+      "source": "database/functions/emails/maintenance.sql"
+    },
+    "28fd7828e8a8c9c09c439d2c30cdb1d4ce26b81c7b09c02c054642857ed59346": {
+      "signature": "public.maintain_email_history()",
+      "source": "database/functions/emails/maintenance.sql"
+    },
+    "1f0f99d6a1b2b2f9f3a11598b2ae1628de0f9c2c8e006a89c3865e5a67955cd2": {
+      "signature": "public.maintain_email_feedback_history()",
+      "source": "database/functions/emails/maintenance.sql"
+    },
+    "88e67ec915c76a634fa641235b97ace0f122c3fbe39f49488198929848af3be1": {
+      "signature": "public.create_event_webhook_v2(bigint,uuid,uuid,text,text,bigint,text[])",
+      "source": "database/functions/integration_webhooks/event_webhook_admin.sql"
     }
   }
 }

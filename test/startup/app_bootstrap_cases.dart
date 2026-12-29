@@ -113,6 +113,8 @@ void main() {
     for (final path in [
       '/app/google-auth',
       '/app/google-auth?google_error=provider_cancelled',
+      '/app/web-google-auth',
+      '/app/web-google-auth?google_error=provider_cancelled',
     ]) {
       expect(
         initialRouteForUri(Uri.parse('https://live.festapp.net$path')),

@@ -76,6 +76,7 @@ client. The global Festapp connection includes Festapp Tickets.
 
 - **Festapp:** `https://mcp.festapp.net/mcp`
 - **vstupenky.online:** `https://mcp.vstupenky.online/mcp`
+  [![vstupenky.online on the TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/vstupenky-online-napoveda-ai-agenti-cbae8da2/badge.svg)](https://www.tensorblock.co/mcp/servers/vstupenky-online-napoveda-ai-agenti-cbae8da2)
 
 Sign in to the selected environment and approve the events and functions the
 connection may use. Available actions depend on your current account rights,

@@ -63,13 +63,13 @@ export function createEventWebhookWorker({config,eventWebhookWorkerKey,fetchImpl
             if(closing||now()<backoffUntil)return;
             more=false;
             try{
-                const first=await rpc('claim');
+                const first=await rpc('claim',{orderCreated:true});
                 unavailable=false;
                 if(!first.id&&!first.skipped)return;
                 // Four rounds bound a busy cycle; each lane claims only after its send.
                 const results=await Promise.allSettled(Array.from({length:4},async(_,lane)=>{
                     for(let round=0;round<4&&!closing;round++){
-                        const job=lane===0&&round===0?first:await rpc('claim');
+                        const job=lane===0&&round===0?first:await rpc('claim',{orderCreated:true});
                         if(job.skipped)continue;
                         if(!job.id)return;
                         await one(job);

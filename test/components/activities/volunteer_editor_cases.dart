@@ -11,13 +11,16 @@ import 'package:fstapp/components/activities/activity_data_helper.dart';
 import 'package:fstapp/components/activities/activity_editor_session.dart';
 import 'package:fstapp/components/activities/activity_model.dart';
 import 'package:fstapp/components/activities/activity_projection.dart';
+import 'package:fstapp/components/activities/activity_table.dart';
 import 'package:fstapp/components/activities/activity_timeline_geometry.dart';
 import 'package:fstapp/components/activities/db_activities.dart';
 import 'package:fstapp/components/activities/timeline_painter.dart';
 import 'package:fstapp/components/activities/timeline_row.dart';
 import 'package:fstapp/components/activities/users_panel.dart';
+import 'package:fstapp/components/activities/volunteer_signup.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
+import 'package:fstapp/widgets/time_data_range_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:timezone/timezone.dart' as tz;
 
@@ -34,18 +37,32 @@ void main() {
       translations: const {
         'VolunteerSignup': {
           'timeline': 'Časová osa', 'table': 'Tabulka', 'noShifts': 'Bez termínu',
-          'all': 'Vše', 'day': 'Den', 'type': 'Typ práce', 'edit': 'Upravit aktivitu',
+          'all': 'Vše', 'day': 'Den', 'type': 'Typ aktivity', 'edit': 'Upravit aktivitu',
           'noActivities': 'Žádné aktivity',
           'addOffer': 'Přidat termín k přihlášení',
+          'addParticipant': 'Přidat dobrovolníka',
+          'noMatchingParticipants': 'Žádní odpovídající dobrovolníci.',
           'capacityLabel': 'Počet míst',
           'participantCount': 'Účastníci: {count}',
           'registrationCount': 'Přihlášení: {count}',
           'registeredParticipant': 'Přihlášení přes odkaz',
+          'emptyActivity': 'Zatím žádné termíny.',
+          'emptyRoster': 'Zatím žádní účastníci.',
+          'removeParticipant': 'Odebrat účastníka',
+          'cancel': 'Zrušit přihlášku',
+          'light': 'Lehká',
+          'points': 'Body: {count}',
           'differentTimes': 'Různé časy',
           'assignedParticipant': 'Přiřazení organizátorem',
           'editAssignmentTime': 'Upravit čas přiřazení',
-          'removeManualParticipant': 'Odebrat ruční přiřazení z termínu',
+          'removeManualParticipant': 'Odebrat z termínu',
           'start': 'Začátek', 'end': 'Konec', 'save': 'Uložit',
+        },
+        'Common': {
+          'start': 'Začátek',
+          'end': 'Konec',
+          'startDate': 'Datum začátku',
+          'endDate': 'Datum konce',
         },
         'ActivitiesComponentStrings': {
           'buttonPublish': 'Publikovat',
@@ -828,7 +845,7 @@ void main() {
       await tester.tap(
         find.descendant(
           of: badge('Roman Dvořák 1', within: roster('0:55')),
-          matching: find.byTooltip('Odebrat ruční přiřazení z termínu'),
+          matching: find.byTooltip('Odebrat z termínu'),
         ),
       );
       await tester.pumpAndSettle();
@@ -862,7 +879,15 @@ void main() {
         ),
         findsOneWidget,
       );
-      await tester.tap(find.text('Konec'));
+      final range = find.byType(TimeDateRangePicker);
+      Finder rangeField(String label) => find.descendant(
+        of: range,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is TextField && widget.decoration?.labelText == label,
+        ),
+      );
+      await tester.tap(rangeField('Datum konce'));
       await tester.pumpAndSettle();
 
       Future<void> confirmPicker(Type type) async {
@@ -874,14 +899,23 @@ void main() {
       }
 
       await confirmPicker(DatePickerDialog);
-      await tester.tap(find.byIcon(Icons.keyboard_outlined));
+      await tester.tap(rangeField('Konec'));
       await tester.pumpAndSettle();
+      final keyboardToggle = find.byIcon(Icons.keyboard_outlined);
+      if (keyboardToggle.evaluate().isNotEmpty) {
+        await tester.tap(keyboardToggle);
+        await tester.pumpAndSettle();
+      }
       final timeFields = find.descendant(
         of: find.byType(TimePickerDialog),
         matching: find.byType(TextField),
       );
+      await tester.enterText(timeFields.first, '02');
       await tester.enterText(timeFields.last, '05');
       await confirmPicker(TimePickerDialog);
+      expect(find.textContaining(' CEST'), findsOneWidget);
+      await tester.tap(find.textContaining(' CET'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Uložit'));
       await tester.pumpAndSettle();
       expect(
@@ -889,6 +923,10 @@ void main() {
           (item) => item.endTime!.minute,
         ),
         [5, 5, 55, 5],
+      );
+      expect(
+        editor.activities.first.assignments!.first.endTime!.timeZoneOffset,
+        const Duration(hours: 1),
       );
       await shortcut(LogicalKeyboardKey.keyZ);
       expect(
@@ -918,6 +956,21 @@ void main() {
         findsOneWidget,
       );
       final newRow = find.byKey(ValueKey('activity-table-${activity.id}'));
+      final newTitle = find.descendant(
+        of: newRow,
+        matching: find.text(activity.title!),
+      );
+      await tester.tap(newTitle);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: newRow,
+          matching: find.text('Zatím žádné termíny.'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(newTitle);
+      await tester.pumpAndSettle();
       await tester.tap(
         find.descendant(
           of: newRow,
@@ -931,7 +984,9 @@ void main() {
         findsOneWidget,
       );
       await tester.enterText(
-        find.descendant(of: offerDialog, matching: find.byType(TextFormField)),
+        find
+            .descendant(of: offerDialog, matching: find.byType(TextFormField))
+            .last,
         '8',
       );
       await tester.pumpAndSettle();
@@ -947,7 +1002,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.descendant(of: newRow, matching: find.text('Přihlášení: 0/8')),
+        find.descendant(
+          of: newRow,
+          matching: find.textContaining('Přihlášení: 0/8'),
+        ),
         findsOneWidget,
       );
       await shortcut(LogicalKeyboardKey.keyZ);
@@ -960,6 +1018,200 @@ void main() {
       await tester.tap(find.byTooltip(ActivitiesComponentStrings.tooltipUndo));
       await tester.pumpAndSettle();
       expect(editor.activities.any((item) => item.id == activity.id), isFalse);
+    },
+  );
+
+  testWidgetsWithEnvironment(
+    () => environment,
+    'term roster deduplicates manual and registered participants',
+    (tester) async {
+      final oldZone = tz.local;
+      tz.setLocalLocation(tz.getLocation('Europe/Prague'));
+      addTearDown(() => tz.setLocalLocation(oldZone));
+      final zone = OccasionTimeContext.local();
+      final start = zone.atInstant(DateTime.utc(2026, 8, 16, 20));
+      final end = start.add(const Duration(hours: 1));
+      const id = 'double-role';
+      const name = 'Žaneta Kovářová';
+      final user = ActivityUserInfoModel(id: id, name: name);
+      final assignment = ActivityAssignmentModel(
+        id: 'manual',
+        activityId: 'meeting',
+        user: user,
+        userInfo: id,
+        startTime: start,
+        endTime: end,
+      );
+      const offerId = 'public-term';
+      final signup = VolunteerSignup(
+        shifts: [
+          VolunteerShift(
+            id: offerId,
+            start: start,
+            end: end,
+            capacity: 5,
+            difficulty: VolunteerDifficulty.light,
+          ),
+        ],
+      );
+      final removed = <String>[];
+      final cancelled = <(String, Object?)>[];
+      await environment.pumpWidget(
+        tester,
+        MaterialApp(
+          home: Scaffold(
+            body: ActivityTable(
+              activities: [
+                ActivityModel(
+                  id: 'meeting',
+                  title: 'Porada týmu',
+                  assignments: [assignment],
+                  data: {VolunteerSignup.key: signup.toJson()},
+                ),
+              ],
+              places: const [],
+              onEdit: null,
+              participants: const {
+                offerId: [
+                  {'user': id, 'name': name},
+                ],
+              },
+              publishedParticipants: {
+                'meeting': {
+                  id: (
+                    name: name,
+                    registered: true,
+                    registrationTimes: [(start: start, end: end)],
+                  ),
+                },
+              },
+              onRemoveAssignments: (items) =>
+                  removed.addAll(items.map((item) => item.id)),
+              onCancel: (shift, person) =>
+                  cancelled.add((shift, person['user'])),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Porada týmu'));
+      await tester.pumpAndSettle();
+      final term = find.byWidgetPredicate(
+        (widget) => widget is ExpansionTile && widget.title is Text,
+      );
+      expect(term, findsOneWidget);
+      expect(find.text('Účastníci: 1'), findsOneWidget);
+      expect(find.textContaining('Přihlášení: 1/5'), findsOneWidget);
+      expect(find.text('Přiřazení organizátorem'), findsNothing);
+      expect(find.text(name), findsNothing);
+      await tester.tap(
+        find.descendant(of: term, matching: find.textContaining('23:00')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(InputChip), findsOneWidget);
+      expect(find.text(name), findsOneWidget);
+      await tester.tap(find.byTooltip('Odebrat účastníka'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Odebrat z termínu'));
+      await tester.pumpAndSettle();
+      expect(removed, ['manual']);
+      expect(cancelled, isEmpty);
+      await tester.tap(find.byTooltip('Odebrat účastníka'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Zrušit přihlášku'));
+      await tester.pumpAndSettle();
+      expect(removed, ['manual']);
+      expect(cancelled, [(offerId, id)]);
+    },
+  );
+
+  testWidgetsWithEnvironment(
+    () => environment,
+    'term plus assigns a volunteer after debounced search and activity type starts collapsed',
+    (tester) async {
+      final editor = await _pumpEditor(
+        tester,
+        environment,
+        _Server(extraUsers: 1),
+      );
+      await tester.tap(find.text('Tabulka'));
+      await tester.pumpAndSettle();
+      final row = find.byKey(const ValueKey('activity-table-night'));
+      await tester.tap(
+        find.descendant(of: row, matching: find.text('Noční služba')),
+      );
+      await tester.pumpAndSettle();
+      final term = find.ancestor(
+        of: find.descendant(of: row, matching: find.textContaining('1:00')),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is ExpansionTile && widget.title is Text,
+        ),
+      );
+      final plus = find.descendant(
+        of: term,
+        matching: find.byTooltip('Přidat dobrovolníka'),
+      );
+      await tester.tap(plus);
+      await tester.pumpAndSettle();
+      final dialog = find.byType(AlertDialog);
+      Finder within(Finder finder) =>
+          find.descendant(of: dialog, matching: finder);
+      final search = within(find.byType(TextField));
+      expect(within(find.text('Jiří Šimek')), findsNothing);
+      expect(within(find.text('Tereza Novotná')), findsOneWidget);
+      await tester.enterText(search, 'dvorak');
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(within(find.text('Tereza Novotná')), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(within(find.text('Tereza Novotná')), findsNothing);
+      await tester.tap(within(find.text('Roman Dvořák 0')));
+      await tester.pumpAndSettle();
+
+      final assignments = editor.activities.first.assignments!;
+      final original = assignments.first;
+      final added = assignments.last;
+      expect(
+        (added.userInfo, added.startTime, added.endTime),
+        ('roman-0', original.startTime, original.endTime),
+      );
+      await tester.tap(plus);
+      await tester.pumpAndSettle();
+      expect(within(find.text('Roman Dvořák 0')), findsNothing);
+      await tester.enterText(search, 'nikdo takovy');
+      await tester.pump(const Duration(milliseconds: 180));
+      expect(
+        within(find.text('Žádní odpovídající dobrovolníci.')),
+        findsOneWidget,
+      );
+      await tester.tap(within(find.byIcon(Icons.close)));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(
+        editor.activities.first.assignments!.any((item) => item.id == added.id),
+        isFalse,
+      );
+
+      await tester.tap(
+        find.descendant(of: row, matching: find.byTooltip('Upravit aktivitu')),
+      );
+      await tester.pumpAndSettle();
+      final typeField = within(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is TextField &&
+              widget.decoration?.labelText == 'Typ aktivity',
+        ),
+      );
+      expect(typeField, findsNothing);
+      await tester.tap(within(find.text('Typ aktivity')));
+      await tester.pumpAndSettle();
+      await tester.enterText(typeField, 'Organizace');
+      await tester.tap(within(find.text('Uložit')));
+      await tester.pumpAndSettle();
+      expect(editor.activities.first.type, 'Organizace');
     },
   );
 

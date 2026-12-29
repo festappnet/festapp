@@ -80,16 +80,21 @@ basis for customer-data disclosure and agreeing on data protection and retention
 Receiver setup, signature verification, retries and key rotation are described in
 the localized webhook guides in `automation/release/help/`.
 
-## Event-owned payment webhooks
+## Event-owned webhooks
 
 In event administration, open Settings → Advanced → Webhooks. An organizer
 needs both event-settings editing and order-management permission in the same
 organization. Create a subscription with a label, public HTTPS destination and
-optional form filter. The subscription belongs to the event: it keeps working
+optional form filter. Select Order created, Payment received, or both. The subscription belongs to the event: it keeps working
 when its creator leaves or loses access. Changes record the acting organizer.
 OAuth subscriptions continue to depend on their original grant and permissions.
-Event-owned subscriptions support only Payment received and a synthetic test;
-there are no additional public API or MCP management operations.
+Use Send test to check delivery with synthetic data. The event administration
+owns these subscriptions.
+
+An event-owned `net.festapp.order.created.v1` notification reports the
+committed creation of an order, including a free order. Its `data` contains
+`orderId`, `occasionId` and `formId` (or null for an order without a form).
+Order creation and payment are separate notifications.
 
 The payment envelope and signing protocol above also apply here. In an
 event-owned payment, `customer` is always
@@ -115,7 +120,7 @@ running during a pause, with at most 16 authorized attempts. Bodies expire after
 seven days, delivery history remains for 30 days, and change audit for two years.
 The audit shows an event-scoped actor reference when the account name is no
 longer available. Delivery details show the ID used in the receiver's
-`webhook-id` header and the order ID for payments. An event can send at most
+`webhook-id` header and the order ID for order and payment events. An event can send at most
 100 synthetic tests per rolling hour, including tests from deleted subscriptions.
 The per-subscription limit is 10 tests per hour with one outstanding test.
 Deleting a subscription immediately removes its destination and signing keys.
@@ -132,6 +137,13 @@ deliveries and queued payment routes intact. The migration fails atomically if
 its short lock is unavailable, so retry during a quieter interval. After the
 migration, use the updated `automation/webhooks/payment-delivery-health.sql`
 to monitor unclaimed routes, age and terminal outcomes for both event types.
+Deploy the updated integration runtime and apply
+`20261229090000_occasion_order_created_webhooks.sql` before updating the
+administration. Look for an order-capable worker heartbeat within five minutes.
+Older worker instances continue claiming payment-only subscriptions. A
+subscription that includes Order created waits for a compatible worker,
+including during a runtime rollback. Existing payment-only subscriptions
+retain their original selection.
 
 Add a random 32-byte base64url
 `eventWebhookWorkerKey` (43 characters) to the protected runtime secrets file;

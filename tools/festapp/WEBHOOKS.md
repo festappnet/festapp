@@ -180,8 +180,8 @@ Verify the installer's job readback before enabling the new integration runtime.
 
 ## Event-owned subscriptions
 
-Organizers can configure Payment received in event Settings → Advanced →
-Webhooks with event-settings and order-management permissions. These
+Organizers can configure Order created and Payment received in event Settings →
+Advanced → Webhooks with event-settings and order-management permissions. These
 subscriptions belong to the event and survive their creator losing access.
 They optionally filter one form; deleting that form deletes its subscriptions.
 Deleting the event removes all its subscriptions. OAuth subscriptions retain
@@ -189,13 +189,14 @@ all grant-based expiration and revocation rules described above.
 
 The same payment envelope, HTTPS protections, signatures and retry protocol
 apply. Event-owned `customer` fields (`name`, `surname`, `email`, `phone`) are
-always null; no buyer answers are sent. Tests are synthetic. Expect duplicate
+always null. Event-owned Order created sends only `orderId`, `occasionId`
+and `formId`. Tests are synthetic. Expect duplicate
 and out-of-order deliveries: deduplicate by `webhook-id` and reconcile separate
 payment movements independently. Destination changes require a new subscription
 and signing secret. Rotate keys in administration; the previous key remains
 valid for one hour. HTTP 410 disables delivery and an organizer may resume it.
 
-Pause excludes new payments from fanout and keeps existing work queued. Resume
+Pause excludes new events from fanout and keeps existing work queued. Resume
 can deliver retained work; the seven-day body retention and 72-hour retry
 window continue during pause. Pause, rotation and deletion stop attempts before
 final authorization; an authorized request may still arrive. Delivery history
@@ -237,4 +238,4 @@ restarting and verifying delivery, then revoking the old UUID with
 For rollback stop the worker or remove its optional key and restart, optionally
 revoking its UUID. Keep DB A/B installed so old OAuth runtimes remain compatible;
 pause subscriptions to stop accumulating new receipts during rollback. See the
-[full event-owned contract and operational guide](../../docs/integrations/order-payment-webhooks.md#event-owned-payment-webhooks).
+[full event-owned contract and operational guide](../../docs/integrations/order-payment-webhooks.md#event-owned-webhooks).

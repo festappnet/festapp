@@ -20,7 +20,6 @@ import 'package:fstapp/components/map/map_offscreen_location_indicator.dart';
 import 'package:fstapp/components/map/map_scene.dart';
 import 'package:fstapp/components/map/public_map_host.dart';
 import 'package:fstapp/components/map/public_map_catalog.dart';
-import 'package:fstapp/data_services/client_sync/client_sync_projection.dart';
 import 'package:fstapp/components/map/public_map_session.dart';
 import 'package:fstapp/components/map/map_viewport_controller.dart';
 import 'package:fstapp/components/map/map_renderer_host.dart';
@@ -382,7 +381,7 @@ class _MapPageState extends State<MapPage>
   }
 
   void _assignPublicCatalogScope() {
-    _publicCatalogScope = !kIsWeb && !_isDrawingPath && widget.place == null
+    _publicCatalogScope = !_isDrawingPath && widget.place == null
         ? publicMapCatalogScope(RightsService.currentOccasion(), AppConfig.organization)
         : null;
   }
@@ -395,6 +394,7 @@ class _MapPageState extends State<MapPage>
       // must not swap the online raster surface for an empty offline base;
       // network tiles fail naturally while cached places and paths stay usable.
       if (_useOffline) setState(() => _useOffline = false);
+      if (!isOffline && _publicCatalogScope != null) unawaited(loadData());
       return;
     }
     if (isOffline || _offlineConfiguration.shouldInitialize) {
@@ -649,7 +649,7 @@ class _MapPageState extends State<MapPage>
     if (scope != null) {
       try {
         if (ClientSyncRuntime.isV1Selected) {
-          if (await ClientSyncProjection.mapCatalog(scope) == null) return;
+          if (await DbPlaces.readPublicCatalog(scope) == null) return;
         } else {
           await DbPlaces.publicCatalog.prepare(scope);
         }
@@ -1719,16 +1719,13 @@ class _MapPageState extends State<MapPage>
       return false;
     }
 
-    // A native map host waits for its own occasion before reading anything.
+    // The map host waits for its own occasion before reading anything.
     // A retained host may keep the scene it already rendered during a refresh.
-    if (!kIsWeb && !hasMapContext()) return;
+    if (!hasMapContext()) return;
     _catalogRefreshPending = false;
 
-    final catalog = scope == null
-        ? null
-        : useClientSync
-            ? await ClientSyncProjection.mapCatalog(scope)
-            : await DbPlaces.publicCatalog.read(scope);
+    final catalog =
+        scope == null ? null : await DbPlaces.readPublicCatalog(scope);
     final offlinePlaces = scope == null
         ? await OfflineDataService.getAllPlaces()
         : [...?catalog?.places];
@@ -1773,7 +1770,7 @@ class _MapPageState extends State<MapPage>
         : null;
     final offlinePathGroups = offlinePaths.where((p) => !(p.isHidden ?? false)).toList();
     final offlineGroupPaths = await MapPageHelper.loadGroupPaths(offlineList, offlinePathGroups);
-    if (!isCurrent() || (!kIsWeb && !hasMapContext())) return;
+    if (!hasMapContext()) return;
 
     _icons = offlineIcons;
     _placeTypes = offlineTypes.where((type) => !(type.isHidden ?? false)).toList();
@@ -1843,8 +1840,6 @@ class _MapPageState extends State<MapPage>
         if (!hasMapContext()) return;
         List<PlaceModel> onlineList;
         final placesFromDb = refreshed?.places ?? await DbPlaces.getAllPlaces();
-        if (!hasMapContext()) return;
-        if (scope == null) await OfflineDataService.saveAllPlaces(placesFromDb);
         if (!hasMapContext()) return;
 
         if (loadOtherGroups) {

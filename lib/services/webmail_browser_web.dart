@@ -37,9 +37,9 @@ bool openWebmail(
     queryParameters: {
       'festapp': '1',
       'theme': ?colorMode,
+      'organization': '$organization',
       if (newsletterUnit != null) ...{
         'view': 'newsletters',
-        'organization': '$organization',
         'unit': '$newsletterUnit',
         if (newsletterForm != null) 'form': '$newsletterForm',
       } else if (admin)

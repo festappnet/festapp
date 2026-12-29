@@ -21,11 +21,20 @@ function setup({jobs=[job()],authorize,send,configValue=config,rpcError,clock,..
  const worker=createEventWebhookWorker({config:configValue,eventWebhookWorkerKey:key,clientForProfile:()=>client,send,audit:r=>audit.push(r),...(clock?{now:clock}:{}),...options});
  return {worker,calls,audit};
 }
-test('event worker signs the exact contact-free payment with keys from authorize',async t=>{
- const sink=await webhookReceiver(t),s=setup({send:sink.send});t.after(()=>s.worker.close());
- await s.worker.drain();assert.equal(sink.receipts.length,1,JSON.stringify(s.audit));sink.verify(sink.receipts[0],secret);
- assert.equal(s.calls.find(c=>c.action==='complete').input.state,'succeeded');assert.equal(s.calls.find(c=>c.action==='authorize').input.version,1);
- assert(!JSON.stringify(s.audit).includes(secret));assert(!JSON.stringify(s.audit).includes('https://'));
+test('event worker signs exact contact-free order and payment bodies with keys from authorize',async t=>{
+ const sink=await webhookReceiver(t);
+ const payment=job();
+ const orderEnvelope={...JSON.parse(payment.body),type:WEBHOOK_TYPES.orderCreated,data:{orderId:1,occasionId:2,formId:3}};
+ const order=job({body:JSON.stringify(orderEnvelope)});
+ for(const item of [payment,order]){
+  const s=setup({jobs:[item],send:sink.send});t.after(()=>s.worker.close());
+  await s.worker.drain();
+  sink.verify(sink.receipts.at(-1),secret);
+  assert.equal(s.calls.find(c=>c.action==='complete').input.state,'succeeded');
+  assert.equal(s.calls.find(c=>c.action==='authorize').input.version,1);
+  assert(!JSON.stringify(s.audit).includes(secret));assert(!JSON.stringify(s.audit).includes('https://'));
+ }
+ assert.equal(sink.receipts.length,2);
 });
 test('invalid body, contacts, host, source and occasion complete as blocked after authorization',async()=>{
  for(const change of [j=>{const b=JSON.parse(j.body);b.data.customer.email='private@example.com';j.body=JSON.stringify(b);},j=>j.destinationHost='other.example.com',j=>j.organizationId=3,j=>j.occasionId=4,j=>j.body='{invalid']){
@@ -74,7 +83,7 @@ test('supabase-js uses public profile key and POST RPC; close aborts the RPC',as
  }});
  const running=worker.drain();await ready;await worker.close();await running;assert(aborted);
  assert.equal(calls.length,1);const {url,init}=calls[0];assert(url.endsWith('/rest/v1/rpc/event_webhook_worker_v1'));assert.equal(init.method,'POST');assert.equal(new Headers(init.headers).get('apikey'),profile.publicApiKey);
- assert.deepEqual(JSON.parse(init.body),{p_key:key,p_action:'claim',p_input:{}});
+ assert.deepEqual(JSON.parse(init.body),{p_key:key,p_action:'claim',p_input:{orderCreated:true}});
 });
 test('a timeout after authorization completes with retry metadata from authorize',async()=>{
  const s=setup({send:async args=>{await args.beforeSend();return {status:null,errorCategory:'timeout',retryAfterSeconds:0};}});

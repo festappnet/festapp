@@ -22,7 +22,7 @@ Deno.test("broker bootstraps a host-only cookie, validates signed OIDC and excha
     console.log("Google admission uses the real SQL contract in a disposable database");
   }
   const originalFetch=globalThis.fetch;
-  const client={client_id:"1:web:https://app.fixture.invalid",organization:1,origin:"https://app.fixture.invalid",redirect_uri:"https://app.fixture.invalid/google-auth",enabled:true};
+  const client={client_id:"1:web:https://app.fixture.invalid",organization:1,platform:"web",origin:"https://app.fixture.invalid",redirect_uri:"https://app.fixture.invalid/google-auth",enabled:true};
   let attempt: Record<string,unknown> = {};
   const key=await generateKeyPair('RS256');
   const jwk={...await exportJWK(key.publicKey),kid:'fixture-key',alg:'RS256',use:'sig'};
@@ -135,6 +135,40 @@ Deno.test("broker bootstraps a host-only cookie, validates signed OIDC and excha
     assertEquals(enrollment.status, 400);
     assertEquals(await enrollment.json(), { error: 'passkey_enrollment_required' });
     assertEquals(minted, false);
+    // A caller can opt in only on the Flutter browser channel. The registry
+    // remains unchanged for older web clients and for native passkey policy.
+    for (const [platform, optIn, registeredPath, expectedPath] of [
+      ["flutter-web", true, "/app/google-auth", "/app/web-google-auth"],
+      ["flutter-web", false, "/app/google-auth", "/app/google-auth"],
+      ["android", true, "/app/google-auth", "/app/google-auth"],
+      ["ios", true, "/app/google-auth", "/app/google-auth"],
+      ["web", true, "/google-auth", "/google-auth"],
+    ] as const) {
+      client.platform = platform;
+      client.client_id = `1:${platform}:${client.origin}`;
+      client.redirect_uri = client.origin + registeredPath;
+      const response = await post("start", {
+        clientId: client.client_id,
+        organization: 1,
+        challenge: await hash(randomSecret()),
+        browserReturn: optIn,
+      });
+      assertEquals(response.status, 200);
+      const next = await response.json();
+      const bootstrap = await handleGoogleAuth("start", new Request(next.url));
+      assertEquals(bootstrap.status, 303);
+      const state = new URL(bootstrap.headers.get("location")!).searchParams.get("state");
+      const redirect = await handleGoogleAuth("callback", new Request(
+        `${env.GOOGLE_OIDC_CALLBACK_URL}?state=${state}&error=access_denied`,
+        { headers: { Cookie: bootstrap.headers.get("set-cookie")!.split(";")[0] } },
+      ));
+      assertEquals(redirect.status, 303);
+      const destination = new URL(redirect.headers.get("location")!);
+      assertEquals(destination.origin, client.origin);
+      assertEquals(destination.pathname, expectedPath);
+      assertEquals(destination.searchParams.get("google_attempt"), next.attempt);
+      assertEquals(destination.searchParams.get("google_error"), "provider_cancelled");
+    }
   } finally {
     globalThis.fetch=originalFetch;
     for(const[k,v]of Object.entries(previous)){if(v===undefined)Deno.env.delete(k);else Deno.env.set(k,v);}

@@ -8,6 +8,7 @@ import 'package:fstapp/components/map/map_commands.dart';
 import 'package:fstapp/components/map/map_place_model.dart';
 import 'package:fstapp/database_tables/tb.dart';
 import 'package:fstapp/data_services/data_extensions.dart';
+import 'package:fstapp/data_services/client_sync/client_sync_projection.dart';
 import 'package:fstapp/data_services/client_sync/client_sync_runtime.dart';
 import 'package:fstapp/data_services/rights_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -19,9 +20,19 @@ class DbPlaces {
   static MapCommands get commands => _commands;
   static final MapCommands _commands = SupabaseMapCommands(_supabase);
 
-  static final publicCatalog = PublicMapCatalogStore(fetch: _fetchPublicCatalog);
+  static final publicCatalog = PublicMapCatalogStore(
+    fetch: _fetchPublicCatalog,
+  );
 
-  static Future<PublicMapCatalog> _fetchPublicCatalog(MapCatalogScope scope) async {
+  /// Shared public read for map rendering and offline place consumers.
+  static Future<PublicMapCatalog?> readPublicCatalog(MapCatalogScope scope) =>
+      ClientSyncRuntime.isV1Selected
+      ? ClientSyncProjection.mapCatalog(scope)
+      : publicCatalog.read(scope);
+
+  static Future<PublicMapCatalog> _fetchPublicCatalog(
+    MapCatalogScope scope,
+  ) async {
     final (places, paths, icons, types) = await (
       getMapPlaces(occasionId: scope.occasion),
       _getPublicMapPaths(scope.occasion),
@@ -37,15 +48,19 @@ class DbPlaces {
   }
 
   static Future<List<PlaceModel>> getMapPlaces({int? occasionId}) async {
-    var data = await _supabase
+    final rows = await _supabase
         .from(Tb.places.table)
         .select()
         .eq(Tb.places.is_hidden, false)
-        .eq(Tb.places.occasion, occasionId ?? RightsService.currentOccasionId()!);
-    var toReturn =
-        List<PlaceModel>.from(data.map((x) => PlaceModel.fromJson(x)));
-    toReturn.sortPlaces();
-    return toReturn;
+        .eq(
+          Tb.places.occasion,
+          occasionId ?? RightsService.currentOccasionId()!,
+        );
+    return rows
+        .map(PlaceModel.fromJson)
+        .where((place) => place.type != PlaceModel.groupType)
+        .toList()
+      ..sortPlaces();
   }
 
   static Future<List<PlaceModel>> getAllPlaces() async {

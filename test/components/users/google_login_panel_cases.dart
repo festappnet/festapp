@@ -41,7 +41,9 @@ void main() {
       '//evil.invalid',
       '/%2f%2fevil.invalid',
       '/a/../b',
-      '/a?secret=x'
+      '/a?secret=x',
+      '/app/google-auth',
+      '/app/web-google-auth'
     ]) {
       expect(GoogleAuthService.safeReturnPath(path), '/');
     }

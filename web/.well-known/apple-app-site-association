@@ -10,6 +10,14 @@
         ],
         "components": [
           {
+            "/": "/google-auth",
+            "exclude": true
+          },
+          {
+            "/": "/app/web-google-auth",
+            "exclude": true
+          },
+          {
             "/": "/payments/*"
           },
           {

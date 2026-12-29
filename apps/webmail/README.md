@@ -104,8 +104,11 @@ For vstupenky.online, set the selected tenant’s `WEBMAIL_ORIGIN` to
 `https://mail.festapp.net`. Add organization 3 with
 `appOrigin: "https://vstupenky.online"`, the matching `mailOrigin`, and
 `newsletterOnly: true` to `LOGIN_ORGANIZATIONS`. Preserve the existing
-organization entries. With that flag, authorized organizers land in the
-newsletter workspace when they open the host directly. The deploy check
+organization entries. The shared Festapp Mail host offers all configured
+platforms. On the sign-in page, **Platform** defaults to the platform from the
+launch link or referring app when recognized. Visitors can choose a different
+platform from the list. With the newsletter-only flag, authorized organizers
+land in the newsletter workspace for their selected platform. The deploy check
 requires an organization administrator who can open Newslettery for a
 verified organizer. This route uses the existing newsletter queue and sender
 settings.

@@ -112,32 +112,29 @@ RETURNS integer LANGUAGE plpgsql SET search_path=public,extensions AS $$
 DECLARE p mail.webmail_digest_profiles; age_interval interval; spacing interval; prior public.email_messages; snap jsonb; batch uuid;
  result jsonb; n integer:=0; next_due timestamptz; at_time timestamptz:=statement_timestamp();
 BEGIN
- DELETE FROM mail.webmail_digest_items WHERE ctid IN (
-  SELECT ctid FROM mail.webmail_digest_items WHERE received_at<=at_time-interval '21 days'
-  ORDER BY received_at LIMIT 500 FOR UPDATE SKIP LOCKED);
  FOR p IN SELECT * FROM mail.webmail_digest_profiles WHERE due_at<=at_time ORDER BY due_at
   LIMIT least(greatest(1,p_limit),10) FOR UPDATE SKIP LOCKED LOOP
-  SELECT make_interval(hours=>s.digest_age_hours),make_interval(hours=>s.digest_interval_hours)
-   INTO age_interval,spacing FROM mail.webmail_settings s WHERE s.organization=p.organization;
-  SELECT * INTO prior FROM public.email_messages WHERE message_id=p.last_message;
-  IF prior.workflow_state IN ('blocked','pending','preparing','sending','retry_wait','unknown') THEN
-   UPDATE mail.webmail_digest_profiles SET due_at=at_time+interval '1 hour'
-   WHERE organization=p.organization AND actor=p.actor;
-   CONTINUE;
-  END IF;
-  IF prior.accepted_at>at_time-spacing THEN
-   UPDATE mail.webmail_digest_profiles SET next_allowed=prior.accepted_at+spacing,
-    due_at=prior.accepted_at+spacing WHERE organization=p.organization AND actor=p.actor;
-   CONTINUE;
-  END IF;
-  IF NOT EXISTS(SELECT 1 FROM mail.webmail_digest_config c JOIN mail.webmail_settings s USING(organization)
-    WHERE c.organization=p.organization AND c.started_at<=at_time AND s.enabled AND s.receive
-     AND public.organizer_order_sender_internal(c.unit_id,c.organization)->>'id'=c.sender_id::text) THEN
-   UPDATE mail.webmail_digest_profiles SET due_at=at_time+interval '1 hour'
-    WHERE organization=p.organization AND actor=p.actor;
-   CONTINUE;
-  END IF;
   BEGIN
+   SELECT make_interval(hours=>s.digest_age_hours),make_interval(hours=>s.digest_interval_hours)
+    INTO age_interval,spacing FROM mail.webmail_settings s WHERE s.organization=p.organization;
+   SELECT * INTO prior FROM public.email_messages WHERE message_id=p.last_message;
+   IF prior.workflow_state IN ('blocked','pending','preparing','sending','retry_wait','unknown') THEN
+    UPDATE mail.webmail_digest_profiles SET due_at=at_time+interval '1 hour'
+    WHERE organization=p.organization AND actor=p.actor;
+    CONTINUE;
+   END IF;
+   IF prior.accepted_at>at_time-spacing THEN
+    UPDATE mail.webmail_digest_profiles SET next_allowed=prior.accepted_at+spacing,
+     due_at=prior.accepted_at+spacing WHERE organization=p.organization AND actor=p.actor;
+    CONTINUE;
+   END IF;
+   IF NOT EXISTS(SELECT 1 FROM mail.webmail_digest_config c JOIN mail.webmail_settings s USING(organization)
+     WHERE c.organization=p.organization AND c.started_at<=at_time AND s.enabled AND s.receive
+      AND public.organizer_order_sender_internal(c.unit_id,c.organization)->>'id'=c.sender_id::text) THEN
+    UPDATE mail.webmail_digest_profiles SET due_at=at_time+interval '1 hour'
+     WHERE organization=p.organization AND actor=p.actor;
+    CONTINUE;
+   END IF;
    IF prior.workflow_state='cancelled' AND prior.last_error='intent_invalid'
      AND prior.accepted_at IS NULL AND prior.attempt_count=0 THEN
     UPDATE mail.webmail_digest_items SET dispatch=NULL
@@ -149,6 +146,7 @@ BEGIN
    WITH chosen AS (
     SELECT ctid FROM mail.webmail_digest_items WHERE organization=p.organization AND actor=p.actor
      AND dispatch IS NULL AND received_at<=at_time-age_interval
+     AND received_at>at_time-interval '21 days'
     ORDER BY received_at,mailbox,item LIMIT 250
    )
    UPDATE mail.webmail_digest_items SET dispatch=batch WHERE ctid IN (SELECT ctid FROM chosen);
@@ -162,7 +160,8 @@ BEGIN
     n:=n+1;
    END IF;
    SELECT min(received_at)+age_interval INTO next_due FROM mail.webmail_digest_items
-    WHERE organization=p.organization AND actor=p.actor AND dispatch IS NULL;
+    WHERE organization=p.organization AND actor=p.actor AND dispatch IS NULL
+     AND received_at>at_time-interval '21 days';
    -- Revisit a queued batch even without new mail. A cancelled snapshot
    -- may still contain unread items in another mailbox.
    UPDATE mail.webmail_digest_profiles SET last_message=p.last_message,next_allowed=p.next_allowed,
@@ -172,6 +171,10 @@ BEGIN
   EXCEPTION WHEN SQLSTATE 'PT429' THEN
    UPDATE mail.webmail_digest_profiles SET due_at=at_time+interval '1 hour'
     WHERE organization=p.organization AND actor=p.actor;
+  WHEN OTHERS THEN
+   UPDATE mail.webmail_digest_profiles SET due_at=at_time+interval '5 minutes'
+    WHERE organization=p.organization AND actor=p.actor;
+   RAISE WARNING 'webmail digest recovery failed organization=% sqlstate=%',p.organization,SQLSTATE;
   END;
  END LOOP;
  RETURN n;

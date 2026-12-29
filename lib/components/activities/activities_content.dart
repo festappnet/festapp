@@ -467,6 +467,45 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     if (_deleteAssignments(assignments)) _timelineFocus.requestFocus();
   }
 
+  Future<void> _addVolunteerToTerm(
+    ActivityModel activity,
+    VolunteerParticipantTime time,
+  ) async {
+    if (!_canEdit || activity.isHidden == true) return;
+    final session = _session;
+    final revision = session.revision;
+    final generation = session.planGeneration;
+    final assigned = {
+      for (final item
+          in activity.assignments ?? const <ActivityAssignmentModel>[])
+        if (item.startTime?.isAtSameMomentAs(time.start) == true &&
+            item.endTime?.isAtSameMomentAs(time.end) == true)
+          item.userInfo ?? item.user?.id,
+    };
+    final user = await showActivityUserPicker(
+      context,
+      [
+        for (final user in _allUsers)
+          if (user.id != null && !assigned.contains(user.id)) user,
+      ],
+      title: 'VolunteerSignup.addParticipant'.tr(),
+      emptyMessage: 'VolunteerSignup.noMatchingParticipants'.tr(),
+      searchDelay: const Duration(milliseconds: 180),
+    );
+    if (!mounted ||
+        user == null ||
+        !identical(session, _session) ||
+        !_canEdit ||
+        session.revision != revision ||
+        session.planGeneration != generation)
+      return;
+    if (session.edit(
+      (plan) => plan.assign(activity.id, user, time.start, time.end),
+    )) {
+      _timelineFocus.requestFocus();
+    }
+  }
+
   Future<void> _editRosterTime(
     ActivityModel activity,
     List<ActivityAssignmentModel> assignments,
@@ -1508,6 +1547,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                         query: _globalTimelineFilter,
                         onEdit: _canEdit ? _showSignupEditor : null,
                         onAddOffer: _canEdit ? _addSignupOffer : null,
+                        onAddParticipant: _canEdit ? _addVolunteerToTerm : null,
                         onRemoveAssignments: _canEdit ? _removeRosterAssignments : null,
                         onEditTime: _canEdit ? _editRosterTime : null,
                         onEditOffer: _canEdit
@@ -1525,6 +1565,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                         places: _allPlaces,
                         onEdit: _canEdit ? _showSignupEditor : null,
                         onAddOffer: _canEdit ? _addSignupOffer : null,
+                        onAddParticipant: _canEdit ? _addVolunteerToTerm : null,
                         onRemoveAssignments: _canEdit ? _removeRosterAssignments : null,
                         onEditTime: _canEdit ? _editRosterTime : null,
                         onEditOffer: _canEdit

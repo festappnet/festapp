@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'activity_catalog_panel.dart';
 import 'activity_projection.dart';
 import 'package:fstapp/widgets/app_dialog.dart';
@@ -251,10 +253,7 @@ class _UserAssignmentsDialogState extends State<_UserAssignmentsDialog> {
     final otherUsers =
         widget.allUsers.where((u) => u.id != widget.sourceUser.id).toList();
 
-    final ActivityUserInfoModel? targetUser = await showDialog(
-      context: context,
-      builder: (ctx) => _UserSearchDialog(allUsers: otherUsers),
-    );
+    final targetUser = await showActivityUserPicker(context, otherUsers);
 
     if (targetUser != null && mounted) {
       final selected = _selectedAssignments;
@@ -527,50 +526,96 @@ class _UserAssignmentsDialogState extends State<_UserAssignmentsDialog> {
   }
 }
 
+Future<ActivityUserInfoModel?> showActivityUserPicker(
+  BuildContext context,
+  List<ActivityUserInfoModel> users, {
+  String? title,
+  String? emptyMessage,
+  Duration searchDelay = Duration.zero,
+}) => showDialog<ActivityUserInfoModel>(
+  context: context,
+  builder: (_) => _UserSearchDialog(
+    users: users,
+    title: title ?? ActivitiesComponentStrings.dialogTitleSelectTargetUser,
+    emptyMessage: emptyMessage,
+    searchDelay: searchDelay,
+  ),
+);
+
 class _UserSearchDialog extends StatefulWidget {
-  final List<ActivityUserInfoModel> allUsers;
-  const _UserSearchDialog({required this.allUsers});
+  const _UserSearchDialog({
+    required this.users,
+    required this.title,
+    required this.emptyMessage,
+    required this.searchDelay,
+  });
+
+  final List<ActivityUserInfoModel> users;
+  final String title;
+  final String? emptyMessage;
+  final Duration searchDelay;
 
   @override
   State<_UserSearchDialog> createState() => _UserSearchDialogState();
 }
 
 class _UserSearchDialogState extends State<_UserSearchDialog> {
-  String _query = '';
+  late List<ActivityUserInfoModel> _visible = widget.users;
+  Timer? _searchTimer;
+
+  void _search(String query) {
+    _searchTimer?.cancel();
+    void apply() => setState(() {
+      _visible = filterActivityCatalog(
+        widget.users,
+        query,
+        (user) => user.toFullNameString(),
+      );
+    });
+    if (widget.searchDelay == Duration.zero || query.trim().isEmpty) {
+      apply();
+    } else {
+      _searchTimer = Timer(widget.searchDelay, apply);
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final filteredUsers = filterActivityCatalog(
-      widget.allUsers,
-      _query,
-      (user) => user.toFullNameString(),
-    );
+    final noResults = _visible.isEmpty && widget.emptyMessage != null;
     return AppAlertDialog(
-      title: Text(ActivitiesComponentStrings.dialogTitleSelectTargetUser),
+      title: Text(widget.title),
       content: SizedBox(
         width: 300,
         height: 400,
         child: Column(
           children: [
             TextField(
-              onChanged: (value) => setState(() => _query = value),
+              onChanged: _search,
               autofocus: true,
               decoration: InputDecoration(
                 hintText: ActivitiesComponentStrings.hintSearchUsers,
-                prefixIcon: Icon(Icons.search),
+                prefixIcon: const Icon(Icons.search),
               ),
             ),
             Expanded(
-              child: ListView.builder(
-                itemCount: filteredUsers.length,
-                itemBuilder: (context, index) {
-                  final user = filteredUsers[index];
-                  return ListTile(
-                    title: Text(user.toFullNameString()),
-                    onTap: () => Navigator.of(context).pop(user),
-                  );
-                },
-              ),
+              child: noResults
+                  ? Center(child: Text(widget.emptyMessage!))
+                  : ListView.builder(
+                      itemCount: _visible.length,
+                      itemBuilder: (context, index) {
+                        final user = _visible[index];
+                        return ListTile(
+                          title: Text(user.toFullNameString()),
+                          onTap: () => Navigator.of(context).pop(user),
+                        );
+                      },
+                    ),
             ),
           ],
         ),

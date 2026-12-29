@@ -117,6 +117,11 @@ class TimeDateRangePicker extends StatelessWidget {
   final DateTime? minDate;
   final DateTime? maxDate;
 
+  /// Resolves the selected calendar fields in the caller's time zone.
+  /// The value encodes wall time in UTC fields. A null result keeps the range.
+  /// With a resolver, the caller also controls updates to the opposite end.
+  final Future<DateTime?> Function(BuildContext, DateTime)? resolveWallTime;
+
   TimeDateRangePicker({
     super.key,
     required this.start,
@@ -126,68 +131,108 @@ class TimeDateRangePicker extends StatelessWidget {
     this.enabled = true,
     this.minDate,
     this.maxDate,
+    this.resolveWallTime,
   });
+
+  Future<void> _change(
+    BuildContext context,
+    DateTime day,
+    int hour,
+    int minute, {
+    required bool isStart,
+  }) async {
+    final resolve = resolveWallTime;
+    if (resolve != null) {
+      final picked = await resolve(
+        context,
+        DateTime.utc(day.year, day.month, day.day, hour, minute),
+      );
+      if (!context.mounted || picked == null) return;
+      (isStart ? onStartChanged : onEndChanged)(picked);
+      return;
+    }
+    final picked = DateTime(day.year, day.month, day.day, hour, minute);
+    if (isStart) {
+      _changeStart(picked);
+    } else {
+      _changeEnd(picked);
+    }
+  }
 
   void _changeStart(DateTime picked) {
     onStartChanged(picked);
     if (end != null && picked.isAfter(end!)) {
-      onEndChanged(DateTime(
-          picked.year, picked.month, picked.day, end!.hour, end!.minute));
+      onEndChanged(
+        DateTime(picked.year, picked.month, picked.day, end!.hour, end!.minute),
+      );
     }
   }
 
   void _changeEnd(DateTime picked) {
     onEndChanged(picked);
     if (start != null && picked.isBefore(start!)) {
-      onStartChanged(DateTime(
-          picked.year, picked.month, picked.day, start!.hour, start!.minute));
+      onStartChanged(
+        DateTime(
+          picked.year,
+          picked.month,
+          picked.day,
+          start!.hour,
+          start!.minute,
+        ),
+      );
     }
   }
 
   @override
-  Widget build(BuildContext context) => Column(children: [
-        TimeDatePicker(
-          date: start,
-          time: start == null ? null : TimeOfDay.fromDateTime(start!),
-          enabled: enabled,
-          isValid: start != null,
-          minDate: minDate,
-          maxDate: maxDate,
-          onTimeChanged: (picked) {
-            final day = start ?? DateTime.now();
-            _changeStart(DateTime(
-                day.year, day.month, day.day, picked.hour, picked.minute));
-          },
-          onDateChanged: (picked) => _changeStart(DateTime(
-            picked.year,
-            picked.month,
-            picked.day,
-            start?.hour ?? 0,
-            start?.minute ?? 0,
-          )),
+  Widget build(BuildContext context) => Column(
+    children: [
+      TimeDatePicker(
+        date: start,
+        time: start == null ? null : TimeOfDay.fromDateTime(start!),
+        enabled: enabled,
+        isValid: start != null,
+        minDate: minDate,
+        maxDate: maxDate,
+        onTimeChanged: (picked) => _change(
+          context,
+          start ?? DateTime.now(),
+          picked.hour,
+          picked.minute,
+          isStart: true,
         ),
-        const SizedBox(height: 16),
-        TimeDatePicker(
-          date: end,
-          time: end == null ? null : TimeOfDay.fromDateTime(end!),
-          timeLabel: CommonStrings.end,
-          dateLabel: CommonStrings.endDate,
-          enabled: enabled,
-          isValid: end != null && start != null && !end!.isBefore(start!),
-          minDate: minDate,
-          maxDate: maxDate,
-          onTimeChanged: (picked) {
-            final day = end ?? DateTime.now();
-            _changeEnd(DateTime(
-                day.year, day.month, day.day, picked.hour, picked.minute));
-          },
-          onDateChanged: (picked) => _changeEnd(DateTime(
-            picked.year,
-            picked.month,
-            picked.day,
-            end?.hour ?? 0,
-            end?.minute ?? 0,
-          )),
+        onDateChanged: (picked) => _change(
+          context,
+          picked,
+          start?.hour ?? 0,
+          start?.minute ?? 0,
+          isStart: true,
         ),
-      ]);
+      ),
+      const SizedBox(height: 16),
+      TimeDatePicker(
+        date: end,
+        time: end == null ? null : TimeOfDay.fromDateTime(end!),
+        timeLabel: CommonStrings.end,
+        dateLabel: CommonStrings.endDate,
+        enabled: enabled,
+        isValid: end != null && start != null && !end!.isBefore(start!),
+        minDate: minDate,
+        maxDate: maxDate,
+        onTimeChanged: (picked) => _change(
+          context,
+          end ?? DateTime.now(),
+          picked.hour,
+          picked.minute,
+          isStart: false,
+        ),
+        onDateChanged: (picked) => _change(
+          context,
+          picked,
+          end?.hour ?? 0,
+          end?.minute ?? 0,
+          isStart: false,
+        ),
+      ),
+    ],
+  );
 }

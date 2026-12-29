@@ -4689,6 +4689,36 @@
       "anon": false,
       "authenticated": false,
       "service_role": false
+    },
+    "public.maintain_buyer_email()": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.recover_scheduled_emails()": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.maintain_email_history()": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.maintain_email_feedback_history()": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true
+    },
+    "public.create_event_webhook_v2(bigint,uuid,uuid,text,text,bigint,text[])": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.event_webhook_order_created_ready_internal()": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
     }
   },
   "extension_client_execute": {
