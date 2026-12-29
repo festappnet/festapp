@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:app_links/app_links.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:fstapp/app_config.dart';
@@ -44,6 +45,7 @@ class GoogleAuthService {
   static final state =
       ValueNotifier(const GoogleLoginState(GoogleLoginStatus.idle));
   static const _storage = FlutterSecureStorage();
+  static const _androidGoogle = MethodChannel('festapp/google-sign-in');
   static const _key = 'festapp-google-attempt-v1';
   static const nativeCallbackPath = '/app/google-auth';
   static const browserCallbackPath = '/app/web-google-auth';
@@ -57,6 +59,10 @@ class GoogleAuthService {
   static bool navigationClaimed = false;
   static String? _lastCallback;
   static AppLifecycleListener? _lifecycle;
+  static GoogleLoginState? _openingBrowser;
+  static bool _nativeAttemptActive = false;
+  static bool get _isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   static String get _origin =>
       kIsWeb ? Uri.base.origin : Uri.parse(AppConfig.webLink).origin;
   static String get _platform => kIsWeb
@@ -82,8 +88,8 @@ class GoogleAuthService {
       return;
     }
     _lifecycle ??= AppLifecycleListener(onResume: () {
-      final opening = state.value;
-      if (opening.status != GoogleLoginStatus.openingGoogle) return;
+      final opening = _openingBrowser;
+      if (opening == null || !identical(state.value, opening)) return;
       Future<void>.delayed(const Duration(seconds: 1), () {
         if (!hasCallback && identical(state.value, opening)) {
           state.value = const GoogleLoginState(GoogleLoginStatus.cancelled,
@@ -126,7 +132,7 @@ class GoogleAuthService {
             !uri.queryParameters.containsKey('google_error'))) {
       return false;
     }
-    if (_lastCallback == uri.toString()) {
+    if (_nativeAttemptActive || _lastCallback == uri.toString()) {
       return true;
     }
     _lastCallback = uri.toString();
@@ -175,6 +181,7 @@ class GoogleAuthService {
       {String intent = 'login', String? returnPath}) async {
     if (_flight != null) return _flight;
     navigationClaimed = false;
+    _openingBrowser = null;
     state.value = const GoogleLoginState(GoogleLoginStatus.openingGoogle);
     final uri = RouterService.getCurrentBrowserUri();
     final intended = returnPath ??
@@ -187,13 +194,37 @@ class GoogleAuthService {
     return _flight;
   }
 
-  static Future<void> _start(String intent, String returnPath) async {
+  static Future<void> _start(
+    String intent,
+    String returnPath, {
+    bool preferNative = true,
+  }) async {
     final verifier = _secret();
+    final supportsNative = preferNative && _isAndroid && intent == 'login';
     final response = await _request('start', {
       'challenge': _hash(verifier),
       'intent': intent,
       if (kIsWeb) 'browserReturn': true,
+      if (supportsNative) 'nativeAndroid': true,
     });
+    final pending = <String, dynamic>{
+      'returnPath': returnPath,
+      'attempt': response['attempt'] as String,
+      'verifier': verifier,
+      'expires':
+          DateTime.now().add(const Duration(minutes: 10)).millisecondsSinceEpoch,
+    };
+    if (supportsNative && response.containsKey('nonce')) {
+      // A browser callback already captured while the request was in flight
+      // still belongs to the previous attempt. Finish it before starting again.
+      if (_callback != null) return;
+      if (!await _startAndroid(pending, response)) {
+        // The browser gets its own attempt and verifier. Retrying through
+        // another transport is allowed only if the device has no native provider.
+        await _start(intent, returnPath, preferNative: false);
+      }
+      return;
+    }
     final destination = Uri.parse(response['url'] as String);
     if (destination.scheme != 'https' ||
         destination.path != '/functions/v1/google-auth-start' ||
@@ -201,22 +232,59 @@ class GoogleAuthService {
             Supabase.instance.client.rest.url.split('/rest/v1').first) {
       throw const AuthException('invalid_provider_proof');
     }
-    _pending = {
-      'returnPath': returnPath,
-      'attempt': response['attempt'],
-      'verifier': verifier,
-      'expires':
-          DateTime.now().add(const Duration(minutes: 10)).millisecondsSinceEpoch
-    };
-    final encoded = jsonEncode(_pending);
+    _pending = pending;
+    final encoded = jsonEncode(pending);
     if (kIsWeb) {
       writeGoogleBrowserAttempt(encoded);
     } else {
       await _storage.write(key: _key, value: encoded);
     }
+    _openingBrowser = state.value;
     final opened = await launchUrl(destination,
         mode: LaunchMode.externalApplication, webOnlyWindowName: '_self');
     if (!opened) throw const AuthException('auth_temporarily_unavailable');
+  }
+
+  static Future<bool> _startAndroid(
+    Map<String, dynamic> pending,
+    Map<String, dynamic> response,
+  ) async {
+    _nativeAttemptActive = true;
+    _pending = null;
+    try {
+      await _storage.delete(key: _key);
+      final String? idToken;
+      try {
+        idToken = await _androidGoogle.invokeMethod<String>('getIdToken', {
+          'serverClientId': response['serverClientId'],
+          'nonce': response['nonce'],
+        });
+      } on MissingPluginException {
+        return false;
+      } on PlatformException catch (error) {
+        if (error.code == 'provider_unavailable') return false;
+        throw AuthException(switch (error.code) {
+          'provider_cancelled' => 'provider_cancelled',
+          'attempt_expired' => 'attempt_expired',
+          'invalid_provider_proof' => 'invalid_provider_proof',
+          _ => 'auth_temporarily_unavailable',
+        });
+      }
+      if (idToken == null || idToken.isEmpty) {
+        throw const AuthException('invalid_provider_proof');
+      }
+      state.value = const GoogleLoginState(GoogleLoginStatus.completing);
+      _pending = pending;
+      await _accept(await _request('complete', {
+        'operation': 'native_claim',
+        'attempt': pending['attempt'],
+        'verifier': pending['verifier'],
+        'idToken': idToken,
+      }));
+      return true;
+    } finally {
+      _nativeAttemptActive = false;
+    }
   }
 
   static Future<void> finishPending() async {

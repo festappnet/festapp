@@ -507,6 +507,26 @@
     "ffee32988b916feb2144ff71f42089ce4808d00233ccb0b8fbcf108de8bc2140"
   ],
   "declared": {
+    "5ccb0e3f0a4f224a2f2b67684f6261bfde7043e724bfcee94190969fc0e0d9a8": {
+      "signature": "public.set_volunteer_signup_link(bigint,uuid,boolean,uuid)",
+      "source": "database/functions/activities/volunteer_personal_links.sql"
+    },
+    "1fdd1340682283dd5f60410060fb9107e956bc5f734bb2bd6c6723b0cb7ef962": {
+      "signature": "public.set_volunteer_signup_link_mode(bigint,boolean)",
+      "source": "database/functions/activities/volunteer_personal_links.sql"
+    },
+    "54146dcd38966f1ab3c8558ef570687002a48739bee20f0f44aec1c6bd29c20a": {
+      "signature": "public.get_volunteer_signup_by_link(bigint,text,text)",
+      "source": "database/functions/activities/volunteer_personal_links.sql"
+    },
+    "96bf1a3ca0e9fe93a80bbfd6d114056cfa865c0dd11c222dc313ec5ab5b1fd27": {
+      "signature": "public.get_volunteer_signup_links(bigint)",
+      "source": "database/functions/activities/volunteer_personal_links.sql"
+    },
+    "b05e1a3677c16ff265039fda81623d5c6de7ebb661034d97e9d71710f323a442": {
+      "signature": "public.change_volunteer_signup_by_link(bigint,text,text,uuid,uuid,boolean)",
+      "source": "database/functions/activities/volunteer_personal_links.sql"
+    },
     "851d1943b9a119adc9b7fd882979be44f747ee6d9cfcdbf4eff19533c055d07f": {
       "signature": "public.list_organization_admins(bigint)",
       "source": "database/functions/organization/list_organization_admins.sql"

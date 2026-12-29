@@ -10,7 +10,8 @@ import { AuthService } from './services/auth_service.js';
 import { takeRecoveryIntent } from './components/users/passkey_recovery.js';
 applyEmbedContext();
 const recoveryIntent = isEmbed() ? null : takeRecoveryIntent();
-const googleCallback = isEmbed() || window.__festappPrivateTicketTransfer ? null : GoogleAuthService.takeCallback();
+const googleCallback = isEmbed() || window.__festappPrivateTicketTransfer || window.__festappVolunteerSignupInvite
+    ? null : GoogleAuthService.takeCallback();
 import './theme_config.css';
 import { AppConfig } from './app_config.js';
 import { SupabaseService } from './services/supabase_service.js';
@@ -47,6 +48,13 @@ class Main {
                 document.getElementById('public-seo-summary')?.remove();
                 document.getElementById('app').style.display = 'none';
                 void mountTicketTransferRecipient(host, SupabaseService.getGuestClient(), token);
+                window.markFestappAppReady?.();
+                return;
+            }
+            if (window.__festappVolunteerSignupInvite) {
+                await Promise.all([LocalizationService.init({persist: false}), SupabaseService.initialize()]);
+                await RouterService.handleInitialLoad();
+                RouterService.initPopStateListener();
                 window.markFestappAppReady?.();
                 return;
             }

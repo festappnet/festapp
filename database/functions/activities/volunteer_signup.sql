@@ -52,6 +52,7 @@ BEGIN
    ON CONFLICT(component,occasion,user_id) DO UPDATE SET
      source_revision=public.client_sync_private_scopes.source_revision+1,updated_at=clock_timestamp();
  END IF;
+ DELETE FROM public.volunteer_signup_links WHERE occasion_id=NEW.occasion AND user_id=NEW."user";
  RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION public.cancel_revoked_volunteer_shifts_internal() FROM PUBLIC,anon,authenticated,service_role;
@@ -63,14 +64,19 @@ FOR EACH ROW WHEN (
  (NEW.is_approved IS NOT TRUE OR NEW.data->'is_volunteer' IS DISTINCT FROM 'true'::jsonb)
 ) EXECUTE FUNCTION public.cancel_revoked_volunteer_shifts_internal();
 
-CREATE OR REPLACE FUNCTION public.can_book_volunteer_shift(p_occasion bigint)
-RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
+CREATE OR REPLACE FUNCTION public.volunteer_member_eligible_internal(p_occasion bigint,p_member uuid)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  SELECT EXISTS(SELECT 1 FROM public.occasion_users ou JOIN public.occasions o ON o.id=ou.occasion
  JOIN public.user_info u ON u.id=ou."user" AND u.organization=o.organization
  JOIN auth.users account ON account.id=u.id AND account.deleted_at IS NULL
    AND NOT account.is_anonymous AND (account.banned_until IS NULL OR account.banned_until<=now())
- WHERE ou.occasion=p_occasion AND ou."user"=auth.uid() AND ou.is_approved IS TRUE
+ WHERE ou.occasion=p_occasion AND ou."user"=p_member AND ou.is_approved IS TRUE
    AND ou.data->'is_volunteer'='true'::jsonb);
+$$;
+
+CREATE OR REPLACE FUNCTION public.can_book_volunteer_shift(p_occasion bigint)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
+ SELECT public.volunteer_member_eligible_internal(p_occasion,auth.uid());
 $$;
 
 CREATE OR REPLACE FUNCTION public.volunteer_offers_from_plan_internal(p_occasion bigint,p_graph jsonb)
@@ -158,6 +164,7 @@ CREATE OR REPLACE FUNCTION public.get_volunteer_signup_admin(p_occasion bigint)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
  SELECT CASE WHEN public.can_read_activity_editor(p_occasion) IS NOT TRUE THEN NULL ELSE jsonb_build_object(
    'link',o.link,'open',coalesce(c.is_open,false),'target',c.target_points,
+   'personalOnly',coalesce(c.personal_links_only,false),
    'publishedAt',(SELECT h.created_at FROM public.activity_history h
      WHERE h.occasion_id=o.id AND h.history_type='PUBLISH' ORDER BY h.id DESC LIMIT 1),
    'volunteers',coalesce((
@@ -215,19 +222,19 @@ BEGIN
       WHERE occasion_id=p_occasion AND active AND starts_at>now()) THEN
    RAISE invalid_parameter_value USING MESSAGE='publish_volunteer_offers_first';
  END IF;
- INSERT INTO public.volunteer_signup_settings VALUES(p_occasion,p_open,p_target)
+ INSERT INTO public.volunteer_signup_settings(occasion_id,is_open,target_points) VALUES(p_occasion,p_open,p_target)
  ON CONFLICT(occasion_id) DO UPDATE SET is_open=excluded.is_open,target_points=excluded.target_points;
  RETURN public.get_volunteer_signup_admin(p_occasion);
 END $$;
 
-CREATE OR REPLACE FUNCTION public.get_public_volunteer_signup(p_organization bigint,p_link text,p_preview boolean DEFAULT false)
-RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
+CREATE OR REPLACE FUNCTION public.volunteer_signup_page_internal(p_occasion bigint,p_member uuid,p_preview boolean)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
  SELECT jsonb_build_object(
    'title',o.title,'timezone',coalesce(o.data->>'timezone','Europe/Prague'),
-   'open',coalesce(c.is_open,false),'target',c.target_points,'eligible',public.can_book_volunteer_shift(o.id),
+   'open',coalesce(c.is_open,false),'target',c.target_points,'eligible',public.volunteer_member_eligible_internal(o.id,p_member),
    'shifts',coalesce((
      WITH roster AS (
-       SELECT shift_id,count(*) AS occupied,bool_or(user_id=auth.uid()) AS mine
+       SELECT shift_id,count(*) AS occupied,bool_or(user_id=p_member) AS mine
        FROM public.volunteer_shift_registrations WHERE occasion_id=o.id AND cancelled_at IS NULL GROUP BY shift_id
      )
      SELECT jsonb_agg(jsonb_build_object(
@@ -243,18 +250,75 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,extens
    ),'[]')
  )
  FROM public.occasions o LEFT JOIN public.volunteer_signup_settings c ON c.occasion_id=o.id
+ WHERE o.id=p_occasion;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_public_volunteer_signup(p_organization bigint,p_link text,p_preview boolean DEFAULT false)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
+ SELECT CASE
+   WHEN p_preview IS NOT TRUE AND c.personal_links_only AND NOT public.can_book_volunteer_shift(o.id)
+     THEN jsonb_build_object('personalLinkRequired',true)
+   ELSE public.volunteer_signup_page_internal(o.id,auth.uid(),p_preview IS TRUE)
+ END
+ FROM public.occasions o LEFT JOIN public.volunteer_signup_settings c ON c.occasion_id=o.id
  WHERE o.organization=p_organization AND o.id=public.resolve_occasion_link_internal(p_link,p_organization)
-   AND o.is_hidden IS NOT TRUE AND
-   (CASE WHEN p_preview THEN public.can_read_activity_editor(o.id) IS TRUE
+   AND o.is_hidden IS NOT TRUE
+   AND (CASE WHEN p_preview THEN public.can_read_activity_editor(o.id) IS TRUE
          ELSE c.occasion_id IS NOT NULL END);
 $$;
+
+-- Both entry points hold the occasion lock and authorize the member before this write.
+CREATE OR REPLACE FUNCTION public.mutate_volunteer_signup_internal(
+ p_shift uuid,member uuid,p_command_id uuid,p_join boolean,p_admin_cancel boolean,command text,p_actor_kind text)
+RETURNS jsonb LANGUAGE plpgsql SET search_path=public,extensions AS $$
+DECLARE o public.volunteer_shift_offers%rowtype; r public.volunteer_shift_registrations%rowtype; reason text;
+BEGIN
+ SELECT * INTO STRICT o FROM public.volunteer_shift_offers WHERE id=p_shift;
+ SELECT * INTO r FROM public.volunteer_shift_registrations WHERE shift_id=p_shift AND user_id=member;
+ IF p_join AND r.id IS NOT NULL AND r.cancelled_at IS NULL THEN
+   RETURN public.complete_client_mutation_outcome_v1(p_command_id,'unchanged',200,jsonb_build_object('registrationId',r.id));
+ ELSIF NOT p_join AND (r.id IS NULL OR r.cancelled_at IS NOT NULL) THEN
+   RETURN public.complete_client_mutation_outcome_v1(p_command_id,'unchanged',200,'{}');
+ END IF;
+ IF p_join THEN
+   IF NOT o.active OR o.starts_at<=now()
+      OR NOT EXISTS(SELECT 1 FROM public.places p WHERE p.id=o.place_id AND p.is_hidden IS NOT TRUE)
+      OR NOT coalesce((SELECT is_open FROM public.volunteer_signup_settings WHERE occasion_id=o.occasion_id),false) THEN
+     reason:='closed';
+   ELSIF (SELECT count(*) FROM public.volunteer_shift_registrations WHERE shift_id=p_shift AND cancelled_at IS NULL)>=o.capacity THEN
+     reason:='full';
+   ELSIF EXISTS(SELECT 1 FROM public.volunteer_shift_registrations r2 JOIN public.volunteer_shift_offers s ON s.id=r2.shift_id
+      WHERE r2.occasion_id=o.occasion_id AND r2.user_id=member AND r2.cancelled_at IS NULL
+        AND s.starts_at<o.ends_at AND s.ends_at>o.starts_at)
+      OR EXISTS(SELECT 1 FROM public.activity_assignments a JOIN public.activities activity ON activity.id=a.activity_id
+      WHERE activity.occasion=o.occasion_id AND a."user"=member AND a.start_time<o.ends_at AND a.end_time>o.starts_at) THEN
+     reason:='overlap';
+   END IF;
+ ELSIF NOT p_admin_cancel AND o.starts_at<=now() THEN reason:='started';
+ END IF;
+ IF reason IS NOT NULL THEN
+   RETURN public.complete_client_mutation_outcome_v1(p_command_id,'conflict',409,jsonb_build_object('reason',reason));
+ END IF;
+ IF p_join THEN
+   INSERT INTO public.volunteer_shift_registrations(occasion_id,shift_id,user_id,points)
+   VALUES(o.occasion_id,p_shift,member,CASE o.difficulty WHEN 'hard' THEN 2 ELSE 1 END)
+   ON CONFLICT(shift_id,user_id) DO UPDATE SET cancelled_at=NULL,points=excluded.points,registered_at=now()
+   RETURNING * INTO r;
+ ELSE
+   UPDATE public.volunteer_shift_registrations SET cancelled_at=now() WHERE id=r.id RETURNING * INTO r;
+ END IF;
+ RETURN public.complete_client_mutation_applied_v1(p_command_id,o.occasion_id,command,'volunteer_signup',
+   jsonb_build_array(jsonb_build_object('entityType','volunteer_signup','entityId',r.id,'operation',CASE WHEN p_join THEN 'insert' ELSE 'delete' END,'changedFields',jsonb_build_array('registration'))),
+   '{}',jsonb_build_array(jsonb_build_object('component','private_activity','userId',member)),'[]',
+   jsonb_build_object('registrationId',r.id),'{}','[]',p_actor_kind);
+END $$;
 
 CREATE OR REPLACE FUNCTION public.change_volunteer_signup(
  p_organization bigint,p_link text,p_shift uuid,p_command_id uuid,p_join boolean,p_registration uuid DEFAULT NULL
 )
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE actor uuid:=auth.uid(); member uuid; o public.volunteer_shift_offers%rowtype;
-        r public.volunteer_shift_registrations%rowtype; b jsonb; command text; reason text;
+        b jsonb; command text;
 BEGIN
  IF actor IS NULL OR p_join IS NULL THEN RAISE insufficient_privilege; END IF;
  SELECT s.* INTO o FROM public.volunteer_shift_offers s JOIN public.occasions event ON event.id=s.occasion_id
@@ -285,44 +349,7 @@ BEGIN
  ELSIF public.can_write_activity_plan(o.occasion_id) IS NOT TRUE THEN RAISE insufficient_privilege;
  END IF;
  IF b->>'disposition'='replay' THEN RETURN b->'response'; END IF;
- SELECT * INTO STRICT o FROM public.volunteer_shift_offers WHERE id=p_shift;
- SELECT * INTO r FROM public.volunteer_shift_registrations WHERE shift_id=p_shift AND user_id=member;
- IF p_join AND r.id IS NOT NULL AND r.cancelled_at IS NULL THEN
-   RETURN public.complete_client_mutation_outcome_v1(p_command_id,'unchanged',200,jsonb_build_object('registrationId',r.id));
- ELSIF NOT p_join AND (r.id IS NULL OR r.cancelled_at IS NOT NULL) THEN
-   RETURN public.complete_client_mutation_outcome_v1(p_command_id,'unchanged',200,'{}');
- END IF;
- IF p_join THEN
-   IF NOT o.active OR o.starts_at<=now()
-      OR NOT EXISTS(SELECT 1 FROM public.places p WHERE p.id=o.place_id AND p.is_hidden IS NOT TRUE)
-      OR NOT coalesce((SELECT is_open FROM public.volunteer_signup_settings WHERE occasion_id=o.occasion_id),false) THEN
-     reason:='closed';
-   ELSIF (SELECT count(*) FROM public.volunteer_shift_registrations WHERE shift_id=p_shift AND cancelled_at IS NULL)>=o.capacity THEN
-     reason:='full';
-   ELSIF EXISTS(SELECT 1 FROM public.volunteer_shift_registrations r2 JOIN public.volunteer_shift_offers s ON s.id=r2.shift_id
-      WHERE r2.occasion_id=o.occasion_id AND r2.user_id=member AND r2.cancelled_at IS NULL
-        AND s.starts_at<o.ends_at AND s.ends_at>o.starts_at)
-      OR EXISTS(SELECT 1 FROM public.activity_assignments a JOIN public.activities activity ON activity.id=a.activity_id
-      WHERE activity.occasion=o.occasion_id AND a."user"=member AND a.start_time<o.ends_at AND a.end_time>o.starts_at) THEN
-     reason:='overlap';
-   END IF;
- ELSIF p_registration IS NULL AND o.starts_at<=now() THEN reason:='started';
- END IF;
- IF reason IS NOT NULL THEN
-   RETURN public.complete_client_mutation_outcome_v1(p_command_id,'conflict',409,jsonb_build_object('reason',reason));
- END IF;
- IF p_join THEN
-   INSERT INTO public.volunteer_shift_registrations(occasion_id,shift_id,user_id,points)
-   VALUES(o.occasion_id,p_shift,member,CASE o.difficulty WHEN 'hard' THEN 2 ELSE 1 END)
-   ON CONFLICT(shift_id,user_id) DO UPDATE SET cancelled_at=NULL,points=excluded.points,registered_at=now()
-   RETURNING * INTO r;
- ELSE
-   UPDATE public.volunteer_shift_registrations SET cancelled_at=now() WHERE id=r.id RETURNING * INTO r;
- END IF;
- RETURN public.complete_client_mutation_applied_v1(p_command_id,o.occasion_id,command,'volunteer_signup',
-   jsonb_build_array(jsonb_build_object('entityType','volunteer_signup','entityId',r.id,'operation',CASE WHEN p_join THEN 'insert' ELSE 'delete' END,'changedFields',jsonb_build_array('registration'))),
-   '{}',jsonb_build_array(jsonb_build_object('component','private_activity','userId',member)),'[]',
-   jsonb_build_object('registrationId',r.id));
+ RETURN public.mutate_volunteer_signup_internal(p_shift,member,p_command_id,p_join,p_registration IS NOT NULL,command,'user');
 END $$;
 
 CREATE OR REPLACE FUNCTION public.get_confirmed_volunteer_shifts_internal(p_occasion bigint,p_user uuid)
@@ -342,3 +369,7 @@ REVOKE ALL ON FUNCTION public.can_book_volunteer_shift(bigint),
 GRANT EXECUTE ON FUNCTION public.get_volunteer_signup_admin(bigint),public.set_volunteer_signup_settings(bigint,boolean,integer),
  public.change_volunteer_signup(bigint,text,uuid,uuid,boolean,uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_public_volunteer_signup(bigint,text,boolean) TO anon,authenticated;
+
+REVOKE ALL ON FUNCTION public.volunteer_member_eligible_internal(bigint,uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.volunteer_signup_page_internal(bigint,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.mutate_volunteer_signup_internal(uuid,uuid,uuid,boolean,boolean,text,text) FROM PUBLIC,anon,authenticated,service_role;

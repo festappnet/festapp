@@ -1,4 +1,5 @@
 -- Security monitoring is opt-in and has no default scope or API grants.
+SET LOCAL lock_timeout='2s';
 
 -- SOURCE: security_monitoring/outbox.sql
 CREATE SCHEMA IF NOT EXISTS security_monitoring;

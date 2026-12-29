@@ -14,12 +14,21 @@ export function safeReturnPath(value: unknown): string {
   if (typeof value !== "string" || !/^\/(?!\/)[A-Za-z0-9/_-]*$/.test(value) || value.includes("..")) return "/";
   return value;
 }
-export async function validateGoogleToken(token: string, audience: string, nonceHash: string, key: JWTVerifyGetKey = jwks) {
+export async function validateGoogleToken(
+  token: string,
+  audience: string,
+  nonceHash: string,
+  key: JWTVerifyGetKey = jwks,
+  androidClientId?: string,
+) {
   const { payload } = await jwtVerify(token, key, {
     algorithms: ["RS256"], issuer: ["https://accounts.google.com", "accounts.google.com"],
     audience, requiredClaims: ["sub", "iat", "exp", "nonce", "email", "email_verified"], maxTokenAge: "10m", clockTolerance: 5,
   });
-  if ((Array.isArray(payload.aud) && payload.aud.length > 1 && payload.azp !== audience) || payload.azp != null && payload.azp !== audience || typeof payload.sub !== "string" || !payload.sub || payload.sub.length > 255 ||
+  const authorizedParty = payload.azp === audience ||
+    (androidClientId !== undefined && payload.azp === androidClientId);
+  if (((Array.isArray(payload.aud) && payload.aud.length > 1) || payload.azp != null) && !authorizedParty ||
+      typeof payload.sub !== "string" || !payload.sub || payload.sub.length > 255 ||
       typeof payload.nonce !== "string" || await hash(payload.nonce) !== nonceHash || payload.email_verified !== true ||
       typeof payload.email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email)) throw new Error("invalid_provider_proof");
   const email = payload.email.toLowerCase().trim();

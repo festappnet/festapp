@@ -45,6 +45,31 @@
     "with_check": "true"
   },
   "entrypoints": {
+    "public.change_volunteer_signup_by_link(bigint,text,text,uuid,uuid,boolean)": {
+      "anon": true,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.get_volunteer_signup_by_link(bigint,text,text)": {
+      "anon": true,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.get_volunteer_signup_links(bigint)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.set_volunteer_signup_link(bigint,uuid,boolean,uuid)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
+    "public.set_volunteer_signup_link_mode(bigint,boolean)": {
+      "anon": false,
+      "authenticated": true,
+      "service_role": false
+    },
     "public.rename_cancellation_policy(bigint,uuid,text)": {
       "anon": false,
       "authenticated": true,
@@ -4753,6 +4778,7 @@
   "application_client_truncate": false,
   "application_definer_search_path_required": true,
   "reviewed_definer_sources": [
+    "database/functions/activities/volunteer_personal_links.sql",
     "database/functions/organization/list_organization_admins.sql",
     "database/functions/cancellation_settlement/fakturoid.sql",
     "database/functions/newsletter/navigation.sql",

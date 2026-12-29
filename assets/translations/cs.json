@@ -1,5 +1,16 @@
 {
   "VolunteerSignup": {
+    "invalidateLinkHint": "Dosavadní odkaz přestane fungovat. Rezervace zůstanou v rozpisu.",
+    "noPersonalLinkVolunteers": "Zatím tu nejsou schválení dobrovolníci, kterým lze vydat odkaz.",
+    "personalLinks": "Osobní odkazy",
+    "personalLink": "Osobní odkaz",
+    "createLink": "Vytvořit osobní odkaz",
+    "replaceLink": "Nahradit osobní odkaz",
+    "revokeLink": "Zneplatnit osobní odkaz",
+    "personalOnly": "Neveřejný výběr aktivit",
+    "personalLinksHelp": "Každému schválenému dobrovolníkovi pošlete jeho vlastní odkaz. Nahrazením odkazu zneplatníte předchozí.",
+    "personalLinkInvalid": "Tento osobní odkaz už neplatí. Požádejte organizátora o nový.",
+    "personalLinkRequired": "Pro zobrazení aktivit otevřete osobní odkaz od organizátora nebo se přihlaste jako schválený dobrovolník.",
     "emptyActivity": "Zatím žádné termíny.",
     "emptyRoster": "Zatím žádní účastníci.",
     "removeParticipant": "Odebrat účastníka",

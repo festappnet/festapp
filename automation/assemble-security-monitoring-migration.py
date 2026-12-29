@@ -3,4 +3,4 @@ from migration_forward_owners import migration_cli
 
 
 if __name__ == '__main__':
-    migration_cli('20261229130000_security_monitoring.sql')
+    migration_cli('20261229150000_security_monitoring.sql')

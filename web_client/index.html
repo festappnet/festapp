@@ -40,13 +40,28 @@
       if (locale && /^[a-z]{2}$/.test(locale)) url.searchParams.set('lang', locale);
       window.history.replaceState(window.history.state, '', url.pathname + url.search);
     })();
+    // Keep a volunteer capability out of resource and analytics URLs.
+    (function () {
+      const url = new URL(window.location.href);
+      const route = /^\/(?:activities|shifts)\/([a-z0-9][a-z0-9_-]*)\/?$/i.exec(url.pathname);
+      if (!route) return;
+      const fragment = new URLSearchParams(url.hash.slice(1));
+      if (!fragment.has('invite')) return;
+      const token = fragment.get('invite');
+      window.__festappVolunteerSignupInvite = {
+        link: route[1],
+        token: fragment.getAll('invite').length === 1 && /^[a-f0-9]{64}$/.test(token || '') ? token : '',
+      };
+      window.history.replaceState(window.history.state, '', url.pathname + url.search);
+    })();
     // Reusing an open tab for an email link can deliver only a fragment change.
     // Reload that private document so the same early capture owns the credential.
     window.addEventListener('hashchange', () => {
       const {pathname, hash} = window.location;
       const link = new URLSearchParams(hash.slice(1));
       if ((pathname === '/order' && link.has('change')) ||
-          (/^\/form\/[a-zA-Z0-9_-]+\/?$/.test(pathname) && link.has('ticket-transfer'))) {
+          (/^\/form\/[a-zA-Z0-9_-]+\/?$/.test(pathname) && link.has('ticket-transfer')) ||
+          (/^\/(?:activities|shifts)\/[a-z0-9][a-z0-9_-]*\/?$/i.test(pathname) && link.has('invite'))) {
         window.location.reload();
       }
     });

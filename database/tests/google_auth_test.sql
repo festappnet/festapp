@@ -10,6 +10,22 @@ BEGIN
   INSERT INTO public.organizations(id,title,data) VALUES(org,'Google proof','{"IS_REGISTRATION_ENABLED":true}'),(other_org,'Other proof','{}');
   INSERT INTO public.external_login_clients(client_id,organization,platform,origin,redirect_uri,provisioned,enabled)
   VALUES('google-sql-proof',org,'web','https://proof.invalid','https://proof.invalid/google-auth',true,true);
+  PERFORM assert_true(NOT has_column_privilege('authenticated','public.external_login_clients',
+    'native_google_android_client_id','UPDATE'),'native Google configuration is operator-only');
+  PERFORM assert_true((SELECT native_google_android_client_id IS NULL FROM public.external_login_clients
+    WHERE client_id='google-sql-proof'),'existing clients default to browser handoff');
+  caught:=false;
+  BEGIN
+    UPDATE public.external_login_clients
+    SET native_google_android_client_id='123456-fixture.apps.googleusercontent.com'
+    WHERE client_id='google-sql-proof';
+  EXCEPTION WHEN check_violation THEN caught:=true;
+  END;
+  PERFORM assert_true(caught,'web clients cannot be provisioned for Android Google');
+  INSERT INTO public.external_login_clients(
+    client_id,organization,platform,origin,redirect_uri,provisioned,enabled,native_google_android_client_id)
+  VALUES('google-android-sql-proof',org,'android','https://proof.invalid','https://proof.invalid/app/google-auth',
+    true,true,'123456-fixture.apps.googleusercontent.com');
   PERFORM assert_eq(public.format_auth_email(1,' Jan@Example.com '),'1+jan@example.com','raw normalization');
   PERFORM assert_eq(public.format_auth_email(1,'1+jan@example.com'),'1+1+jan@example.com','raw numeric plus preserved');
   PERFORM assert_eq(public.format_auth_email(1,'jan+1@example.com'),'1+jan+1@example.com','alias preserved');

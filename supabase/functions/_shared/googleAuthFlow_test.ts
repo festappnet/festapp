@@ -22,7 +22,7 @@ Deno.test("broker bootstraps a host-only cookie, validates signed OIDC and excha
     console.log("Google admission uses the real SQL contract in a disposable database");
   }
   const originalFetch=globalThis.fetch;
-  const client={client_id:"1:web:https://app.fixture.invalid",organization:1,platform:"web",origin:"https://app.fixture.invalid",redirect_uri:"https://app.fixture.invalid/google-auth",enabled:true};
+  const client={client_id:"1:web:https://app.fixture.invalid",organization:1,platform:"web",origin:"https://app.fixture.invalid",redirect_uri:"https://app.fixture.invalid/google-auth",enabled:true,native_google_android_client_id:null as string | null};
   let attempt: Record<string,unknown> = {};
   const key=await generateKeyPair('RS256');
   const jwk={...await exportJWK(key.publicKey),kid:'fixture-key',alg:'RS256',use:'sig'};
@@ -67,7 +67,9 @@ Deno.test("broker bootstraps a host-only cookie, validates signed OIDC and excha
         case 'bootstrap':
           if(attempt.status!=='created'||attempt.bootstrap_hash!==body.p_secret_hash)return new Response(JSON.stringify({message:'invalid_provider_proof'}),{status:400});
           attempt={...attempt,status:'bootstrapped',browser_hash:p.browserHash};break;
-        case 'provider': attempt={...attempt,status:'provider_verified',issuer:p.issuer,subject:p.subject,email:p.email,mailbox_verified:p.mailboxVerified,handoff_hash:p.handoffHash};break;
+        case 'provider':
+          if(attempt.status!=='bootstrapped'||attempt.state_hash!==body.p_secret_hash||attempt.browser_hash!==p.browserHash)return new Response(JSON.stringify({message:'invalid_provider_proof'}),{status:400});
+          attempt={...attempt,status:'provider_verified',issuer:p.issuer,subject:p.subject,email:p.email,mailbox_verified:p.mailboxVerified,handoff_hash:p.handoffHash,verifier_encrypted:null};break;
         case 'claim':
           if(attempt.status!=='provider_verified'||attempt.handoff_hash!==body.p_secret_hash||attempt.challenge!==p.challenge)return new Response(JSON.stringify({message:'invalid_provider_proof'}),{status:400});
           attempt={...attempt,status:'awaiting_account_proof',continuation_hash:p.continuationHash,
@@ -169,6 +171,106 @@ Deno.test("broker bootstraps a host-only cookie, validates signed OIDC and excha
       assertEquals(destination.searchParams.get("google_attempt"), next.attempt);
       assertEquals(destination.searchParams.get("google_error"), "provider_cancelled");
     }
+    requiresPasskey = false;
+    requiresPasskeyEnrollment = false;
+    client.platform = "android";
+    client.client_id = `1:android:${client.origin}`;
+    client.redirect_uri = client.origin + "/app/google-auth";
+    const nativeVerifier = randomSecret();
+    const nativeStart = {
+      clientId: client.client_id,
+      organization: 1,
+      challenge: await hash(nativeVerifier),
+      nativeAndroid: true,
+    };
+    const unprovisioned = await post("start", nativeStart);
+    assert(typeof (await unprovisioned.json()).url === "string");
+
+    client.native_google_android_client_id = "123456-android.apps.googleusercontent.com";
+    const legacy = await (await post("start", { ...nativeStart, nativeAndroid: false })).json();
+    assert(typeof legacy.url === "string");
+    const legacyBootstrap = await handleGoogleAuth("start", new Request(legacy.url));
+    assertEquals(legacyBootstrap.status, 303);
+    const legacyNonce = new URL(legacyBootstrap.headers.get("location")!).searchParams.get("nonce");
+    const legacyIdToken = await new SignJWT({
+      nonce: legacyNonce,
+      email: "person@example.com",
+      email_verified: true,
+      azp: client.native_google_android_client_id,
+    }).setProtectedHeader({ alg: "RS256", kid: "fixture-key" })
+      .setIssuer("https://accounts.google.com").setSubject("unaltered-google-sub")
+      .setAudience(env.GOOGLE_OIDC_CLIENT_ID).setIssuedAt().setExpirationTime("5m").sign(key.privateKey);
+    const legacyNativeClaim = await post("complete", {
+      clientId: client.client_id,
+      organization: 1,
+      attempt: legacy.attempt,
+      operation: "native_claim",
+      verifier: nativeVerifier,
+      idToken: legacyIdToken,
+    });
+    assertEquals(legacyNativeClaim.status, 400);
+    assertEquals(attempt.status, "bootstrapped");
+
+    const nativeResponse = await post("start", nativeStart);
+    assertEquals(nativeResponse.status, 200);
+    const native = await nativeResponse.json();
+    assertEquals(native.serverClientId, env.GOOGLE_OIDC_CLIENT_ID);
+    assertEquals(typeof native.nonce, "string");
+    assertEquals(native.url, undefined);
+    assertEquals(nativeResponse.headers.has("set-cookie"), false);
+    assertEquals(attempt.status, "bootstrapped");
+
+    const signNative = (nonce: string, audience: string, authorizedParty: string | null) =>
+      new SignJWT({
+        nonce,
+        email: "person@example.com",
+        email_verified: true,
+        ...(authorizedParty ? { azp: authorizedParty } : {}),
+      }).setProtectedHeader({ alg: "RS256", kid: "fixture-key" })
+        .setIssuer("https://accounts.google.com").setSubject("unaltered-google-sub")
+        .setAudience(audience).setIssuedAt().setExpirationTime("5m").sign(key.privateKey);
+    const token = await signNative(native.nonce, env.GOOGLE_OIDC_CLIENT_ID, client.native_google_android_client_id);
+    const nativeClaim = {
+      clientId: client.client_id,
+      organization: 1,
+      attempt: native.attempt,
+      operation: "native_claim",
+      verifier: nativeVerifier,
+      idToken: token,
+    };
+    for (const rejected of [
+      { ...nativeClaim, verifier: randomSecret() },
+      { ...nativeClaim, idToken: await signNative(randomSecret(), env.GOOGLE_OIDC_CLIENT_ID, client.native_google_android_client_id) },
+      { ...nativeClaim, idToken: await signNative(native.nonce, "other-audience", client.native_google_android_client_id) },
+      { ...nativeClaim, idToken: await signNative(native.nonce, env.GOOGLE_OIDC_CLIENT_ID, "wrong-android-client") },
+    ]) {
+      assertEquals((await post("complete", rejected)).status, 400);
+      assertEquals(attempt.status, "bootstrapped");
+    }
+    const configuredParty = client.native_google_android_client_id;
+    client.native_google_android_client_id = null;
+    assertEquals((await post("complete", nativeClaim)).status, 400);
+    assertEquals(attempt.status, "bootstrapped");
+    client.native_google_android_client_id = configuredParty;
+
+    const callsBeforeNativeClaim = calls.length;
+    const nativeResult = await post("complete", nativeClaim);
+    assertEquals(nativeResult.status, 200);
+    assertEquals((await nativeResult.json()).status, "needs_account_proof");
+    assertEquals(attempt.subject, "unaltered-google-sub");
+    assertEquals(minted, false);
+    assertEquals(calls.slice(callsBeforeNativeClaim).includes("/token"), false);
+    assertEquals((await post("complete", nativeClaim)).status, 400);
+
+    const nextNative = await (await post("start", nativeStart)).json();
+    requiresPasskey = true;
+    const nextClaim = await post("complete", {
+      ...nativeClaim,
+      attempt: nextNative.attempt,
+      idToken: await signNative(nextNative.nonce, env.GOOGLE_OIDC_CLIENT_ID, configuredParty),
+    });
+    assertEquals(nextClaim.status, 400);
+    assertEquals(await nextClaim.json(), { error: "passkey_required" });
   } finally {
     globalThis.fetch=originalFetch;
     for(const[k,v]of Object.entries(previous)){if(v===undefined)Deno.env.delete(k);else Deno.env.set(k,v);}

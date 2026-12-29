@@ -28,7 +28,7 @@ patří do chráněné evidence. Matice uvádí zdroj, test a hranici signálu.
    jednotlivých zdrojů. Zapněte šifrování spojení i zálohy, vlastnické
    kontroly záloh, porovnání hodin, monitoring volného místa a test obnovy.
 3. Na schváleném kanonickém backendu nainstalujte standardním postupem
-   `20261229130000_security_monitoring.sql`. Migrace nemá aktivní rozsah.
+   `20261229150000_security_monitoring.sql`. Migrace nemá aktivní rozsah.
    Zřiďte dedikovaný login pro jedinou organizaci bez dalších členství.
    Udělte pouze `relay-grants.sql` s `-v relay=ROLE`. Pro GoTrue na
    schváleném zdroji nejdřív ověřte pin, dostupnost logu, retenci, indexový

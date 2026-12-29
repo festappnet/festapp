@@ -21,9 +21,13 @@ function button(text, action) {
 }
 
 export async function mountVolunteerSignup(host, link) {
-    const client = SupabaseService.getClient();
-    const scope = { p_organization: AppConfig.organization, p_link: link };
     const preview = new URLSearchParams(location.search).get('preview') === '1';
+    const invite = window.__festappVolunteerSignupInvite;
+    const token = !preview && invite?.link === link ? invite.token : null;
+    const personal = token !== null;
+    const client = personal ? SupabaseService.getGuestClient() : SupabaseService.getClient();
+    const scope = { p_organization: AppConfig.organization, p_link: link };
+    const credentials = personal ? { p_token: token } : {};
     const surface = element('main', undefined, 'volunteer-signup');
     const announcement = element('p');
     announcement.setAttribute('role', 'status');
@@ -44,10 +48,13 @@ export async function mountVolunteerSignup(host, link) {
 
     async function reload() {
         const requested = ++generation;
-        const { data: session } = await client.auth.getSession();
-        const { data, error } = await client.rpc('get_public_volunteer_signup', { ...scope, p_preview: preview });
+        const accountSession = personal ? null : (await client.auth.getSession()).data.session;
+        const { data, error } = await client.rpc(
+            personal ? 'get_volunteer_signup_by_link' : 'get_public_volunteer_signup',
+            personal ? { ...scope, ...credentials } : { ...scope, p_preview: preview },
+        );
         if (disposed || requested !== generation) return;
-        const account = session.session?.user.id;
+        const account = personal ? data?.linkId : accountSession?.user.id;
         if (account !== actor || !storageKey) {
             actor = account;
             storageKey = 'volunteer-signup:' + JSON.stringify([scope, actor]);
@@ -74,7 +81,10 @@ export async function mountVolunteerSignup(host, link) {
         render();
         let message = 'retry';
         try {
-            const { data, error } = await client.rpc('change_volunteer_signup', request);
+            const { data, error } = await client.rpc(
+                personal ? 'change_volunteer_signup_by_link' : 'change_volunteer_signup',
+                { ...request, ...credentials },
+            );
             if ((!error && ['applied', 'unchanged', 'conflict'].includes(data?.status)) || error?.code === '42501') {
                 try { sessionStorage.removeItem(requestStorageKey); } catch { /* Storage is optional. */ }
                 if (pending === request) pending = null;
@@ -87,13 +97,22 @@ export async function mountVolunteerSignup(host, link) {
         announcement.textContent = label(message);
     }
 
+    function openAccountLogin() {
+        if (!document.querySelector('login-modal')) document.body.appendChild(document.createElement('login-modal'));
+    }
+
     function render(failed = false) {
         if (disposed) return;
         const focused = surface.contains(document.activeElement) ? document.activeElement?.dataset.focus : null;
         surface.replaceChildren(element('h1', page?.title || label('publicTitle')));
         if (failed || !page) {
-            surface.append(element('p', label(failed ? 'loadFailed' : 'closed')));
+            surface.append(element('p', label(failed ? 'loadFailed' : personal ? 'personalLinkInvalid' : 'closed')));
             if (failed) surface.append(button(label('retry'), () => void reload()));
+            return;
+        }
+        if (page.personalLinkRequired) {
+            surface.append(element('p', label('personalLinkRequired')));
+            if (!actor) surface.append(button(label('login'), openAccountLogin));
             return;
         }
         const shifts = page.shifts || [];
@@ -116,9 +135,7 @@ export async function mountVolunteerSignup(host, link) {
         header.append(mine);
         if (preview) header.append(element('p', label('preview')));
         if (!preview && !actor && page.open) {
-            header.append(button(label('login'), () => {
-                if (!document.querySelector('login-modal')) document.body.appendChild(document.createElement('login-modal'));
-            }));
+            header.append(button(label('login'), openAccountLogin));
         } else if (!preview && actor && !page.eligible) {
             header.append(element('p', label('ineligible')));
         }
@@ -198,7 +215,7 @@ export async function mountVolunteerSignup(host, link) {
             .find(node => node.dataset.focus === focused)?.focus();
     }
 
-    const { data: { subscription } } = client.auth.onAuthStateChange((_, session) => {
+    const subscription = personal ? null : client.auth.onAuthStateChange((_, session) => {
         if (actor !== session?.user?.id) {
             generation++;
             page = null;
@@ -206,12 +223,12 @@ export async function mountVolunteerSignup(host, link) {
         }
         clearTimeout(reloadTimer);
         reloadTimer = setTimeout(() => { if (!disposed) void reload(); }, 0);
-    });
+    }).data.subscription;
     await reload();
     return () => {
         disposed = true;
         clearTimeout(reloadTimer);
-        subscription.unsubscribe();
+        subscription?.unsubscribe();
         surface.remove();
         announcement.remove();
     };
