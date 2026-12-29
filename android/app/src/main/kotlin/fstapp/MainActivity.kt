@@ -4,8 +4,11 @@ import android.os.Build
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import androidx.credentials.Credential
 import androidx.credentials.CredentialManager
 import androidx.credentials.CredentialManagerCallback
+import androidx.credentials.CredentialOption
+import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.GetCredentialResponse
 import androidx.credentials.GetPublicKeyCredentialOption
@@ -18,92 +21,177 @@ import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
 import androidx.credentials.exceptions.domerrors.SecurityError
 import androidx.credentials.exceptions.publickeycredential.GetPublicKeyCredentialDomException
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import fstapp.webmailnotifications.registerWebmailNotificationChannel
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executor
 
 class MainActivity : FlutterActivity() {
-    private class PasskeyRequest(val result: MethodChannel.Result) {
+    private class CredentialRequest(
+        val result: MethodChannel.Result,
+        val interruptedCode: String,
+    ) {
         val cancellation = CancellationSignal()
         lateinit var timeout: Runnable
     }
 
-    private val passkeyHandler = Handler(Looper.getMainLooper())
-    private var passkeyRequest: PasskeyRequest? = null
+    private val credentialHandler = Handler(Looper.getMainLooper())
+    private var credentialRequest: CredentialRequest? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        registerWebmailNotificationChannel(this, flutterEngine.dartExecutor.binaryMessenger)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "festapp/passkey")
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "isAvailable" -> result.success(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
-                    "getCredential" -> getPasskey(call.arguments as? String, result)
-                    else -> result.notImplemented()
-                }
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        registerWebmailNotificationChannel(this, messenger)
+        MethodChannel(messenger, "festapp/passkey").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "isAvailable" -> result.success(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                "getCredential" -> getPasskey(call.arguments as? String, result)
+                else -> result.notImplemented()
             }
+        }
+        MethodChannel(messenger, "festapp/google-sign-in").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getIdToken" -> getGoogleIdToken(
+                    call.argument<String>("serverClientId"),
+                    call.argument<String>("nonce"),
+                    result,
+                )
+                else -> result.notImplemented()
+            }
+        }
     }
 
     private fun getPasskey(options: String?, result: MethodChannel.Result) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || options == null || passkeyRequest != null) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || options == null) {
             result.error("passkey_operation_unavailable", null, null)
             return
         }
-        val attempt = PasskeyRequest(result)
-        attempt.timeout = Runnable { cancelPasskey(attempt, "passkey_timed_out") }
-        passkeyRequest = attempt
-        // The broker's challenge expires after two minutes. Leave time to send
-        // the assertion and discard callbacks from a cancelled attempt.
-        passkeyHandler.postDelayed(attempt.timeout, 100_000)
+        requestCredential(
+            result = result,
+            option = { GetPublicKeyCredentialOption(options) },
+            timeoutMs = 100_000,
+            timeoutCode = "passkey_timed_out",
+            interruptedCode = "passkey_interrupted",
+            busyCode = "passkey_operation_unavailable",
+            failureCode = "passkey_provider_failed",
+            providerError = { error ->
+                when (error) {
+                    is GetCredentialCancellationException -> "passkey_cancelled"
+                    is GetCredentialInterruptedException -> "passkey_interrupted"
+                    is NoCredentialException -> "passkey_no_credential"
+                    is GetCredentialProviderConfigurationException,
+                    is GetCredentialUnsupportedException -> "passkey_provider_unavailable"
+                    is GetPublicKeyCredentialDomException ->
+                        if (error.domError is SecurityError) "passkey_provider_security"
+                        else "passkey_provider_failed"
+                    else -> "passkey_provider_failed"
+                }
+            },
+        ) { credential, reply ->
+            val passkey = credential as? PublicKeyCredential
+            if (passkey == null) reply.error("passkey_response_invalid", null, null)
+            else reply.success(passkey.authenticationResponseJson)
+        }
+    }
+
+    private fun getGoogleIdToken(
+        serverClientId: String?,
+        nonce: String?,
+        result: MethodChannel.Result,
+    ) {
+        if (serverClientId.isNullOrBlank() || nonce.isNullOrBlank()) {
+            result.error("invalid_provider_proof", null, null)
+            return
+        }
+        requestCredential(
+            result = result,
+            option = { GetSignInWithGoogleOption.Builder(serverClientId).setNonce(nonce).build() },
+            timeoutMs = 540_000,
+            timeoutCode = "attempt_expired",
+            interruptedCode = "provider_cancelled",
+            busyCode = "auth_temporarily_unavailable",
+            failureCode = "auth_temporarily_unavailable",
+            providerError = { error ->
+                when (error) {
+                    is GetCredentialCancellationException,
+                    is GetCredentialInterruptedException -> "provider_cancelled"
+                    is NoCredentialException,
+                    is GetCredentialProviderConfigurationException,
+                    is GetCredentialUnsupportedException -> "provider_unavailable"
+                    else -> "auth_temporarily_unavailable"
+                }
+            },
+        ) { credential, reply ->
+            if (credential is CustomCredential &&
+                credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+            ) {
+                try {
+                    reply.success(GoogleIdTokenCredential.createFrom(credential.data).idToken)
+                } catch (_: GoogleIdTokenParsingException) {
+                    reply.error("invalid_provider_proof", null, null)
+                }
+            } else {
+                reply.error("invalid_provider_proof", null, null)
+            }
+        }
+    }
+
+    private fun requestCredential(
+        result: MethodChannel.Result,
+        option: () -> CredentialOption,
+        timeoutMs: Long,
+        timeoutCode: String,
+        interruptedCode: String,
+        busyCode: String,
+        failureCode: String,
+        providerError: (GetCredentialException) -> String,
+        onCredential: (Credential, MethodChannel.Result) -> Unit,
+    ) {
+        if (credentialRequest != null) {
+            result.error(busyCode, null, null)
+            return
+        }
+        val attempt = CredentialRequest(result, interruptedCode)
+        attempt.timeout = Runnable { cancelCredential(attempt, timeoutCode) }
+        credentialRequest = attempt
+        credentialHandler.postDelayed(attempt.timeout, timeoutMs)
         try {
-            val request = GetCredentialRequest(listOf(GetPublicKeyCredentialOption(options)))
+            val request = GetCredentialRequest(listOf(option()))
             CredentialManager.create(this).getCredentialAsync(
-                this, request, attempt.cancellation, mainExecutor,
+                this, request, attempt.cancellation, Executor { credentialHandler.post(it) },
                 object : CredentialManagerCallback<GetCredentialResponse, GetCredentialException> {
                     override fun onResult(response: GetCredentialResponse) {
-                        val credential = response.credential as? PublicKeyCredential
-                        finishPasskey(attempt) { reply ->
-                            if (credential == null) reply.error("passkey_response_invalid", null, null)
-                            else reply.success(credential.authenticationResponseJson)
-                        }
+                        finishCredential(attempt) { onCredential(response.credential, it) }
                     }
 
                     override fun onError(error: GetCredentialException) {
-                        val code = when (error) {
-                            is GetCredentialCancellationException -> "passkey_cancelled"
-                            is GetCredentialInterruptedException -> "passkey_interrupted"
-                            is NoCredentialException -> "passkey_no_credential"
-                            is GetCredentialProviderConfigurationException,
-                            is GetCredentialUnsupportedException -> "passkey_provider_unavailable"
-                            is GetPublicKeyCredentialDomException ->
-                                if (error.domError is SecurityError) "passkey_provider_security"
-                                else "passkey_provider_failed"
-                            else -> "passkey_provider_failed"
-                        }
-                        finishPasskey(attempt) { it.error(code, null, null) }
+                        finishCredential(attempt) { it.error(providerError(error), null, null) }
                     }
                 },
             )
         } catch (_: RuntimeException) {
-            finishPasskey(attempt) { it.error("passkey_provider_failed", null, null) }
+            finishCredential(attempt) { it.error(failureCode, null, null) }
         }
     }
 
-    private fun finishPasskey(attempt: PasskeyRequest, reply: (MethodChannel.Result) -> Unit) {
-        if (passkeyRequest !== attempt) return
-        passkeyRequest = null
-        passkeyHandler.removeCallbacks(attempt.timeout)
+    private fun finishCredential(attempt: CredentialRequest, reply: (MethodChannel.Result) -> Unit) {
+        if (credentialRequest !== attempt) return
+        credentialRequest = null
+        credentialHandler.removeCallbacks(attempt.timeout)
         reply(attempt.result)
     }
 
-    private fun cancelPasskey(attempt: PasskeyRequest, code: String) {
-        finishPasskey(attempt) { it.error(code, null, null) }
+    private fun cancelCredential(attempt: CredentialRequest, code: String) {
+        finishCredential(attempt) { it.error(code, null, null) }
         attempt.cancellation.cancel()
     }
 
     override fun onDestroy() {
-        passkeyRequest?.let { cancelPasskey(it, "passkey_interrupted") }
+        credentialRequest?.let { cancelCredential(it, it.interruptedCode) }
         super.onDestroy()
     }
 }

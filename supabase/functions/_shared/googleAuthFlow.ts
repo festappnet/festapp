@@ -193,6 +193,45 @@ function readCookie(req: Request, id: string) {
     (v) => v.startsWith(`${cookieName(id)}=`),
   )?.split("=")[1] ?? "";
 }
+async function confirmAndroidGoogleProof(
+  admin: ReturnType<typeof makeAdmin>,
+  cfg: ReturnType<typeof config>,
+  client: { platform: string; native_google_android_client_id: string | null },
+  stored: Attempt,
+  idToken: unknown,
+): Promise<string> {
+  const androidClientId = client.native_google_android_client_id;
+  if (client.platform !== "android" || !androidClientId) {
+    throw new Error("provider_unavailable");
+  }
+  if (
+    stored.status !== "bootstrapped" || stored.intent === "unlink" ||
+    typeof idToken !== "string" || !idToken || idToken.length > 6144
+  ) throw new Error("invalid_provider_proof");
+
+  const proof = JSON.parse(
+    await encryptedProof(stored.verifier_encrypted, cfg.encryption, true),
+  );
+  if (proof.androidClientId !== androidClientId) {
+    throw new Error("invalid_provider_proof");
+  }
+  let claims: Awaited<ReturnType<typeof validateGoogleToken>>;
+  try {
+    claims = await validateGoogleToken(
+      idToken, cfg.clientId, stored.nonce_hash, undefined, androidClientId,
+    );
+  } catch {
+    throw new Error("invalid_provider_proof");
+  }
+  const handoffHash = await hash(randomSecret());
+  await transition(admin, "provider", stored.id, stored.state_hash, {
+    ...claims,
+    browserHash: stored.browser_hash,
+    handoffHash,
+  });
+  return handoffHash;
+}
+
 export async function handleGoogleAuth(
   endpoint: "start" | "callback" | "complete",
   req: Request,
@@ -268,6 +307,9 @@ export async function handleGoogleAuth(
       const proof = JSON.parse(
         await encryptedProof(stored.verifier_encrypted, cfg.encryption, true),
       );
+      if (proof.androidClientId != null) {
+        throw new Error("invalid_provider_proof");
+      }
       const redirect = new URL(client.redirect_uri);
       if (
         proof.browserReturn === true && client.platform === "flutter-web" &&
@@ -408,13 +450,20 @@ export async function handleGoogleAuth(
       if (body.operation === "capability") {
         return json({ enabled: true }, allowedOrigin);
       }
+      const intent = body.intent === "unlink" ? "unlink" : "login";
+      const androidClientId =
+        body.nativeAndroid === true && client.platform === "android" &&
+          intent === "login"
+          ? client.native_google_android_client_id
+          : null;
       const challenge = requireSecret(body.challenge), id = crypto.randomUUID();
       const state = randomSecret(),
         nonce = randomSecret(),
         verifier = randomSecret(),
         bootstrap = randomSecret();
-      await transition(admin, "start", id, await hash(bootstrap), {
-        intent: body.intent === "unlink" ? "unlink" : "login",
+      const bootstrapHash = await hash(bootstrap);
+      await transition(admin, "start", id, bootstrapHash, {
+        intent,
         clientId: client.client_id,
         organization: client.organization,
         origin: client.origin,
@@ -426,12 +475,21 @@ export async function handleGoogleAuth(
             state,
             nonce,
             verifier,
+            ...(androidClientId ? { androidClientId } : {}),
             browserReturn: client.platform === "flutter-web" &&
               body.browserReturn === true,
           }),
           cfg.encryption,
         ),
       });
+      if (androidClientId) {
+        // The native attempt is bootstrapped by the broker. The browser
+        // cookie secret and bootstrap URL are never issued to this client.
+        await transition(admin, "bootstrap", id, bootstrapHash, {
+          browserHash: await hash(randomSecret()),
+        });
+        return json({ attempt: id, nonce, serverClientId: cfg.clientId }, allowedOrigin);
+      }
       const start = new URL(
         cfg.callback.replace(/google-auth-callback$/, "google-auth-start"),
       );
@@ -454,9 +512,12 @@ export async function handleGoogleAuth(
       throw new Error("invalid_provider_proof");
     }
     let a: Attempt;
-    let secret = await hash(requireSecret(body.code ?? body.continuation));
+    const nativeClaim = body.operation === "native_claim";
+    let secret = nativeClaim
+      ? await confirmAndroidGoogleProof(admin, cfg, client, stored, body.idToken)
+      : await hash(requireSecret(body.code ?? body.continuation));
     const payload = { challenge, continuationHash: await hash(continuation) };
-    if (body.operation === "claim") {
+    if (body.operation === "claim" || nativeClaim) {
       a = await transition(admin, "claim", stored.id, secret, payload);
       if (a.target_user) {
         const { data: target, error } = await admin.rpc("resolve_existing_user_session_v1", { p_user: a.target_user });

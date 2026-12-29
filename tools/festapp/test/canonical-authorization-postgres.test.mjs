@@ -822,6 +822,9 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
       assert.equal(inherited.length,count);
       for(const column_name of columns)expectedColumns.push(...inherited.map(g=>({...g,column_name})));
     }
+    const externalLoginColumnTemplate=before.columnGrants.filter(g=>g.table_schema==='public'&&g.table_name==='external_login_clients'&&g.column_name==='client_id');
+    assert.equal(externalLoginColumnTemplate.length,8);
+    expectedColumns.push(...externalLoginColumnTemplate.map(g=>({...g,column_name:'native_google_android_client_id'})));
     assert.deepEqual((await db.query("select column_name from information_schema.columns where table_schema='public' and table_name='forms' and column_name=any($1)",[['term_start_at','term_end_at']])).rows,[],
       'retired form term columns have no remaining grants');
     const paymentColumnTemplate=before.columnGrants.filter(g=>g.table_schema==='eshop'&&g.table_name==='payment_info'&&g.column_name==='id');

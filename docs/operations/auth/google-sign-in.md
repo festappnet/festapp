@@ -126,6 +126,48 @@ the verifier saved in that browser tab.
 4. Qualify iOS separately using a signed build, the served AASA and both warm and
    cold returns. Review App Store login requirements before enabling iOS.
 
+## Google account selection with Android Credential Manager
+
+Only an enabled, provisioned Android client can opt in to Credential Manager.
+The existing web flow, iOS flow, older Android app versions and Android clients
+without native provisioning use the existing browser handoff. The Android app
+requests the native mode on sign-in only. Unlink still asks for fresh account
+proof through its existing flow.
+
+1. In the Google Cloud project that owns the existing broker Web OAuth client,
+   verify or create the OAuth client for the exact Android package and the
+   SHA-1 fingerprint of the **Play App Signing** certificate. For the Velehrad
+   rollout, the package is `fstapp.AV25` and the registry client is
+   `8:android:https://app.absolventskyvelehrad.cz`. Obtain the fingerprint from
+   Play or from the certificate of a verified Play-generated APK.
+   The broker returns its existing Web OAuth client ID as the token audience.
+2. Apply the forward schema migration and publish the compatible broker. The
+   new `native_google_android_client_id` column is nullable and readable and
+   writable through the existing protected client registry. Deploy the
+   selected tenant’s Android app through its canonical release workflow.
+3. For the approved Android row, set `native_google_android_client_id` to
+   the verified **Android OAuth client ID**, keeping the registered origin,
+   redirect and enabled/provisioned settings. Verify the app’s installed
+   package, version and Play signing certificate before testing. With an
+   authorized test account, tap **Continue with Google** and check that the
+   Android account prompt appears, then complete sign-in. Test cancellation
+   and retry, a first link to an existing account, repeat sign-in, and an
+   account that requires additional verification.
+4. To withdraw the native mode for that client, clear
+   `native_google_android_client_id` on the same row. The next sign-in uses
+   the existing browser flow. Existing identity links and sessions do not
+   require a migration. Verify the client still has the expected Google
+   availability and leave other client rows untouched.
+
+The broker issues a fresh nonce and verifies the signed ID token, audience,
+authorized-party claim when present, nonce, and attempt verifier before using
+the same one-time provider and claim transitions as the browser flow. Android
+does not store the ID token or send it in a URL. A cancelled Android prompt
+returns to the app with its ordinary sign-in options. When the Android
+credential provider is unavailable, the app requests a separate browser
+attempt with a fresh verifier. Cancellation or a failed token verification
+leaves the existing sign-in options available without launching the browser.
+
 ## Security and lifecycle
 
 Raw email normalization/prefixing belongs to SQL's format_auth_email. Resolution
