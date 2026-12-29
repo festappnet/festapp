@@ -30,6 +30,7 @@ import '../../email_delivery/email_delivery_history.dart';
 import '../../email_delivery/order_email_issue.dart';
 import '../../blueprint/seating_strings.dart';
 import '../../forms/waitlist_commands.dart';
+import '../../forms/waitlist_strings.dart';
 import '../../forms/widgets_view/form_helper.dart';
 import '../../forms/widgets_view/card_payment_status.dart';
 import '../../features/feature_service.dart';
@@ -449,12 +450,32 @@ class _OrderDetailViewState extends State<OrderDetailView>
 
   String? _waitlistEntryStatus(Map<String, dynamic> ticket) {
     if (ticket['state'] == 'waitlisted') {
-      return OrderDetailStrings.text('ceka_na_misto');
+      final lifecycle = ticket['waitlistLifecycle'] as String? ??
+          _sharedWaitlistLifecycle();
+      return switch (lifecycle) {
+        OrderModel.offeredState => WaitlistStrings.text('awaitingOfferAcceptance'),
+        OrderModel.offerDeclinedState ||
+        OrderModel.offerExpiredState ||
+        OrderModel.offerCancelledState => OrderModel.stateToLocale(lifecycle),
+        'waiting' => OrderDetailStrings.text('ceka_na_misto'),
+        _ => OrderDetailStrings.text('waitlist_status_unavailable'),
+      };
     }
     if (d.model.isWaitlisted &&
         ticket['state'] == 'storno' &&
         ticket['ticket_symbol'] == null) {
       return OrderModel.stateToLocale(OrderModel.withdrawnState);
+    }
+    return null;
+  }
+
+  // Older backends only provide counts. An outcome covering every entry
+  // can be displayed safely without guessing which entry it belongs to.
+  String? _sharedWaitlistLifecycle() {
+    final counts = d.model.waitlistSummary?.counts;
+    if (counts == null) return null;
+    for (final entry in counts.entries) {
+      if (entry.value == d.tickets.length) return entry.key;
     }
     return null;
   }

@@ -241,6 +241,11 @@ BEGIN
  PERFORM assert_eq(r#>>'{data,code}','200'::text,'decline selected slot');
  PERFORM assert_true((SELECT lifecycle='offer_declined' AND queue_at>q FROM pg_temp.ticket_rows WHERE id=remaining),'decline tail');
  PERFORM assert_eq((SELECT count(*) FROM pg_temp.ticket_rows WHERE current_order_id=source AND lifecycle='waiting'),2::bigint,'unoffered and swapped remainder waiting');
+ r:=public.get_order_admin_detail(source,(x->>'occasion')::bigint);
+ PERFORM assert_eq((SELECT t->>'waitlistLifecycle' FROM jsonb_array_elements(r#>'{data,tickets}') t
+  WHERE t->>'id'=remaining::text),'offer_declined'::text,'order detail shows the declined offer on its application');
+ PERFORM assert_eq((SELECT count(*) FROM jsonb_array_elements(r#>'{data,tickets}') t
+  WHERE t->>'waitlistLifecycle'='waiting'),2::bigint,'other applications in the order still show waiting');
  w:=pg_temp.offer(x,source,1);
  SELECT ticket_id INTO remaining FROM eshop.waitlist_offer_slots WHERE offer_id=(w->>'id')::uuid AND outcome='pending';
  UPDATE eshop.waitlist_offers SET created_at=now()-interval '2 hours',expires_at=clock_timestamp()-interval '1 second' WHERE id=(w->>'id')::uuid;
@@ -259,6 +264,37 @@ BEGIN
  PERFORM assert_eq((SELECT order_symbol FROM eshop.orders WHERE id=source),symbol,'source symbol preserved');
  PERFORM assert_eq((SELECT order_sequence FROM eshop.orders WHERE id=source),seq,'source sequence preserved');
  RAISE NOTICE 'PASS split/person swap/replay/remaining/decline tail/expiry no cron';
+END $$;
+DO $$
+DECLARE x jsonb:=pg_temp.fixture(1); f bigint:=(x->>'form')::bigint; regular bigint;
+ source bigint; ids bigint[]; r jsonb; w jsonb; token text:=repeat('d',64);
+BEGIN
+ r:=public.create_ticket_order_internal_v1(pg_temp.checkout(x));
+ PERFORM assert_eq(r->>'code','200'::text,'fill one place');
+ regular:=(r#>>'{order,id}')::bigint;
+ source:=(pg_temp.register(x,1)->>'order')::bigint;
+ ids:=pg_temp.ticket_ids(source);
+ PERFORM public.update_order_and_tickets_to_storno_221(regular);
+ w:=pg_temp.offer(x,source,1,token);
+ r:=public.get_order_admin_detail(source,(x->>'occasion')::bigint);
+ PERFORM assert_eq(r#>>'{data,tickets,0,waitlistLifecycle}','offered'::text,'admin detail shows the active offer before decline');
+
+ r:=public.execute_waitlist_command_client_sync_v1('decline',jsonb_build_object(
+   'offerId',w->'id','ticketIds',to_jsonb(ids),'token',token),gen_random_uuid(),gen_random_uuid());
+ PERFORM assert_eq(r#>>'{data,code}','200'::text,'customer declines the offer');
+ r:=pg_temp.accept(x,w,ids);
+ PERFORM assert_eq(r#>>'{data,errorCode}','OFFER_SLOT_ALREADY_RESOLVED'::text,'admin cannot accept the declined offer');
+ r:=pg_temp.accept(x,w,ids,gen_random_uuid(),token);
+ PERFORM assert_true(r#>>'{data,code}' IS DISTINCT FROM '200','customer link cannot accept the declined offer');
+
+ r:=public.get_order_admin_detail(source,(x->>'occasion')::bigint);
+ PERFORM assert_eq(r#>>'{data,tickets,0,waitlistLifecycle}','offer_declined'::text,'admin detail shows the final outcome');
+ PERFORM assert_eq(r#>>'{data,waitlistSummary,isActive}','false'::text,'declined-only order is inactive');
+ PERFORM assert_eq(r#>>'{data,waitlistSummary,pendingPlaces}','0'::text,'declined-only order has no pending places');
+ PERFORM assert_true((SELECT ticket_symbol IS NULL FROM eshop.tickets WHERE id=ids[1]),'decline does not issue an admission code');
+ r:=public.get_form_capacity_snapshot_internal(f);
+ PERFORM assert_eq(r->>'occupiedPeople','0'::text,'decline creates no admission');
+ PERFORM assert_eq(r->>'offeredPlaces','0'::text,'decline releases the offered place');
 END $$;
 DO $$
 DECLARE x jsonb:=pg_temp.fixture(1); registered jsonb; offer jsonb; result jsonb; ids bigint[]; oid bigint;

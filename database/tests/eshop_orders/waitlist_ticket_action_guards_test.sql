@@ -1,3 +1,4 @@
+-- test-setup: database/tests/helpers/high_volume_email_fixture.sql
 -- Transaction-local fixtures. All email envelopes are sealed test doubles; no provider is invoked.
 BEGIN;
 SELECT set_config('request.jwt.claim.role','service_role',true);
@@ -6,15 +7,20 @@ CREATE FUNCTION pg_temp.fixture(cap integer DEFAULT 1) RETURNS jsonb LANGUAGE pl
 DECLARE org bigint; un bigint; oc bigint; f bigint; fk uuid; pt bigint; prod bigint; bank bigint; actor uuid; suffix text:=gen_random_uuid()::text;
 BEGIN
  INSERT INTO organizations(title) VALUES('Waitlist regression '||suffix) RETURNING id INTO org;
+ INSERT INTO eshop.organization_payment_method_policies(organization_id,method,enabled) VALUES(org,'bank',true);
  INSERT INTO units(title,organization) VALUES('Waitlist regression',org) RETURNING id INTO un;
  INSERT INTO occasions(title,unit,organization,link,start_time,end_time) VALUES('Waitlist regression',un,org,suffix,now(),now()+interval '1 day') RETURNING id INTO oc;
- INSERT INTO forms(occasion,link,participant_capacity,waitlist_enabled,waitlist_offer_duration_seconds) VALUES(oc,suffix,cap,cap IS NOT NULL,CASE WHEN cap IS NOT NULL THEN 3600 END) RETURNING id,key INTO f,fk;
+ INSERT INTO forms(occasion,link,participant_capacity,waitlist_enabled,waitlist_offer_duration_seconds,data)
+ VALUES(oc,suffix,cap,cap IS NOT NULL,CASE WHEN cap IS NOT NULL THEN 3600 END,'{"payments":{"bankEnabled":true}}')
+ RETURNING id,key INTO f,fk;
+ PERFORM public.reserve_public_link_internal('occasion',oc,suffix,true);
+ PERFORM public.reserve_public_link_internal('form',f,suffix,true);
  INSERT INTO eshop.bank_accounts(title,type,supported_currencies) VALUES('Regression bank','FIO',ARRAY['CZK']) RETURNING id INTO bank;
  INSERT INTO eshop.unit_bank_accounts(unit,bank_account) VALUES(un,bank);
  INSERT INTO eshop.product_types(title,type,occasion) VALUES('spot','spot',oc) RETURNING id INTO pt;
  INSERT INTO eshop.products(title,product_type,price,currency_code,occasion) VALUES('Admission',pt,100,'CZK',oc) RETURNING id INTO prod;
  INSERT INTO form_fields(form,product_type,type) VALUES(f,pt,'product_type');
- SELECT id INTO actor FROM auth.users ORDER BY id LIMIT 1;
+ SELECT u.id INTO actor FROM auth.users u JOIN public.user_info profile ON profile.id=u.id ORDER BY u.id LIMIT 1;
  IF actor IS NULL THEN RAISE EXCEPTION 'Bootstrap auth user required'; END IF;
  INSERT INTO occasion_users(occasion,"user",is_editor_order,is_editor_order_view,is_editor) VALUES(oc,actor,true,true,true);
  PERFORM set_config('request.jwt.claim.sub',actor::text,true);
@@ -63,7 +69,7 @@ $$;
 DO $$
 DECLARE x jsonb:=pg_temp.fixture(1); r jsonb; source bigint; regular bigint; ordinary bigint; waiting bigint; hidden bigint; scan text:='scan-'||gen_random_uuid()::text; msg public.email_messages; lease uuid:=gen_random_uuid(); attempt uuid; w jsonb;
 BEGIN
- r:=public.create_ticket_order_internal_v1(pg_temp.checkout(x)); PERFORM assert_eq(r->>'code','200'::text,'ordinary create'); regular:=(r#>>'{order,id}')::bigint;
+ r:=public.create_ticket_order_internal_v1(pg_temp.checkout(x)); PERFORM assert_eq(r->>'code','200'::text,'ordinary create: '||coalesce(r->>'message','')); regular:=(r#>>'{order,id}')::bigint;
  ordinary:=(pg_temp.ticket_ids(regular))[1];
  source:=(pg_temp.register(x,1)->>'order')::bigint; waiting:=(pg_temp.ticket_ids(source))[1];
  INSERT INTO occasions_hidden(secret) VALUES(scan) RETURNING id INTO hidden;
