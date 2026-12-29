@@ -5438,6 +5438,37 @@
       "sources": [
         "users/google_auth_android_native.sql"
       ]
+    },
+    {
+      "migration": "20261229140000_volunteer_personal_links.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Personal volunteer links share the ordinary signup transaction.\nSET LOCAL lock_timeout='2s';",
+      "sources": [
+        "activities/volunteer_personal_link_schema.sql",
+        "activities/volunteer_signup.sql",
+        "activities/volunteer_personal_links.sql"
+      ],
+      "selectors": {
+        "activities/volunteer_signup.sql": [
+          "cancel_revoked_volunteer_shifts_internal",
+          "volunteer_member_eligible_internal",
+          "can_book_volunteer_shift",
+          "get_volunteer_signup_admin",
+          "set_volunteer_signup_settings",
+          "volunteer_signup_page_internal",
+          "get_public_volunteer_signup",
+          "mutate_volunteer_signup_internal",
+          "change_volunteer_signup"
+        ]
+      },
+      "privilegeSelectors": {
+        "activities/volunteer_signup.sql": [
+          "public.volunteer_member_eligible_internal(bigint,uuid)",
+          "public.volunteer_signup_page_internal(bigint,uuid,boolean)",
+          "public.mutate_volunteer_signup_internal(uuid,uuid,uuid,boolean,boolean,text,text)"
+        ]
+      }
     }
   ]
 }
