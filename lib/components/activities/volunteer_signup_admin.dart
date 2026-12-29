@@ -256,7 +256,7 @@ class _VolunteerSignupAdminState extends State<VolunteerSignupAdmin> {
       final url = link == null
           ? null
           : Uri.parse(AppConfig.webLink)
-                .replace(pathSegments: ['shifts', link]);
+                .replace(pathSegments: ['activities', link]);
       final shifts = {
         for (final item in (data['shifts'] as List? ?? const []).cast<Map>())
           item['id'] as String: item,

@@ -7,7 +7,7 @@ import { scannerInputHistoryState } from '../components/scan/scanner_navigation.
 import { AppConfig } from '../app_config.js';
 import { WEBMAIL_SIGN_IN_PATH } from './webmail_sign_in_path.js';
 import { prepareFlutterRuntime } from './flutter_runtime_handoff.js';
-import { unsupportedOccasionAppRedirect } from './public_occasion_routes.js';
+import { unsupportedOccasionAppRedirect, volunteerSignupLink } from './public_occasion_routes.js';
 
 
 export class RouterService {
@@ -158,12 +158,12 @@ export class RouterService {
         RouterService._disposeWebmailEntry = null;
         RouterService._disposeVolunteerSignup?.();
         RouterService._disposeVolunteerSignup = null;
-        const signup = /^\/shifts\/([a-z0-9][a-z0-9_-]*)\/?$/i.exec(window.location.pathname);
+        const signup = volunteerSignupLink(window.location.pathname);
         if (signup && !isEmbed()) {
             const { mountVolunteerSignup } = await import('../components/volunteers/volunteer_signup_page.js');
             document.getElementById('app')?.style.setProperty('display', 'none');
             RouterService._disposeVolunteerSignup = await mountVolunteerSignup(
-                document.getElementById('form-page-container'), signup[1]);
+                document.getElementById('form-page-container'), signup);
             RouterService._lastPath = window.location.pathname;
             return true;
         }

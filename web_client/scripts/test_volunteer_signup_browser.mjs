@@ -16,7 +16,8 @@ try {
                 if (request.url === '/test-translations.json') {
                     response.setHeader('content-type', 'application/json');
                     response.end(await readFile(path.resolve(root, '../assets/translations/cs.json')));
-                } else if (request.url === '/shifts/podzimni_slavnosti') {
+                } else if (['/activities/podzimni_slavnosti', '/shifts/podzimni_slavnosti']
+                    .includes(new URL(request.url, 'http://localhost').pathname)) {
                     response.setHeader('content-type', 'text/html');
                     response.end('<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><div id="app"></div><div id="form-page-container"></div><script type="module" src="/tests/fixtures/volunteer_signup.js"></script>');
                 } else next();
@@ -30,7 +31,10 @@ try {
     const page = await context.newPage();
     await owner.setTopLevelColorScheme(page, 'light');
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(origin + '/shifts/podzimni_slavnosti');
+    await page.goto(origin + '/shifts/podzimni_slavnosti?preview=1');
+    await page.getByRole('heading', { name: 'Podzimní slavnosti' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Přihlásit se na aktivitu' }).count(), 0);
+    await page.goto(origin + '/activities/podzimni_slavnosti');
     await page.getByRole('heading', { name: 'Podzimní slavnosti' }).waitFor();
     await page.getByRole('button', { name: 'Přihlásit se na aktivitu' }).click();
     await page.getByRole('button', { name: 'Zkusit znovu' }).click();

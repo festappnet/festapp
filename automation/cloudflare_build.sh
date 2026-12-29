@@ -528,7 +528,17 @@ async function routeRequest(request, env) {
       return Response.redirect(new URL("/", url).toString(), 301);
     }
 
-    if (/^\/shifts\/[a-z0-9][a-z0-9_-]*\/?$/i.test(path)) {
+    const signup = /^\/(activities|shifts)\/([a-z0-9][a-z0-9_-]*)\/?$/i.exec(path);
+    if (signup) {
+      const canonical = "/activities/" + signup[2];
+      if (path !== canonical) {
+        const response = new Response(null, {status: 308, headers: {
+          "location": new URL(canonical + url.search, url).href,
+          "cache-control": "no-store",
+          "referrer-policy": "no-referrer",
+        }});
+        return response;
+      }
       const res = await serveAsset(env, request, WEB_CLIENT_INDEX);
       const response = htmlResponse(res.body, res.headers, res.status, "webclient");
       response.headers.set("cache-control", "no-store");

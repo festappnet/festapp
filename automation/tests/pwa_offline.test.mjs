@@ -221,6 +221,10 @@ try {
       networkCalls++;
       if (url === 'https://app.test/') return new Response('<html>live organizers</html>');
       if (url.includes('/organizers-media/') || url.includes('/web-assets/landing-')) return new Response('streamed marketing');
+      if (/^\/(activities|shifts)\/podzimni_slavnosti$/.test(new URL(url, 'https://app.test').pathname)) {
+        assert.equal(options?.cache, 'no-store');
+        return new Response('online volunteer signup');
+      }
       if (['/login', '/login/'].includes(new URL(url, 'https://app.test').pathname)) {
         assert.equal(options?.cache, 'no-store');
         return new Response('online web login');
@@ -791,9 +795,19 @@ try {
     assert.equal(cachedPuts.some(url => url.includes(pathname)), false);
   }
 
-  // Online account documents can outlive the worker that controls the tab.
+  for (const pathname of ['/activities/podzimni_slavnosti', '/shifts/podzimni_slavnosti']) {
+    const signup = new Request('https://app.test' + pathname + '?preview=1');
+    Object.defineProperty(signup, 'mode', { value: 'navigate' });
+    assert.equal(await (await dispatchFetch(signup)).text(), 'online volunteer signup');
+    assert.equal(cachedPuts.some(url => url.includes(pathname)), false);
+    networkAvailable = false;
+    await assert.rejects(dispatchFetch(signup), /offline/, 'signup must never fall back to Flutter');
+    networkAvailable = true;
+  }
+
+  // Online web documents can outlive the worker that controls the tab.
   // Their immutable imports must follow the network document, not the old shell.
-  for (const pathname of ['/login', '/login/', '/settings/connections', '/settings/mcp-connect', '/google-auth', '/app/google-auth', '/app/web-google-auth', '/wallet', '/resetPassword', '/reset-password/']) {
+  for (const pathname of ['/activities/podzimni_slavnosti', '/login', '/login/', '/settings/connections', '/settings/mcp-connect', '/google-auth', '/app/google-auth', '/app/web-google-auth', '/wallet', '/resetPassword', '/reset-password/']) {
     const client = {
       id: 'online-account-client', url: 'https://app.test' + pathname,
       postMessage: () => {},
