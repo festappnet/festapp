@@ -7,7 +7,8 @@ import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
 import { getLocale } from './paraglide/runtime.js';
 import { Image } from '@tiptap/extension-image';
-import { EditorContent, useEditor } from '@tiptap/react';
+import { useEditor } from '@tiptap/react';
+import { RichTextEditor } from './RichTextEditor';
 import StarterKit from '@tiptap/starter-kit';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { isEditableDraft, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type Message } from './api';
@@ -131,7 +132,6 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const uploadAction = useRef<(files: File[], placement: UploadPlacement, position?: number) => Promise<void>>(async () => {});
   const imagePreviews = useRef(new Map<string, string>());
   const fileInput = useRef<HTMLInputElement>(null);
-  const imageInput = useRef<HTMLInputElement>(null);
   const localHeadingId = useId();
   const headingId = modalTitleId ?? localHeadingId;
   const bodyId = useId();
@@ -300,17 +300,6 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
         if (!images.length) return false;
         void uploadAction.current(images, 'inline');
         return true;
-      },
-      handleDOMEvents: {
-        drop(view, event) {
-          const files = Array.from(event.dataTransfer?.files ?? []);
-          if (view.dragging || !files.length) return false;
-          event.preventDefault();
-          event.stopPropagation();
-          const target = view.posAtCoords({ left: event.clientX, top: event.clientY });
-          void uploadAction.current(files, 'body-drop', target?.pos);
-          return true;
-        },
       },
     },
     onUpdate({ editor: body }) {
@@ -814,7 +803,26 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     <label>{m.subject()}<input value={draft.subject} onChange={(event) => update({ subject: event.target.value })} maxLength={400} /></label>
     </div>
     <div className="editor-shell">
-      <div className="toolbar" ref={formatToolbar} id={formattingId} hidden={!formattingOpen && !editingHtml} role="group" aria-label={m.formatting()}>
+      <RichTextEditor editor={editor} bodyClassName="editor-content" bodyId={htmlEditorId}
+        toolbar={{ className: 'toolbar', ref: formatToolbar, id: formattingId, hidden: !formattingOpen && !editingHtml }}
+        disabled={!editor || fieldsDisabled || uploading}
+        onInsertImages={(files, position) => void uploadAction.current(files, 'inline', position)}
+        onBodyDrop={(files, position) => void uploadAction.current(files, 'body-drop', position)}
+        onBodyKeyDownCapture={handleEscape}
+        afterImageTool={<button type="button" className="compose-html-toggle" aria-pressed={htmlSource !== null}
+          aria-label={m.editMailHtml()} title={m.editMailHtml()} aria-controls={htmlEditorId}
+          disabled={!editor || fieldsDisabled || uploading} onClick={toggleHtmlEditor}>HTML</button>}
+        source={htmlSource !== null ? <div className="compose-html-source">
+          <p id={`${htmlEditorId}-hint`}>{m.mailHtmlHint()}</p>
+          <textarea id={htmlEditorId} ref={htmlInput} aria-label={m.mailHtmlSource()} aria-describedby={`${htmlEditorId}-hint`}
+            spellCheck={false} autoCapitalize="off" readOnly={uploading} dir="ltr" value={htmlSource} onChange={(event) => {
+              const source = event.target.value;
+              setHtmlSource(source);
+              setHtmlModeNotice(false);
+              editHtmlSource(source);
+            }} />
+          {htmlModeNotice && <p role="status">{m.mailHtmlRichUnavailable()}</p>}
+        </div> : undefined}>
         {!editingHtml && <>
           <button type="button" onClick={() => editor?.chain().focus().toggleBold().run()}><strong>{m.bold()}</strong></button>
           <button type="button" onClick={() => editor?.chain().focus().toggleItalic().run()}><em>{m.italic()}</em></button>
@@ -828,24 +836,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
             if (href && /^(https?:\/\/|mailto:)/i.test(href)) editor?.chain().focus().extendMarkRange('link').setLink({ href }).run();
           }}>{m.link()}</button>
         </>}
-        <button type="button" disabled={uploading} onClick={() => imageInput.current?.click()}>{m.image()}</button>
-        <button type="button" className="compose-html-toggle" aria-pressed={htmlSource !== null}
-          aria-label={m.editMailHtml()} title={m.editMailHtml()} aria-controls={htmlEditorId}
-          disabled={!editor || fieldsDisabled || uploading} onClick={toggleHtmlEditor}>HTML</button>
-      </div>
-      {/* Handle Escape before the rich-text keymap consumes it. Recipient menus still dismiss first. */}
-      {htmlSource !== null ? <div className="compose-html-source">
-        <p id={`${htmlEditorId}-hint`}>{m.mailHtmlHint()}</p>
-        <textarea id={htmlEditorId} ref={htmlInput} aria-label={m.mailHtmlSource()} aria-describedby={`${htmlEditorId}-hint`}
-          spellCheck={false} autoCapitalize="off" readOnly={uploading} dir="ltr" value={htmlSource} onChange={(event) => {
-            const source = event.target.value;
-            setHtmlSource(source);
-            setHtmlModeNotice(false);
-            editHtmlSource(source);
-          }} />
-        {htmlModeNotice && <p role="status">{m.mailHtmlRichUnavailable()}</p>}
-      </div> :
-        <EditorContent editor={editor} id={htmlEditorId} className="editor-content" onKeyDownCapture={handleEscape} />}
+      </RichTextEditor>
     </div>
     {parts.quote && <details className="reply-quote" onToggle={(event) => {
       if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: 'start' });
@@ -865,7 +856,6 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       <MessageFrame html={parts.quote.html} text={parts.quote.text} />
     </details>}
     <input ref={fileInput} hidden type="file" multiple onChange={(event) => { void uploadAction.current(Array.from(event.currentTarget.files ?? []), 'attachment'); event.currentTarget.value = ''; }} />
-    <input ref={imageInput} hidden type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" onChange={(event) => { void uploadAction.current(Array.from(event.currentTarget.files ?? []), 'inline'); event.currentTarget.value = ''; }} />
     <div className="chips">{draft.attachments.map((file) => <span className="chip" key={file.id}><span>{file.name}</span><button type="button" aria-label={m.removeAttachment({ name: file.name })} disabled={sending || uploading || !editor} onClick={() => {
       const attachments = latest.current.attachments.filter((item) => item.id !== file.id);
       if (htmlSource !== null) setHtmlSource(editHtmlSource(htmlSource, attachments));

@@ -39,6 +39,10 @@ Open **Message formatting** and select **HTML** in the toolbar above the
 message body to edit the source. Select **HTML** again to return to the visual
 editor when it can preserve the formatting.
 
+Drag an image from your device directly into the message body to insert it
+where you drop it. You can also open **+ Image** under **Message formatting**,
+drop images onto the upload area or click **Choose images** to browse files.
+
 If the mailbox has multiple sending addresses, select **From** to choose
 one. In this and other dropdowns, use the arrow keys to navigate, Enter to
 confirm, or Escape to close the list.
@@ -68,7 +72,8 @@ in the source event.
 Choose **Talk invitation** or **Events digest**, or start blank.
 The visual editor and email preview show the template banner and uploaded
 images, including after you reopen a saved draft. When you switch templates, confirm replacing the draft content. Format headings, lists, quotes and links and
-drop images directly into the message. Select an image to edit its alt text,
+drop images directly into the message or use the drop area under **+ Image**.
+Click **Choose images** in that area to browse files. Select an image to edit its alt text,
 move it or remove it. The **HTML** view edits the same message body and keeps
 supported email formatting. Use **Email preview** to check desktop, phone-width
 and plain-text versions. Add external

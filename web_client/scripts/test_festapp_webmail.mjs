@@ -1821,7 +1821,24 @@ try {
       ctx.fillText('Sobota, 14.00 · Hlavní sál', 14, 50);
       return canvas.toDataURL('image/png').split(',')[1];
     });
-    await page.locator('input[accept^="image/png"]').setInputFiles({ name: 'detail.png', mimeType: 'image/png', buffer: Buffer.from(preview, 'base64') });
+    const addImage = activeEditor.getByRole('button', { name: '+ Obrázek', exact: true });
+    await addImage.click();
+    const imageDrop = activeEditor.locator('.rich-text-image-drop');
+    await imageDrop.getByText('Přetáhněte sem obrázky').waitFor();
+    await imageDrop.evaluate((element, base64) => {
+      const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([bytes], 'detail.png', { type: 'image/png' }));
+      element.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer }));
+    }, preview);
+    await activeEditor.locator('.rich-text-image-drop[data-drag-active="true"]').waitFor();
+    await imageDrop.evaluate((element, base64) => {
+      const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([bytes], 'detail.png', { type: 'image/png' }));
+      element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+    }, preview);
+    await imageDrop.waitFor({ state: 'hidden' });
     await body.locator('strong').getByText(introduction).waitFor();
     await body.locator('img[src^="data:image/png"]').waitFor();
     await page.getByText('Uloženo', { exact: true }).waitFor();
@@ -1880,8 +1897,9 @@ try {
         <tr><th>Setkání</th></tr>
       </table><img src="https://example.org/nepripojeno.png" alt="Nepřipojený obrázek">`);
     await htmlEditor.evaluate(textarea => textarea.setSelectionRange(textarea.value.length, textarea.value.length));
+    await addImage.click();
     const inlineChooser = page.waitForEvent('filechooser');
-    await activeEditor.getByRole('button', { name: 'Obrázek', exact: true }).click();
+    await imageDrop.getByRole('button', { name: 'Vybrat obrázky' }).click();
     await (await inlineChooser).setFiles({ name: 'mapa.png', mimeType: 'image/png', buffer: Buffer.from(preview, 'base64') });
     await activeEditor.getByRole('button', { name: 'Odebrat mapa.png', exact: true }).waitFor();
     assert.ok((await htmlEditor.inputValue()).includes(`cid:${uploads.at(-1).attachment.cid}`));
@@ -2979,15 +2997,15 @@ async function assertNewsletters(browser, signedIn) {
   await editor.getByText('Večerní koncert').waitFor();
   assert.equal(await editor.locator('strong').innerText(), 'Večerní koncert');
 
+  await button('+ Obrázek').click();
+  const imageDrop = page.locator('.rich-text-image-drop');
+  await imageDrop.getByRole('button', { name: 'Vybrat obrázky' }).waitFor();
   const pendingPhoto = page.waitForResponse(response => response.url().endsWith('/upload') && response.request().method() === 'POST');
-  await editor.evaluate((element, jpeg) => {
+  await imageDrop.evaluate((element, jpeg) => {
     const bytes = Uint8Array.from(atob(jpeg), char => char.charCodeAt(0));
     const drop = new DataTransfer();
     drop.items.add(new File([bytes], 'koncert.jpg', { type: 'image/jpeg' }));
-    const bounds = element.getBoundingClientRect();
-    element.dispatchEvent(new DragEvent('drop', {
-      bubbles: true, cancelable: true, dataTransfer: drop, clientX: bounds.x + 15, clientY: bounds.bottom - 5,
-    }));
+    element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: drop }));
   }, image.toString('base64'));
   await pendingPhoto;
   await editor.locator('img').waitFor();

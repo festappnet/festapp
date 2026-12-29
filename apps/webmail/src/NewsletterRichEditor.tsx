@@ -1,12 +1,13 @@
 import { Image } from '@tiptap/extension-image';
 import { DOMParser as SchemaParser, Fragment, type Node } from '@tiptap/pm/model';
 import { NodeSelection, Plugin } from '@tiptap/pm/state';
-import { EditorContent, Extension, useEditor, type JSONContent } from '@tiptap/react';
+import { Extension, useEditor, type JSONContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import DOMPurify from 'dompurify';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { m } from './paraglide/messages.js';
 import { getLocale } from './paraglide/runtime.js';
+import { RichTextEditor } from './RichTextEditor';
 import './NewsletterRichEditor.css';
 
 type Props = {
@@ -139,7 +140,6 @@ export function NewsletterRichEditor({ document: content, onChange, upload, disa
   const [link, setLink] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [uploading, setUploading] = useState(false);
-  const picker = useRef<HTMLInputElement>(null);
   const uploadingRef = useRef(false);
   const generation = useRef(0);
   const locked = disabled || uploading || source !== null;
@@ -153,13 +153,6 @@ export function NewsletterRichEditor({ document: content, onChange, upload, disa
         const files = event.clipboardData?.files;
         if (!files?.length) return false;
         void insertFiles(Array.from(files), view.state.selection.from);
-        return true;
-      },
-      handleDrop(view, event, _slice, moved) {
-        const files = event.dataTransfer?.files;
-        if (moved || !files?.length) return false;
-        const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
-        void insertFiles(Array.from(files), at?.pos ?? view.state.selection.from);
         return true;
       },
     },
@@ -283,7 +276,33 @@ export function NewsletterRichEditor({ document: content, onChange, upload, disa
         <button type="button" onClick={() => { setSource(null); setError(''); }}>{m.cancel()}</button>
       </div>
     </div> : <>
-      <div className="newsletter-rich-tools" role="group" aria-label={m.formatting()}>
+      <RichTextEditor editor={editor} toolbar={{ className: 'newsletter-rich-tools' }} bodyClassName="newsletter-rich-canvas"
+        disabled={locked} imageLimitReached={imageCount(doc) >= 3}
+        onInsertImages={(files, position) => {
+          setLink(null);
+          void insertFiles(files, position ?? editor.state.selection.from);
+        }}
+        beforeBody={<>
+          {link !== null && <div className="newsletter-actions newsletter-rich-detail">
+            <input aria-label={m.linkAddress()} autoFocus value={link} disabled={locked} onChange={event => setLink(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter') { event.preventDefault(); applyLink(); }
+                if (event.key === 'Escape') { setLink(null); setError(''); }
+              }} />
+            <button type="button" disabled={locked} onClick={applyLink}>{m.applyPeriod()}</button>
+            {editor.isActive('link') && <button type="button" disabled={locked} onClick={() => {
+              editor.chain().focus().extendMarkRange('link').unsetLink().run(); setLink(null); setError('');
+            }}>{t.unlink}</button>}
+            <button type="button" onClick={() => { setLink(null); setError(''); }}>{m.cancel()}</button>
+          </div>}
+          {selected && <div className="newsletter-actions newsletter-rich-detail">
+            <label>{m.newsletterAlt()}<input disabled={locked} maxLength={160} value={selected.attrs.alt ?? ''}
+              onChange={event => editor.commands.updateAttributes('image', { alt: event.target.value })} /></label>
+            {tool(t.up, '↑', () => moveImage(-1), undefined, !imageMove(-1))}
+            {tool(t.down, '↓', () => moveImage(1), undefined, !imageMove(1))}
+            {tool(m.newsletterRemovePhoto(), m.newsletterRemovePhoto(), () => editor.chain().focus().deleteSelection().run())}
+          </div>}
+        </>}>
         {([1, 2, 3] as const).map(level => <span key={level}>{tool(m.heading() + ' ' + level, 'H' + level,
           () => editor.chain().focus().toggleHeading({ level }).run(), editor.isActive('heading', { level }))}</span>)}
         {tool(m.bold(), <b>B</b>, () => editor.chain().focus().toggleBold().run(), editor.isActive('bold'))}
@@ -300,32 +319,7 @@ export function NewsletterRichEditor({ document: content, onChange, upload, disa
         {tool(m.quote(), '❝', () => editor.chain().focus().toggleBlockquote().run(), editor.isActive('blockquote'))}
         {tool(t.rule, '―', () => editor.chain().focus().setHorizontalRule().run())}
         {tool(m.link(), m.link(), () => setLink(editor.getAttributes('link').href ?? 'https://'), editor.isActive('link'))}
-        {tool(m.newsletterUploadPhoto(), '+ ' + m.image(), () => picker.current?.click(), undefined, imageCount(doc) >= 3)}
-        <input hidden ref={picker} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple onChange={event => {
-          void insertFiles(Array.from(event.target.files ?? []), selection.from);
-          event.target.value = '';
-        }} />
-      </div>
-      {link !== null && <div className="newsletter-actions newsletter-rich-detail">
-        <input aria-label={m.linkAddress()} autoFocus value={link} disabled={locked} onChange={event => setLink(event.target.value)}
-          onKeyDown={event => {
-            if (event.key === 'Enter') { event.preventDefault(); applyLink(); }
-            if (event.key === 'Escape') { setLink(null); setError(''); }
-          }} />
-        <button type="button" disabled={locked} onClick={applyLink}>{m.applyPeriod()}</button>
-        {editor.isActive('link') && <button type="button" disabled={locked} onClick={() => {
-          editor.chain().focus().extendMarkRange('link').unsetLink().run(); setLink(null); setError('');
-        }}>{t.unlink}</button>}
-        <button type="button" onClick={() => { setLink(null); setError(''); }}>{m.cancel()}</button>
-      </div>}
-      {selected && <div className="newsletter-actions newsletter-rich-detail">
-        <label>{m.newsletterAlt()}<input disabled={locked} maxLength={160} value={selected.attrs.alt ?? ''}
-          onChange={event => editor.commands.updateAttributes('image', { alt: event.target.value })} /></label>
-        {tool(t.up, '↑', () => moveImage(-1), undefined, !imageMove(-1))}
-        {tool(t.down, '↓', () => moveImage(1), undefined, !imageMove(1))}
-        {tool(m.newsletterRemovePhoto(), m.newsletterRemovePhoto(), () => editor.chain().focus().deleteSelection().run())}
-      </div>}
-      <EditorContent editor={editor} className="newsletter-rich-canvas" />
+      </RichTextEditor>
       {uploading && <small role="status">{m.uploading()}</small>}
     </>}
     {error && <small role="alert">{error}</small>}
