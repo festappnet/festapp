@@ -15,6 +15,7 @@ if url.scheme != 'https' or not url.hostname or url.path not in ('', '/') or url
     raise SystemExit('Google auth App Links require a canonical HTTPS web origin')
 payment_paths = ['/stripe/pay', '/stripe/return', '/app/stripe/pay', '/app/stripe/return', '/payments/*', '/app/payments/*']
 link_paths = ['/app/google-auth', *payment_paths]
+browser_auth_paths = ['/google-auth', '/app/web-google-auth']
 port_attribute = f' android:port="{url.port}"' if url.port and url.port != 443 else ''
 android_data = '\n'.join(f'                <data android:scheme="https" android:host="{url.hostname}"{port_attribute} android:{"pathPrefix" if path.endswith("*") else "path"}="{path[:-1] if path.endswith("*") else path}" />' for path in link_paths)
 prints = [v.strip().upper() for v in fingerprints.split(',') if v.strip()]
@@ -79,10 +80,17 @@ for relative in ['web/apple-app-site-association','web/.well-known/apple-app-sit
         data=json.loads(path.read_text())
         for detail in data.get('applinks',{}).get('details',[]):
             if 'paths' in detail:
-                detail['paths'] = [p for p in link_paths if p not in detail['paths']] + detail['paths']
+                exclusions = ['NOT ' + p for p in browser_auth_paths]
+                detail['paths'] = exclusions + link_paths + [
+                    p for p in detail['paths'] if p not in exclusions + link_paths
+                ]
             if 'components' in detail:
-                present = {c.get('/') for c in detail['components']}
-                detail['components'] = [{'/':p} for p in link_paths if p not in present] + detail['components']
+                # Match exclusions before the tenant's catch-all Universal Link.
+                components = [c for c in detail['components'] if c.get('/') not in browser_auth_paths]
+                present = {c.get('/') for c in components}
+                detail['components'] = [
+                    {'/': p, 'exclude': True} for p in browser_auth_paths
+                ] + [{'/': p} for p in link_paths if p not in present] + components
         write_text(path, json.dumps(data,indent=2)+'\n')
 
 well_known = root / 'web/.well-known/apple-app-site-association'

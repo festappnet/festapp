@@ -615,7 +615,7 @@ async function recoverCurrentExecutable(request, cache, allowNewerBootstrap) {
 }
 
 function isOnlineAccountDocument(pathname) {
-  return isWebLoginDocument(pathname) || ['/google-auth', '/app/google-auth', '/settings/mcp-connect',
+  return isWebLoginDocument(pathname) || ['/google-auth', '/app/google-auth', '/app/web-google-auth', '/settings/mcp-connect',
     '/settings/connections', '/wallet', '/wallet/', '/resetPassword', '/resetPassword/',
     '/reset-password', '/reset-password/'].includes(pathname);
 }
