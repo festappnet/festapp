@@ -312,6 +312,15 @@ with the same importer revision, manifest and originals. The original and
 attachment keys are stable across retries. The Worker verifies the stored
 bytes before accepting the receipt.
 
+The existing production Edge archive scope can be moved temporarily from
+organization 8 to 1 with the reviewed `configure-webmail.py --archive-scope 1`
+migration. Provide a private mode-0600 file containing `{"from":8,"to":1}`
+through `--credentials`. Run its preflight first. Apply only after the email
+queue is paused and drained, then verify the matching Worker scope and resume
+email using the backend release workflow. Restore Edge with
+`--archive-scope 8` and a private file containing `{"from":1,"to":8}`. The
+Edge migration preserves the configured transport and storage credentials.
+
 ## Reply threading
 
 For newly received and imported messages, the internal record stores up to the last 100 IDs from `References`. If that header is missing, the parser accepts exactly one standalone ID in `In-Reply-To` as a fallback. When sending a reply, the queue validates ID syntax, preserves the order of ancestor IDs, and adds the parent's known `Message-ID` to the end of `References` and to `In-Reply-To`. Bcc recipients remain only in the SMTP envelope.

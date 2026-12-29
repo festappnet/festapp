@@ -44,6 +44,23 @@ class WebmailRuntimeTest(unittest.TestCase):
         with patch.dict('os.environ', {'WEBMAIL_STORAGE_TOKEN': 'override'}), self.assertRaises(RuntimeError):
             webmail.planned_files('', BASE, VALUES)
 
+    def test_archive_scope_changes_only_the_canonical_scope_and_can_be_reversed(self):
+        baseline = "\n".join(f"{key}='{value}'" for key, value in VALUES.items()) + "\n"
+        request = {'from': 8, 'to': 1}
+        env, overlay, values = webmail.planned_archive_scope(baseline, OVERLAY, request, 1)
+        self.assertEqual(env, baseline.replace("WEBMAIL_WORKSPACE_ORGANIZATION='8'", "WEBMAIL_WORKSPACE_ORGANIZATION='1'"))
+        self.assertEqual(overlay, OVERLAY)
+        self.assertEqual(values, {'WEBMAIL_WORKSPACE_ORGANIZATION': '1'})
+        self.assertEqual(webmail.planned_archive_scope(env, OVERLAY, {'from': 1, 'to': 8}, 8)[0], baseline)
+        for invalid_env in (env, baseline + 'WEBMAIL_WORKSPACE_ORGANIZATION=8\n', ''):
+            with self.assertRaises(RuntimeError):
+                webmail.planned_archive_scope(invalid_env, OVERLAY, request, 1)
+        for invalid_request in ({'from': 3, 'to': 1}, {**request, 'token': 'unexpected'}):
+            with self.assertRaises(RuntimeError):
+                webmail.planned_archive_scope(baseline, OVERLAY, invalid_request, 1)
+        with patch.dict('os.environ', {'WEBMAIL_WORKSPACE_ORGANIZATION': '8'}), self.assertRaises(RuntimeError):
+            webmail.planned_archive_scope(baseline, OVERLAY, request, 1)
+
     def test_requires_proof_route_and_reviewed_filter(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -118,6 +135,8 @@ class WebmailRuntimeTest(unittest.TestCase):
             path.chmod(0o600)
             webmail.run(path)
             self.assertEqual(migrate.call_args.kwargs['organization'], 8)
+            webmail.run(path, archive_scope=1)
+            self.assertEqual(migrate.call_args.kwargs['organization'], 1)
 
 
 class WebmailDomainTest(unittest.TestCase):
