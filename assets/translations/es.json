@@ -1,5 +1,13 @@
 {
   "VolunteerSignup": {
+    "loading": "Cargando actividades…",
+    "saving": "Guardando…",
+    "unconfirmed": "No se pudo confirmar el cambio. Inténtalo de nuevo.",
+    "privateNotice": "Este enlace personal es solo para ti. No lo compartas.",
+    "loginHint": "Elige un horario después de iniciar sesión.",
+    "resetFilters": "Quitar filtros",
+    "onePoint": "1 punto",
+    "twoPoints": "2 puntos",
     "invalidateLinkHint": "El enlace anterior dejará de funcionar. Las reservas existentes se conservan.",
     "noPersonalLinkVolunteers": "Todavía no hay voluntarios aprobados que puedan recibir un enlace personal.",
     "personalLinks": "Enlaces personales",
@@ -90,7 +98,7 @@
     "progress": "{points} / {target} puntos",
     "day": "Día",
     "all": "Todos",
-    "availableOnly": "Solo actividades con plazas libres",
+    "availableOnly": "Con plazas libres",
     "noOffers": "Sin actividades"
   },
   "FormContribution": {

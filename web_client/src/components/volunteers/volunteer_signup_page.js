@@ -1,10 +1,11 @@
 import { AppConfig } from '../../app_config.js';
 import { LocalizationService } from '../../services/localization_service.js';
 import { SupabaseService } from '../../services/supabase_service.js';
+import { formatDisplayNumber } from '../../utils/formatters.js';
 import { randomUuid } from '../../utils/random_uuid.js';
 import './volunteer_signup_page.css';
 
-const label = key => LocalizationService.tr('VolunteerSignup.' + key);
+const label = (key, args) => LocalizationService.tr('VolunteerSignup.' + key, args);
 
 function element(tag, value, className) {
     const node = document.createElement(tag);
@@ -13,11 +14,64 @@ function element(tag, value, className) {
     return node;
 }
 
-function button(text, action) {
-    const node = element('button', text);
+function button(text, action, focus, className) {
+    const node = element('button', text, className);
+    node.dataset.focus = focus;
     node.type = 'button';
     node.addEventListener('click', action);
     return node;
+}
+
+// Build the localized schedule once per response. Filters only select rows.
+function schedule(page) {
+    const locale = LocalizationService.currentLocale;
+    const timeZone = page.timezone || 'Europe/Prague';
+    const date = options => new Intl.DateTimeFormat(locale, { timeZone, ...options });
+    const day = date({ dateStyle: 'full' });
+    const clock = date({ timeStyle: 'short' });
+    const overnight = date({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const capacities = new Map();
+    const rows = (page.shifts || []).map(shift => {
+        const start = new Date(shift.start);
+        const end = new Date(shift.end);
+        const heading = day.format(start);
+        if (!capacities.has(shift.available)) {
+            capacities.set(shift.available, label('free', { count: formatDisplayNumber(shift.available, locale) }));
+        }
+        return {
+            shift, heading, startsAt: start.getTime(), from: clock.format(start),
+            to: (heading === day.format(end) ? clock : overnight).format(end),
+            free: capacities.get(shift.available),
+        };
+    }).sort((a, b) => a.startsAt - b.startsAt);
+    const days = [...new Set(rows.map(row => row.heading))];
+    const types = [...new Set(rows.map(row => row.shift.type).filter(Boolean))].sort((a, b) => a.localeCompare(b, locale));
+    const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const zone = rows.length > 0 && localZone !== day.resolvedOptions().timeZone
+        ? date({ timeZoneName: 'longGeneric' }).formatToParts(new Date(rows[0].shift.start))
+            .find(part => part.type === 'timeZoneName')?.value : null;
+    return { rows, days, types, zone };
+}
+
+function toggle(key, active, onChange) {
+    const node = button(label(key), () => onChange(!active), key);
+    node.setAttribute('aria-pressed', String(active));
+    return node;
+}
+
+function filterField(key, values, active, onChange) {
+    const field = element('label', label(key));
+    const input = element('select');
+    input.dataset.focus = key;
+    for (const value of ['', ...values]) {
+        const option = element('option', value || label('all'));
+        option.value = value;
+        input.append(option);
+    }
+    input.value = active;
+    input.addEventListener('change', () => onChange(input.value));
+    field.append(input);
+    return field;
 }
 
 export async function mountVolunteerSignup(host, link) {
@@ -29,14 +83,17 @@ export async function mountVolunteerSignup(host, link) {
     const scope = { p_organization: AppConfig.organization, p_link: link };
     const credentials = personal ? { p_token: token } : {};
     const surface = element('main', undefined, 'volunteer-signup');
-    const announcement = element('p');
+    const announcement = element('p', '', 'volunteer-signup-announcement');
     announcement.setAttribute('role', 'status');
     host.replaceChildren(surface, announcement);
     host.style.display = 'block';
     let page;
+    let agenda;
+    let feedback;
     let actor;
     let pending;
-    let busy = false;
+    let saving = false;
+    let refreshing = false;
     let mineOnly = false;
     let availableOnly = false;
     let day = '';
@@ -48,15 +105,29 @@ export async function mountVolunteerSignup(host, link) {
 
     async function reload() {
         const requested = ++generation;
-        const accountSession = personal ? null : (await client.auth.getSession()).data.session;
-        const { data, error } = await client.rpc(
-            personal ? 'get_volunteer_signup_by_link' : 'get_public_volunteer_signup',
-            personal ? { ...scope, ...credentials } : { ...scope, p_preview: preview },
-        );
+        let accountSession, data, error;
+        try {
+            accountSession = personal ? null : (await client.auth.getSession()).data.session;
+            ({ data, error } = await client.rpc(
+                personal ? 'get_volunteer_signup_by_link' : 'get_public_volunteer_signup',
+                personal ? { ...scope, ...credentials } : { ...scope, p_preview: preview },
+            ));
+        } catch {
+            error = true;
+        }
         if (disposed || requested !== generation) return;
+        refreshing = false;
+        if (error) {
+            page = null;
+            render('loadFailed');
+            return;
+        }
         const account = personal ? data?.linkId : accountSession?.user.id;
         if (account !== actor || !storageKey) {
             actor = account;
+            feedback = null;
+            mineOnly = availableOnly = false;
+            day = type = '';
             storageKey = 'volunteer-signup:' + JSON.stringify([scope, actor]);
             pending = null;
             if (actor) {
@@ -65,11 +136,23 @@ export async function mountVolunteerSignup(host, link) {
             }
         }
         page = data;
-        render(Boolean(error));
+        if (page && !page.personalLinkRequired) {
+            try {
+                agenda = schedule(page);
+            } catch (error) {
+                if (!(error instanceof RangeError)) throw error;
+                page = null;
+                render('loadFailed');
+                return;
+            }
+            if (!agenda.days.includes(day)) day = '';
+            if (!agenda.types.includes(type)) type = '';
+        }
+        render();
     }
 
     async function change(shift) {
-        if (!actor || busy || preview) return;
+        if (!actor || saving || refreshing || preview) return;
         if (!pending) {
             pending = { ...scope, p_shift: shift.id, p_command_id: randomUuid(), p_join: !shift.mine };
             try { sessionStorage.setItem(storageKey, JSON.stringify(pending)); }
@@ -77,7 +160,9 @@ export async function mountVolunteerSignup(host, link) {
         }
         const request = pending;
         const requestStorageKey = storageKey;
-        busy = true;
+        saving = true;
+        feedback = null;
+        announcement.textContent = label('saving');
         render();
         let message = 'retry';
         try {
@@ -91,139 +176,202 @@ export async function mountVolunteerSignup(host, link) {
                 message = error ? 'ineligible' : data.data?.reason || (request.p_join ? 'joined' : 'cancelled');
             }
         } catch { /* Keep the same request for the next attempt. */ }
-        busy = false;
         if (disposed) return;
+        if (requestStorageKey === storageKey) {
+            feedback = { id: request.p_shift, message };
+        }
+        saving = false;
+        refreshing = true;
         await reload();
-        announcement.textContent = label(message);
+        if (!disposed && feedback && page && !page.personalLinkRequired) {
+            announcement.textContent = label(feedback.message);
+        }
     }
 
     function openAccountLogin() {
         if (!document.querySelector('login-modal')) document.body.appendChild(document.createElement('login-modal'));
     }
 
-    function render(failed = false) {
+    function render(state) {
         if (disposed) return;
-        const focused = surface.contains(document.activeElement) ? document.activeElement?.dataset.focus : null;
-        surface.replaceChildren(element('h1', page?.title || label('publicTitle')));
-        if (failed || !page) {
-            surface.append(element('p', label(failed ? 'loadFailed' : personal ? 'personalLinkInvalid' : 'closed')));
-            if (failed) surface.append(button(label('retry'), () => void reload()));
+        const focused = surface.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
+        const title = element('header', undefined, 'volunteer-signup-title');
+        if (page?.title) title.append(element('p', label('publicTitle')));
+        title.append(element('h1', page?.title || label('publicTitle')));
+        surface.replaceChildren(title);
+        surface.setAttribute('aria-busy', String(state === 'loading'));
+        if (state || !page || page.personalLinkRequired) {
+            const key = state || (page ? 'personalLinkRequired' : personal ? 'personalLinkInvalid' : 'closed');
+            const notice = element('section', undefined, 'volunteer-signup-notice');
+            notice.append(element('p', label(key)));
+            if (state === 'loadFailed') notice.append(button(label('retry'), () => {
+                render('loading');
+                void reload();
+            }, 'retry', 'signup-primary'));
+            if (page?.personalLinkRequired && !actor) {
+                notice.append(button(label('login'), openAccountLogin, 'login', 'signup-primary'));
+            }
+            surface.append(notice);
+            announcement.textContent = label(key);
+            if (focused) {
+                const target = notice.querySelector('button') || notice;
+                target.tabIndex = target === notice ? -1 : 0;
+                target.dataset.focus = 'retry';
+                target.focus();
+            }
             return;
         }
-        if (page.personalLinkRequired) {
-            surface.append(element('p', label('personalLinkRequired')));
-            if (!actor) surface.append(button(label('login'), openAccountLogin));
-            return;
-        }
-        const shifts = page.shifts || [];
-        const owned = shifts.filter(shift => shift.mine);
-        const points = owned.reduce((sum, shift) => sum + shift.points, 0);
-        const header = element('section', undefined, 'volunteer-signup-summary');
-        header.append(element('strong', page.target
-            ? LocalizationService.tr('VolunteerSignup.progress', { points, target: page.target })
-            : LocalizationService.tr('VolunteerSignup.points', { count: points })));
-        if (page.target) {
+
+        if (!saving && !refreshing) announcement.textContent = '';
+        const { rows, days, types, zone } = agenda;
+        const owned = rows.filter(row => row.shift.mine);
+        const eligible = !preview && actor && page.eligible;
+        const summary = element('section', undefined, 'volunteer-signup-summary');
+        if (personal) summary.append(element('p', label('privateNotice')));
+        if (preview) summary.append(element('p', label('preview')));
+        if (!page.open) summary.append(element('p', label('closed')));
+        else if (!preview && actor && !page.eligible) summary.append(element('p', label('ineligible')));
+        if (zone) summary.append(element('p', zone));
+        if (eligible && page.target) {
+            const points = owned.reduce((sum, row) => sum + row.shift.points, 0);
+            const goal = element('div', undefined, 'signup-goal');
             const progress = element('progress');
             progress.max = page.target;
             progress.value = points;
             progress.setAttribute('aria-label', label('goal'));
-            header.append(progress, element('span', label(points >= page.target ? 'goalMet' : 'belowGoal')));
+            goal.append(element('span', label('goal')), progress,
+                element('strong', label('progress', { points, target: page.target })));
+            if (points >= page.target) goal.append(element('span', label('goalMet')));
+            summary.append(goal);
         }
-        const mine = button(label('mine'), () => { mineOnly = !mineOnly; render(); });
-        mine.setAttribute('aria-pressed', String(mineOnly));
-        mine.dataset.focus = 'mine';
-        header.append(mine);
-        if (preview) header.append(element('p', label('preview')));
-        if (!preview && !actor && page.open) {
-            header.append(button(label('login'), openAccountLogin));
-        } else if (!preview && actor && !page.eligible) {
-            header.append(element('p', label('ineligible')));
-        }
-        if (!page.open) header.append(element('p', label('closed')));
-        if (!preview && pending) {
-            const retry = button(label('retry'), () => void change());
-            retry.disabled = busy;
-            retry.dataset.focus = 'retry';
-            header.append(retry);
-        }
-        surface.append(header);
+        if (summary.childElementCount) surface.append(summary);
 
-        const locale = LocalizationService.currentLocale;
-        const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: page.timezone });
-        const dayFormat = new Intl.DateTimeFormat(locale, { weekday: 'long', month: 'long', day: 'numeric', timeZone: page.timezone });
         const filters = element('section', undefined, 'volunteer-signup-filters');
-        const days = [...new Set(shifts.map(shift => dayFormat.format(new Date(shift.start))))];
-        const types = [...new Set(shifts.map(shift => shift.type).filter(Boolean))].sort((a, b) => a.localeCompare(b, locale));
-        const appendFilter = (key, values, active, onChange) => {
-            const field = element('label', label(key));
-            const input = element('select');
-            input.dataset.focus = key;
-            for (const value of ['', ...values]) {
-                const option = element('option', value || label('all'));
-                option.value = value;
-                input.append(option);
-            }
-            input.value = active;
-            input.addEventListener('change', () => { onChange(input.value); render(); });
-            field.append(input);
-            filters.append(field);
-        };
-        appendFilter('day', days, day, value => { day = value; });
-        appendFilter('type', types, type, value => { type = value; });
-        const available = button(label('availableOnly'), () => { availableOnly = !availableOnly; render(); });
-        available.setAttribute('aria-pressed', String(availableOnly));
-        available.dataset.focus = 'available';
-        filters.append(available);
-        surface.append(filters);
+        if (days.length > 1) filters.append(filterField('day', days, day, value => { day = value; render(); }));
+        if (types.length > 1) filters.append(filterField('type', types, type, value => { type = value; render(); }));
+        if (availableOnly || (rows.some(({ shift }) => !shift.mine && shift.available < 1)
+            && rows.some(({ shift }) => !shift.started && shift.available > 0))) {
+            filters.append(toggle('availableOnly', availableOnly, value => { availableOnly = value; render(); }));
+        }
+        if (!preview && (mineOnly || owned.length)) {
+            filters.append(toggle('mine', mineOnly, value => { mineOnly = value; render(); }));
+        }
+        if (filters.childElementCount) surface.append(filters);
 
-        const visible = shifts.filter(shift => (!mineOnly || shift.mine)
-            && (!day || dayFormat.format(new Date(shift.start)) === day)
+        const visible = rows.filter(({ shift, heading }) => (!mineOnly || shift.mine)
+            && (!day || heading === day)
             && (!type || type === shift.type)
-            && (!availableOnly || shift.mine || shift.available > 0));
+            && (!availableOnly || shift.mine || (!shift.started && shift.available > 0)));
         const list = element('section', undefined, 'volunteer-signup-list');
-        let previousDay;
-        for (const shift of visible) {
-            const heading = dayFormat.format(new Date(shift.start));
+        let previousDay, group;
+        const firstLogin = !actor && visible.find(({ shift }) => !shift.started && shift.available > 0);
+        for (const [index, row] of visible.entries()) {
+            const { heading } = row;
             if (heading !== previousDay) {
-                list.append(element('h2', heading));
+                const date = element('h2', heading);
+                date.id = 'signup-day-' + index;
+                group = element('section', undefined, 'volunteer-signup-day');
+                group.setAttribute('aria-labelledby', date.id);
+                list.append(date, group);
                 previousDay = heading;
             }
-            const card = element('article');
-            card.append(element('h3', shift.title), element('p', [
-                dateFormat.format(new Date(shift.start)) + ' – ' + dateFormat.format(new Date(shift.end)),
-                shift.place, shift.type,
-            ].filter(Boolean).join(' · ')));
-            if (shift.description) card.append(element('p', shift.description, 'volunteer-signup-description'));
-            card.append(element('p', [
-                label(shift.difficulty),
-                LocalizationService.tr('VolunteerSignup.points', { count: shift.points }),
-                shift.mine ? label('joined') : shift.available
-                    ? LocalizationService.tr('VolunteerSignup.free', { count: shift.available })
-                    : label('full'),
-            ].join(' · '), 'volunteer-signup-detail'));
-            if (!preview && page.eligible) {
-                const action = button(label(shift.mine ? 'cancel' : 'join'), () => void change(shift));
-                action.disabled = !!pending || busy || shift.started || (!shift.mine && (!page.open || shift.available < 1));
-                action.dataset.focus = shift.id;
-                card.append(action);
-            }
-            list.append(card);
+            group.append(renderShift(row, index, group.getAttribute('aria-labelledby'), eligible, row === firstLogin));
         }
-        if (!visible.length) list.append(element('p', label('noOffers')));
+        if (!preview && pending && !visible.some(({ shift }) => shift.id === pending.p_shift)) {
+            const notice = element('div', undefined, 'volunteer-signup-notice');
+            appendRetry(notice, 'retry');
+            surface.append(notice);
+        } else if (!pending && feedback && !visible.some(({ shift }) => shift.id === feedback.id)) {
+            surface.append(element('p', label(feedback.message), 'signup-feedback'));
+        }
+        if (!visible.length && (rows.length || page.open || preview)) {
+            const empty = element('div', undefined, 'volunteer-signup-notice');
+            empty.append(element('p', label('noOffers')));
+            if (rows.length) empty.append(button(label('resetFilters'), () => {
+                mineOnly = availableOnly = false;
+                day = type = '';
+                render();
+            }, 'reset'));
+            list.append(empty);
+        }
         surface.append(list);
-        if (focused) [...surface.querySelectorAll('[data-focus]')]
-            .find(node => node.dataset.focus === focused)?.focus();
+        if (focused) {
+            const target = [...surface.querySelectorAll('[data-focus]')].find(node => node.dataset.focus === focused);
+            if (target) target.focus({ preventScroll: true });
+            else (filters.querySelector('button,select') || list.querySelector('button'))?.focus();
+        }
+    }
+
+    function renderShift(row, index, dayId, eligible, showLoginHint) {
+        const { shift, from, to } = row;
+        const card = element('article');
+        if (shift.mine) card.classList.add('signup-selected');
+        const time = element('div', undefined, 'signup-time');
+        const start = element('time', from);
+        const end = element('time', to);
+        start.dateTime = shift.start;
+        end.dateTime = shift.end;
+        time.append(start, ' - ', end);
+        time.id = 'signup-time-' + index;
+        const info = element('div', undefined, 'signup-info');
+        const name = element('h3', shift.title);
+        name.id = 'signup-title-' + index;
+        card.setAttribute('aria-labelledby', name.id);
+        info.append(name);
+        const meta = [shift.place, shift.type, label(shift.difficulty)];
+        if (shift.points) meta.push(label(shift.points === 1 ? 'onePoint' : 'twoPoints'));
+        info.append(element('p', meta.filter(Boolean).join(' · '), 'signup-meta'));
+        if (shift.description) info.append(element('p', shift.description, 'volunteer-signup-description'));
+        const capacity = shift.available > 0 ? row.free : label('full');
+        const status = element('strong', shift.mine ? label('joined') : shift.started
+            ? label('started') : capacity, 'volunteer-signup-detail');
+        if (!shift.mine && (shift.started || shift.available < 1)) status.classList.add('signup-full');
+        card.append(time, info, status);
+        const actionable = shift.mine || (page.open && shift.available > 0);
+        const waiting = pending?.p_shift === shift.id || (refreshing && feedback?.id === shift.id);
+        const action = element('div', undefined, 'signup-action');
+        if (waiting && !preview) {
+            appendRetry(action, shift.id);
+        } else if (shift.started) {
+            if (shift.mine) action.append(element('span', label('started')));
+        } else if (!preview && actionable && (eligible || !actor)) {
+            const key = !actor ? 'login' : shift.mine ? 'cancel' : 'join';
+            const control = button(label(key), !actor ? openAccountLogin : () => void change(shift),
+                shift.id, shift.mine ? 'signup-cancel' : 'signup-primary');
+            control.disabled = !!pending || saving || refreshing;
+            control.setAttribute('aria-describedby', [name.id, dayId, time.id].join(' '));
+            action.append(control);
+            if (showLoginHint) action.append(element('p', label('loginHint')));
+        }
+        if (action.childElementCount) card.append(action);
+        if (!waiting && feedback?.id === shift.id && feedback.message !== 'joined') {
+            card.append(element('p', label(feedback.message), 'signup-feedback'));
+        }
+        return card;
+    }
+
+    function appendRetry(container, focus) {
+        if (saving || refreshing) {
+            const status = element('span', label('saving'));
+            status.tabIndex = -1;
+            status.dataset.focus = focus;
+            container.append(status);
+        } else {
+            container.append(element('p', label('unconfirmed')),
+                button(label('retry'), () => void change(), focus, 'signup-primary'));
+        }
     }
 
     const subscription = personal ? null : client.auth.onAuthStateChange((_, session) => {
         if (actor !== session?.user?.id) {
             generation++;
             page = null;
-            render();
+            render('loading');
         }
         clearTimeout(reloadTimer);
         reloadTimer = setTimeout(() => { if (!disposed) void reload(); }, 0);
     }).data.subscription;
+    render('loading');
     await reload();
     return () => {
         disposed = true;

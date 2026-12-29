@@ -1,5 +1,13 @@
 {
   "VolunteerSignup": {
+    "loading": "Loading activities…",
+    "saving": "Saving…",
+    "unconfirmed": "We could not confirm the change. Try again.",
+    "privateNotice": "This personal link is just for you. Please do not share it.",
+    "loginHint": "Choose a time after signing in.",
+    "resetFilters": "Clear filters",
+    "onePoint": "1 point",
+    "twoPoints": "2 points",
     "invalidateLinkHint": "The previous link will stop working. Existing bookings will stay on the schedule.",
     "noPersonalLinkVolunteers": "No approved volunteers can receive a personal link yet.",
     "personalLinks": "Personal links",
@@ -90,7 +98,7 @@
     "progress": "{points} / {target} points",
     "day": "Day",
     "all": "All",
-    "availableOnly": "Activities with places left",
+    "availableOnly": "Places available",
     "noOffers": "No activities"
   },
   "FormContribution": {

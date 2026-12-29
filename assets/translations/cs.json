@@ -1,5 +1,13 @@
 {
   "VolunteerSignup": {
+    "loading": "Načítám aktivity…",
+    "saving": "Ukládám…",
+    "unconfirmed": "Změnu se nepodařilo ověřit. Zkuste to znovu.",
+    "privateNotice": "Osobní odkaz je jen pro vás. Nesdílejte ho s ostatními.",
+    "loginHint": "Po přihlášení si vyberte termín.",
+    "resetFilters": "Zrušit filtry",
+    "onePoint": "1 bod",
+    "twoPoints": "2 body",
     "invalidateLinkHint": "Dosavadní odkaz přestane fungovat. Rezervace zůstanou v rozpisu.",
     "noPersonalLinkVolunteers": "Zatím tu nejsou schválení dobrovolníci, kterým lze vydat odkaz.",
     "personalLinks": "Osobní odkazy",
@@ -90,7 +98,7 @@
     "progress": "{points} / {target} bodů",
     "day": "Den",
     "all": "Vše",
-    "availableOnly": "Jen aktivity s volnými místy",
+    "availableOnly": "Jen volná místa",
     "noOffers": "Žádné aktivity"
   },
   "FormContribution": {
