@@ -6,6 +6,8 @@
     "addParticipant": "Añadir voluntario",
     "noMatchingParticipants": "No se encontraron voluntarios.",
     "addOffer": "Añadir horario para inscripciones",
+    "noPlace": "Sin lugar",
+    "offerPlaceRequired": "Seleccione un lugar para los horarios de inscripción.",
     "noOfferPlaces": "Cree primero un lugar visible en la pestaña Lugares.",
     "editAssignmentTime": "Editar horario de la asignación",
     "removeManualParticipant": "Quitar de este horario",

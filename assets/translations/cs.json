@@ -6,6 +6,8 @@
     "addParticipant": "Přidat dobrovolníka",
     "noMatchingParticipants": "Žádní odpovídající dobrovolníci.",
     "addOffer": "Přidat termín k přihlášení",
+    "noPlace": "Bez místa",
+    "offerPlaceRequired": "Pro termíny k přihlášení vyberte místo konání.",
     "noOfferPlaces": "Nejdřív vytvořte viditelné místo v záložce Místa.",
     "editAssignmentTime": "Upravit čas přiřazení",
     "removeManualParticipant": "Odebrat z termínu",

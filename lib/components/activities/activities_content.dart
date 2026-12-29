@@ -2079,6 +2079,16 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                                                 ? Colors.white
                                                 : Colors.black))),
                                 PopupMenuItem(
+                                    value: 'signupSettings',
+                                    height: 30,
+                                    child: Text(
+                                        'VolunteerSignup.edit'.tr(),
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            color: isDark
+                                                ? Colors.white
+                                                : Colors.black))),
+                                PopupMenuItem(
                                     value: 'details',
                                     height: 30,
                                     child: Text(
@@ -2107,6 +2117,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                                   _session.edit((plan) => plan.removeActivities({a.id}));
                                 } else if (v == 'rename') {
                                   _showRenameDialog(a);
+                                } else if (v == 'signupSettings') {
+                                  _showSignupEditor(a);
                                 } else if (v == 'details') {
                                   showDialog(
                                     context: context,

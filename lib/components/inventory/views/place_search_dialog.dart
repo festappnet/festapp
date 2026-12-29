@@ -7,11 +7,13 @@ import 'package:festapp_core/map.dart';
 class PlaceSearchDialog extends StatelessWidget {
   final List<PlaceModel> allPlaces;
   final PlaceModel? currentPlace;
+  final String? unassignLabel;
 
   const PlaceSearchDialog({
     super.key,
     required this.allPlaces,
     this.currentPlace,
+    this.unassignLabel,
   });
 
   @override
@@ -20,6 +22,7 @@ class PlaceSearchDialog extends StatelessWidget {
       title: InventoryStrings.searchDialogTitlePlace,
       allItems: allPlaces,
       currentItem: currentPlace,
+      unassignLabel: unassignLabel,
       getItemTitle: (place) => place.title ?? 'Unnamed Place',
       compareItems: (a, b) => a.id == b.id,
     );
