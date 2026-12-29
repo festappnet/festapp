@@ -5429,6 +5429,15 @@
           "public.cancel_online_order_admission_internal(bigint,text)"
         ]
       }
+    },
+    {
+      "migration": "20261229123000_google_android_credential_manager.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Scope direct Android Google proofs to operator-provisioned clients.\nSET LOCAL lock_timeout='2s';",
+      "sources": [
+        "users/google_auth_android_native.sql"
+      ]
     }
   ]
 }

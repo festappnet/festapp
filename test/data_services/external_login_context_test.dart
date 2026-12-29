@@ -63,6 +63,7 @@ void main() {
       switch (request.url.path) {
         case '/functions/v1/google-auth-start':
           expect(body.containsKey('browserReturn'), isFalse);
+          expect(body['nativeAndroid'], isTrue);
           startBody = body;
           response = {
             'attempt': attempt,
@@ -113,6 +114,102 @@ void main() {
     expect(GoogleAuthService.captureCallback(callback), isTrue);
     await GoogleAuthService.finishPending();
     expect(claims, hasLength(1));
+  });
+
+  test('Android Google uses the account picker without opening a browser', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    FlutterSecureStorage.setMockInitialValues({});
+    const storage = FlutterSecureStorage();
+    addTearDown(storage.deleteAll);
+    addTearDown(() => GoogleAuthService.state.value =
+        const GoogleLoginState(GoogleLoginStatus.idle));
+
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const nativeGoogle = MethodChannel('festapp/google-sign-in');
+    const launcher = MethodChannel('plugins.flutter.io/url_launcher');
+    const nativeAttempt = '00000000-0000-4000-8000-000000000033';
+    final origin = Uri.parse(AppConfig.webLink).origin;
+    final nonce = 'n' * 43;
+    var pickerCalls = 0;
+    var browserCalls = 0;
+    messenger.setMockMethodCallHandler(launcher, (call) async {
+      expect(call.method, 'launch');
+      expect(call.arguments['url'], 'https://fixture.invalid/functions/v1/google-auth-start');
+      browserCalls++;
+      return true;
+    });
+    messenger.setMockMethodCallHandler(nativeGoogle, (call) async {
+      expect(call.method, 'getIdToken');
+      expect(call.arguments, {'serverClientId': 'fixture-client', 'nonce': nonce});
+      expect(GoogleAuthService.state.value.status, GoogleLoginStatus.openingGoogle);
+      pickerCalls++;
+      if (pickerCalls == 1) throw PlatformException(code: 'provider_cancelled');
+      if (pickerCalls == 3) throw PlatformException(code: 'provider_unavailable');
+      final oldReturn = Uri.parse(
+        '$origin/app/google-auth?google_code=old&google_attempt=$nativeAttempt',
+      );
+      expect(GoogleAuthService.captureCallback(oldReturn), isTrue);
+      expect(GoogleAuthService.hasCallback, isFalse);
+      return 'fixture-id-token';
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(nativeGoogle, null);
+      messenger.setMockMethodCallHandler(launcher, null);
+    });
+
+    final requests = <Map<String, dynamic>>[];
+    final fixture = await RootSupabaseFixture.open((request) {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['clientId'], '${AppConfig.organization}:android:$origin');
+      expect(request.headers['origin'], origin);
+      requests.add(body);
+      final isStart = request.url.path.endsWith('/google-auth-start');
+      return http.Response(
+        jsonEncode(isStart
+            ? body['nativeAndroid'] == true
+                ? {'attempt': nativeAttempt, 'serverClientId': 'fixture-client', 'nonce': nonce}
+                : {
+                    'attempt': '00000000-0000-4000-8000-000000000034',
+                    'url': 'https://fixture.invalid/functions/v1/google-auth-start',
+                  }
+            : {'status': 'needs_account_proof', 'continuation': 'fixture'}),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    addTearDown(fixture.dispose);
+    await storage.write(key: 'festapp-google-attempt-v1', value: 'old');
+
+    await GoogleAuthService.start(returnPath: '/program');
+    expect(GoogleAuthService.state.value.status, GoogleLoginStatus.cancelled);
+    expect(requests, hasLength(1));
+    expect(requests.single['nativeAndroid'], isTrue);
+
+    await GoogleAuthService.start(returnPath: '/program');
+    expect(GoogleAuthService.state.value.status, GoogleLoginStatus.needsAccountProof);
+    expect(pickerCalls, 2);
+    expect(browserCalls, 0);
+    expect(requests, hasLength(3));
+    final claim = requests.last;
+    expect(claim['operation'], 'native_claim');
+    expect(claim['attempt'], nativeAttempt);
+    expect(claim['idToken'], 'fixture-id-token');
+    final challenge = base64UrlEncode(
+      sha256.convert(utf8.encode(claim['verifier'] as String)).bytes,
+    ).replaceAll('=', '');
+    expect(requests[1]['challenge'], challenge);
+    expect(await storage.read(key: 'festapp-google-attempt-v1'), isNull);
+
+    await GoogleAuthService.start(returnPath: '/program');
+    expect(pickerCalls, 3);
+    expect(browserCalls, 1);
+    expect(requests, hasLength(5));
+    expect(requests[3]['nativeAndroid'], isTrue);
+    expect(requests[4].containsKey('nativeAndroid'), isFalse);
+    expect(requests[3]['challenge'], isNot(requests[4]['challenge']));
+    final pending = jsonDecode((await storage.read(key: 'festapp-google-attempt-v1'))!) as Map;
+    expect(pending['attempt'], '00000000-0000-4000-8000-000000000034');
   });
 
   test('external login loads authenticated app config before reporting completion', () async {

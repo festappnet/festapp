@@ -43,6 +43,7 @@
     "users/provision_registration_organizer_unit_v1.sql",
     "users/sign_in_codes.sql",
     "users/google_auth.sql",
+    "users/google_auth_android_native.sql",
     "users/update_user.sql",
     "users/import_occasion_users_from_csv.sql",
     "users/import_users_from_tickets.sql",
