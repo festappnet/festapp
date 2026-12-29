@@ -50,3 +50,19 @@ presence does not permit mixed-client production writes. Read overload
 `update_activities(bigint)` is retained separately. Local contracted tests and
 prepared SQL are not evidence of production ACL closure. See the canonical
 mutation plan and runbook for pending G2-G4.
+
+## Personal signup links
+
+An organizer can issue one active link per approved volunteer in an occasion.
+The fragment is captured before other page scripts and the signup page uses the
+guest client. A link identifies only its membership and is never a Festapp
+session. The server stores its digest and checks the membership again inside
+the booking transaction. Removing approval or the volunteer flag revokes the
+link. Replacing and revoking a link check the previously displayed link ID,
+and existing reservations remain attached to the same membership.
+
+The account and personal-link entry points share the signup projection,
+booking write, occasion lock, receipts and private-schedule invalidation.
+The link uses its own anonymous receipt scope. In personal-link mode the
+generic URL shows offers only to a signed-in approved volunteer. The organizer
+preview uses the existing editor permission.

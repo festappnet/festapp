@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 
 import 'activity_model.dart';
 import 'activity_table.dart';
+import 'volunteer_personal_links_dialog.dart';
 import 'volunteer_signup.dart';
 
 class VolunteerSignupAdmin extends StatefulWidget {
@@ -338,6 +339,20 @@ class _VolunteerSignupAdminState extends State<VolunteerSignupAdmin> {
                       child: Text('VolunteerSignup.pointsOverview'.tr()),
                     ),
                 ],
+                if (url != null && widget.onEdit != null)
+                  TextButton(
+                    onPressed: busy ? null : () async {
+                      await showDialog<void>(
+                        context: context,
+                        builder: (_) => VolunteerPersonalLinksDialog(
+                          occasionId: widget.occasionId,
+                          signupUrl: url,
+                        ),
+                      );
+                      if (mounted) refresh();
+                    },
+                    child: Text('VolunteerSignup.personalLinks'.tr()),
+                  ),
                 if (url != null && widget.publicationId != null)
                   TextButton(
                     onPressed: () => launchUrl(
@@ -345,7 +360,7 @@ class _VolunteerSignupAdminState extends State<VolunteerSignupAdmin> {
                     ),
                     child: Text('VolunteerSignup.preview'.tr()),
                   ),
-                if (url != null && open) ...[
+                if (url != null && open && data['personalOnly'] != true) ...[
                   TextButton(
                     onPressed: () async {
                       await Clipboard.setData(
