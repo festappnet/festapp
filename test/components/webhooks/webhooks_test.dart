@@ -23,6 +23,8 @@ import '../../support/fixtures/widget_environment_fixture.dart';
 class Backend {
   bool lostCreate = false;
   bool supportsOrderCreated = false;
+  Map<String, dynamic>? catalog;
+  String? deliveryType;
   bool ready = true, created = false, conflict = false, network = false;
   String? rejection;
   Completer<void>? rotation;
@@ -56,6 +58,7 @@ class Backend {
             'net.festapp.order.payment_received.v1',
             'net.festapp.order.created.v1',
           ],
+        ...?catalog,
         'forms': [
           {'id': 12, 'title': 'Ball tickets'},
         ],
@@ -75,7 +78,8 @@ class Backend {
             'id': input['p_before'] == null
                 ? 'test-delivery'
                 : 'older-delivery',
-            'type': 'test',
+            'type': deliveryType ?? 'test',
+            'eventType': ?deliveryType,
             'orderId': 42,
             'state': polls >= 3 ? 'succeeded' : 'pending',
             'attempts': 1,
@@ -327,6 +331,54 @@ void main() {
     await tap(tester, WebhookStrings.saved);
     await tap(tester, 'Ball accounting');
     expect(find.text(WebhookStrings.value('orderCreated')), findsOneWidget);
+  });
+  testWidgets('server catalog drives selection, details and delivery history', (
+    tester,
+  ) async {
+    const future = 'net.festapp.example.future.v1';
+    const unavailable = 'net.festapp.example.offline.v1';
+    final b = Backend()
+      ..deliveryType = future
+      ..catalog = {
+        'supportedEventTypes': [future],
+        'eventCatalog': [
+          {
+            'id': future,
+            'labels': {'en': 'New event'},
+          },
+          {
+            'id': unavailable,
+            'labels': {'en': 'Unavailable event'},
+            'defaultSelected': true,
+          },
+        ],
+      };
+    await draft(tester, b);
+    expect(find.text('Unavailable event'), findsNothing);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, WebhookStrings.create),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tap(tester, 'New event');
+    await tap(tester, WebhookStrings.create);
+    expect(b.writes('create_event_webhook_v2').single['p_event_types'], [
+      future,
+    ]);
+    await tap(tester, WebhookStrings.saved);
+    await tap(tester, 'Ball accounting');
+    expect(find.text('New event'), findsOneWidget);
+    expect(find.textContaining('New event · '), findsOneWidget);
+    expect(find.text(WebhookStrings.sendTest), findsOneWidget);
+    b.row['deliveryReady'] = false;
+    await closeDetail(tester);
+    await tap(tester, 'Ball accounting');
+    expect(find.text(WebhookStrings.unavailable), findsOneWidget);
+    expect(find.text(WebhookStrings.sendTest), findsNothing);
+    expect(find.text(WebhookStrings.pause), findsOneWidget);
   });
   testWidgets('create retry preserves command and subscription ids', (
     tester,

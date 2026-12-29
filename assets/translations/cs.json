@@ -6940,7 +6940,7 @@
     "orderId": "ID objednávky",
     "deliveryId": "ID doručení",
     "title": "Webhooky",
-    "intro": "Odesílejte oznámení o objednávkách a platbách do vlastní služby.",
+    "intro": "Odesílejte oznámení o vybraných událostech do vlastní služby.",
     "unavailable": "Služba doručování webhooků nyní není dostupná.",
     "empty": "Zatím nemáte žádné webhooky.",
     "add": "Přidat webhook",

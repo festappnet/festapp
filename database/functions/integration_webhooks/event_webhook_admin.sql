@@ -33,14 +33,13 @@ REVOKE ALL ON FUNCTION public.event_webhook_vault_internal(text,uuid,jsonb,text)
 
 CREATE OR REPLACE FUNCTION public.event_webhook_ready_internal()
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
- SELECT EXISTS(SELECT 1 FROM public.event_webhook_worker_keys WHERE revoked_at IS NULL AND last_seen_at>statement_timestamp()-interval '5 minutes');
+ SELECT cardinality(public.event_webhook_supported_types_internal())>0;
 $$;
 REVOKE ALL ON FUNCTION public.event_webhook_ready_internal() FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION public.event_webhook_order_created_ready_internal()
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
- SELECT EXISTS(SELECT 1 FROM public.event_webhook_worker_keys
-  WHERE revoked_at IS NULL AND order_created_seen_at>statement_timestamp()-interval '5 minutes');
+ SELECT 'net.festapp.order.created.v1'=ANY(public.event_webhook_supported_types_internal());
 $$;
 REVOKE ALL ON FUNCTION public.event_webhook_order_created_ready_internal() FROM PUBLIC,anon,authenticated,service_role;
 
@@ -56,6 +55,7 @@ REVOKE ALL ON FUNCTION public.event_webhook_queued_internal(uuid) FROM PUBLIC,an
 CREATE OR REPLACE FUNCTION public.event_webhook_dto_internal(p_id uuid)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
  SELECT jsonb_build_object('id',s.id,'label',s.label,'destinationHost',s.destination_host,'formId',s.form,'formTitle',CASE WHEN f.id IS NOT NULL THEN coalesce(nullif(trim(f.title),''),'#'||f.id) END,
+  'deliveryReady',s.event_types <@ public.event_webhook_supported_types_internal(),
   'eventTypes',s.event_types,'state',s.state,'version',s.version,'createdAt',s.created_at,
   'previousKeyExpiresAt',(SELECT a.detail->'previousKeyExpiresAt' FROM public.integration_webhook_audit a
     WHERE a.occasion=s.occasion AND a.subscription=s.id AND a.action='secret_rotated'
@@ -76,9 +76,8 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,ex
 BEGIN
  IF public.can_manage_event_webhooks(p_occasion) IS DISTINCT FROM TRUE THEN RAISE insufficient_privilege USING MESSAGE='webhook management unavailable'; END IF;
  RETURN jsonb_build_object('ready',public.event_webhook_ready_internal(),'limit',10,
-  'supportedEventTypes',CASE WHEN public.event_webhook_order_created_ready_internal()
-    THEN ARRAY['net.festapp.order.payment_received.v1','net.festapp.order.created.v1']
-    ELSE ARRAY['net.festapp.order.payment_received.v1'] END,
+  'eventCatalog',public.event_webhook_catalog_internal(),
+  'supportedEventTypes',public.event_webhook_supported_types_internal(),
   'forms',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'title',coalesce(nullif(trim(title),''),'#'||id)) ORDER BY id),'[]') FROM public.forms WHERE occasion=p_occasion),
   'webhooks',(SELECT coalesce(jsonb_agg(public.event_webhook_dto_internal(id) ORDER BY created_at,id),'[]')
    FROM public.integration_webhook_subscriptions WHERE owner='occasion' AND occasion=p_occasion AND organization=(SELECT organization FROM public.occasions WHERE id=p_occasion) AND state<>'deleted'));
@@ -132,14 +131,12 @@ BEGIN
   selected_types:=coalesce(p_input->'eventTypes','["net.festapp.order.payment_received.v1"]'::jsonb);
   IF jsonb_typeof(selected_types) IS DISTINCT FROM 'array' THEN
    RAISE invalid_parameter_value USING MESSAGE='invalid webhook event types'; END IF;
-  IF jsonb_array_length(selected_types) NOT BETWEEN 1 AND 2
-   OR (SELECT count(DISTINCT v.value) FROM jsonb_array_elements(selected_types) v)<>jsonb_array_length(selected_types)
-   OR EXISTS(SELECT 1 FROM jsonb_array_elements(selected_types) v
-     WHERE jsonb_typeof(v)<>'string' OR v#>>'{}' NOT IN ('net.festapp.order.created.v1','net.festapp.order.payment_received.v1')) THEN
-   RAISE invalid_parameter_value USING MESSAGE='invalid webhook event types'; END IF;
-  IF selected_types ? 'net.festapp.order.created.v1' AND NOT public.event_webhook_order_created_ready_internal() THEN
-   RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='webhook delivery unavailable'; END IF;
   event_types:=ARRAY(SELECT jsonb_array_elements_text(selected_types));
+  IF cardinality(event_types)=0 OR NOT event_types <@ public.event_webhook_types_internal()
+   OR (SELECT count(DISTINCT v) FROM unnest(event_types) v)<>cardinality(event_types) THEN
+   RAISE invalid_parameter_value USING MESSAGE='invalid webhook event types'; END IF;
+  IF NOT event_types <@ public.event_webhook_supported_types_internal() THEN
+   RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='webhook delivery unavailable'; END IF;
   host:=public.event_webhook_url_host_internal(p_input->>'url');
   IF (SELECT count(*) FROM public.integration_webhook_subscriptions WHERE owner='occasion' AND occasion=p_occasion AND state<>'deleted')>=10 THEN
    RAISE program_limit_exceeded USING MESSAGE='webhook capacity exhausted'; END IF;
@@ -169,7 +166,7 @@ BEGIN
    UPDATE public.integration_webhook_deliveries SET state='blocked',lease=NULL,lease_until=NULL,lease_authorized=false WHERE subscription=p_id AND state IN ('pending','leased');
    PERFORM public.event_webhook_vault_internal('delete',vault_id,NULL,NULL);
   ELSIF p_action='tested' THEN
-   IF NOT public.event_webhook_ready_internal() THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='webhook delivery unavailable'; END IF;
+   IF NOT s.event_types <@ public.event_webhook_supported_types_internal() THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='webhook delivery unavailable'; END IF;
    IF s.state<>'active' THEN RAISE EXCEPTION USING ERRCODE='PT409',MESSAGE='webhook subscription inactive'; END IF;
    IF EXISTS(SELECT 1 FROM public.integration_webhook_deliveries d JOIN public.integration_webhook_events e ON e.id=d.event
      WHERE d.subscription=p_id AND e.event_type='net.festapp.webhook.test.v1' AND d.state IN ('pending','leased'))
@@ -255,7 +252,8 @@ BEGIN
    AND (p_before IS NULL OR (d.created_at,d.id)<((p_before->>'createdAt')::timestamptz,(p_before->>'id')::uuid))
   ORDER BY d.created_at DESC,d.id DESC LIMIT 26), visible AS(SELECT * FROM page ORDER BY created_at DESC,id DESC LIMIT 25)
  SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'type',CASE event_type WHEN 'net.festapp.webhook.test.v1' THEN 'test'
-  WHEN 'net.festapp.order.created.v1' THEN 'orderCreated' ELSE 'payment' END,
+  WHEN 'net.festapp.order.created.v1' THEN 'orderCreated' WHEN 'net.festapp.order.payment_received.v1' THEN 'payment' ELSE event_type END,
+  'eventType',event_type,
   'orderId',order_id,'state',state,'attempts',attempts,'httpStatus',http_status,'error',error_category,'createdAt',created_at,
   'nextDue',CASE WHEN state='pending' THEN next_due END,'history',(SELECT coalesce(jsonb_agg(h-'series'),'[]') FROM jsonb_array_elements(history) h))
   ORDER BY created_at DESC,id DESC),'[]'),

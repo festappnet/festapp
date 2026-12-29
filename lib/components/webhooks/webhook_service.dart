@@ -96,3 +96,56 @@ class WebhookService {
         !['localhost', 'local', 'internal'].contains(labels.last);
   }
 }
+
+/// The catalog includes historical display names even when a compatible
+/// worker is offline. Only supported IDs can enter a new subscription.
+class WebhookCatalog {
+  final Map<String, Map> _definitions;
+  final List<String>? supported;
+  final Set<String> defaults;
+
+  WebhookCatalog._(this._definitions, this.supported, this.defaults);
+
+  factory WebhookCatalog.fromSettings(Map settings) {
+    final catalog = settings['eventCatalog'] as List?;
+    final supported = settings['supportedEventTypes'] as List?;
+    if (catalog == null) {
+      // Compatibility with both the original payment-only endpoint and the
+      // earlier typed endpoint, which supplied IDs without display names.
+      const payment = 'net.festapp.order.payment_received.v1';
+      return WebhookCatalog._(
+        {
+          payment: {'en': WebhookStrings.value('payment')},
+          'net.festapp.order.created.v1': {
+            'en': WebhookStrings.value('orderCreated'),
+          },
+        },
+        supported?.whereType<String>().toList(),
+        {if (supported == null || supported.contains(payment)) payment},
+      );
+    }
+    final definitions = <String, Map>{};
+    final defaults = <String>{};
+    for (final item in catalog.whereType<Map>()) {
+      final id = item['id'];
+      if (id is! String || id.isEmpty || definitions.containsKey(id)) continue;
+      definitions[id] = item['labels'] as Map? ?? {};
+      if (item['defaultSelected'] == true && supported?.contains(id) == true) {
+        defaults.add(id);
+      }
+    }
+    return WebhookCatalog._(
+      definitions,
+      definitions.keys.where((id) => supported?.contains(id) == true).toList(),
+      defaults,
+    );
+  }
+
+  String label(String id, String language) {
+    final labels = _definitions[id];
+    for (final value in [labels?[language], labels?['en']]) {
+      if (value is String && value.trim().isNotEmpty) return value;
+    }
+    return id;
+  }
+}

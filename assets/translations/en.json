@@ -6935,7 +6935,7 @@
     "orderId": "Order ID",
     "deliveryId": "Delivery ID",
     "title": "Webhooks",
-    "intro": "Send order and payment notifications to your own service.",
+    "intro": "Send notifications for selected events to your own service.",
     "unavailable": "Webhook delivery is currently unavailable.",
     "empty": "No webhooks yet.",
     "add": "Add webhook",

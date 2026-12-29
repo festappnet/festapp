@@ -4601,7 +4601,7 @@
     "orderId": "Bestell-ID",
     "deliveryId": "Zustell-ID",
     "title": "Webhooks",
-    "intro": "Senden Sie Benachrichtigungen zu Bestellungen und Zahlungen an Ihren eigenen Dienst.",
+    "intro": "Senden Sie Benachrichtigungen zu ausgewählten Ereignissen an Ihren eigenen Dienst.",
     "unavailable": "Die Webhook-Zustellung ist derzeit nicht verfügbar.",
     "empty": "Noch keine Webhooks.",
     "add": "Webhook hinzufügen",

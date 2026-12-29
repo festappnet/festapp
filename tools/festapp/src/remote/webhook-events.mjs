@@ -28,16 +28,28 @@ export const webhookEventSchemas=Object.freeze({
  [WEBHOOK_TYPES.orderPaymentReceived]:webhookEnvelopeSchema.safeExtend({type:z.literal(WEBHOOK_TYPES.orderPaymentReceived),data:paymentData}),
  [WEBHOOK_TYPES.test]:webhookEnvelopeSchema.safeExtend({type:z.literal(WEBHOOK_TYPES.test),data:z.strictObject({test:z.literal(true),occasionId:entityId})}),
 });
-const occasionOrderSchema=webhookEventSchemas[WEBHOOK_TYPES.orderCreated].safeExtend({data:occasionOrderData});
+// Organizer-only contracts must not extend the OAuth/OpenAPI allowlist.
+const cancelled='net.festapp.order.cancelled.v1';
+const checkedIn='net.festapp.ticket.checked_in.v1';
+const organizerSchemas=Object.freeze({
+ ...webhookEventSchemas,
+ [WEBHOOK_TYPES.orderCreated]:webhookEventSchemas[WEBHOOK_TYPES.orderCreated].safeExtend({data:occasionOrderData}),
+ [cancelled]:z.strictObject({...webhookEnvelopeSchema.shape,type:z.literal(cancelled),data:occasionOrderData}),
+ [checkedIn]:z.strictObject({...webhookEnvelopeSchema.shape,type:z.literal(checkedIn),
+  subject:z.string().regex(/^tickets\/[1-9][0-9]*$/),data:occasionOrderData.extend({ticketId:entityId})}),
+});
+export const organizerWebhookTypes=Object.freeze(Object.keys(organizerSchemas).filter(type=>type!==WEBHOOK_TYPES.test));
 
 /** The SQL snapshot is validated against this allowlist immediately before
  * dispatch. Extra future SQL fields cannot silently become public disclosures. */
 export function validateWebhookEvent(event,occasionId,{strict=false}={}){
- const schema=strict&&event?.type===WEBHOOK_TYPES.orderCreated?occasionOrderSchema:webhookEventSchemas[event?.type];
+ const schemas=strict?organizerSchemas:webhookEventSchemas;
+ const schema=Object.hasOwn(schemas,event?.type)?schemas[event.type]:undefined;
  const result=schema?.parse(event);
  if(!result||result.data.occasionId!==occasionId||
    strict&&Object.values(result.data.customer??{}).some(v=>v!==null)||
-   isOrderWebhookType(result.type)&&result.subject!==`orders/${result.data.orderId}`)
+   (isOrderWebhookType(result.type)||result.type===cancelled)&&result.subject!==`orders/${result.data.orderId}`||
+   result.type===checkedIn&&result.subject!==`tickets/${result.data.ticketId}`)
   throw new Error('INVALID_WEBHOOK_EVENT');
  return result;
 }

@@ -85,7 +85,8 @@ the localized webhook guides in `automation/release/help/`.
 In event administration, open Settings → Advanced → Webhooks. An organizer
 needs both event-settings editing and order-management permission in the same
 organization. Create a subscription with a label, public HTTPS destination and
-optional form filter. Select Order created, Payment received, or both. The subscription belongs to the event: it keeps working
+optional form filter. Select one or more available events. A subscription keeps
+its explicit selection when other types become available. It keeps working
 when its creator leaves or loses access. Changes record the acting organizer.
 OAuth subscriptions continue to depend on their original grant and permissions.
 Use Send test to check delivery with synthetic data. The event administration
@@ -95,6 +96,27 @@ An event-owned `net.festapp.order.created.v1` notification reports the
 committed creation of an order, including a free order. Its `data` contains
 `orderId`, `occasionId` and `formId` (or null for an order without a form).
 Order creation and payment are separate notifications.
+
+An event-owned `net.festapp.order.cancelled.v1` notification has the same
+three identifiers and the subject `orders/{orderId}`. It records the full
+cancellation of a committed order, including online cancellations. Cancelling
+only some tickets, expiration and an aborted waitlist conversion do not qualify.
+
+An event-owned `net.festapp.ticket.checked_in.v1` notification adds `ticketId`
+to those identifiers and uses `tickets/{ticketId}` as its subject. It records
+a successful admission on the server. An offline admission is reported when
+accepted during synchronization. Rejected scans and repeated sync requests
+do not create a new event. Undoing admission and successfully admitting the
+ticket again creates a new event with a distinct ID. Neither the ticket code
+nor its holder's details are included.
+
+The authenticated `get_event_webhooks` response includes `eventCatalog` with
+ordered definitions (`id`, localized `labels` and optional `defaultSelected`).
+Use `supportedEventTypes` to filter selectable IDs and `deliveryReady` to
+check a subscription before sending a test. Keep definitions for unavailable
+types when displaying existing subscriptions and the activity `eventType`.
+Only the organizer worker accepts these cancellation and check-in schemas.
+OAuth API and MCP subscriptions keep the types listed above.
 
 The payment envelope and signing protocol above also apply here. In an
 event-owned payment, `customer` is always
@@ -137,13 +159,21 @@ deliveries and queued payment routes intact. The migration fails atomically if
 its short lock is unavailable, so retry during a quieter interval. After the
 migration, use the updated `automation/webhooks/payment-delivery-health.sql`
 to monitor unclaimed routes, age and terminal outcomes for both event types.
-Deploy the updated integration runtime and apply
-`20261229090000_occasion_order_created_webhooks.sql` before updating the
-administration. Look for an order-capable worker heartbeat within five minutes.
-Older worker instances continue claiming payment-only subscriptions. A
-subscription that includes Order created waits for a compatible worker,
-including during a runtime rollback. Existing payment-only subscriptions
-retain their original selection.
+Apply `20261229090000_occasion_order_created_webhooks.sql`, followed by
+`20261229120000_event_webhook_catalog.sql`. Deploy the updated integration
+runtime and confirm that all four event IDs appear in `supportedEventTypes`
+before updating the administration client. A worker advertises its validated
+event types on each claim. Capabilities expire after five minutes. Older workers
+continue serving compatible subscriptions. A subscription waits for a worker
+that supports its entire selection, including during a runtime rollback.
+Existing subscriptions and pending deliveries keep their original selection.
+
+To add another organizer event, register a localized definition in the SQL
+catalog and enqueue a minimal immutable snapshot at its authorized domain
+transition. Add its strict organizer schema to the worker and test the signed
+delivery and receiver. Keep the synthetic test outside the selectable catalog.
+The generic administration client can display the new event after the worker
+advertises it.
 
 Add a random 32-byte base64url
 `eventWebhookWorkerKey` (43 characters) to the protected runtime secrets file;

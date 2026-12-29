@@ -4891,7 +4891,7 @@
     "orderId": "ID objednávky",
     "deliveryId": "ID doručenia",
     "title": "Webhooky",
-    "intro": "Odosielajte oznámenia o objednávkach a platbách do vlastnej služby.",
+    "intro": "Odosielajte oznámenia o vybraných udalostiach do vlastnej služby.",
     "unavailable": "Služba doručovania webhookov momentálne nie je dostupná.",
     "empty": "Zatiaľ nemáte žiadne webhooky.",
     "add": "Pridať webhook",

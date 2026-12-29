@@ -29,13 +29,7 @@ CREATE TABLE IF NOT EXISTS public.integration_webhook_events (
 -- Existing subscriptions are deliberately not opted into payment events.
 ALTER TABLE public.integration_webhook_subscriptions ADD COLUMN IF NOT EXISTS event_types text[] NOT NULL
  DEFAULT ARRAY['net.festapp.order.created.v1'];
-DO $$ BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.integration_webhook_subscriptions'::regclass AND conname='integration_webhook_selected_types') THEN
-  ALTER TABLE public.integration_webhook_subscriptions ADD CONSTRAINT integration_webhook_selected_types CHECK(
-   cardinality(event_types)>0 AND array_position(event_types,NULL) IS NULL
-   AND event_types <@ ARRAY['net.festapp.order.created.v1','net.festapp.order.payment_received.v1']::text[]);
- END IF;
-END $$;
+-- The current owner-specific event_types constraint lives in event_catalog.sql.
 ALTER TABLE public.integration_webhook_events ADD COLUMN IF NOT EXISTS payment_movement text NOT NULL DEFAULT '';
 ALTER TABLE public.integration_webhook_events ADD COLUMN IF NOT EXISTS pending_recipients uuid[];
 ALTER TABLE public.integration_webhook_events ADD COLUMN IF NOT EXISTS occasion_body text;
@@ -207,6 +201,8 @@ BEGIN
     AND (receipt.event_type='net.festapp.webhook.test.v1' OR receipt.event_type=ANY(s.event_types))
     AND EXISTS(SELECT 1 FROM public.occasions o WHERE o.id=s.occasion AND o.organization=s.organization)
     AND (s.form IS NULL OR EXISTS(SELECT 1 FROM public.forms f WHERE f.id=s.form AND f.occasion=s.occasion))
+    AND (receipt.ticket_id IS NULL OR EXISTS(SELECT 1 FROM eshop.tickets t JOIN eshop.order_product_ticket x ON x.ticket=t.id
+     WHERE t.id=receipt.ticket_id AND t.occasion=receipt.occasion AND x."order"=receipt.order_id))
     AND (receipt.order_id IS NULL OR EXISTS(SELECT 1 FROM eshop.orders o WHERE o.id=receipt.order_id AND o.occasion=receipt.occasion AND o.form IS NOT DISTINCT FROM receipt.form));
    IF s.state='deleted' OR valid_scope IS DISTINCT FROM TRUE THEN
     UPDATE public.integration_webhook_deliveries SET state='blocked',lease=NULL,lease_until=NULL,lease_authorized=false,error_category='revoked' WHERE id=d.id;

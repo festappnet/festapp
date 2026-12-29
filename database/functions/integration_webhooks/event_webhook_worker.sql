@@ -24,24 +24,36 @@ GRANT EXECUTE ON FUNCTION public.revoke_event_webhook_worker_internal(uuid) TO p
 CREATE OR REPLACE FUNCTION public.event_webhook_worker_v1(p_key text,p_action text,p_input jsonb DEFAULT '{}')
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE worker uuid; s public.integration_webhook_subscriptions; n timestamptz:=clock_timestamp();
+ supported text[]; advertised boolean:=p_action='claim' AND jsonb_typeof(p_input->'eventTypes')='array';
  supports_order_created boolean:=p_action='claim' AND coalesce(p_input->'orderCreated'='true'::jsonb,false);
 BEGIN
  SELECT key_id INTO worker FROM public.event_webhook_worker_keys
  WHERE p_key ~ '^[A-Za-z0-9_-]{43}$' AND key_hash=encode(extensions.digest(convert_to(p_key,'UTF8'),'sha256'),'hex') AND revoked_at IS NULL;
  IF worker IS NULL THEN RAISE insufficient_privilege USING MESSAGE='webhook worker unavailable'; END IF;
+ IF p_action IS NULL OR p_action NOT IN ('claim','authorize','complete') OR jsonb_typeof(p_input) IS DISTINCT FROM 'object'
+  OR octet_length(p_input::text)>4096 THEN RAISE invalid_parameter_value USING MESSAGE='invalid webhook worker operation'; END IF;
+ IF advertised THEN
+  supported:=ARRAY(SELECT t FROM unnest(public.event_webhook_types_internal()) t WHERE p_input->'eventTypes' ? t);
+  supports_order_created:='net.festapp.order.created.v1'=ANY(supported);
+ ELSIF supports_order_created THEN
+  supported:=ARRAY['net.festapp.order.payment_received.v1','net.festapp.order.created.v1'];
+ ELSE
+  supported:=ARRAY['net.festapp.order.payment_received.v1'];
+ END IF;
  WITH heartbeat AS (SELECT key_id FROM public.event_webhook_worker_keys WHERE key_id=worker AND revoked_at IS NULL
   AND (last_seen_at IS NULL OR last_seen_at<n-interval '60 seconds'
+   OR (advertised AND (advertised_types IS DISTINCT FROM supported OR advertised_at IS NULL OR advertised_at<n-interval '60 seconds'))
    OR (supports_order_created AND (order_created_seen_at IS NULL OR order_created_seen_at<n-interval '60 seconds')))
   FOR UPDATE SKIP LOCKED)
  UPDATE public.event_webhook_worker_keys k SET last_seen_at=n,
+  advertised_types=CASE WHEN advertised THEN supported ELSE k.advertised_types END,
+  advertised_at=CASE WHEN advertised THEN n ELSE k.advertised_at END,
   order_created_seen_at=CASE WHEN supports_order_created THEN n ELSE k.order_created_seen_at END
  FROM heartbeat h WHERE k.key_id=h.key_id;
- IF p_action IS NULL OR p_action NOT IN ('claim','authorize','complete') OR jsonb_typeof(p_input) IS DISTINCT FROM 'object'
-  OR octet_length(p_input::text)>4096 THEN RAISE invalid_parameter_value USING MESSAGE='invalid webhook worker operation'; END IF;
  IF p_action='claim' THEN
   SELECT x.* INTO s FROM public.integration_webhook_subscriptions x
   WHERE x.owner='occasion' AND x.state='active'
-   AND (supports_order_created OR 'net.festapp.order.created.v1'<>ALL(x.event_types))
+   AND x.event_types <@ supported
    AND EXISTS(SELECT 1 FROM public.occasions o WHERE o.id=x.occasion AND o.organization=x.organization)
    AND NOT EXISTS(SELECT 1 FROM public.integration_webhook_deliveries d WHERE d.subscription=x.id AND d.state='leased' AND d.lease_until>n)
    AND (EXISTS(SELECT 1 FROM public.integration_webhook_deliveries d WHERE d.subscription=x.id
