@@ -681,6 +681,7 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
     const reviewedPrivateSources={
       'integration_webhooks/event_webhook_storage.sql':['public.integration_webhook_audit','public.event_webhook_worker_keys'],
       'activities/volunteer_signup.sql':['public.volunteer_signup_settings','public.volunteer_shift_offers','public.volunteer_shift_registrations'],
+      'activities/volunteer_personal_link_schema.sql':['public.volunteer_signup_links'],
       'organization/gmail_account_merges.sql':['public.organization_gmail_account_merges'],
       'users/sign_in_email_policy.sql':['public.sign_in_email_domain_rules','public.sign_in_email_rule_domains'],
       "user_permissions/session_assurance.sql":["public.account_mfa_recovery_holds","public.account_passkey_primary_proofs"],
