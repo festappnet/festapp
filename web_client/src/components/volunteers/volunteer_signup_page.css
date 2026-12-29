@@ -1,18 +1,249 @@
-.volunteer-signup { max-width: 760px; margin: auto; padding: 1.5rem 1rem 3rem; }
-.volunteer-signup h1 { margin: 0 0 1rem; text-wrap: balance; }
-.volunteer-signup-summary, .volunteer-signup article { border: 1px solid currentColor; border-radius: .75rem; padding: 1rem; }
-.volunteer-signup-summary, .volunteer-signup-filters { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
-.volunteer-signup-filters { margin: 1.25rem 0; }
-.volunteer-signup-filters label { display: flex; align-items: center; gap: .375rem; }
-.volunteer-signup-list { display: grid; gap: .75rem; }
-.volunteer-signup-list h2 { margin: 1rem 0 0; font-size: 1.1rem; }
-.volunteer-signup article h3 { margin: 0; }
-.volunteer-signup article p { margin: .4rem 0; }
-.volunteer-signup-description { white-space: pre-wrap; overflow-wrap: anywhere; }
-.volunteer-signup-detail { font-weight: 600; }
-.volunteer-signup button, .volunteer-signup select { font: inherit; color: inherit; padding: .5rem .75rem; border: 1px solid currentColor; border-radius: .5rem; background: transparent; }
-.volunteer-signup button:not(:disabled) { cursor: pointer; }
-.volunteer-signup button[aria-pressed=true] { text-decoration: underline; font-weight: 650; }
-.volunteer-signup button:disabled { opacity: .6; }
-.volunteer-signup button:focus-visible, .volunteer-signup select:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
-.volunteer-signup + [role=status] { max-width: 760px; margin: auto; padding: 0 1rem; }
+/* The public form route shares this host, including on client-side navigation. */
+#form-page-container:has(> .volunteer-signup) {
+    max-width: none;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+}
+
+.volunteer-signup {
+    --paper: var(--surface-color, #fff);
+    --ink: color-mix(in srgb, var(--text-color, #151d2b) 80%, var(--primary-color, #4465a6));
+    --muted: color-mix(in srgb, var(--ink) 74%, var(--paper));
+    --accent: color-mix(in srgb, var(--primary-color, #4465a6) 76%, var(--ink));
+    --on-accent: var(--white, white);
+    --positive: #146447;
+    --line: color-mix(in srgb, var(--ink) 14%, var(--paper));
+    --tint: color-mix(in srgb, var(--accent) 8%, var(--paper));
+    --radius: var(--radius-sm, 10px);
+    box-sizing: border-box;
+    max-width: 58rem;
+    margin-inline: auto;
+    padding: clamp(1.5rem, 6vw, 4rem) 1rem 4rem;
+    color: var(--ink);
+    font-size: calc(1rem * var(--font-scale, 1));
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+body.dark-mode .volunteer-signup {
+    --ink: color-mix(in srgb, var(--text-color, #bdbdbd) 40%, white);
+    --on-accent: #18212c;
+    --positive: #82dbb5;
+    color-scheme: dark;
+}
+
+.volunteer-signup :is(h1, h2, h3, p) { margin: 0; }
+.volunteer-signup-title p {
+    display: flex;
+    align-items: center;
+    gap: .625rem;
+    font-weight: 500;
+    color: var(--accent);
+}
+.volunteer-signup-title p::before {
+    content: "";
+    width: 1.5rem;
+    height: .2rem;
+    background: currentColor;
+    border-radius: 1rem;
+}
+.volunteer-signup h1 {
+    margin-block-start: .25rem;
+    font-size: clamp(1.75rem, 5vw, 2.75rem);
+    line-height: 1.12;
+    letter-spacing: -.025em;
+    text-wrap: balance;
+}
+
+.volunteer-signup-summary, .volunteer-signup-filters, .volunteer-signup-notice, .signup-goal {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .75rem 1rem;
+}
+.volunteer-signup-summary, .volunteer-signup-filters, .volunteer-signup-notice {
+    margin-block-start: 1.25rem;
+}
+.volunteer-signup-summary p { font-weight: 500; }
+.volunteer-signup-notice {
+    background: var(--paper);
+    border-radius: var(--radius);
+    padding: 1.25rem;
+    justify-content: space-between;
+}
+.volunteer-signup-notice p { flex: 1 1 20rem; }
+.signup-goal { flex: 1 1 22rem; gap: .5rem; }
+.signup-goal progress {
+    flex: 1 1 5rem;
+    inline-size: 0;
+    max-inline-size: 16rem;
+    height: .75rem;
+    accent-color: var(--accent);
+}
+
+.volunteer-signup :is(button, select) {
+    box-sizing: border-box;
+    max-inline-size: 100%;
+    min-block-size: 2.875rem;
+    padding: .5rem .875rem;
+    border: 1px solid color-mix(in srgb, var(--ink) 50%, var(--paper));
+    border-radius: var(--radius);
+    background-color: var(--paper);
+    font: inherit;
+    font-weight: 500;
+    line-height: 1.2;
+    color: inherit;
+    cursor: pointer;
+}
+.volunteer-signup button:disabled { cursor: wait; opacity: .65; }
+.volunteer-signup button[aria-pressed=true] {
+    background-color: var(--tint);
+    color: var(--accent);
+    box-shadow: inset 0 0 0 1px currentColor;
+    border-color: currentColor;
+}
+.volunteer-signup button[aria-pressed=true]::before { content: "✓ "; }
+.volunteer-signup button.signup-primary {
+    background-color: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+    padding-inline: 1.25rem;
+}
+.volunteer-signup :is(button, select):focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 3px;
+}
+@media (hover: hover) {
+    .volunteer-signup button:enabled:hover { background-color: var(--tint); }
+    .volunteer-signup button.signup-primary:hover {
+        background-color: color-mix(in srgb, var(--accent) 84%, var(--ink));
+    }
+}
+
+.volunteer-signup-filters { gap: .5rem; align-items: flex-end; }
+.volunteer-signup-filters label {
+    display: grid;
+    gap: .25rem;
+    min-inline-size: 0;
+    flex: 1 1 8rem;
+    color: var(--muted);
+    font-size: .9em;
+}
+.volunteer-signup-filters select {
+    inline-size: 100%;
+    min-inline-size: 0;
+    padding-inline: .5rem;
+    color: var(--ink);
+    font-size: 1.1em;
+    text-overflow: ellipsis;
+}
+.volunteer-signup-list h2 {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    margin-block: 1.75rem .625rem;
+    font-size: 1.05em;
+    font-weight: 500;
+    line-height: 1.25;
+}
+.volunteer-signup-list h2::before {
+    content: "";
+    box-sizing: border-box;
+    inline-size: 1em;
+    block-size: 1em;
+    border: 2px solid var(--accent);
+    border-block-start-width: .28em;
+    border-radius: .2em;
+    flex-shrink: 0;
+    background: linear-gradient(var(--accent), var(--accent)) center / .25em .25em no-repeat;
+}
+.volunteer-signup-day {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md, 15px);
+    box-shadow: 0 3px 8px rgb(0 0 0 / 4%);
+}
+.volunteer-signup article {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(48%);
+    grid-template-areas: "time status" "info info" "action action" "feedback feedback";
+    align-items: start;
+    column-gap: .75rem;
+    padding: 1rem;
+}
+.volunteer-signup article + article { border-block-start: 1px solid var(--line); }
+.volunteer-signup article:first-child { border-start-start-radius: inherit; border-start-end-radius: inherit; }
+.volunteer-signup article:last-child { border-end-start-radius: inherit; border-end-end-radius: inherit; }
+.volunteer-signup article.signup-selected { background: color-mix(in srgb, var(--positive) 5%, var(--paper)); }
+
+.signup-time {
+    grid-area: time;
+    font-size: 1.05em;
+    color: var(--accent);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+.signup-info { grid-area: info; min-inline-size: 0; margin-block-start: .625rem; }
+.signup-info h3 {
+    font-size: 1.25em;
+    line-height: 1.2;
+    text-wrap: pretty;
+}
+.signup-info .signup-meta { color: var(--muted); margin-block-start: .25rem; }
+.signup-info .volunteer-signup-description {
+    max-inline-size: 62ch;
+    margin-block-start: .625rem;
+    white-space: pre-wrap;
+    line-height: 1.5;
+}
+.volunteer-signup-detail {
+    grid-area: status;
+    justify-self: end;
+    padding: .25rem .625rem;
+    text-align: center;
+    font-size: .9em;
+    line-height: 1.25;
+    font-weight: 500;
+    color: var(--positive);
+    background: color-mix(in srgb, currentColor 9%, var(--paper));
+    border-radius: .5rem;
+}
+.signup-selected .volunteer-signup-detail::before { content: "✓ "; }
+.volunteer-signup-detail.signup-full { color: var(--muted); }
+.signup-action {
+    grid-area: action;
+    display: grid;
+    gap: .5rem;
+    margin-block-start: 1rem;
+    text-align: center;
+}
+.signup-action p, .signup-action span { color: var(--muted); font-size: .9em; }
+.volunteer-signup .signup-feedback {
+    grid-area: feedback;
+    margin-block-start: .75rem;
+    font-weight: 500;
+    color: var(--accent);
+}
+.volunteer-signup-announcement {
+    position: absolute;
+    block-size: 1px;
+    inline-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    margin: 0;
+}
+
+@media (min-width: 44rem) {
+    .volunteer-signup { padding-inline: 1.5rem; }
+    .volunteer-signup article {
+        grid-template-columns: minmax(0, 1fr) minmax(11rem, 32%);
+        grid-template-areas: "time status" "info action" "feedback feedback";
+        column-gap: 1.5rem;
+        padding: 1.5rem;
+    }
+    .volunteer-signup-detail { justify-self: center; }
+    .signup-action { margin-block-start: .75rem; }
+    .volunteer-signup-list h2 { margin-block-start: 2rem; }
+    .volunteer-signup-filters label { max-inline-size: 17rem; }
+}
