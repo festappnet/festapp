@@ -5,6 +5,7 @@ import 'package:fstapp/app_config.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/components/unit/views/unit_recovery.dart';
 import 'package:fstapp/components/users/widgets/account_passkey_panel.dart';
+import 'package:fstapp/components/users/widgets/manager_passkey_policy.dart';
 import 'package:fstapp/data_services/authorization_capabilities.dart';
 import 'package:fstapp/data_services/rights_service.dart';
 import 'package:material_ui/material_ui.dart';
@@ -37,6 +38,8 @@ class _OrganizationPasskeySettingsState
   Timer? _debounce;
   int _revision = 0;
   bool? _enabled;
+  bool? _managerPolicy;
+  String? _managerPolicyRole;
   bool _visible = false;
   bool _loading = false;
   bool _failed = false;
@@ -64,6 +67,7 @@ class _OrganizationPasskeySettingsState
       _revision++;
       setState(() {
         _enabled = null;
+        _managerPolicy = null;
         _visible = false;
         _accounts = [];
         _nextCursor = null;
@@ -121,6 +125,10 @@ class _OrganizationPasskeySettingsState
       final rows = (result['accounts'] as List).cast<Map<String, dynamic>>();
       setState(() {
         _enabled = result['enabled'] == true;
+        _managerPolicy = result['managerPolicy'] as bool?;
+        _managerPolicyRole = _managerPolicy == true
+            ? (result['managerPolicyRole'] as String? ?? 'manager')
+            : null;
         _visible = result['visible'] != false;
         _accounts = [..._accounts, ...rows];
         _nextCursor = result['nextCursor'] as String?;
@@ -129,6 +137,7 @@ class _OrganizationPasskeySettingsState
       if (mounted && revision == _revision) {
         setState(() {
           _failed = true;
+          _managerPolicy = null;
           _visible = true;
           _accounts = [];
           _nextCursor = null;
@@ -139,6 +148,19 @@ class _OrganizationPasskeySettingsState
         setState(() => _loading = false);
       }
     }
+  }
+
+  Future<void> _openManagerPolicy() async {
+    final actor = _client.auth.currentUser?.id;
+    final organization = widget.organizationId;
+    if (!_isCurrent(actor, organization)) return;
+    await showManagerPasskeyPolicy(
+      context,
+      organization: organization,
+      scopeLabel: widget.organizationTitle,
+      accessLevel: _managerPolicyRole,
+    );
+    if (_isCurrent(actor, organization)) await _load();
   }
 
   Future<void> _open(Map<String, dynamic> account) async {
@@ -161,6 +183,7 @@ class _OrganizationPasskeySettingsState
         alignment: Alignment.center,
         scopeLabel: widget.organizationTitle,
         organizationScope: true,
+        requiredElsewhere: account['requiredByPolicy'] == true,
         identity: identity,
         assign: assign,
         recovery: (context) => recovery.panel(context, identity, () {}),
@@ -220,6 +243,15 @@ class _OrganizationPasskeySettingsState
             ),
             if (_enabled == false) Text(_text('disabled')),
             if (_enabled == true) ...[
+              if (_managerPolicy != null)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton.icon(
+                    onPressed: _loading ? null : _openManagerPolicy,
+                    icon: const Icon(Icons.vpn_key),
+                    label: Text(managerPasskeyPolicyLabel()),
+                  ),
+                ),
               Text(_text('description')),
               TextField(
                 controller: _search,
@@ -251,9 +283,13 @@ class _OrganizationPasskeySettingsState
                 subtitle: Text(
                   [
                     if (account['name'] != null) account['email'] ?? '',
-                    _text(
-                      account['required'] == true ? 'required' : 'optional',
-                    ),
+                    if (account['required'] == true ||
+                        account['requiredByPolicy'] != true)
+                      _text(
+                        account['required'] == true ? 'required' : 'optional',
+                      ),
+                    if (account['requiredByPolicy'] == true)
+                      'UnitPasskey.requiredByOrganization'.tr(),
                     if (account['granted'] == true) _text('reviewer'),
                     if (account['can_review'] == true)
                       'UnitPasskey.${account['approved_at'] == null ? 'pending' : 'approved'}'
@@ -261,7 +297,8 @@ class _OrganizationPasskeySettingsState
                   ].join(' · '),
                 ),
                 leading: Icon(
-                  account['required'] == true
+                  (account['required'] == true ||
+                          account['requiredByPolicy'] == true)
                       ? Icons.vpn_key
                       : Icons.vpn_key_outlined,
                 ),

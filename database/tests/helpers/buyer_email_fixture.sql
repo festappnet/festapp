@@ -5,6 +5,7 @@ BEGIN
  INSERT INTO public.units(title,organization) VALUES('Pořadatel fixture',org) RETURNING id INTO un;
  INSERT INTO public.occasions(title,organization,unit,link,start_time,end_time)
  VALUES('Jarní koncert',org,un,gen_random_uuid()::text,now(),now()+interval '1 day') RETURNING id INTO oc;
+ UPDATE public.occasions SET features='[{"code":"ticket","is_enabled":true}]' WHERE id=oc;
  INSERT INTO public.occasions(title,organization,unit,link,start_time,end_time)
  VALUES('Letní koncert',org,un,gen_random_uuid()::text,now(),now()+interval '1 day') RETURNING id INTO second;
  INSERT INTO auth.users(id) VALUES(actor);

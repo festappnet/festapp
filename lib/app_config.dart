@@ -58,13 +58,15 @@ class AppConfig {
   static const bool isAllUnit = false;
   static const bool isAppSupported = bool.fromEnvironment('FESTAPP_APP_SUPPORTED', defaultValue: true);
   static const bool isWebclientSupported = true;
-  static const bool webmailEnabled = false;
-  static const String webmailOrigin = '';
+  static const bool webmailEnabled = true;
+  static const String webmailOrigin = 'https://mail.festapp.net';
   static const bool isContractFeatureEnabled = false;
   static const bool showBankSupportRole = false;
 
   static const bool platformUpdatesEnabled = false;
-  static const String webLink = "https://live.festapp.net";
+  static const String configuredWebLink = "https://live.festapp.net";
+  static const bool independentWeb = bool.fromEnvironment('FESTAPP_SELF_HOSTED');
+  static String get webLink => independentWeb ? Uri.base.origin : configuredWebLink;
   static const String privacyUrl = "https://live.festapp.net/privacy/";
   static const String privacyChoicesUrl = "https://live.festapp.net/privacy/choices/";
   static const String termsUrl = "https://live.festapp.net/terms/";

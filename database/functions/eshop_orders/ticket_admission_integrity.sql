@@ -24,6 +24,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extens
    WHERE t->>'id'=p_ticket::text
  ), snapshot AS (
    SELECT coalesce(array_agg(p.id ORDER BY p.id),'{}') AS ids,
+     count(DISTINCT pt.id)=1 AND coalesce(bool_and(j->'registration_combination' IS NOT DISTINCT FROM 'true'::jsonb),false) AS combination,
      coalesce(bool_or(pt.type IS DISTINCT FROM 'spot' OR
        (j ? 'order_product_ticket_id' AND NOT EXISTS (
          SELECT 1 FROM links l WHERE l.product=p.id AND l.id::text=j->>'order_product_ticket_id'))),false) AS invalid
@@ -31,17 +32,24 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extens
    LEFT JOIN eshop.products p ON p.id::text=j->>'id'
    LEFT JOIN eshop.product_types pt ON pt.id=p.product_type
    WHERE pt.type='spot' OR j->>'type'='spot'
+ ), combination AS (
+   SELECT cardinality(linked.ids)>1 AND snapshot.combination
+       AND linked.ids=snapshot.ids AND NOT linked.invalid AND NOT snapshot.invalid
+       AND cardinality(linked.ids)=(SELECT count(DISTINCT id) FROM unnest(linked.ids) id)
+       AND NOT EXISTS(SELECT 1 FROM links l JOIN eshop.spots sp ON sp.order_product_ticket=l.id WHERE sp.blueprint IS NOT NULL) AS valid
+   FROM linked CROSS JOIN snapshot
  )
  SELECT jsonb_build_object('productIds',linked.ids,
    'spotCount',greatest(cardinality(linked.ids),cardinality(snapshot.ids)),
    'reason',CASE WHEN s.occasion IS DISTINCT FROM s.ticket_occasion
      OR linked.invalid OR snapshot.invalid OR (SELECT count(*) FROM ticket_snapshot)<>1
-     OR cardinality(linked.ids)>1 OR linked.ids IS DISTINCT FROM snapshot.ids
+     OR linked.ids IS DISTINCT FROM snapshot.ids OR (cardinality(linked.ids)>1 AND NOT combination.valid)
      OR EXISTS(SELECT 1 FROM links l JOIN eshop.spots sp ON sp.order_product_ticket=l.id
        WHERE l.type='spot' AND sp.blueprint IS NOT NULL GROUP BY l.id
        HAVING count(*)>1 OR bool_or(sp.product IS DISTINCT FROM l.product OR sp.occasion IS DISTINCT FROM s.occasion))
      THEN 'ADMISSION_DATA_AMBIGUOUS' END)
- FROM scope s CROSS JOIN linked CROSS JOIN snapshot
+   || CASE WHEN combination.valid THEN '{"registrationCombination":true}'::jsonb ELSE '{}'::jsonb END
+ FROM scope s CROSS JOIN linked CROSS JOIN snapshot CROSS JOIN combination
 $$;
 REVOKE ALL ON FUNCTION public.ticket_admission_integrity_internal(bigint,bigint)
   FROM PUBLIC,anon,authenticated,service_role;

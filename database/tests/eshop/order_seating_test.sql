@@ -22,7 +22,9 @@ SELECT assert_eq(public.order_seating_placement_internal(NULL,'Terasa'),
  '{"value":"Terasa"}'::jsonb,'Keep a custom name for unspecified legacy groups');
 
 DO $$
-DECLARE org bigint; unit_id bigint; occ bigint; bp bigint; unrelated_bp bigint; ord bigint; other_ord bigint; typ bigint; prod bigint; ticket bigint; opt bigint; seat bigint; original jsonb; result jsonb; pool_id bigint; context_id bigint; fid bigint; area_id uuid:=gen_random_uuid(); overview jsonb; group_node uuid:=gen_random_uuid(); seat_node uuid:=gen_random_uuid(); physical_node uuid:=gen_random_uuid(); view_token text:=encode(extensions.gen_random_bytes(32),'hex');
+DECLARE reader uuid; occasion_link text; grid jsonb; grid_order jsonb;
+ grid_options jsonb := '{"ticket_grid":true,"include_spots":true,"include_full_order_data":true}';
+ org bigint; unit_id bigint; occ bigint; bp bigint; unrelated_bp bigint; ord bigint; other_ord bigint; typ bigint; prod bigint; ticket bigint; opt bigint; seat bigint; original jsonb; result jsonb; pool_id bigint; context_id bigint; fid bigint; area_id uuid:=gen_random_uuid(); overview jsonb; group_node uuid:=gen_random_uuid(); seat_node uuid:=gen_random_uuid(); physical_node uuid:=gen_random_uuid(); view_token text:=encode(extensions.gen_random_bytes(32),'hex');
 BEGIN
  INSERT INTO public.organizations(title) VALUES('Seating test') RETURNING id INTO org;
  INSERT INTO public.units(title,organization) VALUES('Unit',org) RETURNING id INTO unit_id;
@@ -47,6 +49,12 @@ BEGIN
  PERFORM assert_eq(result#>>'{0,products,0,price}','450','Price preserved');
  PERFORM assert_eq(pg_temp.checked_order_seating(other_ord,original),original,'Foreign order cannot enrich from another order');
  PERFORM assert_eq(pg_temp.checked_order_seating(ord,'[]'),'[]'::jsonb,'Empty admissions preserved');
+ -- A current seat overrides standing in an older purchase snapshot.
+ UPDATE eshop.orders SET data=jsonb_build_object('tickets',
+   jsonb_set(original,'{0,products,0,is_standing}','true')) WHERE id=ord;
+ SELECT value INTO grid_order FROM jsonb_array_elements(public.ticket_grid_orders_internal(occ)->'orders')
+ WHERE (value->>'id')::bigint=ord;
+ PERFORM assert_eq(grid_order#>>'{data,tickets,0,products,0,is_standing}','false','Seat supersedes old standing flag');
  UPDATE eshop.spots SET title='4' WHERE id=seat;
  PERFORM assert_eq(pg_temp.checked_order_seating(ord,result)#>>'{0,products,0,spot_title}','4','Current assignment takes precedence');
  UPDATE eshop.blueprints SET layout=jsonb_set(layout,'{nodes,0,label}','"B12"'::jsonb) WHERE id=bp;
@@ -99,6 +107,32 @@ BEGIN
  PERFORM assert_eq(overview#>>'{orders,0,items,0,isStanding}','true','Public order projection classifies standing');
  PERFORM assert_eq(public.get_customer_order_overview(repeat('0',64),ord)->>'code','403','Invalid capability still denied');
  PERFORM assert_eq(pg_temp.checked_order_seating(other_ord,original),original,'Foreign order cannot resolve standing metadata');
+ UPDATE eshop.products SET price=900 WHERE id=prod;
+ UPDATE eshop.orders SET data=data||'{"email":"buyer@example.invalid","note":"omit"}'::jsonb WHERE id=ord;
+ PERFORM pg_temp.adopt_public_link_fixtures();
+ SELECT link INTO occasion_link FROM public.occasions WHERE id=occ;
+ PERFORM public.create_user_for_test('ticket_grid_reader','grid-reader@example.invalid');
+ reader:=public.get_user_id('ticket_grid_reader');
+ UPDATE public.user_info SET organization=org WHERE id=reader;
+ PERFORM set_config('request.jwt.claim.sub',reader::text,true);
+ PERFORM set_config('request.jwt.claim.role','authenticated',true);
+ SET LOCAL ROLE authenticated;
+ PERFORM assert_eq(public.get_orders(occasion_link,NULL,grid_options)->>'code','403','Ticket grid requires order access');
+ PERFORM assert_true(NOT has_function_privilege(current_user,'public.ticket_grid_orders_internal(bigint)','EXECUTE'),
+   'Ticket projection cannot bypass order permissions');
+ RESET ROLE;
+ INSERT INTO public.occasion_users(occasion,"user",is_editor_order_view) VALUES(occ,reader,true);
+ SET LOCAL ROLE authenticated;
+ grid:=public.get_orders(occasion_link,NULL,grid_options);
+ RESET ROLE;
+ PERFORM assert_eq(grid->>'code','200','Order readers can load the ticket grid');
+ PERFORM assert_eq(grid#>'{data,forms}','[]'::jsonb,'Ticket grid skips form capacity and definitions');
+ PERFORM assert_eq(grid#>>'{data,spots,0,order_product_ticket}',opt::text,'Spot remains linked by allocation');
+ SELECT value INTO grid_order FROM jsonb_array_elements(grid#>'{data,orders}') WHERE (value->>'id')::bigint=ord;
+ PERFORM assert_eq(grid_order#>>'{data,email}','buyer@example.invalid','Ticket grid keeps buyer identity');
+ PERFORM assert_true(NOT (grid_order->'data' ? 'note'),'Ticket grid excludes unrelated responses');
+ PERFORM assert_eq(grid_order#>'{data,tickets,0,products,0}','{"price":450,"is_standing":true}'::jsonb,
+   'Ticket grid uses the sold price and the current standing allocation');
  UPDATE public.forms SET blueprint=NULL WHERE id=fid;
  PERFORM assert_eq(pg_temp.checked_order_seating(ord,original)#>>'{0,products,0,standing_area_title}','Parket VIP','Unique allocated inventory context resolves historical unbound forms');
  INSERT INTO eshop.blueprints(organization,occasion,title) VALUES(org,occ,'Other hall') RETURNING id INTO unrelated_bp;
@@ -107,4 +141,8 @@ BEGIN
  UPDATE public.forms SET blueprint=bp WHERE id=fid;
  UPDATE eshop.spots SET order_product_ticket=NULL WHERE id=seat;
  PERFORM assert_eq(pg_temp.checked_order_seating(ord,result),result,'Released standing preserves its historical name when present');
+ UPDATE eshop.orders SET data=jsonb_build_object('tickets',result) WHERE id=ord;
+ SELECT value INTO grid_order FROM jsonb_array_elements(public.ticket_grid_orders_internal(occ)->'orders')
+ WHERE (value->>'id')::bigint=ord;
+ PERFORM assert_eq(grid_order#>>'{data,tickets,0,products,0,is_standing}','true','Released standing keeps historical flag');
 END $$;

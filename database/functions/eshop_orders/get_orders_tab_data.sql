@@ -13,7 +13,7 @@ DECLARE
     v_notification_ids JSONB := '[]'::jsonb;
 BEGIN
 
-    SELECT get_orders(p_occasion_link, NULL, '{}'::jsonb) INTO v_orders_data;
+    SELECT get_orders(p_occasion_link, NULL, '{"orders_grid":true}'::jsonb) INTO v_orders_data;
 
     IF (v_orders_data->>'code')::INT <> 200 THEN
           RAISE EXCEPTION 'get_orders failed: %', v_orders_data->>'message';

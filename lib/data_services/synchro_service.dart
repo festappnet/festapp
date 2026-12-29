@@ -4,12 +4,14 @@ import 'package:fstapp/components/cleaning/db_cleaning.dart';
 import 'package:fstapp/components/features/feature_constants.dart';
 import 'package:fstapp/components/features/feature_service.dart';
 import 'package:fstapp/components/occasion/occasion_link_model.dart';
+import 'package:fstapp/components/occasion/occasion_model.dart';
 import 'package:fstapp/components/occasion_settings/occasion_settings_model.dart';
 import 'package:fstapp/components/schedule/db_events.dart';
 import 'package:fstapp/components/information/db_information.dart';
 import 'package:fstapp/components/inventory/db_inventory_pools.dart';
 import 'package:fstapp/components/news/db_news.dart';
 import 'package:fstapp/components/map/db_places.dart';
+import 'package:fstapp/components/map/public_map_catalog.dart';
 import 'package:fstapp/data_services/offline_data_service.dart';
 import 'package:fstapp/data_services/app_config_rpc.dart';
 import 'package:festapp_core/sync.dart';
@@ -17,6 +19,7 @@ import 'package:fstapp/data_services/client_sync/client_sync_runtime.dart';
 import 'package:fstapp/components/occasion/link_model.dart';
 import 'package:fstapp/components/users/user_info_model.dart';
 import 'package:fstapp/services/platform_helper.dart';
+import 'package:fstapp/services/app_logger.dart';
 import 'package:fstapp/components/search/db_search.dart';
 import 'package:fstapp/components/speakers/db_speakers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -45,7 +48,21 @@ class SynchroService {
     _useLegacyAppConfig = useLegacyAppConfig;
   }
 
-  static Future<void> refreshOfflineData() async {
+  static Future<void> preparePublicMapCatalog(OccasionModel occasion) async {
+    final scope = publicMapCatalogScope(occasion, AppConfig.organization);
+    if (!AppConfig.isAppSupported ||
+        ClientSyncRuntime.isV1Selected ||
+        scope == null) {
+      return;
+    }
+    try {
+      await DbPlaces.publicCatalog.prepare(scope);
+    } catch (error) {
+      AppLogger.error('Could not prepare the offline map catalogue: $error');
+    }
+  }
+
+  static Future<void> refreshOfflineData({OccasionModel? occasion}) async {
     if (ClientSyncRuntime.isV1Selected) {
       await ClientSyncRuntime.refresh(
         SyncReason.manual,
@@ -57,14 +74,19 @@ class SynchroService {
     await refreshUserOfflineData();
 
     final occasionId = _getCurrentOccasionId();
-    var places = await DbPlaces.getAllPlaces();
-    await OfflineDataService.saveAllPlaces(places);
-
-    var paths = await DbPlaces.getAllPathGroups();
-    await OfflineDataService.saveAllPathGroups(paths);
-
-    var icons = await DbPlaces.getAllIcons();
-    await OfflineDataService.saveAllIcons(icons);
+    if (occasionId == null || (occasion != null && occasion.id != occasionId)) {
+      return;
+    }
+    final scope = publicMapCatalogScope(occasion, AppConfig.organization);
+    if (scope != null) {
+      await DbPlaces.publicCatalog.refresh(scope);
+    } else {
+      await OfflineDataService.refreshRestrictedPlaces(occasion);
+      final paths = await DbPlaces.getAllPathGroups();
+      await OfflineDataService.saveAllPathGroups(paths);
+      final icons = await DbPlaces.getAllIcons();
+      await OfflineDataService.saveAllIcons(icons);
+    }
 
     var info = await DbInformation.getAllActiveInformation();
     await OfflineDataService.saveAllInfo(info);
@@ -73,32 +95,22 @@ class SynchroService {
     await OfflineDataService.saveAllMessages(messages);
 
     // Speakers are core — always cached when an occasion is present (R7).
-    if (occasionId != null) {
-      final speakers =
-          await DbSpeakers.getSpeakers(occasionId, includeDescription: true);
-      await OfflineDataService.saveSpeakers(speakers);
+    final speakers =
+        await DbSpeakers.getSpeakers(occasionId, includeDescription: true);
+    await OfflineDataService.saveSpeakers(speakers);
 
-      // Cleaning statuses are public data — cache them so the toilet list and
-      // map pin colors survive offline (R2.2). Own try/catch: a cleaning
-      // failure must not break the rest of the sync chain.
-      if (FeatureService.isFeatureEnabled(FeatureConstants.cleaning)) {
-        try {
-          final status = await DbCleaning.getStatus(occasionId);
-          await OfflineDataService.saveCleaningStatus(
-              status.places, DateTime.now());
-        } catch (_) {
-          // Best-effort cache only.
-        }
+    // Cleaning failures must not break the rest of the sync chain.
+    if (FeatureService.isFeatureEnabled(FeatureConstants.cleaning)) {
+      try {
+        final status = await DbCleaning.getStatus(occasionId);
+        await OfflineDataService.saveCleaningStatus(status.places, DateTime.now());
+      } catch (_) {
+        // Best-effort cache only.
       }
     }
 
-    // Full event list (incl. HTML descriptions) — cached on every platform,
-    // plain browser tabs included (R5). Guarded: an anonymous web visit
-    // without an occasion used to hit `occasionId!` here.
-    if (occasionId != null) {
-      var events = await DbEvents.getAllEvents(occasionId, true);
-      await OfflineDataService.saveAllEvents(events);
-    }
+    final events = await DbEvents.getAllEvents(occasionId, true);
+    await OfflineDataService.saveAllEvents(events);
 
     await DbEvents.synchronizeMySchedule();
 

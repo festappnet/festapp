@@ -8,6 +8,7 @@ class QuickSearchDialog<T> extends StatefulWidget {
   final String title;
   final List<T> allItems;
   final T? currentItem;
+  final String? unassignLabel;
   final String Function(T) getItemTitle;
   final bool Function(T, T) compareItems;
 
@@ -16,6 +17,7 @@ class QuickSearchDialog<T> extends StatefulWidget {
     required this.title,
     required this.allItems,
     this.currentItem,
+    this.unassignLabel,
     required this.getItemTitle,
     required this.compareItems,
   });
@@ -31,7 +33,7 @@ class _QuickSearchDialogState<T> extends State<QuickSearchDialog<T>> {
   @override
   void initState() {
     super.initState();
-    _filteredItems = widget.allItems
+    _filteredItems = List<T>.of(widget.allItems)
       ..sort(
           (a, b) => widget.getItemTitle(a).compareTo(widget.getItemTitle(b)));
     _searchController.addListener(_onSearchChanged);
@@ -103,9 +105,12 @@ class _QuickSearchDialogState<T> extends State<QuickSearchDialog<T>> {
             Expanded(
               child: ListView(
                 children: [
-                  if (widget.currentItem != null) ...[
+                  if (widget.currentItem != null ||
+                      widget.unassignLabel != null) ...[
                     ListTile(
-                      title: Text(InventoryStrings.searchDialogUnassign),
+                      title: Text(
+                        widget.unassignLabel ?? InventoryStrings.searchDialogUnassign,
+                      ),
                       leading: const Icon(Icons.clear),
                       onTap: () => _selectAndPop(UnassignAction()),
                     ),

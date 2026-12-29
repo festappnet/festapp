@@ -134,6 +134,30 @@ void main() {
     expect(result.aggregateVersion, 5);
   });
 
+  test('default room mode sends an explicit reset', () {
+    final row = <String, dynamic>{
+      ResourceEditorView.RESOURCE_ID: 9,
+      ResourceEditorView.INVENTORY_POOL_ID_FIELD: 3,
+      ResourceEditorView.bookingRulesField: {
+        ResourceModel.occupancyModeKey: ResourceModel.mixed,
+        'other_rule': true,
+      },
+    };
+
+    final unchanged = ResourceModel.fromPlutoJson(row);
+    final reset = ResourceModel.fromPlutoJson({
+      ...row,
+      ResourceEditorView.roomModeField: ResourceModel.defaultRoomMode,
+    });
+
+    expect(unchanged.bookingRules?[ResourceModel.occupancyModeKey],
+        ResourceModel.mixed);
+    expect(reset.toJson()['booking_rules'], {
+      ResourceModel.occupancyModeKey: null,
+      'other_rule': true,
+    });
+  });
+
   test('resource delete uses the loaded version', () async {
     late Map<String, dynamic> parameters;
     final commands = SupabaseInventoryCommands.withTransport(

@@ -90,7 +90,9 @@ class DbTickets {
   static Future<List<TicketModel>> getAllTickets(String occasionLink) async {
     var ordersBundle = await DbOrders.getAllOrdersBundle(
         occasionLink: occasionLink,
+        // Older servers ignore ticket_grid and need this for sold prices.
         includeOrderDetails: true,
+        ticketGrid: true,
         includeSpots: true);
     return ticketsFromOrdersBundle(ordersBundle);
   }
@@ -100,11 +102,14 @@ class DbTickets {
       ReservationsBundle ordersBundle) {
     List<TicketModel> toReturn = [];
     for (var o in ordersBundle.orders) {
+      final snapshots = o.data?[TbEshop.tickets.table] as List? ?? const [];
+      final snapshotsById = <int, Map>{};
+      for (final snapshot in snapshots.whereType<Map>()) {
+        final id = snapshot[TbEshop.tickets.id];
+        if (id is int) snapshotsById.putIfAbsent(id, () => snapshot);
+      }
       for (TicketModel t in o.relatedTickets ?? []) {
-        final snapshots = o.data?[TbEshop.tickets.table] as List? ?? const [];
-        final snapshot = snapshots
-            .whereType<Map>()
-            .firstWhereOrNull((entry) => entry[TbEshop.tickets.id] == t.id);
+        final snapshot = snapshotsById[t.id];
         final products = snapshot?[TbEshop.products.table] as List? ?? const [];
         t.isStanding = products
             .whereType<Map>()

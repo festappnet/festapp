@@ -6,5 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 bool isTerminalAuthRefreshError(Object error) {
   if (error is! AuthException) return false;
   return error.code == 'refresh_token_not_found' ||
-      error.code == 'refresh_token_already_used';
+      error.code == 'refresh_token_already_used' ||
+      error.code == 'session_not_found' ||
+      error.code == 'user_not_found';
 }

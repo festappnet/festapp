@@ -374,7 +374,8 @@ BEGIN
           ELSIF v_payment_policy->>'mode'='custom' THEN
               deadline:=now+make_interval(secs=>(v_payment_policy->>'durationSeconds')::bigint);
               UPDATE eshop.payment_info SET deadline=checkout.deadline WHERE id=payment_info_id;
-              PERFORM public.queue_payment_reminders_internal(occasion_id,payment_info_id);
+              -- New checkout keeps reminder admission inside its atomic capacity check.
+              PERFORM public.queue_payment_reminders_for_payments_internal(occasion_id,ARRAY[payment_info_id],false);
           END IF;
         END IF;
 
@@ -413,7 +414,7 @@ BEGIN
                     WHERE id = payment_info_id;
 
                     -- One queue boundary resolves form and occasion reminder settings.
-                    PERFORM public.queue_payment_reminders_internal(occasion_id,payment_info_id);
+                    PERFORM public.queue_payment_reminders_for_payments_internal(occasion_id,ARRAY[payment_info_id],false);
                 END IF;
                 -- Note: if deposit_deadline = 'on_site', deposit_deadline stays NULL → means "Na místě"
             END;
@@ -487,10 +488,7 @@ BEGIN
         RAISE LOG 'checkout_admission_limited %', jsonb_build_object(
             'ruleKey',admission_detail::jsonb->'ruleKey',
             'retryAfterSeconds',admission_detail::jsonb->'retryAfterSeconds');
-        result := jsonb_build_object('code',429,'errorCode','ABUSE_LIMIT_EXCEEDED',
-            'message','Capacity is temporarily limited. Try again later.',
-            'retryAfterSeconds',admission_detail::jsonb->'retryAfterSeconds',
-            'needsPolicyChange',admission_detail::jsonb->'needsPolicyChange');
+        result := public.checkout_limit_internal(admission_detail);
     WHEN OTHERS THEN
         IF SQLERRM='DISCOUNT_INVALID' THEN RETURN jsonb_build_object('code',400,'errorCode','DISCOUNT_INVALID'); END IF;
         -- In case of any error, the inner block is rolled back and we capture the error message.

@@ -87,6 +87,10 @@ BEGIN
         PERFORM public.enqueue_paid_order_tickets(p_order_id);
     END IF;
 
+    IF p_reason='product_edit' THEN
+        PERFORM public.refresh_order_payment_deadline_internal(p_order_id);
+    END IF;
+
     -- Cancellation above invalidates the old reminder version. Rebuild only this
     -- payment's eligible reminders, including the balance after a paid deposit.
     IF p_reason='product_edit' OR v_eligible IS DISTINCT FROM v_was_eligible THEN

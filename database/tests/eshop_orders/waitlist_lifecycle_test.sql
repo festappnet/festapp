@@ -98,6 +98,125 @@ BEGIN
  PERFORM assert_eq((SELECT count(*) FROM eshop.waitlist_offer_slots s JOIN eshop.waitlist_offers w ON w.id=s.offer_id WHERE w.form_id=f AND s.outcome='pending'),2::bigint,'manual allocation within both limits succeeds');
 END $$;
 DO $$
+DECLARE x jsonb:=pg_temp.fixture(1); f bigint:=(x->>'form')::bigint; pt bigint:=(x->>'type')::bigint;
+ admission_field bigint; extras_type bigint; extras_field bigint; extra bigint; alternate bigint;
+ regular bigint; source bigint; person bigint; offer jsonb; details jsonb; result jsonb;
+BEGIN
+ UPDATE form_fields SET is_ticket_field=true,is_required=true,data='{"selection_type":"select_one"}'
+ WHERE form=f AND product_type=pt RETURNING id INTO admission_field;
+ INSERT INTO form_fields(form,type,data) VALUES(f,'ticket','{"max_tickets":1}');
+ INSERT INTO eshop.products(title,product_type,price,currency_code,occasion)
+ VALUES('Alternate admission',pt,100,'CZK',(x->>'occasion')::bigint) RETURNING id INTO alternate;
+ INSERT INTO eshop.product_types(title,type,occasion)
+ VALUES('Extras','other',(x->>'occasion')::bigint) RETURNING id INTO extras_type;
+ INSERT INTO eshop.products(title,product_type,price,currency_code,occasion)
+ VALUES('Shirt declined',extras_type,0,'CZK',(x->>'occasion')::bigint) RETURNING id INTO extra;
+ INSERT INTO form_fields(form,type,product_type,is_ticket_field,is_required)
+ VALUES(f,'product_type',extras_type,true,true) RETURNING id INTO extras_field;
+ details:=jsonb_set(pg_temp.checkout(x),'{ticket,0,fields,1}',jsonb_build_object('_subFieldId',extras_field,'product_type',extra));
+ result:=public.create_ticket_order_internal_v1(details);
+ PERFORM assert_eq(result->>'code','200'::text,'regular registration with one admission and the extra');
+ regular:=(result#>>'{order,id}')::bigint;
+ source:=(pg_temp.register(x,1)->>'order')::bigint;
+ PERFORM public.update_order_and_tickets_to_storno_221(regular);
+ offer:=pg_temp.offer(x,source,1);
+ person:=(pg_temp.ticket_ids(source))[1];
+ details:=jsonb_set(details,'{ticket,0,ticketId}',to_jsonb(person));
+ result:=public.execute_waitlist_command_client_sync_v1('accept',jsonb_build_object(
+  'offerId',offer->'id','ticketIds',jsonb_build_array(person),'orderDetails',
+  jsonb_set(details,'{ticket,0,fields,2}',jsonb_build_object('_subFieldId',admission_field,'product_type',alternate))),
+  gen_random_uuid(),gen_random_uuid(),(x->>'actor')::uuid);
+ PERFORM assert_eq(result#>>'{data,errorCode}','ADMISSION_MULTIPLE_PRODUCTS'::text,'a single-choice field rejects two registration products');
+ PERFORM assert_eq((SELECT lifecycle FROM pg_temp.ticket_rows WHERE ticket_id=person),'offered'::text,'rejection retains the offer');
+ UPDATE form_fields SET data='{"selection_type":"select_many"}' WHERE id=admission_field;
+ result:=public.execute_waitlist_command_client_sync_v1('accept',jsonb_build_object(
+  'offerId',offer->'id','ticketIds',jsonb_build_array(person),'orderDetails',
+  jsonb_set(details,'{ticket,0,fields,2}',jsonb_build_object('_subFieldId',admission_field,'product_type',alternate))),
+  gen_random_uuid(),gen_random_uuid(),(x->>'actor')::uuid);
+ PERFORM assert_eq(result#>>'{data,code}','200'::text,'two selected registration products and the extra accept the offer');
+ PERFORM assert_eq((SELECT lifecycle FROM pg_temp.ticket_rows WHERE ticket_id=person),'admitted'::text,'admit the same person');
+ PERFORM assert_eq((SELECT count(*) FROM pg_temp.ticket_rows WHERE form_id=f AND lifecycle='admitted'),1::bigint,'consume one place');
+ PERFORM assert_eq((SELECT array_agg(product ORDER BY product) FROM eshop.order_product_ticket WHERE ticket=person),
+  ARRAY[(x->>'product')::bigint,alternate,extra],'accepted products match the selection');
+ UPDATE form_fields SET data='{"selection_type":"select_one"}' WHERE id=admission_field;
+ PERFORM assert_true(public.ticket_admission_integrity_internal(source,person)->>'reason' IS NULL,
+  'an accepted combination remains valid after editing the field');
+ PERFORM assert_eq(public.ticket_admission_integrity_internal(source,person)->>'registrationCombination','true'::text,
+  'the organizer receives a valid registration combination');
+END $$;
+DO $$
+DECLARE x jsonb:=pg_temp.fixture(1); f bigint:=(x->>'form')::bigint; pt bigint:=(x->>'type')::bigint;
+ full_program bigint:=(x->>'product')::bigint; friday bigint; program_field bigint;
+ shirt_type bigint; no_shirt bigint; shirt_field bigint;
+ regular bigint; source bigint; person bigint; offer_id uuid; details jsonb; result jsonb;
+ token text:=encode(extensions.gen_random_bytes(32),'hex'); bundle jsonb; capacity jsonb;
+BEGIN
+ UPDATE form_fields SET title='Program',is_ticket_field=true,is_required=true,data='{"selection_type":"select_many"}'
+ WHERE form=f AND product_type=pt RETURNING id INTO program_field;
+ UPDATE eshop.products SET title='Pouze program (na celou dobu)' WHERE id=full_program;
+ INSERT INTO eshop.products(title,product_type,price,currency_code,occasion)
+ VALUES('Pouze program - pátek',pt,50,'CZK',(x->>'occasion')::bigint) RETURNING id INTO friday;
+ INSERT INTO form_fields(form,type,data) VALUES(f,'ticket','{"max_tickets":1}');
+ INSERT INTO eshop.product_types(title,type,occasion)
+ VALUES('Tričko','other',(x->>'occasion')::bigint) RETURNING id INTO shirt_type;
+ INSERT INTO eshop.products(title,product_type,price,currency_code,occasion)
+ VALUES('Nechci',shirt_type,0,'CZK',(x->>'occasion')::bigint) RETURNING id INTO no_shirt;
+ INSERT INTO form_fields(form,title,type,product_type,is_ticket_field,is_required,data)
+ VALUES(f,'Tričko','product_type',shirt_type,true,true,'{"selection_type":"select_one"}') RETURNING id INTO shirt_field;
+ details:=jsonb_set(pg_temp.checkout(x),'{ticket,0,fields}',jsonb_build_array(
+  jsonb_build_object('_subFieldId',program_field,'product_type',friday),
+  jsonb_build_object('_subFieldId',shirt_field,'product_type',no_shirt)));
+ result:=public.create_ticket_order_internal_v1(details);
+ PERFORM assert_eq(result->>'code','200'::text,'ordinary registration selects Friday only');
+ regular:=(result#>>'{order,id}')::bigint;
+ source:=(pg_temp.register(x,1)->>'order')::bigint;
+ person:=(pg_temp.ticket_ids(source))[1];
+ PERFORM assert_eq(public.get_effective_waitlist_ticket_lifecycle_internal(person),'waiting'::text,'second participant is queued');
+ PERFORM public.update_order_and_tickets_to_storno_221(regular);
+ offer_id:=(pg_temp.offer(x,source,1,token)->>'id')::uuid;
+ PERFORM set_config('request.jwt.claim.sub','',true);
+ bundle:=public.get_waitlist_offer_form(token,offer_id,NULL);
+ PERFORM assert_eq(bundle->>'pendingCount','1'::text,'public offer link loads one available place');
+ PERFORM assert_eq(bundle#>>'{slots,0,ticketId}',person::text,'public offer targets the waiting participant');
+ details:=jsonb_set(details,'{ticket,0,fields,0,product_type}',to_jsonb(full_program));
+ details:=jsonb_set(details,'{ticket,0,ticketId}',to_jsonb(person));
+ result:=public.execute_waitlist_command_client_sync_v1('accept',jsonb_build_object(
+  'offerId',offer_id,'ticketIds',jsonb_build_array(person),'token',token,'orderDetails',details),
+  gen_random_uuid(),gen_random_uuid());
+ PERFORM assert_eq(result#>>'{data,code}','200'::text,'public checkout accepts the full-program option on its own: '||coalesce(result::text,'null'));
+ PERFORM assert_eq((result#>>'{data,order,id}')::bigint,source,'full acceptance retains the waiting order');
+ PERFORM assert_eq(pg_temp.ticket_ids((result#>>'{data,order,id}')::bigint),ARRAY[person],'accepted order retains the waiting ticket');
+ PERFORM assert_eq((SELECT array_agg(product ORDER BY product) FROM eshop.order_product_ticket WHERE ticket=person AND product IS NOT NULL),
+  ARRAY[full_program,no_shirt],'only the full program and shirt answer are stored');
+ PERFORM assert_eq((SELECT state FROM eshop.orders WHERE id=regular),'storno','original registration remains cancelled');
+ capacity:=public.get_form_capacity_snapshot_internal(f);
+ PERFORM assert_eq(capacity->>'occupiedPeople','1'::text,'acceptance occupies exactly one place');
+ PERFORM assert_eq(capacity->>'offeredPlaces','0'::text,'accepted offer is no longer reserved');
+ PERFORM assert_eq(public.get_waitlist_offer_form(token,offer_id,NULL)->>'offerStatus','accepted'::text,'reopened public link confirms acceptance');
+END $$;
+DO $$
+DECLARE x jsonb:=pg_temp.fixture(3); f bigint:=(x->>'form')::bigint;
+ first_order bigint; second_order bigint; first_ids bigint[]; proposal jsonb; places jsonb; regular bigint;
+BEGIN
+ -- Registration rows can be interleaved after some offers expire.
+ FOR i IN 1..3 LOOP PERFORM public.create_ticket_order_internal_v1(pg_temp.checkout(x)); END LOOP;
+ first_order:=(pg_temp.register(x,2)->>'order')::bigint;
+ second_order:=(pg_temp.register(x,1)->>'order')::bigint;
+ first_ids:=pg_temp.ticket_ids(first_order);
+ UPDATE eshop.tickets SET waitlist_queue_at='2026-01-01T10:00:00Z' WHERE id=first_ids[1];
+ UPDATE eshop.tickets SET waitlist_queue_at='2026-01-01T12:00:00Z' WHERE id=first_ids[2];
+ UPDATE eshop.tickets SET waitlist_queue_at='2026-01-01T11:00:00Z' WHERE id=ANY(pg_temp.ticket_ids(second_order));
+ FOR regular IN SELECT id FROM eshop.orders WHERE form=f AND state<>'waitlisted' LOOP
+   PERFORM public.update_order_and_tickets_to_storno_221(regular);
+ END LOOP;
+ proposal:=public.get_waitlist_offer_proposal(f);
+ places:=proposal->'queuePositions';
+ PERFORM assert_true(places->first_order::text='[1,3]'::jsonb,'first order keeps nonadjacent queue positions');
+ PERFORM assert_true(places->second_order::text='[2]'::jsonb,'second order retains position between first order participants');
+ PERFORM assert_true(NOT (public.get_waitlist_offer_proposal_internal(f,NULL,50) ? 'queuePositions'),
+   'paged HTTP and MCP proposals retain their existing contract');
+END $$;
+DO $$
 DECLARE x jsonb:=pg_temp.fixture(2); f bigint:=(x->>'form')::bigint; regular bigint; source bigint; child bigint; r jsonb; w jsonb; ids bigint[]; offered bigint[]; pick bigint; remaining bigint; token text:=repeat('b',64); cmd uuid:=gen_random_uuid(); seq bigint; symbol text; q timestamptz;
 BEGIN
  FOR i IN 1..2 LOOP r:=public.create_ticket_order_internal_v1(pg_temp.checkout(x)); PERFORM assert_eq(r->>'code','200'::text,'fill'); END LOOP;

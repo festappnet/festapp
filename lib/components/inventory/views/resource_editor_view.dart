@@ -60,11 +60,15 @@ class _ResourceEditorViewState extends State<ResourceEditorView> {
 
   List<TrinaColumn> _buildResourceColumns() {
     final modes = {
+      ResourceModel.defaultRoomMode: InventoryStrings.roomModeDefault,
       ResourceModel.exclusive: InventoryStrings.roomModeExclusive,
       ResourceModel.mixed: InventoryStrings.roomModeMixed,
       ResourceModel.menOnly: InventoryStrings.roomModeMenOnly,
       ResourceModel.womenOnly: InventoryStrings.roomModeWomenOnly,
     };
+    String labelFor(dynamic value) =>
+        modes[value] ?? InventoryStrings.roomModeDefault;
+
     return [
       TrinaColumn(
         hide: true,
@@ -118,11 +122,14 @@ class _ResourceEditorViewState extends State<ResourceEditorView> {
         TrinaColumn(
           title: InventoryStrings.roomMode,
           field: ResourceEditorView.roomModeField,
-          type: TrinaColumnType.select(modes.keys.toList(),
-              defaultValue: '', itemToString: (value) => modes[value] ?? ''),
+          type: TrinaColumnType.select(
+            modes.keys.toList(),
+            defaultValue: ResourceModel.defaultRoomMode,
+            itemToString: labelFor,
+          ),
           width: 215,
-          renderer: (cell) => Text(
-              modes[cell.cell.value] ?? InventoryStrings.roomModeDefault),
+          formatter: labelFor,
+          applyFormatterInEditing: true,
         ),
     ];
   }

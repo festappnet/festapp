@@ -28,7 +28,8 @@ const isUUID = (v: unknown) =>
   /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
 const keys: Record<string, string[]> = {
   list: [],
-  contacts: ["offset", "search"],
+  contacts: ["offset", "search", "formId"],
+  history: ["afterId", "search"],
   exportContacts: ["afterId", "asOf", "organizerRevision"],
   saveContacts: [
     "organizerRevision",
@@ -45,6 +46,7 @@ const keys: Record<string, string[]> = {
   deliveryPage: ["campaignId", "afterId", "limit", "search", "state"],
   deliveryDetail: ["campaignId", "recipientId"],
   stop: ["campaignId"],
+  deleteDraft: ["campaignId", "revision"],
   save: [
     "campaignId",
     "revision",
@@ -160,13 +162,14 @@ Deno.serve(async (req) => {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     return invalid();
   }
-  const { action, occasionId, unitId, ...payload } = input;
+  const { action, occasionId, unitId, workspace, ...payload } = input;
   const byUnit = Object.hasOwn(input, "unitId");
   const routeId = byUnit ? unitId : occasionId;
   if (
     typeof action !== "string" || !Object.hasOwn(keys, action) ||
     !Number.isSafeInteger(routeId) || routeId <= 0 ||
     byUnit === Object.hasOwn(input, "occasionId") ||
+    (Object.hasOwn(input, "workspace") && workspace !== "mail") ||
     !Object.keys(payload).every((key) => keys[action].includes(key)) ||
     (keys[action].includes("campaignId") && !isUUID(payload.campaignId)) ||
     (keys[action].includes("requestId") && !isUUID(payload.requestId)) ||
@@ -175,6 +178,7 @@ Deno.serve(async (req) => {
     (payload.senderId != null && !isUUID(payload.senderId))
   ) return invalid();
   if (
+    (action === "deleteDraft" && (payload.revision < 1 || payload.revision > 2147483647)) ||
     (action === "deliveryPage" &&
       (("afterId" in payload && !isUUID(payload.afterId)) ||
         ("limit" in payload && (!Number.isSafeInteger(payload.limit) ||
@@ -184,8 +188,14 @@ Deno.serve(async (req) => {
         ("state" in payload && (typeof payload.state !== "string" ||
           !/^[a-z_]{1,40}$/.test(payload.state))))) ||
     (action === "deliveryDetail" && !isUUID(payload.recipientId)) ||
+    (action === "history" &&
+      (("afterId" in payload && !isUUID(payload.afterId)) ||
+        ("search" in payload && (typeof payload.search !== "string" ||
+          payload.search.length > 254)))) ||
     (action === "contacts" &&
-      (("offset" in payload &&
+      (("formId" in payload &&
+        (!Number.isSafeInteger(payload.formId) || payload.formId <= 0)) ||
+        ("offset" in payload &&
         (!Number.isSafeInteger(payload.offset) || payload.offset < 0 ||
           payload.offset > 2147483647)) ||
         ("search" in payload &&
@@ -229,6 +239,7 @@ Deno.serve(async (req) => {
           !/^([0-9a-f]{2})+$/.test(payload.excludedRecipientMask))) ||
       !/^[0-9a-f]{64}$/.test(payload.previewKey ?? ""))
   ) return invalid();
+  if (workspace === "mail") payload.workspace = workspace;
   const command = byUnit ? "newsletter_unit_command" : "newsletter_command";
   const scope = byUnit ? { p_unit: unitId } : { p_occasion: occasionId };
   try {
@@ -274,7 +285,7 @@ Deno.serve(async (req) => {
         p_actor: actor,
         ...scope,
         p_action: "get",
-        p_input: { campaignId: payload.campaignId },
+        p_input: { campaignId: payload.campaignId, workspace },
       });
       if (existing.error) {
         if (/^PT(?:403|404)$/.test(existing.error.code)) {
@@ -311,10 +322,13 @@ Deno.serve(async (req) => {
       if (saved?.composition && !draft.composition) {
         return response(409, { code: "newsletter_composition_required" });
       }
-      if (saved && !draft.composition && !Object.hasOwn(submitted, "layout")) {
+      if (saved && !draft.document && !draft.composition && !Object.hasOwn(submitted, "layout")) {
         draft.layout ??= saved.layout;
         draft.images ??= saved.images;
         draft.action ??= saved.action;
+      }
+      if (saved?.edition && !draft.document && !Object.hasOwn(submitted, "edition") && !draft.composition) {
+        draft.edition = saved.edition;
       }
       saved = draft;
       delete payload.draft;
@@ -341,6 +355,23 @@ Deno.serve(async (req) => {
       const status = /^PT(?:400|403|404|409|422|429)$/.test(error.code)
         ? Number(error.code.slice(2))
         : 500;
+      if (
+        action === "test" && error.details &&
+        ((status === 403 &&
+          error.message === "newsletter_test_address_unverified") ||
+          (status === 429 &&
+            ["newsletter_test_limit", "newsletter_send_budget"].includes(
+              error.message,
+            )))
+      ) {
+        const { status: availability, limit, remaining, retryAt } = JSON.parse(
+          error.details,
+        );
+        return response(status, {
+          code: error.message,
+          testAvailability: { status: availability, limit, remaining, retryAt },
+        });
+      }
       return response(status, {
         code: status === 500 ? "newsletter_command_failed" : error.message,
       });
@@ -357,7 +388,7 @@ Deno.serve(async (req) => {
     if (liveDraft) {
       return response(200, {
         preview: renderPreview(liveDraft, data.context),
-        ...(data.compositionEnabled
+        ...(data.compositionEnabled && !liveDraft.document
           ? {
             templatePreviews: renderNewsletterTemplatePreviews(
               liveDraft,

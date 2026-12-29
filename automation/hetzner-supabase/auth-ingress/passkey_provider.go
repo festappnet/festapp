@@ -8,26 +8,24 @@ import (
 
 const avPasskeyOrganization int64 = 8
 const avPasskeyRP = "app.absolventskyvelehrad.cz"
-
-func (store *channelStore) avPasskeyOrigin(origin string) bool {
-	return store.avPasskeyAuth != "" &&
-		(origin == "https://"+avPasskeyRP || origin == "https://mail.absolventskyvelehrad.cz")
-}
+const primaryPasskeyRP = "vstupenky.online"
 
 // Callers have already checked the channel policy or the registration receipt.
-// The alternate upstream is only used for AV passkey operations.
 func (store *channelStore) passkeyProviderPOST(r *http.Request, organization int64, origin, path string, payload any) (int, []byte) {
-	if store.avPasskeyAuth == "" {
+	if store.passkeyBrokerToken == "" {
 		return store.providerPOST(r, path, payload)
 	}
 	isAVOrganization := organization == avPasskeyOrganization
-	if isAVOrganization != store.avPasskeyOrigin(origin) {
+	isAVOrigin := origin == "https://"+avPasskeyRP || origin == "https://mail.absolventskyvelehrad.cz"
+	if isAVOrganization != isAVOrigin {
 		return 0, nil
 	}
-	if !isAVOrganization {
-		return store.providerPOST(r, path, payload)
+
+	expectedRP := primaryPasskeyRP
+	if isAVOrganization {
+		expectedRP = avPasskeyRP
 	}
-	status, body := store.providerRequestAt(r, store.avPasskeyAuth, http.MethodPost, path, payload)
+	status, body := store.providerRequestWithRP(r, http.MethodPost, path, payload, expectedRP)
 	if status != http.StatusOK || !strings.HasSuffix(path, "/options") {
 		return status, body
 	}
@@ -43,10 +41,10 @@ func (store *channelStore) passkeyProviderPOST(r *http.Request, organization int
 		return 0, nil
 	}
 	if path == "/passkeys/registration/options" {
-		if response.Options.RegistrationRP.ID != avPasskeyRP {
+		if response.Options.RegistrationRP.ID != expectedRP {
 			return 0, nil
 		}
-	} else if response.Options.AuthenticationRP != avPasskeyRP {
+	} else if response.Options.AuthenticationRP != expectedRP {
 		return 0, nil
 	}
 	return status, body

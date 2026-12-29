@@ -249,7 +249,7 @@ export class UserHeader extends HTMLElement {
              // it does not grant access to any unit or occasion; the destination
              // resolves the signed-in workspace and checks its own capabilities.
              const canOpenMyEvents = ticketBrand ||
-                 RightsService.canSeeAdmin() || RightsService.canSeeReservations();
+                 (!AppConfig.standalonePublicWeb && (RightsService.canSeeAdmin() || RightsService.canSeeReservations()));
              if (canOpenMyEvents) {
                  const adminBtn = document.createElement('button');
                  adminBtn.className = 'btn-admin';

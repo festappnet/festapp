@@ -1,0 +1,8 @@
+services:
+  auth:
+    image: ${FESTAPP_UNIFIED_AUTH_IMAGE:?Set the verified unified Auth image}
+    environment:
+      GOTRUE_PASSKEY_BROKER_TOKEN: ${FESTAPP_PASSKEY_BROKER_TOKEN:?Set the protected passkey broker token}
+      GOTRUE_PASSKEY_BROKER_ALTERNATE_RP_RP_ID: app.absolventskyvelehrad.cz
+      GOTRUE_PASSKEY_BROKER_ALTERNATE_RP_RP_DISPLAY_NAME: "Absolventský Velehrad"
+      GOTRUE_PASSKEY_BROKER_ALTERNATE_RP_RP_ORIGINS: ${FESTAPP_AV_PASSKEY_RP_ORIGINS:?Set the verified legacy AV origins}

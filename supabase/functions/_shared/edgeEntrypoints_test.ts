@@ -393,6 +393,61 @@ Deno.test("send-reset-password-link rejects malformed JSON without account discl
   assertEquals(await response.json(), { accepted: true });
 });
 
+Deno.test("access recovery falls back to password setup without exposing the selected path", async () => {
+  const handler = await loadHandler("send-reset-password-link");
+  const { supabaseAdmin } = await import("./supabaseUtil.ts");
+  const originalRpc = supabaseAdmin.rpc;
+  const originalFrom = supabaseAdmin.from;
+  try {
+    for (const [email, mode, passkeyPath, expected] of [
+      ["first@example.invalid", "lost_passkey", false, ["route", "password"]],
+      ["key@example.invalid", "lost_passkey", true, ["route"]],
+      ["unknown@example.invalid", "lost_passkey", null, []],
+      ["first@example.invalid", undefined, false, ["password"]],
+    ] as const) {
+      const calls: string[] = [];
+      supabaseAdmin.rpc = ((name: string) => {
+        if (name === "consume_auth_abuse_v1") return { data: true };
+        if (name === "resolve_password_reset_account_v1") {
+          return {
+            data: {
+              email: passkeyPath === null ? null : email,
+              userId: passkeyPath === null ? null : "fixture-user",
+              quotaEmail: email,
+            },
+          };
+        }
+        if (name === "request_access_passkey_recovery_v1") {
+          calls.push("route");
+          return { data: passkeyPath };
+        }
+        if (name === "get_user_delivery_email") return { data: email };
+        if (name === "admit_email_preparation_v1") {
+          calls.push("password");
+          return { data: false };
+        }
+        throw new Error(`Unexpected RPC ${name}`);
+      }) as unknown as typeof originalRpc;
+      supabaseAdmin.from = ((name: string) => {
+        assertEquals(name, "organizations");
+        return { select: () => ({ eq: () => ({
+          single: () => ({ data: { data: { DEFAULT_URL: "https://app.example.invalid" } } }),
+        }) }) };
+      }) as unknown as typeof originalFrom;
+      const response = await handler(new Request("https://edge-test.invalid", {
+        method: "POST",
+        body: JSON.stringify({ email, organization: 8, recovery: mode }),
+      }));
+      assertEquals(response.status, 200);
+      assertEquals(await response.json(), { accepted: true });
+      assertEquals(calls, [...expected]);
+    }
+  } finally {
+    supabaseAdmin.rpc = originalRpc;
+    supabaseAdmin.from = originalFrom;
+  }
+});
+
 Deno.test("send-sign-in-code rejects invalid identities before changing a password", async () => {
   const handler = await loadHandler("send-sign-in-code");
   const response = await handler(

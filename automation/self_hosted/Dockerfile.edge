@@ -1,0 +1,9 @@
+FROM supabase/edge-runtime:v1.77.9@sha256:37da62f867b8d7e636e9d62c65497ecaa9f05bfa37bc70c2dc9ccb06461ff982
+WORKDIR /home/deno/functions
+COPY automation/hetzner-supabase/runtime/functions-main/index.ts automation/hetzner-supabase/runtime/functions-main/memory-pressure.ts ./main/
+COPY automation/hetzner-supabase/runtime/functions-main/deno.jsonc supabase/functions/deno.lock ./
+COPY supabase/functions/_shared ./_shared
+COPY supabase/functions/download-ticket ./download-ticket
+COPY supabase/functions/preview-ticket-layout ./preview-ticket-layout
+COPY supabase/functions/fetch-http-data ./fetch-http-data
+CMD ["start","--main-service","/home/deno/functions/main"]

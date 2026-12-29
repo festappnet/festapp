@@ -195,7 +195,9 @@ class AuthService {
           await DbEvents.synchronizeMySchedule(join: true);
         } else {
           await DbEvents.synchronizeMySchedule(join: true);
-          await SynchroService.refreshOfflineData();
+          await SynchroService.refreshOfflineData(
+            occasion: RightsService.currentOccasion(),
+          );
         }
       }
     } catch (error) {
@@ -307,7 +309,13 @@ class AuthService {
   static Future<bool> authorizePrivateCache() async {
     final session = _supabase.auth.currentSession;
     if (session == null) return false;
-    return await _accountDecision(session, AppConfig.organization) == 'allowed';
+    final organization = AppConfig.organization;
+    final decision = await _accountDecision(session, organization);
+    if (decision == 'invalid_session') {
+      _requireCurrentSession(session, organization);
+      await _clearTerminalSession();
+    }
+    return decision == 'allowed';
   }
 
   static Future<Object?> _accountDecision(

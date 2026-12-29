@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:async';
 
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
@@ -44,18 +45,20 @@ void main() {
     expect(
         RouterService.consumeCanonicalInitialPath('/old/event'), '/old/event');
   });
-  test('occasion landing path targets the program route', () {
-    expect(AppRouter.getOccasionLandingPath('av2025'), '/av2025/event');
+  test('occasion landing path targets the first available tab', () {
+    final tab = !kIsWeb && AppConfig.isAllUnit ? 'unit' : 'event';
+    final path = AppConfig.isAppSupported ? '/av2025/$tab' : '/';
+    expect(AppRouter.getOccasionLandingPath('av2025'), path);
   });
 
   test(
       'Google callback without a handoff resolves to login rather than a blank route',
       () {
-    final matches = AppRouter()
-        .matcher
-        .match('/app/google-auth', includePrefixMatches: false);
-    expect(matches, isNotNull);
-    expect(matches!.single.name, 'LoginRoute');
+    for (final path in ['/app/google-auth', '/app/web-google-auth']) {
+      final matches = AppRouter().matcher.match(path, includePrefixMatches: false);
+      expect(matches, isNotNull);
+      expect(matches!.single.name, 'LoginRoute');
+    }
   });
 
   test('matches an occasion program deep link including its schedule root', () {

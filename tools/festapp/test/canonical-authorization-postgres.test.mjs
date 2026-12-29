@@ -674,7 +674,13 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
       'payment_method_policy_scopes','payment_method_policy_commands','payment_method_policy_unit_preferences']
       .map(name=>['eshop',name]));
     forwardPrivateTables.push(['public','access_invitations']);
+    const firstLoginForward=await readFile(new URL('../../../supabase/migrations/20261227110100_first_login_pending_profiles.sql',import.meta.url),'utf8');
+    const firstLoginTables=[...firstLoginForward.matchAll(/^CREATE TABLE IF NOT EXISTS public\.(\w+)/gm)].map(match=>match[1]);
+    assert.deepEqual(firstLoginTables,['first_login_notification_candidates']);
+    forwardPrivateTables.push(['public','first_login_notification_candidates']);
     const reviewedPrivateSources={
+      'integration_webhooks/event_webhook_storage.sql':['public.integration_webhook_audit','public.event_webhook_worker_keys'],
+      'activities/volunteer_signup.sql':['public.volunteer_signup_settings','public.volunteer_shift_offers','public.volunteer_shift_registrations'],
       'organization/gmail_account_merges.sql':['public.organization_gmail_account_merges'],
       'users/sign_in_email_policy.sql':['public.sign_in_email_domain_rules','public.sign_in_email_rule_domains'],
       "user_permissions/session_assurance.sql":["public.account_mfa_recovery_holds","public.account_passkey_primary_proofs"],
@@ -688,6 +694,7 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
       "user_permissions/account_passkey_replacement.sql":["public.account_passkey_replacement_fences"],
       "user_permissions/account_passkey_recovery.sql":["public.passkey_recovery_grants","public.passkey_recovery_operators","public.passkey_recovery_audit","public.passkey_recovery_requests","public.passkey_recovery_challenges","public.account_passkey_recovery_pending_login"],
       "user_permissions/organization_passkeys.sql":["public.organization_passkey_recovery_reviewers"],
+      "user_permissions/manager_passkey_policies.sql":["public.manager_passkey_policies","public.manager_passkey_policy_audit"],
       "user_permissions/account_mfa_recovery.sql":["public.account_mfa_recovery_approvals","public.account_mfa_recovery_completions"],
       "user_permissions/account_private_image_grants.sql":["public.account_private_image_grants"],
       "units/unit_picker_favorites.sql":["public.unit_picker_favorites"],
@@ -720,6 +727,7 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
       'eshop_gopay/schema.sql':['gopay_connections','gopay_attempts','gopay_movements','gopay_capabilities','gopay_sources','gopay_observations'].map(n=>'eshop.'+n),
       'eshop_discounts/schema.sql':['eshop.discount_codes','eshop.order_discounts','eshop.discount_code_audit'],
       'customer_order_changes/policy_schema.sql':['eshop.customer_order_change_policies'],
+      'customer_order_changes/delivery_schema.sql':['eshop.customer_order_change_delivery_results'],
       'presale_content/archive.sql':['public.form_presale_content_archive'],
       'eshop_forms/form_pages.sql':['public.form_pages'],
       'eshop_forms/newsletter_consent.sql':['public.form_newsletter_consents','public.newsletter_optouts'],
@@ -753,12 +761,13 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
     expectedTables.push(...notificationTables.flatMap(table_name=>ownerTables.map(g=>({...g,table_schema:'public',table_name}))));
 
     expectedTables.push(...forwardPrivateTables.flatMap(([table_schema,table_name])=>ownerTables.map(g=>({...g,table_schema,table_name}))));
-    // The security-invoker assignment view is owned by the migration role.
+    // Both security-invoker assignment views are owned by the migration role.
     // Only that role and postgres retain grants after the API-role revokes.
-    const passkeyViewGrants=(grants)=>['supabase_admin','postgres'].flatMap(grantee=>grants.map(g=>({
-      ...g,table_schema:'public',table_name:'effective_passkey_assignments',
-      grantor:'supabase_admin',grantee,is_grantable:grantee==='supabase_admin'?'YES':'NO',
-    })));
+    const passkeyViewGrants=(grants)=>['effective_passkey_assignments','manager_passkey_assignments']
+      .flatMap(table_name=>['supabase_admin','postgres'].flatMap(grantee=>grants.map(g=>({
+        ...g,table_schema:'public',table_name,
+        grantor:'supabase_admin',grantee,is_grantable:grantee==='supabase_admin'?'YES':'NO',
+      }))));
     expectedTables.push(...passkeyViewGrants(ownerTables));
     const expectedTableGrants=sorted([...before.tableGrants.filter(g=>!removedDirectDelete(g)),...expectedTables]);
     const actualTableGrants=sorted(after.tableGrants);
@@ -769,6 +778,9 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
     const expectedColumns=privateColumns.flatMap(({table_name,column_name})=>ownerColumns.map(g=>({...g,table_name,column_name})));
     expectedColumns.push(...['user_id','organization','assigned_at'].flatMap(column_name=>
       passkeyViewGrants(ownerColumns).map(g=>({...g,column_name}))));
+    expectedColumns.push(...passkeyViewGrants(ownerColumns)
+      .filter(g=>g.table_name==='manager_passkey_assignments')
+      .map(g=>({...g,column_name:'unit'})));
     const bindingColumns=(await db.query("select table_name,column_name from information_schema.columns where table_schema='eshop' and table_name=any($1)",[serviceBindingTables])).rows;
     expectedColumns.push(...bindingColumns.flatMap(({table_name,column_name})=>ownerColumns.filter(g=>g.privilege_type==='SELECT').map(g=>({...g,table_name,column_name,grantee:'service_role',is_grantable:'NO'}))));
     const notificationColumns=(await db.query("select table_name,column_name from information_schema.columns where table_schema='public' and table_name=any($1)",[notificationTables])).rows;
@@ -783,7 +795,11 @@ test('full ACL comparison preserves tables and all unrelated function grants',op
     }
     before.columnGrants=before.columnGrants.filter(g=>!(g.table_schema==='eshop'&&g.table_name==='bank_sync_health'&&g.column_name==='notified_at'));
     const emailColumnTemplate=before.columnGrants.filter(g=>g.table_schema==='public'&&g.table_name==='email_messages'&&g.column_name==='message_id');
-    for(const column_name of ['notification_dispatch_id','buyer_email_batch_id']) expectedColumns.push(...emailColumnTemplate.map(g=>({...g,column_name})));
+    assert.equal(emailColumnTemplate.length,8);
+    assert.deepEqual([...new Set(emailColumnTemplate.map(g=>g.grantee))].sort(),['postgres','service_role']);
+    for(const column_name of ['notification_dispatch_id','buyer_email_batch_id','admission_pending','delivery_state_at']) {
+      expectedColumns.push(...emailColumnTemplate.map(g=>({...g,column_name})));
+    }
     const attemptColumnTemplate=before.columnGrants.filter(g=>g.table_schema==='public'&&g.table_name==='email_attempts'&&g.column_name==='attempt_id');
     assert.equal(attemptColumnTemplate.length,8);
     for(const column_name of ['submitted_from','sender_resolution']) expectedColumns.push(...attemptColumnTemplate.map(g=>({...g,column_name})));

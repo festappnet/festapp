@@ -2,9 +2,120 @@
 
 Festapp Mail consists of a static Expo web app and a Cloudflare Worker that receives mail and serves private files. For incoming mail, the Worker uses the narrowly scoped Edge endpoint `webmail-transport`. Festapp's canonical queue and its sole SES worker, `process-email-queue`, handle outgoing mail. The private `mail` schema stores mailboxes and their settings, including the feature toggle and budget. A separate `billing` schema stores reservations, attempts, and monthly usage and has no direct PostgREST access. Client-facing RPCs remain in the `public` schema and check the caller's actual access scope.
 
+## Reading mail
+
+[Česká nápověda](reading-mail.cs.md)
+
+**Conversations** is the default Inbox view. Related messages appear on one row.
+The count includes other messages available in the conversation, such as
+sent replies. Open the row to read the latest unread message, or the latest
+message if everything has been read. The thread runs from oldest to newest.
+The other messages show the sender,
+date, and a short preview. Select a summary to read the message and select it
+again to collapse it. Use **Load older messages** for earlier messages and
+**Jump to new message** when another reply arrives while you are reading.
+
+
+The message header keeps the sender visible when collapsed or expanded. Use
+message details to see complete recipient and delivery information. Less
+frequent message actions are available from the message's action menu.
+
+Use **Show quoted history** beneath a reply to reveal its recognized quotation.
+**Conversation attachments** lists files by source message, including messages
+outside the currently loaded conversation page.
+
+Open an attachment and use the preview arrows or the Left and Right Arrow keys
+to browse files in the same message. **Download** saves the current file.
+
+To open one message at a time, choose **Individual messages** under
+**Inbox view** in your personal mailbox settings. Search results and
+direct message links also open the exact message. Choose **Show conversation**
+to read its context and **Back to message** to return to the message you
+opened. Your Inbox view is saved for your account in this browser.
+
+Use the trash icon to close an empty new message immediately. Mail asks you to confirm if you added recipients, a subject, a message body or an attachment.
+
+Open **Message formatting** and select **HTML** in the toolbar above the
+message body to edit the source. Select **HTML** again to return to the visual
+editor when it can preserve the formatting.
+
+If the mailbox has multiple sending addresses, select **From** to choose
+one. In this and other dropdowns, use the arrow keys to navigate, Enter to
+confirm, or Escape to close the list.
+
+After you select **Send**, the notification shows **Sending…**. It changes
+to **Message sent.** once the sending service accepts the message for all
+recipients. Delivery to their inboxes may take longer. **Schedule send**
+confirms scheduling separately. Click outside **Send later** to close the
+panel and continue editing your draft.
+
+If you reach a sending limit, the message stays in Drafts. Mail explains the
+limit and shows when to try again if a retry time is available.
+
+## Newsletters
+
+Open **Newsletters** in Festapp Mail, or follow the newsletter shortcut in the
+Festapp event, form or organizer settings. Newsletters have their own workspace
+on the same mail subdomain. Open **Account** in the header for your profile,
+language, appearance and sign-out. Choose **Open Mail** there to switch back
+when Mail is available. Choose an organizer to open its saved campaigns.
+A verified organizer's manager can use the newsletter workspace without a
+mailbox assignment. The Mail sidebar shows **Newsletters** only to
+users who can manage newsletters for an organizer in the current organization.
+Form audiences also require access to the orders
+in the source event.
+
+Choose **Talk invitation** or **Events digest**, or start blank.
+The visual editor and email preview show the template banner and uploaded
+images, including after you reopen a saved draft. When you switch templates, confirm replacing the draft content. Format headings, lists, quotes and links and
+drop images directly into the message. Select an image to edit its alt text,
+move it or remove it. The **HTML** view edits the same message body and keeps
+supported email formatting. Use **Email preview** to check desktop, phone-width
+and plain-text versions. Add external
+subscribers with evidence of consent individually or in a CSV or TSV file.
+Campaigns can combine external subscribers and opt-ins from selected forms.
+In **Subscribers**, use the subscription source to switch between imported
+contacts and an event form. Open an address to review its consent. You can edit
+names, unsubscribe and export CSV for imported contacts. Confirm the address in
+the unsubscribe dialog before removing it from the mailing list.
+
+Save the draft, choose **Review recipients**, and deselect any addresses to
+exclude. Use the browser’s Back and Forward buttons to move between the
+list, editor, recipient review and campaign report. If you leave an edited
+draft, choose **Cancel** to keep editing or **Discard changes** to leave. A test is queued for your verified address. Confirm the recipient count
+to queue the campaign. When immediate capacity is lower than the selection, the queue sends the remaining recipients in later batches. Open **Sending history** to find a campaign by name.
+Filter its **Delivery report** by email or status and open an address to see
+sending attempts and provider events. The report shows provider acceptance and
+confirmed delivery separately. Use **Stop campaign** to stop messages that have yet to start sending. Open a saved draft and choose **Delete draft** to remove it.
+
+### Organizer rollout
+
+Apply the newsletter workspace, audience history and draft deletion migrations
+before publishing the newsletter Edge Function and renderer. Deploy Mail and the tenant app shortcuts, then
+verify that an organizer manager can open a saved campaign from Mail. Enable
+`newsletter_delivery_activation.mail_workspace_only` for the selected
+organization after both entry points work. This retires campaign commands
+from older clients for that organization. Pending messages, checkout consent,
+unsubscribe links and delivery reports use the existing queue and stored
+records. Enable the tenant's exact Mail origin in the Image Worker's upload
+CORS configuration before checking photo uploads.
+
+For vstupenky.online, set the selected tenant’s `WEBMAIL_ORIGIN` to
+`https://mail.festapp.net`. Add organization 3 with
+`appOrigin: "https://vstupenky.online"`, the matching `mailOrigin`, and
+`newsletterOnly: true` to `LOGIN_ORGANIZATIONS`. Preserve the existing
+organization entries. The shared Festapp Mail host offers all configured
+platforms. On the sign-in page, **Platform** defaults to the platform from the
+launch link or referring app when recognized. Visitors can choose a different
+platform from the list. With the newsletter-only flag, authorized organizers
+land in the newsletter workspace for their selected platform. The deploy check
+requires an organization administrator who can open Newslettery for a
+verified organizer. This route uses the existing newsletter queue and sender
+settings.
+
 ## Shared mailboxes
 
-When someone opens a conversation in a shared mailbox, the messages shown are marked as read for everyone with access to that mailbox. **Mark as unread** also applies to everyone. New replies arrive unread. Stars are personal.
+When someone opens a conversation in a shared mailbox, the messages shown are marked as read for everyone with access to that mailbox. **Mark as unread** also applies to everyone. New replies arrive unread. Stars are personal. In Sent, everyone with read access to the shared mailbox can see the blind-copy recipients. The address list stays private from other recipients when the message is delivered. In incoming mail, an original with a blind-copy header is withheld to protect other recipients. Attachments follow the usual mailbox permissions.
 
 A delivered mobile notification is cleared when its recipient reads the message and the app synchronizes. Other members' notifications stay on their devices until they read the message themselves. The same personal read state suppresses queued notifications.
 
@@ -15,6 +126,10 @@ Click **Sender profile** on an incoming message to see the sender's events and r
 **Sent** contains messages sent manually and imported sent mail. Team invitations (template `TEAM_INVITATION`, type `custom`) and automated order emails (types `order_*`) go through the shared queue without creating mailbox records. Out-of-office replies remain in the thread and in All mail. The server sets the `automatic` flag to exclude them from Sent.
 
 ## Returning to a mailbox
+
+After sign-in, Mail opens the organization tied to your account. The mailbox picker lists the mailboxes you can access in that organization. To use Mail with another organization's account, sign out and select that account's platform on the sign-in page.
+
+Po přihlášení otevře Festapp Pošta organizaci Vašeho účtu. V nabídce schránek uvidíte schránky, ke kterým v této organizaci máte přístup. Pro poštu jiného účtu se odhlaste a na přihlašovací stránce vyberte jeho platformu.
 
 When you reopen Mail or refresh the page, the browser restores the last mailbox and folder you used in that organization. A direct link to a mailbox takes priority. If you have lost access to the saved mailbox, Mail opens the first available one. If the saved folder no longer exists, Mail opens Inbox.
 
@@ -32,23 +147,41 @@ In **Mailbox settings**, check the mailbox address and update your signature or 
 
 Under **Mailbox settings > Out of office**, turn on the absence for the whole mailbox. Leave the start blank to begin immediately or the end blank to keep it on until you turn it off. Dates and times use your device's time zone. To reply to eligible incoming mail during the absence, turn on automatic replies and enter a message. The banner above the messages shows the active or upcoming absence and the reply status. Mailbox managers can edit the absence from the banner. Turning the absence off keeps the message for reuse.
 
+Mailbox managers can add and remove aliases under **Mailbox settings > Aliases**. The **Manage aliases** button in **My settings > Sending** opens the same section. Enter the part before @ and choose a verified receiving domain. Each mailbox can have up to five aliases. An address already registered as a primary address or alias is unavailable. Mail sent to the alias goes to the same mailbox. To change an alias address, add the new address first and then remove the old one. Confirm removal next to the alias. This removes its sending permissions and holds queued messages from it. Mailbox managers can automatically send from the mailbox’s aliases on verified sending domains. Set individual sending rights for other members and for the primary address in **Mail administration**.
+
+Under **Mailbox settings > My settings > Sending**, choose your **Default sender address** from the addresses you can send from. For replies, you can use the verified delivery address, including when you received a blind copy or forwarded mail. Mail falls back to your default when it cannot verify the address or you lack sending permission. In a draft, check **From** and choose another address for that message. If a draft’s address becomes unavailable, choose an available address before sending. In a browser, you can close the editor and reopen unsynced changes from Drafts on the same device. In the Festapp mobile app, those changes are available while Mail is open. When sending permission is removed, waiting messages are held. Return a held message to Drafts to confirm sending again.
+
 Under **Mailbox settings > My settings > Signature**, format your text and add one PNG, JPEG, or GIF image up to 192 KB. Check it with **Signature preview**, then save. Festapp Mail adds the signature below your message and above forwarded or quoted content.
 
 An organization administrator can select **Classic** or **Portrait** under **Mail administration > Mail service > Organization signature**. These templates use the name from your Festapp profile, the organization name, and the mailbox address. The Portrait template lets you add a personal photo in mailbox settings. Existing custom signatures take precedence. Choose **Organization signature** in the mailbox to use the current template.
 
 In **Mail administration**, check the organization name.
 
-- In **Mailboxes**, search by name, address, or alias. After creating a mailbox, click **Grant access**.
+- In **Mailboxes**, search by name, address, or alias. After creating a mailbox, click **Grant access**. Open an existing mailbox to see its primary address, aliases and transport status. Under **Add alias**, enter the part before @ and select a domain with verified incoming mail. Check the full address before adding it. Mail to either address arrives in the same mailbox. Mailbox managers already have access to send from the alias. Grant individual sending permission to other mailbox members under **Access**. Removing an alias removes its sending permissions. Durable inbound routing checks the canonical mailbox registry for new deliveries. During a registry outage it falls back to known routes from a complete snapshot. Refresh the snapshot after removing or reassigning addresses. [Inbound routing procedure](../../docs/plans/festapp-webmail-outage-recovery-RUNBOOK.md).
 - Under **Access**, you can see who has an assigned mailbox. To find another person, open **Organization administrators**. Verify their email address and current team membership. Click **Edit**, choose the mailboxes, management permissions, and sending addresses, then save. Use **Preview notice** to check the recipient and contents before sending.
 - Under **Mail service**, you can check service availability, digest intervals, limits, the edition start date, and domain status. Switches save immediately.
 
 ## Automatic spam classification
 
+For unwanted mail, open **More message actions > Move to spam**. To report a phishing site linked in an incoming message, choose **Report phishing to Cloudflare** from the same menu. Mail opens the Cloudflare form in a new tab without including any message information. In the form, select **Phishing & Malware** and enter the suspicious URL without visiting it.
+
 An administrator can enable classification and set a monthly budget in USD under **Edit organization > Mail**. The default budget is USD 1, and the feature is disabled on installation. The initial rollout covers only Absolventský Velehrad (organization 8). A warning appears when less than 20% of the budget remains. If the budget cannot cover another check, normal mail delivery continues until the limit increases or a new month begins in UTC.
 
-Once a reservation is approved, the Worker sends the subject (up to 200 characters), a snippet (up to 2,000 characters), the sender's domain, up to eight link domains, and up to four pairs of link text and destination domain to [Cloudflare Clef Flash](https://developers.cloudflare.com/workers-ai/models/clef-flash/). It extracts link domains without opening the links and omits paths and parameters. Attachments and the original message are excluded. If the model classifies a message as spam with at least 95% confidence, the Worker moves it to Spam, where it can be restored. An explicit folder rule takes priority. Errors, timeouts, and inconclusive results do not interrupt delivery. Classification skips imports and silent mail restoration.
+Once a reservation is approved, the Worker sends the subject (up to 200 characters), a snippet (up to 2,000 characters), the sender's domain, up to eight link domains, and up to four pairs of link text and destination domain to [Cloudflare Clef Flash](https://developers.cloudflare.com/workers-ai/models/clef-flash/). It extracts link domains without opening the links. Visible URLs can also appear in the subject, snippet or link label. Attachments and the original message are excluded. After a successful check, the model's category determines the delivery. Mail without warning signs arrives without a label. Suspected spam arrives in Inbox with a **Suspected spam** label, visible in the message list and detail. Clear spam goes to Spam with a **Clear spam** label and can be restored. Mail catches the known fake Meta badge pattern even if the model misses it. An explicit folder rule takes priority. Errors and timeouts allow normal delivery without a spam label. Classification skips imports and silent mail restoration.
+
+With automatic spam classification enabled, a clear spam verdict that files a
+message in Spam or a manual move to Spam creates a 30-day rule. Matching
+messages from the same DMARC-aligned From address go to Spam across the
+organization. Matches use a fingerprint of the subject, bodies,
+Reply-To and attachments, ignoring delivery details such as timestamps and
+recipients. They skip both the budget reservation and the AI request. Moving
+a message from Spam back to Inbox pauses automatic spam checks for that pattern
+for 30 days. The existing sender allowlists and explicit folder rules take priority. Feedback starts with new
+live deliveries after the database migration and Worker update.
 
 The Worker's global `WEBMAIL_SPAM_ALLOWLIST_DOMAINS` list contains the exact domains `absolventskyvelehrad.cz` and `festapp.net`. If Cloudflare verifies DMARC for the same domain as the From header, the message skips the reservation and the Clef Flash call. Mailbox rules that move messages to Spam are skipped for these messages. Labels, other folders, and manual moves still work. [Cloudflare inbound authentication results](https://developers.cloudflare.com/email-service/api/route-emails/email-handler/#authentication-results).
+
+The `WEBMAIL_SPAM_LINK_EVIDENCE_DOMAINS` setting selects the structured prompt input for exact recipient domains. The initial rollout covers `absolventskyvelehrad.cz`. The Worker reads the links locally, then sends their domains and signals such as a login path, redirection or a mismatch between label and destination. Query values, credentials, fragments and unrecognized path segments are excluded from URL evidence. Verify the prompt on an approved synthetic comparison set before adding another domain.
 
 The estimate uses the list price of USD 0.038 per million input tokens before the free allowance and discounts. Each attempt temporarily reserves the cost of the full 24,576-token context (USD 0.000933888). Once the model reports usage, the estimate counts the reported input tokens even if the response is invalid. If the cost is unknown, the reservation continues to count against the monthly limit. Administrators can see numbers of checks, errors, and skips, token usage, average response time, and the time and category of the last error. Exhausting Cloudflare's free allowance or needing a paid plan is separate from reaching the organization's limit. The private attempt record stores the prompt and pricing versions, the attempt ID, and the provider request ID when available. It excludes message content and the raw model response. When the price or model changes, update the rate, reservation, and response validation together in SQL and in the Worker.
 
@@ -97,13 +230,13 @@ Verify the SES identity in the same region as the current queue. IAM must explic
 
 ## Enabling Mail for a tenant
 
-In the selected tenant branch, set `WEBMAIL_ENABLED=true` and `WEBMAIL_ORIGIN` in `automation/project.conf`. The origin must match a custom domain in Wrangler and an entry in `LOGIN_ORGANIZATIONS`. Mail settings appear in the organization administration area with access to the list of users and their mailboxes. After enabling Mail for the organization, run `bash automation/deploy_webmail.sh --build` or `--deploy` from the same branch. The command requires a current, verified organization session in the protected `FESTAPP_WEBMAIL_ADMIN_JWT` variable. The `--deploy` option reads the protected Worker JSON from the file referenced by `FESTAPP_WEBMAIL_SECRETS_FILE` and uses the administration colors generated from the same tenant configuration. The Expo build runs only when Mail is enabled for both the branch and the organization.
+In the selected tenant branch, set `WEBMAIL_ENABLED=true` and `WEBMAIL_ORIGIN` in `automation/project.conf`. The origin must match a custom domain in Wrangler. For a dedicated host, its `LOGIN_ORGANIZATIONS` entry owns that origin. The shared host `https://mail.festapp.net` selects the exact organization and application origin from `LOGIN_ORGANIZATIONS`, including entries without a dedicated mail origin. Mail settings appear in the organization administration area with access to the list of users and their mailboxes. After enabling Mail for the organization, run `bash automation/deploy_webmail.sh --build` or `--deploy` from the same branch. The command requires a current, verified organization session in the protected `FESTAPP_WEBMAIL_ADMIN_JWT` variable. The `--deploy` option reads the protected Worker JSON from the file referenced by `FESTAPP_WEBMAIL_SECRETS_FILE` and uses the administration colors generated from the same tenant configuration. The Expo build requires Mail to be enabled for the branch and organization, or a verified newsletter-only organization configuration.
 
 Signed-in users with mailbox access can open **Mail** from the menu under their avatar or initial in the upper-right corner. Mail opens at `WEBMAIL_ORIGIN` in a new tab and uses the existing session from the original Festapp window. Administrators can also open Mail administration from the organization settings. Both windows verify the exact origin, session, and permissions. If you visit the mail subdomain directly, the sign-in dialog opens in Mail. Use your Festapp account email and password. If your account requires a code from an authenticator app, enter it in Mail. Once enabled for the mail domain, you can also sign in with Google or with a passkey registered in the app. Sign-in uses your existing account, and an administrator grants mailbox access.
 
 Check a verified domain with `node automation/email-delivery/webmail-domain.mjs --check DOMAIN CLOUDFLARE_ZONE_ID`. For an active mail domain with only Cloudflare MX records, an administrator can use `--configure-routing` to set up shared routing to the Worker. The command preserves live Google MX records and any active catch-all route. You can then create more mailboxes on the verified domain from Mail administration without changing DNS. A dedicated test subdomain can use Cloudflare mail rules for individual addresses with the same DNS configuration.
 
-The optional `WEBMAIL_BRAND_NAME` sets the Mail name shown on the organization's mail domain, including the tab title while the page loads.
+The optional `WEBMAIL_BRAND_NAME` sets the Mail name shown on the organization's mail domain, including the tab title while the page loads. The browser tab uses the square web icon from the configured app origin. The unread count is drawn over that same icon. The shared mail host and unavailable tenant icons use the Mail envelope.
 
 Enable durable inbound delivery by listing exact domains in `WEBMAIL_DURABLE_INBOUND_DOMAINS`. Each domain uses its own approved routing version in D1. [Inbound delivery deployment, operations, and recovery](../../docs/plans/festapp-webmail-outage-recovery-RUNBOOK.md).
 
@@ -157,8 +290,68 @@ pnpm run import:workspace manifest.json --check
 
 The `--apply` and `--check` modes read `WEBMAIL_IMPORT_URL` and `WEBMAIL_IMPORT_TOKEN` from the protected environment. The summary shows the counts and whether they match the receipts. A nonzero exit code leaves the run open so you can fix the issue and retry. After the import, disable access to the import interface on both the Worker and the Edge endpoint. Keep the original Workspace export in protected storage for the applicable retention period.
 
+## Importing Lark Mail history
+
+Use the same archive importer with `larkMessagesBySha256` for each mapped
+source. This private sidecar describes every original by the SHA-256 of the
+unchanged EML bytes read from MBOX or EML. Record the verified folder, set
+`spam: false` only for messages verified outside spam and quarantine, and mark
+`sentCopy` only when the export proves the message came from Sent. Gmail
+headers carried inside Lark originals cannot supply these values.
+
+Optional source message and conversation IDs preserve known identity. When a
+source date is missing or invalid, provide a verified date in the sidecar.
+Use `Lark/` labels for source folders or labels that do not map to a standard
+folder. Record read and starred flags when export evidence supports them.
+Undocumented flags default to read and unstarred and remain an explicit
+coverage limitation. Check the batch with `--inventory` before applying and
+keep the manifest and original checksums in protected storage.
+
+After an interrupted Lark import, check receipts with `--check` and resume
+with the same importer revision, manifest and originals. The original and
+attachment keys are stable across retries. The Worker verifies the stored
+bytes before accepting the receipt.
+
+The existing production Edge archive scope can be moved temporarily from
+organization 8 to 1 with the reviewed `configure-webmail.py --archive-scope 1`
+migration. Provide a private mode-0600 file containing `{"from":8,"to":1}`
+through `--credentials`. Run its preflight first. Apply only after the email
+queue is paused and drained, then verify the matching Worker scope and resume
+email using the backend release workflow. Restore Edge with
+`--archive-scope 8` and a private file containing `{"from":1,"to":8}`. The
+Edge migration preserves the configured transport and storage credentials.
+
 ## Reply threading
 
 For newly received and imported messages, the internal record stores up to the last 100 IDs from `References`. If that header is missing, the parser accepts exactly one standalone ID in `In-Reply-To` as a fallback. When sending a reply, the queue validates ID syntax, preserves the order of ancestor IDs, and adds the parent's known `Message-ID` to the end of `References` and to `In-Reply-To`. Bcc recipients remain only in the SMTP envelope.
 
 Migration `20261214123900` does not reprocess stored EML files. Previously received and imported messages therefore provide only their own stored ID. Copies of messages sent through SES may have different IDs. Without a verified full `Message-ID` for the specific copy, the queue leaves the provider ID as supplied. The recipient's mail client may place the reply in a separate thread in these cases.
+
+## Mailbox exports
+
+Mailbox managers can open **Mailbox settings → Export messages**. The user guides cover the
+[English workflow](public/mail-export-en.html) and the [Czech workflow](public/mail-export-cs.html).
+The authenticator-code option uses the direct Mail browser session. A session
+opened through the Festapp bridge uses a passkey when its browser supports it.
+Organization administrators assign mailbox managers under **Mail administration
+→ Access**. Removing mailbox management invalidates outstanding exports. Restoring
+the role allows new exports.
+
+The ZIP uses mboxrd. Each record starts with an envelope separator. Extraction
+removes one leading `>` from lines matching `^>+From ` and retains exactly
+`sourceBytes` octets from the manifest to remove archive-only newlines. The
+manifest's `position` is one-based within its MBOX. Received and imported messages
+carry the original MIME. Sent reconstructions have MIME generated from the saved
+message, so they omit unavailable transport headers. If permanent deletion races
+with a build, the worker can retry with the affected messages omitted. If a
+ready archive contains a message that is later deleted, the archive is invalidated.
+
+Install the additive export migration before updating `webmail-transport`. A
+future Worker rollout requires the private `festapp-webmail-exports` R2 bucket
+and the `festapp-webmail-export` queue. Keep public access off and install a
+lifecycle rule to abort unfinished multipart uploads and expire orphan
+`mail-exports/v1/` objects after two days. The Worker sweeps the PostgreSQL
+expiry and cleanup ledger every minute. That ledger removes completed files
+on expiry and handles known interrupted uploads. The lifecycle handles an
+interruption before a multipart identifier can be recorded. Roll out the UI
+last and retain the Worker cleanup route during client rollback.

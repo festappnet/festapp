@@ -37,3 +37,31 @@ export function unitVerificationApprovedEmail(
     attachments: [],
   };
 }
+
+const senderVerifiedCopy: Record<string, [string, string]> = {
+  cs: ["Odesílací adresa je ověřena", "Adresu {} můžete vybrat v nastavení odesílatelů Festappu. Záznamy TXT a CNAME ponechte v DNS."],
+  de: ["Absenderadresse bestätigt", "Sie können {} in den Absendereinstellungen von Festapp auswählen. Lassen Sie die TXT- und CNAME-Einträge im DNS bestehen."],
+  en: ["Sender address verified", "You can select {} in your Festapp sender settings. Keep the TXT and CNAME records in your DNS."],
+  es: ["Dirección del remitente verificada", "Ya puedes seleccionar {} en la configuración de remitentes de Festapp. Conserva los registros TXT y CNAME en el DNS."],
+  pl: ["Adres nadawcy zweryfikowany", "Adres {} można wybrać w ustawieniach nadawców w Festapp. Pozostaw rekordy TXT i CNAME w DNS."],
+  sk: ["Adresa odosielateľa je overená", "Adresu {} môžete vybrať v nastaveniach odosielateľov Festappu. Záznamy TXT a CNAME ponechajte v DNS."],
+  uk: ["Адресу відправника підтверджено", "Адресу {} можна вибрати в налаштуваннях відправників Festapp. Залиште записи TXT і CNAME у DNS."],
+};
+
+export function organizerSenderVerifiedEmail(
+  recipient: string,
+  data: Record<string, unknown>,
+  sender: string,
+): PreparedEmail {
+  const lang = String(data.lang ?? "");
+  const [subject, message] = Object.hasOwn(senderVerifiedCopy, lang)
+    ? senderVerifiedCopy[lang]
+    : senderVerifiedCopy.cs;
+  const [before, after] = message.split("{}");
+  return {
+    from: `Festapp <${sender}>`, to: recipient, replyTo: sender,
+    subject,
+    html: `<h2>${subject}</h2><p>${before}<strong>${escape(data.address)}</strong>${after}</p>`,
+    attachments: [],
+  };
+}

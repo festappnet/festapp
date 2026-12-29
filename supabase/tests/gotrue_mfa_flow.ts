@@ -88,7 +88,59 @@ async function codeFor(secret: string) {
 const code = () => codeFor(factor.data!.totp.secret);
 const browserChallenge=await browser.auth.mfa.challenge({factorId:factor.data.id});ensure(!browserChallenge.error&&browserChallenge.data,'Browser MFA challenge failed');
 const verified=await browser.auth.mfa.verify({factorId:factor.data.id,challengeId:browserChallenge.data.id,code:await code()});ensure(!verified.error,'Browser MFA verification failed');
-const original=(await browser.auth.getSession()).data.session;ensure(original,'Original browser session missing');
+let original=(await browser.auth.getSession()).data.session;ensure(original,'Original browser session missing');
+async function exportFixture(id: number, actor: string) {
+    const mailboxId = crypto.randomUUID();
+    await sql(`
+        INSERT INTO mail.webmail_settings(organization,enabled,receive) VALUES(${id},true,true)
+            ON CONFLICT(organization) DO UPDATE SET enabled=true;
+        INSERT INTO mail.webmail_boxes(id,organization,name) VALUES('${mailboxId}',${id},'Program');
+        INSERT INTO mail.webmail_members(mailbox,actor,manage,export_grant) VALUES('${mailboxId}','${actor}',true,gen_random_uuid());
+    `);
+    return (action: string, data: object, jwt: string) => rest('rpc/webmail_export', jwt, {
+        method: 'POST', body: { p_action: action, p_data: { mailboxId, organization: id, ...data } },
+    });
+}
+{
+    const rpc = await exportFixture(organization, userId);
+    const raw = original.access_token;
+    const preview = await requireJson(await rpc('begin_create', { scope: {} }, raw), 'Export preview');
+    const proof = { challenge: preview.challenge };
+    await expectDenied(await rpc('create', proof, raw), 'webmail_export_proof_required');
+    await expectDenied(await rpc('verify', proof, raw), 'webmail_export_proof_required');
+    const pending = await browser.auth.mfa.challenge({ factorId: enrolledFactorId });
+    ensure(!pending.error && pending.data, 'Export TOTP challenge failed');
+    await requireJson(await rpc('bind_totp', { ...proof, factorChallenge: pending.data.id }, raw), 'Bound export TOTP challenge');
+    const renewed = await browser.auth.mfa.verify({ factorId: enrolledFactorId, challengeId: pending.data.id, code: await code() });
+    ensure(!renewed.error && renewed.data, 'Export TOTP verify failed');
+    const jwt = renewed.data.access_token;
+    ensure(JSON.parse(decodeClaimSet(jwt)).session_id === JSON.parse(decodeClaimSet(raw)).session_id, 'Export MFA changed the mailbox session');
+    await requireJson(await rpc('verify', proof, jwt), 'Export proof from real GoTrue TOTP');
+    const job = await requireJson(await rpc('create', proof, jwt), 'Create mailbox export');
+    ensure(job.state === 'queued', 'Export creation did not enter the queue');
+    await expectDenied(await rpc('verify', proof, jwt), 'webmail_export_proof_required');
+    await expectDenied(await rpc('authorize', { exportId: job.id }, jwt), 'webmail_export_denied');
+    const testLease = crypto.randomUUID();
+    await sql(`UPDATE mail.webmail_exports SET state='ready',lease='${testLease}',
+        object_key='test-archive',expires_at=now()+interval '24 hours' WHERE id='${job.id}';`);
+    const scope = { exportId: job.id };
+    ensure((await requireJson(await rpc('authorize', scope, jwt), 'Fresh download authorization')).lease === testLease,
+        'Only the requested ready export can be authorized');
+    await sql(`UPDATE mail.webmail_export_proofs SET verified_until=now()-interval '1 second'
+        WHERE id='${preview.challenge}';`);
+    await expectDenied(await rpc('authorize', scope, jwt), 'webmail_export_proof_required');
+    const download = await requireJson(await rpc('begin_download', scope, jwt), 'Download step-up');
+    const second = await browser.auth.mfa.challenge({ factorId: enrolledFactorId });
+    ensure(!second.error && second.data, 'Download TOTP challenge failed');
+    await requireJson(await rpc('bind_totp', { challenge: download.challenge, factorChallenge: second.data.id }, jwt), 'Bound download TOTP');
+    const completed = await browser.auth.mfa.verify({ factorId: enrolledFactorId, challengeId: second.data.id, code: await code() });
+    ensure(!completed.error && completed.data, 'Download TOTP verify failed');
+    await requireJson(await rpc('verify', { challenge: download.challenge }, completed.data.access_token), 'Fresh download identity');
+    ensure((await requireJson(await rpc('authorize', scope, completed.data.access_token), 'Download after reauthentication')).lease === testLease,
+        'A new factor challenge restores download in the original session');
+    original=(await browser.auth.getSession()).data.session;
+    ensure(original,'Original mailbox session missing after TOTP');
+}
 const previousJwt = login.data.session.access_token;
 const userRequest = (jwt: string) => createClient(base, anonKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
@@ -229,7 +281,7 @@ const passkeyUserVerification = (await passkeyOptions.json()).options?.userVerif
 ensure(passkeyUserVerification === 'preferred', 'Requalify the passkey user verification policy');
 
 type Ceremony = (
-    operation: 'create' | 'get' | 'client_sign_in', options: unknown, verified?: boolean,
+    operation: 'create' | 'get' | 'client_sign_in', options: unknown, verified?: boolean, device?: 'replacement',
 ) => Promise<any>;
 
 async function withCeremonyBrowser<T>(origin: string, run: (ceremony: Ceremony) => Promise<T>, tenantFixture = false): Promise<T> {
@@ -245,9 +297,10 @@ async function withCeremonyBrowser<T>(origin: string, run: (ceremony: Ceremony) 
         ensure(!item.done, 'Chromium ceremony driver exited early');
         return JSON.parse(item.value);
     }
-    async function ceremony(operation: 'create' | 'get' | 'client_sign_in', options: unknown, verified = true) {
+    async function ceremony(operation: 'create' | 'get' | 'client_sign_in', options: unknown, verified = true,
+        device?: 'replacement') {
         const id = ++sequence;
-        driver.stdin.write(JSON.stringify({ id, operation, options, verified }) + '\n');
+        driver.stdin.write(JSON.stringify({ id, operation, options, verified, device }) + '\n');
         const result = await reply();
         ensure(result.id === id && result.credential,
             `Chromium ${operation} ceremony failed: ${String(result.error ?? 'no response').split('\n')[0]}`);
@@ -1121,6 +1174,16 @@ async function qualifyRegistrationHandoff(clientId: string, origin: string) {
         }
         const settingsLogin = await signInWithBrokeredPasskey();
         const settingsJwt = settingsLogin.session.access_token;
+        const exportRpc = await exportFixture(organization, user.data.user.id);
+        const exportPreview = await requireJson(await exportRpc('begin_create', { scope: {} }, settingsJwt), 'Passkey export preview');
+        const exportProof = { challenge: exportPreview.challenge };
+        await expectDenied(await exportRpc('verify', exportProof, settingsJwt), 'webmail_export_proof_required');
+        await requireJson(await exportRpc('bind_passkey', { ...exportProof, codeChallenge: startFields.codeChallenge }, settingsJwt), 'Bind passkey export scope');
+        const exportLogin = await signInWithBrokeredPasskey();
+        await requireJson(await exportRpc('verify', exportProof, exportLogin.session.access_token), 'Export proof from real brokered WebAuthn');
+        await expectDenied(await exportRpc('create', exportProof, exportLogin.session.access_token), 'webmail_export_proof_required');
+        const exportJob = await requireJson(await exportRpc('create', exportProof, settingsJwt), 'Create export in original passkey session');
+        ensure(exportJob.state === 'queued', 'Passkey export creation did not enter the queue');
         const passkeySetting = (jwt: string, required?: boolean, owner = user.data.user.id) => rest(
             `rpc/${required === undefined ? 'get' : 'set'}_account_passkey_required_v1`, jwt,
             { method: 'POST', body: required === undefined ? {} : { p_required: required, p_user: owner } },
@@ -1565,15 +1628,133 @@ const assignedPasskeyTenants = env('FESTAPP_MFA_BROWSER_PROOF') === '1' ? await 
 
 
 console.log(JSON.stringify({
-    assignedPasskeyTenants, oldPassword, totp, emailCode: emailCode.verification, passwordReset: passwordReset.verification,
+    assignedPasskeyTenants: assignedPasskeyTenants?.reports, passkeyCutover: assignedPasskeyTenants?.cutover, oldPassword, totp, emailCode: emailCode.verification, passwordReset: passwordReset.verification,
     passkeyUserVerification, webauthn, recoveryCode, afterRemoval, afterRevocation,
     delegatedSessionIndependent: true, refreshRetainsMfaTime: true, expiredStepUpRejected: true,
     recoveryHoldSurvivesLastFactorRemoval: true, supportRecoveryRevocation: true, privateImageGrantRevocation: true,
     atomicGoogleHandoff: true, exactMfaChannelPolicy: true,
     ...(Deno.env.get('FESTAPP_LOCAL_GMAIL_ALIAS_PROOF') === '1' && { googleAliasPasswordAndTotp: true }),
     ...(webauthn && { brokeredRecoveryReplacement: true, brokeredWebAuthnRecoveryReplacement: true, supportRecoveryCompletion: true, atomicMfaRegistrationHandoff: true, brokeredTOTPEnrollment: true, brokeredWebAuthnEnrollment: true, brokeredPasskeyRegistration: true, brokeredPasskeySignIn: true, brokeredPasskeyPrimaryProof: true, brokeredFactorRemoval: true, passkeyManagement: true, webClientAgainstPinnedAuth: true, guestCheckoutWithHeldSession: true, paidCustomerLinkWithHeldSession: true, googleWebAuthnWithPinnedAuth: true, accountSettingsAgainstPinnedAuth: true, accountRecoveryAgainstPinnedAuth: true }),
-    guardedRestGraphQlAndAppContext: true,
+    guardedRestGraphQlAndAppContext: true, webmailExportTotp: true,
+    ...(webauthn && { webmailExportPasskey: true }),
 }));
+
+async function qualifyPasskeyProviderContinuity(fixtures: {
+    id: number; origin: string; historical: { user: string; session: { access_token: string } };
+    replacement: { user: string; session: { access_token: string } };
+}[]) {
+    const { legacy } = JSON.parse(env('FESTAPP_PASSKEY_CUTOVER_TEST')) as {legacy: Record<number, string>};
+    const switchProvider = async (target: 'unified' | 'legacy') => {
+        const response = await requireJson(await fetch(base + '/fixture-auth-cutover/' + target, {
+            method: 'POST', headers: { Authorization: 'Bearer ' + serviceKey },
+        }), 'Isolated Auth process switch');
+        const ownedBroker = (gateway: unknown): gateway is string =>
+            typeof gateway === 'string' && /^http:\/\/127\.0\.0\.1:[1-9]\d*$/.test(gateway);
+        if (target === 'unified') {
+            ensure(ownedBroker(response.gateway), 'Expected one owned Auth broker');
+            return {3: response.gateway, 8: response.gateway} as Record<number, string>;
+        }
+        ensure(ownedBroker(response.gateway?.[3]) && ownedBroker(response.gateway?.[8]), 'Expected both owned brokers');
+        return response.gateway as Record<number, string>;
+    };
+    function channel(fixture: typeof fixtures[number], ceremony: Ceremony) {
+        const { id, origin, historical, replacement } = fixture;
+        const rpId = new URL(origin).hostname;
+        const call = (gateway: string, operation: string, body: unknown, bearer?: string) =>
+            fetch(gateway + '/auth/v1/festapp/' + operation, {
+                method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json',
+                    ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}) },
+                body: JSON.stringify(body),
+            });
+        const register = async (gateway: string, account: typeof historical) => {
+            const verifier = randomSecret(), token = account.session.access_token;
+            const start = await requireJson(await call(gateway, 'mfa/registration/start', {
+                clientId: `${id}:web:${origin}`, organization: id, redirectUri: origin + '/google-auth',
+                method: 'passkey', codeChallenge: await hash(verifier), inPlace: true,
+            }, token), 'Cutover registration handoff');
+            const receipt = await requireJson(await call(gateway, 'mfa/registration/claim', {
+                organization: id, method: 'passkey', codeVerifier: verifier, code: new URL(start.callback).searchParams.get('mfa_code'),
+            }, token), 'Cutover registration receipt');
+            const options = await requireJson(await call(gateway, 'passkey/registration/options', {receipt: receipt.id}, token),
+                'Cutover registration options');
+            ensure(options.options.rp.id === rpId, 'Cutover changed the registration RP');
+            const credential = await ceremony('create', options.options, true, account === replacement ? 'replacement' : undefined);
+            await requireJson(await call(gateway, 'passkey/registration/verify', {
+                receipt: receipt.id, challengeId: options.challenge_id, credential,
+            }, token), 'Cutover registration verification');
+            return credential.id as string;
+        };
+        const begin = async (gateway: string, account: typeof historical, credentialId: string) => {
+            const clientId = `${id}:flutter-web:${origin}`, redirectUri = origin + '/app/google-auth';
+            const verifier = randomSecret();
+            const callSignIn = (target: string, operation: string, body: unknown) =>
+                call(target, 'passkey/sign-in/' + operation, body);
+            const challenge = await requireJson(await callSignIn(gateway, 'options', {
+                clientId, organization: id, redirectUri, codeChallenge: await hash(verifier),
+            }), 'Cutover sign-in options');
+            ensure(challenge.options.rpId === rpId, 'Cutover changed the sign-in RP');
+            const assertion = await ceremony('get', challenge.options, true, account === replacement ? 'replacement' : undefined);
+            ensure(assertion.id === credentialId, 'The same authenticator must use the existing key');
+            return async (target: string) => {
+                const verification = { challengeId: challenge.challenge_id, credential: assertion };
+                const verified = await callSignIn(target, 'verify', verification);
+                if (!verified.ok) {
+                    const { code } = await verified.json();
+                    throw new Error(`Cutover passkey verification failed for organization ${id} (${verified.status}, ${code})`);
+                }
+                const { callback } = await verified.json();
+                ensure(!(await callSignIn(target, 'verify', verification)).ok, 'Cutover accepted a repeated challenge');
+                const exchange = { clientId, organization: id, code: new URL(callback).searchParams.get('passkey_code'), codeVerifier: verifier };
+                const response = await requireJson(await callSignIn(target, 'exchange', exchange), 'Cutover passkey exchange');
+                ensure(!(await callSignIn(target, 'exchange', exchange)).ok, 'Cutover accepted a repeated exchange');
+                ensure(response.userId === account.user && response.organization === id &&
+                    await decision(response.session.access_token, false, id) === 'allowed', 'Cutover changed account or assurance');
+                ensure((await rest('user_info?id=eq.' + account.user, response.session.access_token)).ok,
+                    'Cutover session did not keep its application access');
+                return response.session;
+            };
+        };
+        const refresh = async (gateway: string, previous: { refresh_token: string; access_token: string }, account: typeof historical) => {
+            const response = await requireJson(await fetch(gateway + '/auth/v1/token?grant_type=refresh_token', {
+                method: 'POST', headers: { apikey: anonKey, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ refresh_token: previous.refresh_token }),
+            }), 'Cutover refresh');
+            ensure(response.user.id === account.user && await decision(response.access_token, false, id) === 'allowed' &&
+                JSON.parse(decodeClaimSet(response.access_token)).session_id === JSON.parse(decodeClaimSet(previous.access_token)).session_id,
+                'Cutover could not renew the same account session');
+        };
+        return { id, historical, replacement, register, begin, refresh };
+    }
+    const [tickets, av] = fixtures;
+    return withCeremonyBrowser(tickets.origin, ticketsCeremony => withCeremonyBrowser(av.origin, async avCeremony => {
+        const channels = [channel(tickets, ticketsCeremony), channel(av, avCeremony)];
+        const before = await Promise.all(channels.map(async test => {
+            const gateway = legacy[test.id];
+            const credentialId = await test.register(gateway, test.historical);
+            const proof = await test.begin(gateway, test.historical, credentialId);
+            return {credentialId, session: await proof(gateway), inFlight: await test.begin(gateway, test.historical, credentialId)};
+        }));
+        const candidate = await switchProvider('unified');
+        const after = await Promise.all(channels.map(async (test, index) => {
+            const unified = candidate[test.id];
+            await before[index].inFlight(unified);
+            await test.refresh(unified, before[index].session, test.historical);
+            await (await test.begin(unified, test.historical, before[index].credentialId))(unified);
+            const credentialId = await test.register(unified, test.replacement);
+            const proof = await test.begin(unified, test.replacement, credentialId);
+            return {credentialId, session: await proof(unified), inFlight: await test.begin(unified, test.replacement, credentialId)};
+        }));
+        const rollback = await switchProvider('legacy');
+        await Promise.all(channels.map(async (test, index) => {
+            const restored = rollback[test.id];
+            await after[index].inFlight(restored);
+            await test.refresh(restored, after[index].session, test.replacement);
+            await (await test.begin(restored, test.historical, before[index].credentialId))(restored);
+            await (await test.begin(restored, test.replacement, after[index].credentialId))(restored);
+        }));
+        return {historicalRPs: 2, rollbackRPs: 2, relayedChallenges: 4, renewedSessions: 4};
+    }, true), true);
+}
 
 async function qualifyAssignedPasskeyTenants() {
     const auth = JSON.parse(env('FESTAPP_ASSIGNMENT_TEST_AUTH')) as Record<string, string>;
@@ -1844,7 +2025,22 @@ async function qualifyAssignedPasskeyTenants() {
             rpc: (name, body, jwt = anonKey) => rest('rpc/' + name, jwt, { method: 'POST', body }),
         }), true);
     }
-    return reports;
+    const cutoverFixtures = await Promise.all(tenants.map(async ({id, origin}) => {
+        async function verificationAccount() {
+            const account = await createAccount(id, `cutover-${crypto.randomUUID()}@example.invalid`);
+            const { session } = await signIn(account);
+            return {user: account.user, session};
+        }
+        const historical = await verificationAccount(), replacement = await verificationAccount();
+        if (id === 3) {
+            for (const platform of ['web', 'flutter-web']) {
+                await sql(`SELECT public.set_additional_passkey_pilot_users_v1('${id}:${platform}:${origin}',
+                    ARRAY['${historical.user}'::uuid,'${replacement.user}'::uuid]);`);
+            }
+        }
+        return {id, origin, historical, replacement};
+    }));
+    return { reports, cutover: await qualifyPasskeyProviderContinuity(cutoverFixtures) };
 }
 
 async function qualifyAssignedPasskeyDelegation(

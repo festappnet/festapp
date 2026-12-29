@@ -74,6 +74,23 @@ test('a saved timestamp keeps its calendar date and age limits warn or block as 
     assert.deepEqual(hard.payload().fields, [{'5': '2010-02-28'}]);
 });
 
+test('custom age advice and blocking errors display sanitized HTML without literal tags', () => {
+    const message = '<p>Ozvěte se na <a href="mailto:info@example.invalid">info@example.invalid</a>.</p>' +
+        '<script>unexpected()</script><a href="javascript:unexpected()">neplatný odkaz</a>';
+    for (const isHard of [false, true]) {
+        const field = mount('cs', {data: {min_year: 16, is_hard: isHard, message}}, {start: new Date(2027, 5, 1)});
+        field.set('1. 6. 2012');
+        assert.equal(field.validate(), !isHard);
+        const messageBox = field.group.querySelector(isHard ? '.form-field-error' : '.birth-date-warning');
+        assert.equal(messageBox.querySelector('p a')?.getAttribute('href'), 'mailto:info@example.invalid');
+        assert.equal(messageBox.querySelector('script, [href^="javascript:"]'), null);
+        assert.ok(!messageBox.textContent.includes('<p>'));
+        field.set('1. 6. 2000');
+        assert.equal(field.validate(), true);
+        assert.ok(isHard ? messageBox.style.display === 'none' : messageBox.textContent === '');
+    }
+});
+
 test('accepting a waitlist offer prefills both buyer and attendee dates without an input event', () => {
     const {form, canonical} = mount('cs');
     const attendee = DateFieldBuilder.create({id: '20_0_6', type: 'birth_date'}, {});

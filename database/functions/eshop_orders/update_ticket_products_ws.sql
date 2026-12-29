@@ -232,8 +232,6 @@ BEGIN
   v_reconciliation := public.reconcile_order_payment_internal_v1(v_order_id,'product_edit');
   SELECT price INTO v_price FROM eshop.orders WHERE id=v_order_id;
 
-  PERFORM public.refresh_order_payment_deadline_internal(v_order_id);
-
   PERFORM public.apply_allocations(v_order_id);
 
   /* 6) append history */

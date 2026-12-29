@@ -4,6 +4,19 @@ import path from 'path';
 import { APP_VERSION } from './src/version.js';
 
 export default defineConfig({
+  plugins: process.env.VITE_FESTAPP_SELF_HOSTED === 'true' ? [{
+    name: 'festapp-self-hosted',
+    transformIndexHtml(html) {
+      return {
+        html: html
+          .replace(/<title>[^<]*<\/title>/, '<title>Festapp</title>')
+          .replace(/<link\b[^>]*href="https?:[^"]*"[^>]*>/g, '')
+          .replace(/<meta\b[^>]*content="https?:[^"]*"[^>]*>/g, '')
+          .replace(/<script type="application\/ld\+json">[^<]*<\/script>/g, ''),
+        tags: [{ tag: 'script', attrs: { src: '/instance.js' }, injectTo: 'head-prepend' }],
+      };
+    },
+  }] : [],
   server: {
     host: true, // Expose to network
     port: 5173, // Default, but explicit is good

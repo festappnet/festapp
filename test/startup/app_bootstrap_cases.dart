@@ -6,10 +6,53 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fstapp/main.dart';
+import 'package:fstapp/components/occasion/occasion_model.dart';
+import 'package:fstapp/components/occasion_settings/occasion_settings_model.dart';
 import 'package:fstapp/startup/startup_failure_policy.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  test('public occasion identity survives an offline cold start', () {
+    final settings = OccasionSettingsModel.fromOccasion(
+      OccasionModel(
+        id: 123,
+        link: 'pilgrimage',
+        organization: 7,
+        isOpen: true,
+        isHidden: false,
+        isPromoted: false,
+        data: {'timezone': 'Europe/Prague'},
+      ),
+    );
+    final restored = OccasionSettingsModel.fromJson(settings.toJson());
+    expect(restored.offlineIdentity, (
+      id: 123,
+      link: 'pilgrimage',
+      organization: 7,
+    ));
+    expect(restored.data?['timezone'], 'Europe/Prague');
+  });
+
+  test('legacy and private caches cannot supply a public landing route', () {
+    expect(
+      OccasionSettingsModel.fromJson({'data': <String, dynamic>{}}).offlineIdentity,
+      isNull,
+    );
+    expect(
+      OccasionSettingsModel.fromOccasion(
+        OccasionModel(
+          id: 123,
+          link: 'private-pilgrimage',
+          organization: 7,
+          isOpen: false,
+          isHidden: false,
+          isPromoted: false,
+        ),
+      ).offlineIdentity,
+      isNull,
+    );
+  });
+
   test(
     'occasion startup retains query and fragment before alias replacement',
     () {
@@ -70,6 +113,8 @@ void main() {
     for (final path in [
       '/app/google-auth',
       '/app/google-auth?google_error=provider_cancelled',
+      '/app/web-google-auth',
+      '/app/web-google-auth?google_error=provider_cancelled',
     ]) {
       expect(
         initialRouteForUri(Uri.parse('https://live.festapp.net$path')),

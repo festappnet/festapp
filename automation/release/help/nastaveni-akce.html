@@ -2,7 +2,7 @@
 <h2 id="otevreni">Vyberte akci a otevřete Nastavení</h2>
 <p>V administraci pořadatele otevřete požadovanou akci a záložku <strong>Nastavení</strong>. V hlavičce zkontrolujte, že upravujete správnou akci. Odkaz níže Vás po přihlášení nechá akci vybrat.<span class="guide-step-link">{{APP_LINK:settings}}</span></p>
 <p>Pro úpravy potřebujete oprávnění k editaci akce. Pokud jsou pole nepřístupná, požádejte správce pořadatele o odpovídající přístup. Pro založení nové akce použijte samostatný <a href="/napoveda/zaciname/">návod k průvodci založením</a>.</p>
-<p>Mezi organizacemi přepnete v hlavičce administrace. Pokud máte přístup alespoň k pěti organizacím, klikněte na hvězdičku vedle názvu a organizace se přesune nahoru. Oblíbené se ukládají k účtu a na ostatních zařízeních se načtou při otevření přepínače.</p>
+<p>Mezi organizacemi přepnete v hlavičce administrace. Pokud máte přístup alespoň k pěti organizacím, klikněte na hvězdičku vedle názvu a organizace se přesune nahoru. Oblíbené se ukládají k účtu a na ostatních zařízeních se načtou při otevření přepínače. Organizace se stejným názvem se v seznamu zobrazují ve stálém pořadí podle ID.</p>
 {{MEDIA:cs/administration/event-settings-overview}}
 <h2 id="udaje">Upravte název, termín a místo</h2>
 <ol class="steps">
@@ -27,7 +27,12 @@
 <li>Pokud zde aplikace zobrazuje také <strong>Odkaz</strong>, jde o odkaz akce. Veřejný odkaz objednávkového formuláře spravujete přímo u formuláře.</li>
 </ul>
 {{MEDIA:cs/administration/event-settings-advanced}}
+<h2 id="storno-podminky">Nastavte storno podmínky akce</h2>
+<p>V <strong>Nastavení</strong> vybrané akce otevřete <strong>Pokročilá nastavení → Storno podmínky</strong>. Zvolte <strong>Vlastní podmínky akce</strong>, pokud chcete pro tuto akci použít jiné podmínky než výchozí podmínky organizace. Použijí se u nových objednávek z formulářů, které mají nastaveno <strong>Převzít z akce</strong>.</p>
 <h2 id="editory">Funkce akce a související nastavení</h2>
+<p>V části <strong>Funkce</strong> otevřete <strong>Nastavit</strong> u vybrané funkce. Její zapnutí, vypnutí i změny parametrů uložte tlačítkem <strong>Uložit</strong> přímo v dialogu.</p>
+<p>Barvy typů událostí nastavíte ve funkci <strong>Program</strong>. Ve sloupci <strong>Typ</strong> se barva textu štítku automaticky přizpůsobí jeho pozadí.</p>
+<p>Ve funkci <strong>Pobyt (kapacitní skupiny)</strong> vyberte způsob správy. <strong>Pobyt (tabulková správa)</strong> umožňuje přiřazovat ubytování a stravu účastníkům v tabulce <strong>Pobyt</strong>. Režim <strong>Kapacitní skupiny</strong> zobrazí všechny ubytovací, stravovací i obecné skupiny, například denní bloky programu. Po uložení je najdete v záložce <strong>Kapacitní skupiny</strong> ve správě události a v rezervacích, pokud máte k rezervacím přístup.</p>
 <p>Otevřete nastavení konkrétní funkce a zkopírujte adresu z prohlížeče, pokud chcete odkaz poslat kolegovi s přístupem k akci. Nastavení funkce <strong>Vstupenka</strong> můžete otevřít také přímo z tabulky <strong>Vstupenky</strong>.</p>
 <p>V záložce <strong>Šablony e-mailů</strong> otevřete šablonu a klikněte do předmětu nebo obsahu. Šipkami vlevo a vpravo posunete kurzor i přes vložené údaje. V obsahu zprávy se šipkami nahoru a dolů přesunete mezi řádky. Podržením klávesy Shift při stisku šipky text označíte.</p>
 <p>Při jednoduchém stornu základní e-mail stručně potvrdí zrušení rezervace. U storna s vyúčtováním vložte do vlastní šablony proměnnou <strong>Vypořádání storna</strong>, pokud chcete zobrazit podrobnou kartu. Částka a potřebné platební pokyny zůstanou v e-mailu i bez karty. V náhledu můžete přepnout na ukázku vyúčtování s produkty akce.</p>
@@ -40,9 +45,15 @@
 <li><a href="/napoveda/vzhled-vstupenky/">Vzhled vstupenky</a>: šablona, editor a kontrola výsledného PDF.</li>
 <li><a href="/napoveda/bankovni-ucet/">Bankovní účty</a> a <a href="/napoveda/platby/">platby formuláře</a>: bankovní spojení pořadatele a nastavení přijímaných plateb.</li>
 </ul>
+<h2 id="dobrovolnici">Rozplánujte a publikujte dobrovolnické aktivity</h2>
+<p>V záložce <strong>Dobrovolníci</strong> zvolte <strong>Tabulka</strong> vedle tlačítka pro přidání aktivity. V řádku aktivity vyberte <strong>Přidat termín k přihlášení</strong>. Na úzké obrazovce otevřete tuto akci ikonou plus v řádku aktivity. Nastavte čas, místo, kapacitu a obtížnost. Veřejný popis můžete upravit v detailu aktivity. Plán publikujte, zkontrolujte náhled a otevřete přihlašování. Sdílený odkaz si může prohlédnout kdokoli, rezervovat místo se může schválený dobrovolník akce po přihlášení. Lehká aktivita je za jeden bod, těžká za dva. Bodový cíl je volitelný. V detailu aktivity rozbalte <strong>Typ aktivity</strong>, pokud jej chcete změnit. V tabulce najdete aktivitu podle jejího názvu, účastníka, místa nebo navázané události. V tabulce i na časové ose otevřete <strong>Upravit aktivitu</strong> a vyhledejte místo podle názvu. Volbou <strong>Bez místa</strong> výběr vymažete. Termíny k přihlášení vyžadují místo konání.</p>
+<p>Rozbalte aktivitu kliknutím na její název. Pokud ještě nemá termín, můžete v řádku vybrat <strong>Přidat termín k přihlášení</strong>. U každého termínu uvidíte počet účastníků a případnou obsazenost přihlášek. Rozbalením termínu zobrazíte jména. Každý člověk se do počtu účastníků započítá jednou, i když má zároveň ruční přiřazení a přihlášku. Tužkou u termínu upravíte čas ručních přiřazení celé skupiny a kliknutím na jméno jen danému člověku. Čas a datum začátku i konce můžete upravit samostatně. Křížkem u jména odeberete přiřazení nebo zrušíte přihlášku. Pokud má člověk obojí, nejdřív zvolíte akci. Úpravy konceptu vrátíte zkratkou Ctrl+Z a obnovíte Ctrl+Y. Zrušení potvrzené přihlášky se projeví po potvrzení přímo v přihlašování. U termínu vyberte <strong>Přidat dobrovolníka</strong>, vyhledejte člověka podle jména a vyberte ho ze seznamu.</p>
+<p>V administraci akce otevřete <strong>Dobrovolníci</strong>. Přetáhněte dobrovolníka na aktivitu a upravte čas posunem bloku nebo tažením za jeho okraj. Podržením Ctrl nebo Cmd blok tažením zkopírujete. Klávesou Esc zrušíte rozpracované tažení.</p>
+<p>Po úpravách počkejte na potvrzení uložení konceptu. Pro zveřejnění rozpisu zvolte <strong>Publikovat</strong>. Během publikace jsou úpravy pozastavené. Pokud se výsledek nepodaří potvrdit, použijte <strong>Zopakovat publikaci</strong>. Když se nepodaří načíst plán po potvrzené publikaci, použijte <strong>Obnovit</strong>.</p>
+<p>Pro jeden účet a akci je k dispozici jeden automaticky ukládaný koncept. Pokud editor nabídne další koncept po publikaci, můžete ho otevřít, zahodit nebo zavřít dialog a nechat koncept uložený.</p>
 <h2 id="kontrola">Uložte změny a ověřte výsledek</h2>
 <ol class="steps">
-<li><h3>Uložte Nastavení</h3><p>Po úpravách použijte <strong>Uložit</strong> ve spodní liště. Volbou <strong>Zahodit změny</strong> se po potvrzení vrátíte k uloženému stavu. Pokud ukládání upozorní na neplatné pole, opravte jej a změny uložte znovu.</p></li>
+<li><h3>Uložte Nastavení</h3><p>Údaje o akci uložte tlačítkem <strong>Uložit</strong> ve spodní liště. Volbou <strong>Zahodit změny</strong> se po potvrzení vrátíte k uloženému stavu. Pokud ukládání upozorní na neplatné pole, opravte jej a změny uložte znovu.</p></li>
 <li><h3>Znovu otevřete upravenou část</h3><p>Ověřte, že název, termín, místo a ostatní změny zůstaly uložené i po opětovném otevření Nastavení.</p></li>
 <li><h3>Zkontrolujte pohled návštěvníka</h3><p>Otevřete veřejný formulář a případně náhled vstupenky. Zkontrolujte také telefon, zejména čitelnost názvu, obrázku a popisu. Již odeslaný e-mail ani stažený soubor PDF se úpravou Nastavení nezmění; pokud potřebujete návštěvníky o změně informovat, zajistěte to samostatně.</p></li>
 </ol>

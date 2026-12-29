@@ -83,3 +83,27 @@ RETURNS integer LANGUAGE sql STABLE SET search_path=public,extensions AS $$
 $$;
 REVOKE ALL ON FUNCTION public.newsletter_remaining_internal(public.newsletter_delivery_activation,uuid,bigint)
  FROM PUBLIC,anon,authenticated,service_role;
+
+-- The test allowance belongs to the actor across drafts. Each slot expires
+-- independently, 24 hours after the corresponding test was queued.
+CREATE OR REPLACE FUNCTION public.newsletter_test_availability_internal(
+ p_actor uuid,p_verified boolean,p_remaining integer
+)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=public,extensions AS $$
+ WITH slots AS (
+  SELECT coalesce(array_agg(nr.expires_at ORDER BY nr.expires_at),ARRAY[]::timestamptz[]) expires
+  FROM public.newsletter_runs nr JOIN public.newsletter_recipients r ON r.run_id=nr.id
+  WHERE nr.actor=p_actor AND r.test AND nr.expires_at>now()
+ ), budget AS (
+  SELECT expires,cardinality(expires) used,20 test_limit FROM slots
+ )
+ SELECT jsonb_build_object(
+  'status',CASE WHEN p_verified IS NOT TRUE THEN 'unverified'
+    WHEN used>=test_limit THEN 'daily_limit'
+    WHEN coalesce(p_remaining,0)<1 THEN 'capacity' ELSE 'ready' END,
+  'limit',test_limit,'remaining',greatest(test_limit-used,0),
+  'retryAt',CASE WHEN p_verified AND used>=test_limit THEN expires[used-test_limit+1] END
+ ) FROM budget;
+$$;
+REVOKE ALL ON FUNCTION public.newsletter_test_availability_internal(uuid,boolean,integer)
+ FROM PUBLIC,anon,authenticated,service_role;

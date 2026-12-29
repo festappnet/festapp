@@ -15,7 +15,8 @@
     "pending": "Smazání probíhá. Tuto stránku můžete později znovu načíst.",
     "completed": "Účet byl smazán.",
     "failed": "Smazání se nezdařilo. Zkuste to později.",
-    "valid_until": "Odkaz je platný do"
+    "valid_until": "Odkaz je platný do",
+    "cancel": "Zrušit"
   },
   "en": {
     "delete_account": "Account deletion",
@@ -33,6 +34,7 @@
     "pending": "Deletion is in progress. You can reload this page later.",
     "completed": "Your account has been deleted.",
     "failed": "Deletion failed. Please try again later.",
-    "valid_until": "This link is valid until"
+    "valid_until": "This link is valid until",
+    "cancel": "Cancel"
   }
 }

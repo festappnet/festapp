@@ -163,6 +163,16 @@ Canonical production uses the reviewed self-hosted Function bundle, not
    not restart the runtime or activate clients.** Runtime restart/promotion,
    internal verification and external canaries remain separate release steps.
 
+### Notification destinations
+
+`notify` takes the occasion and page from the admitted server record. Its
+ordinary push payload uses `data.kind = "occasion_navigation"` with
+`data.occasion` and `data.path`. Mobile clients accept the supported
+`news` and `cleaning` page identifiers after the first route mounts. For
+events outside the current context, the app resolves the occasion through
+its normal access checks before displaying it. The webmail message and
+reply use the same mobile click entry point with their existing recipient check.
+
 ### Selected Function releases
 
 The same canonical builder/installer can release a bounded set of Function
@@ -287,7 +297,7 @@ const corsHeaders = {
 - `AuthError` instances return their status code; all others return `500`.
 # Account deletion
 
-`request-account-deletion` accepts only authenticated `POST {}` requests, derives the identity from the JWT, stores a SHA-256 token hash and sends `ACCOUNT_DELETION_CONFIRM` through the shared template/wrapper delivery boundary. `confirm-account-deletion` permits side-effect-free `GET` inspection and performs deletion only on explicit `POST {token}`. It owns Supabase Admin hard-delete and OneSignal Delete User by `external_id`; transient vendor failures stay in the durable `processing` state.
+`request-account-deletion` accepts only authenticated `POST {}` requests, derives the identity from the JWT, stores a SHA-256 token hash and sends `ACCOUNT_DELETION_CONFIRM` through the shared template/wrapper delivery boundary. The authenticated request response includes its actual destination as `deliveryEmail` and retains `maskedEmail` for older clients. `confirm-account-deletion` permits side-effect-free `GET` inspection and performs deletion only on explicit `POST {token}`. It owns Supabase Admin hard-delete and OneSignal Delete User by `external_id`; transient vendor failures stay in the durable `processing` state.
 
 Required secrets/config: the existing Supabase URL/anon/service-role and canonical queue configuration, `ACCOUNT_DELETION_ORGANIZATION_ID` matching the reviewed backend
 manifest `organizationId` (currently target organization `12`; `9` is only the

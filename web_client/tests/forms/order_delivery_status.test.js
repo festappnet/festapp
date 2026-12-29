@@ -30,3 +30,11 @@ test('a verified invalid recipient after acceptance replaces the optimistic stat
     await observeOrderDelivery('fixture', state=>states.push(state), {invoke:async()=>({state:++calls===1?'accepted':'invalid_email'}),visible:()=>true,delay:async()=>{}}).done;
     assert.deepEqual(states,['accepted','invalid_email']); assert.equal(calls,2);
 });
+test('a recipient deferral stays visible through queued retries until delivery', async () => {
+    const states = [];
+    const sequence = ['deferred', 'queued', 'deferred', 'delivered'];
+    await observeOrderDelivery('fixture', state => states.push(state), {
+        invoke: async () => ({state: sequence.shift()}), visible: () => true, delay: async () => {},
+    }).done;
+    assert.deepEqual(states, ['deferred', 'delivered']);
+});

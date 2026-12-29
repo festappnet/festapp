@@ -6,13 +6,18 @@ import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
+async function pickOption(combobox, name) {
+  await combobox.click();
+  await combobox.locator('..').getByRole('option', { name, exact: true }).click();
+}
+
 const scenario = process.argv[2] ?? 'all';
-if (!['all', 'desktop-and-origins', 'mobile'].includes(scenario) || process.argv.length > 3) {
-  throw new Error('Expected webmail browser scenario: all, desktop-and-origins, or mobile');
+if (!['all', 'desktop-and-origins', 'mobile', 'aliases'].includes(scenario) || process.argv.length > 3) {
+  throw new Error('Expected webmail browser scenario: all, desktop-and-origins, mobile, or aliases');
 }
 const desktopViewport = { width: 1366, height: 900 };
 const mobileViewport = { width: 390, height: 844 };
-const viewports = scenario === 'all'
+const viewports = ['all', 'aliases'].includes(scenario)
   ? [desktopViewport, mobileViewport]
   : [scenario === 'mobile' ? mobileViewport : desktopViewport];
 
@@ -29,6 +34,8 @@ const writes = [];
 const mailbox = (id, name, address) => ({ id, name, address, organization: 8, extendedPreview: false, unreadDigest: true, sendAs: [address], aliases: [], folders: [], labels: [], notify: true, signature: '', manage: true, rules: [], vacation: '', absence: null });
 const first = mailbox('fb10b929-3fe0-440d-a4b3-e556c6f3e650', 'Registrace', 'registrace@example.org');
 const second = { ...mailbox('146bf891-cc32-467b-a6f3-746c9d70e395', 'Přednášky', 'prednasky@example.org'), labels: ['Program'] };
+const otherOrganization = { id: 3, name: 'Festival', enabled: true, receive: true, admin: true };
+const otherMailbox = { ...mailbox('68a7a5fe-e07d-4c97-a351-e833a7b68220', 'Pořadatelé', 'poradatele@example.org'), organization: otherOrganization.id };
 const memberId = '874f53c6-6040-48bf-bb2c-d830c1863a08';
 let assignedUser = { userId: memberId, name: 'Jana Nováková', email: 'jana@example.org', revision: 'v1', mailboxes: [] };
 const ownUser = { userId: user.id, name: 'Petr Dvořák', email: 'petr@example.org', revision: 'self-1', mailboxes: [] };
@@ -81,11 +88,40 @@ let unavailableDraftRead = '';
 let copyBarrier;
 let threadBarrier;
 let submittedReplies = [];
+let readingFixture;
+let refuseOlderPage = false;
+
+function readingProjection(data) {
+  const members = readingFixture.filter((row) => row.threadId === data.threadId).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const withAttachments = members.filter((row) => row.attachments.length);
+  if (data.attachmentsOnly) {
+    const start = data.cursor ? withAttachments.findIndex((row) => row.id === data.cursor.id) + 1 : 0;
+    const rows = withAttachments.slice(start, start + 25)
+      .map(({ id, mailboxId, from, fromName, date, attachments }) => ({ id, mailboxId, from, fromName, date, attachments }));
+    return { rows, next: start + 25 < withAttachments.length ? { id: rows.at(-1).id, date: rows.at(-1).date } : null };
+  }
+  const target = data.anchorId ? members.find((row) => row.id === data.anchorId)
+    : !data.latest && !data.cursor ? members.filter((row) => !row.read).at(-1) ?? members.at(-1) : null;
+  const anchor = target ? members.indexOf(target) : members.findIndex((row) => row.id === data.cursor?.id);
+  const end = data.direction === 'newer' ? Math.min(members.length, anchor + 26)
+    : data.cursor ? anchor : target ? anchor + 1 : members.length;
+  const start = data.direction === 'newer' ? anchor + 1 : Math.max(0, end - 25);
+  const cursor = ({ date, id }) => ({ date, id });
+  return { rows: members.slice(start, end).map(({ html, text, attachments, ...row }) => ({ ...row, preview: text })),
+    hasAttachments: withAttachments.length > 0, total: members.length, targetId: target?.id, latestId: members.at(-1)?.id,
+    older: start > 0 ? cursor(members[start]) : null, newer: end < members.length ? cursor(members[end - 1]) : null };
+}
+
 function projectReplyStatus(mail) {
   const reply = submittedReplies.find((item) => item.replyToId === mail.id && item.status === 'sent');
   return reply ? { ...mail, replied: true } : mail;
 }
 let contextMailboxes = [first, second];
+let organizationAdmin = true;
+let deliveryDetails;
+const fixtureAlias = 'hoste@example.org';
+let exportFixture;
+const exportId = crypto.randomUUID();
 let unreadOverride;
 function unreadSnapshot() {
   return contextMailboxes.map((box) => ({
@@ -176,6 +212,7 @@ const guideLogo = process.env.WEBMAIL_GUIDE_LOGO ? await readFile(process.env.WE
 if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
 const uploads = [];
 const sends = [];
+let rejectNextSend = false;
 let unexpectedCredentials = false;
 let dedicatedOrigin = false;
 const mobileAccess = { mobileIos: true, mobileAndroid: true };
@@ -290,11 +327,16 @@ const server = createServer(async (request, response) => {
       }
       return json(response, { error: 'account_proof_failed' }, 400);
     }
-    if (dedicatedOrigin && pathname === '/auth/v1/festapp/mfa/channel') {
+    if ((dedicatedOrigin || exportFixture) && pathname === '/auth/v1/festapp/mfa/channel') {
       if (url.searchParams.get('client_id') !== `8:web:${loopback(server)}` ||
           url.searchParams.get('organization') !== '8' ||
           url.searchParams.get('redirect_uri') !== `${loopback(server)}/google-auth`) return json(response, {}, 403);
       return json(response, { methods: { passkey: { offer: true, signIn: true } } });
+    }
+    if (exportFixture && pathname === '/auth/v1/festapp/passkey/manage/list') {
+      assert.ok([token, verifiedToken].includes(request.headers.authorization?.replace('Bearer ', '')));
+      exportFixture.listedPasskeys = true;
+      return json(response, []);
     }
     if (dedicatedOrigin && pathname === '/auth/v1/festapp/passkey/sign-in/options') {
       const data = JSON.parse(await body(request));
@@ -327,12 +369,12 @@ const server = createServer(async (request, response) => {
       if (![token, verifiedToken].some((value) => request.headers.authorization === `Bearer ${value}`)) {
         return json(response, { error: 'invalid' }, 401);
       }
-      return json(response, requiresMfa ? { ...user, factors: [factor] } : user);
+      return json(response, requiresMfa || (exportFixture && !exportFixture.noTotp) ? { ...user, factors: [factor] } : user);
     }
-    if (requiresMfa && pathname === `/auth/v1/factors/${factor.id}/challenge`) {
+    if ((requiresMfa || exportFixture) && pathname === `/auth/v1/factors/${factor.id}/challenge`) {
       return json(response, { id: challengeId, type: 'totp', expires_at: Math.floor(Date.now() / 1000) + 60 });
     }
-    if (requiresMfa && pathname === `/auth/v1/factors/${factor.id}/verify`) {
+    if ((requiresMfa || exportFixture) && pathname === `/auth/v1/factors/${factor.id}/verify`) {
       const { challenge_id, code } = JSON.parse(await body(request));
       if (challenge_id !== challengeId || code !== '123456') return json(response, { message: 'Invalid code' }, 400);
       return json(response, { access_token: verifiedToken, refresh_token: 'fixture-mfa-refresh', token_type: 'bearer', expires_in: 3600, user });
@@ -343,6 +385,10 @@ const server = createServer(async (request, response) => {
     }
     if (pathname.startsWith('/mail-api/files/') && request.method === 'GET') {
       const attachmentId = pathname.split('/').at(-1);
+      if (attachmentId === 'delivery') {
+        if (deliveryDetails === undefined) return json(response, {}, 404);
+        return json(response, deliveryDetails);
+      }
       const upload = uploads.find((item) => item.attachment.id === attachmentId);
       const rawMessage = attachmentId === 'original' && pathname.split('/').at(-2) === incoming.id
         ? Buffer.from('Subject: Podklady k programu\r\n\r\nZkušební původní zpráva.') : undefined;
@@ -359,10 +405,52 @@ const server = createServer(async (request, response) => {
       uploads.push({ attachment, contents, target: pathname.split('/').at(-1) });
       return json(response, attachment, 201);
     }
+    if (pathname === '/rest/v1/rpc/webmail_export') {
+      const { p_action: action, p_data: data } = JSON.parse(await body(request));
+      const mailboxId = data.mailboxId ?? exportFixture?.pending?.mailboxId;
+      const manager = contextMailboxes.some((item) => item.id === mailboxId && item.manage);
+      if (action === 'available') return json(response, manager);
+      if (!manager) return json(response, { message: 'webmail_export_denied' }, 403);
+      if (action === 'folders') return json(response, ['inbox', 'sent', 'archive', 'spam', 'trash']);
+      if (!exportFixture) return json(response, [], action === 'list' ? 200 : 403);
+      if (action === 'cancel_proof') return json(response, { ok: true });
+      if (action === 'list') return json(response, exportFixture.job ? [exportFixture.job] : []);
+      if (action === 'begin_create' || action === 'begin_download') {
+        exportFixture.pending = { challenge: crypto.randomUUID(), scope: data.scope ?? exportFixture.job.scope, kind: action, mailboxId };
+        return json(response, { ...exportFixture.pending, total: 3, expiresAt: new Date(Date.now() + 300_000).toISOString(),
+          accountOrganization: 8, accountId: user.id });
+      }
+      const pending = exportFixture.pending;
+      if (action === 'bind_totp' && data.challenge === pending?.challenge && data.factorChallenge === challengeId) {
+        pending.bound = true;
+        return json(response, { ok: true });
+      }
+      if (action === 'verify' && data.challenge === pending?.challenge && pending.bound &&
+          request.headers.authorization === `Bearer ${verifiedToken}`) {
+        pending.verified = true;
+        return json(response, { ok: true });
+      }
+      if (action === 'create' && pending?.verified && data.challenge === pending.challenge) {
+        exportFixture.job = { id: exportId, state: 'queued', total: 3, scope: pending.scope,
+          createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString() };
+        return json(response, exportFixture.job);
+      }
+      return json(response, { code: '42501', message: 'webmail_export_proof_required' }, 403);
+    }
+    if (pathname === '/mail-api/exports/' + exportId) {
+      if (!exportFixture?.pending?.verified || exportFixture.pending.kind !== 'begin_download' ||
+          request.headers.authorization !== `Bearer ${verifiedToken}` || url.searchParams.get('mailbox') !== second.id)
+        return json(response, {}, 403);
+      response.writeHead(200, { 'content-type': 'application/zip', 'cache-control': 'no-store' });
+      return response.end(Buffer.from('504b0506000000000000000000000000000000000000', 'hex'));
+    }
     if (pathname === '/rest/v1/rpc/webmail') {
       const { p_action: action, p_data: data } = JSON.parse(await body(request));
       if (action === 'context') return json(response, { profile: { name: ownUser.name, email: ownUser.email },
-        organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: true, digestAgeHours: 48, digestIntervalHours: 24, historyCutoff: editionCutoff, ...mobileAccess }], mailboxes: contextMailboxes });
+        organizations: [{ id: 8, name: 'Velehrad', enabled: true, receive: true, admin: organizationAdmin, digestAgeHours: 48, digestIntervalHours: 24, historyCutoff: editionCutoff, ...mobileAccess }, otherOrganization],
+        mailboxes: [...contextMailboxes, otherMailbox].map((item) => item.manage
+          ? { ...item, sendAs: [...new Set([...item.sendAs, ...item.aliases])] }
+          : item) });
       if (action === 'recipient_suggestions') {
         if (data.mailboxId === first.id) return json(response, []);
         assert.equal(data.mailboxId, second.id);
@@ -374,8 +462,21 @@ const server = createServer(async (request, response) => {
           (token) => fold(`${contact.name || ''} ${contact.email}`).includes(token),
         )));
       }
-      if (['settings', 'configure', 'mailbox'].includes(action)) {
+      if (['settings', 'configure', 'mailbox', 'alias_add', 'alias_remove'].includes(action)) {
         writes.push({ action, data });
+        if (action === 'alias_add' || action === 'alias_remove') {
+          contextMailboxes = contextMailboxes.map((item) => item.id === data.mailboxId ? {
+            ...item, aliases: action === 'alias_add' ? [...item.aliases, data.address] : item.aliases.filter((email) => email !== data.address),
+            sendAs: action === 'alias_remove' ? item.sendAs.filter((email) => email !== data.address) : item.sendAs,
+          } : item);
+        }
+        if (action === 'settings' && (Object.hasOwn(data, 'preferredSender') || Object.hasOwn(data, 'replySenderMode'))) {
+          contextMailboxes = contextMailboxes.map((item) => item.id === data.mailboxId ? {
+            ...item, preferredSender: data.preferredSender ?? item.preferredSender,
+            effectiveSender: data.preferredSender ?? item.effectiveSender,
+            replySenderMode: data.replySenderMode ?? item.replySenderMode,
+          } : item);
+        }
         if (action === 'settings' && Object.hasOwn(data, 'absence')) {
           contextMailboxes = contextMailboxes.map((item) => item.id === data.mailboxId ?
             { ...item, absence: data.absence, vacation: data.vacation ?? item.vacation, absenceReplyAvailable: true } : item);
@@ -388,7 +489,9 @@ const server = createServer(async (request, response) => {
         return json(response, { ok: true });
       }
       if (action === 'admin') return json(response, { domains: [{ domain: 'example.org', receive: true, send: true }],
-        mailboxes: [first, second].map((item) => ({ ...item, members: assignedUser.mailboxes.filter((box) => box.id === item.id) })) });
+        mailboxes: contextMailboxes.map((item) => ({ ...item,
+          addresses: [item.address, ...item.aliases].map((address, index) => ({ address, primary: index === 0, receive: true, send: true })),
+          members: assignedUser.mailboxes.filter((box) => box.id === item.id) })) });
       if (action === 'organization_users' || action === 'mail_admin_directory') {
         assert.equal(data.organization, 8);
         const people = [{ ...assignedUser, organizationAdmin: true }, { ...ownUser, organizationAdmin: true },
@@ -416,7 +519,7 @@ const server = createServer(async (request, response) => {
         if (pendingSearch) await pendingSearch.promise;
         assert.equal(data.organization, 8);
         const visibleDrafts = [...drafts.values()].filter((row) => row.folder === 'drafts');
-        const candidates = [openedMail, otherSearchResult, ...visibleDrafts].filter((row) =>
+        const candidates = (readingFixture ?? [openedMail, otherSearchResult, ...visibleDrafts]).filter((row) =>
           row.subject.toLowerCase().includes(data.query.toLowerCase()) &&
           (!data.mailboxId || row.mailboxId === data.mailboxId) &&
           contextMailboxes.some((item) => item.id === row.mailboxId));
@@ -427,6 +530,20 @@ const server = createServer(async (request, response) => {
         return json(response, { inboxUnread: unreadSnapshot() });
       }
       if (action === 'list' || action === 'list_snapshot') {
+        if (readingFixture && data.mailboxId === second.id) {
+          const rows = readingFixture.filter((item) => item.folder === data.folder).sort((a, b) => b.date.localeCompare(a.date));
+          const seen = new Set();
+          const visible = rows.filter((row) => {
+            if (!data.conversations) return true;
+            if (seen.has(row.threadId)) return false;
+            seen.add(row.threadId);
+            return true;
+          }).map((row) => data.conversations ? { ...row, threadSize: readingFixture.filter((item) => item.threadId === row.threadId).length,
+            conversationRead: rows.filter((item) => item.threadId === row.threadId).every((item) => item.read) } : row);
+          const offset = data.offset ?? 0;
+          return json(response, { rows: visible.slice(offset, offset + data.limit), total: visible.length, inboxUnread: unreadSnapshot() });
+        }
+
         if (data.mailboxId === second.id) await pendingFolderReads?.get(data.folder)?.promise;
         const rows = ['drafts', 'trash'].includes(data.folder)
           ? [...drafts.values()].filter((item) => item.mailboxId === data.mailboxId && item.folder === data.folder)
@@ -444,12 +561,23 @@ const server = createServer(async (request, response) => {
         const pageRows = rows.slice(offset, offset + (data.limit ?? 200));
         return json(response, action === 'list' ? pageRows : { rows: pageRows, total: rows.length, inboxUnread });
       }
+      if (action === 'thread' && readingFixture && data.mailboxId === second.id && data.page) {
+        if (data.direction === 'older' && refuseOlderPage) {
+          refuseOlderPage = false;
+          return json(response, { message: 'Temporary read failure' }, 503);
+        }
+        return json(response, readingProjection(data));
+      }
       if (action === 'thread' && data.mailboxId === second.id && data.threadId === incoming.threadId) {
         if (threadBarrier) await threadBarrier;
         return json(response, [projectReplyStatus(openedMail), discardedReply,
           ...newMail.filter((mail) => mail.threadId === data.threadId), ...submittedReplies]);
       }
       if (action === 'get') {
+        const fixture = readingFixture?.find((row) => row.mailboxId === data.mailboxId && row.id === data.id);
+        if (fixture) return json(response, { ...fixture,
+          threadSize: readingFixture.filter((row) => row.threadId === fixture.threadId).length });
+
         if (data.id === incoming.id) await pendingMessageRead?.promise;
         if (data.id === unavailableDraftRead) return json(response, { message: 'Temporary read failure' }, 503);
         const item = data.id === otherSearchResult.id && data.mailboxId === first.id ? otherSearchResult
@@ -483,7 +611,10 @@ const server = createServer(async (request, response) => {
           if (draft && draft.mailboxId === data.mailboxId && draft.folder === 'trash' && data.folder === 'inbox') {
             drafts.set(id, { ...draft, folder: 'drafts', revision: draft.revision + 1 });
           }
-          if (typeof data.read === 'boolean') newMail = newMail.map((item) => item.id === id ? { ...item, read: data.read } : item);
+          if (typeof data.read === 'boolean') {
+            newMail = newMail.map((item) => item.id === id ? { ...item, read: data.read } : item);
+            if (readingFixture) readingFixture = readingFixture.map((item) => item.id === id ? { ...item, read: data.read } : item);
+          }
         }
         return json(response, { ok: true });
       }
@@ -496,10 +627,15 @@ const server = createServer(async (request, response) => {
         return json(response, draft);
       }
       if (action === 'send') {
+        if (rejectNextSend) {
+          rejectNextSend = false;
+          return json(response, { error: 'fixture_send_failed' }, 500);
+        }
         const draft = drafts.get(data.id);
         if (!draft || draft.mailboxId !== data.mailboxId || draft.revision !== data.revision) return json(response, { error: 'invalid_draft' }, 409);
-        sends.push({ ...draft, sentByViewer: true, sendAt: data.sendAt });
-        const queued = { ...draft, author: ownUser.name, sentByViewer: true, folder: 'outbox', status: data.sendAt ? 'scheduled' : 'queued' };
+        const date = new Date().toISOString();
+        sends.push({ ...draft, date, sentByViewer: true, sendAt: data.sendAt });
+        const queued = { ...draft, date, author: ownUser.name, sentByViewer: true, folder: 'outbox', status: data.sendAt ? 'scheduled' : 'queued' };
         drafts.set(data.id, queued);
         return json(response, queued);
       }
@@ -507,9 +643,10 @@ const server = createServer(async (request, response) => {
     }
     const asset = resolve(dist, '.' + pathname);
     if (asset !== dist && !asset.startsWith(dist + sep)) return json(response, {}, 404);
-    const path = pathname === '/' || pathname === '/google-auth' ? join(dist, 'index.html') : asset;
+    const indexPage = pathname === '/' || pathname === '/google-auth';
+    const path = indexPage ? join(dist, 'index.html') : pathname === '/favicon.ico' ? join(dist, 'mail-icon.svg') : asset;
     const ext = path.split('.').at(-1);
-    const types = { js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', html: 'text/html', png: 'image/png' };
+    const types = { js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', html: 'text/html', png: 'image/png', svg: 'image/svg+xml' };
     const content = await readFile(path).catch(() => undefined);
     if (!content) return json(response, {}, 404);
     response.writeHead(200, { 'content-type': types[ext] || 'application/octet-stream' });
@@ -530,7 +667,7 @@ try {
     page.on('pageerror', (error) => failures.push(error.message));
     await page.goto(`http://127.0.0.1:${server.address().port}`);
     try {
-      await page.getByRole('combobox', { name: 'Jazyk', exact: true }).selectOption('en');
+      await pickOption(page.getByRole('combobox', { name: 'Jazyk', exact: true }), 'English');
     } catch (error) {
       throw new Error(`The initial mail login did not render: ${failures.join('; ') || 'no browser exception'}`, { cause: error });
     }
@@ -538,7 +675,7 @@ try {
     assert.equal(await page.locator('html').getAttribute('lang'), 'en');
     await page.reload();
     await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
-    await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('cs');
+    await pickOption(page.getByRole('combobox', { name: 'Language', exact: true }), 'Čeština');
     await page.getByRole('heading', { name: 'Přihlášení', exact: true }).waitFor();
     await page.getByLabel('E-mail').fill('tester@example.org');
     await page.getByLabel('Heslo').fill('fixture-password');
@@ -550,9 +687,30 @@ try {
       await page.getByRole('menuitemradio', { name: new RegExp(target.name) }).click();
     };
     await selectedMailbox.getByText('99+', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('combobox', { name: 'Organizace', exact: true }).count(), 0);
+    if (scenario === 'desktop-and-origins') {
+      const wrongOrganization = loopback(server) + '/?organization=3&mailbox=' + otherMailbox.id +
+        '#mail/3/' + otherMailbox.id + '/inbox';
+      await page.goto(wrongOrganization);
+      await selectedMailbox.getByText(first.address, { exact: true }).waitFor();
+      assert.equal(assuranceOrganization, first.organization);
+    }
+    if (viewport === desktopViewport && scenario !== 'aliases') await assertNewsletters(browser, page);
+    if (scenario !== 'aliases') {
+      const readingPage = await browser.newPage({ viewport, colorScheme: 'light', isMobile: viewport.width < 500,
+        hasTouch: viewport.width < 500, storageState: await page.context().storageState() });
+      try {
+        await readingPage.clock.install();
+        await assertThreadReading(readingPage, viewport.width >= 700);
+      } finally {
+        readingFixture = undefined;
+        await readingPage.context().close();
+      }
+    }
     await switcher.press('ArrowDown');
     const firstOption = page.getByRole('menuitemradio', { name: /Registrace/ });
     assert.equal(await firstOption.getAttribute('aria-checked'), 'true');
+    assert.equal(await page.getByRole('menuitemradio', { name: /Pořadatelé/ }).count(), 0);
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-prepinac-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
     await firstOption.press('End');
     const secondOption = page.getByRole('menuitemradio', { name: /Přednášky/ });
@@ -561,6 +719,12 @@ try {
     assert.equal(await switcher.evaluate((element) => element === document.activeElement), true);
     try { await chooseMailbox(second); } catch (reason) {
       throw new Error('Mailbox switcher did not render: ' + (await page.locator('body').innerText()).slice(0, 900) + ' ' + failures.join(', '), { cause: reason });
+    }
+    if (scenario === 'aliases') {
+      await assertAliases(page, viewport === desktopViewport);
+      assert.deepEqual(failures, []);
+      await page.close();
+      continue;
     }
     await assertInboxRow(page);
     await page.waitForURL((url) => url.hash === `#mail/8/${second.id}/inbox`);
@@ -611,6 +775,83 @@ try {
     assert.equal(contextMailboxes.find((item) => item.id === second.id).vacation, replyText);
     await showInbox();
     await absenceBanner.waitFor({ state: 'hidden' });
+    if (!absenceDesktop) {
+      exportFixture = {};
+      try {
+        const openExport = async () => {
+          if (!await page.getByRole('button', { name: 'Export zpráv', exact: true }).count()) {
+            await page.getByRole('button', { name: 'Složky', exact: true }).click();
+            await page.getByRole('button', { name: 'Nastavení schránky', exact: true }).click();
+          }
+          await page.getByRole('button', { name: 'Export zpráv', exact: true }).press('Enter');
+          await page.getByRole('heading', { name: 'Export zpráv', exact: true }).waitFor();
+        };
+        await openExport();
+        const section = page.locator('.mail-export');
+        assert.equal(await section.getByRole('checkbox', { name: 'Spam', exact: true }).isChecked(), false);
+        await section.getByRole('checkbox', { name: 'Spam', exact: true }).check();
+        assert.equal(await section.getByRole('radio', { name: 'Celé období' }).isChecked(), true);
+        assert.equal(await section.getByLabel('Datum od').count(), 0);
+        const review = section.getByRole('button', { name: 'Zkontrolovat rozsah exportu' });
+        const title = section.getByRole('heading', { name: 'Potvrďte svou identitu' });
+        const cancel = section.getByRole('button', { name: 'Zrušit', exact: true });
+        const allDates = section.getByRole('radio', { name: 'Celé období' });
+        await allDates.press('ArrowRight');
+        assert.equal(await section.getByRole('radio', { name: 'Posledních 7 dní' }).isChecked(), true);
+        exportFixture.noTotp = true;
+        await review.press('Enter');
+        await title.waitFor();
+        await section.getByText('Před exportem si v nastavení zabezpečení účtu Festapp', { exact: false }).waitFor();
+        assert.equal(await section.getByRole('button', { name: /^Ověřit přístupovým/ }).count(), 0);
+        assert.equal(await section.getByLabel('Kód z ověřovací aplikace').count(), 0);
+        const accountLink = section.getByRole('link', { name: 'Otevřít zabezpečení účtu v nové kartě' });
+        assert.equal(await accountLink.getAttribute('href'), loopback(festappSource) + '/settings/connections');
+        assert.equal(await accountLink.getAttribute('target'), '_blank');
+        const originalChallenge = exportFixture.pending.challenge;
+        exportFixture.noTotp = false;
+        await section.getByRole('button', { name: 'Znovu zkontrolovat metody ověření' }).press('Enter');
+        assert.equal(exportFixture.pending.challenge, originalChallenge);
+        await title.waitFor();
+        await section.getByLabel('Kód z ověřovací aplikace', { exact: true }).waitFor();
+        assert.equal(exportFixture.listedPasskeys, true);
+        assert.equal(await section.getByRole('button', { name: /^Ověřit přístupovým/ }).count(), 0);
+        const { from, to } = exportFixture.pending.scope;
+        assert.equal(Date.parse(to) - Date.parse(from), 6 * 86400_000);
+        assert.equal(await title.evaluate(node => node === document.activeElement), true);
+        assert.equal(await title.evaluate(node => node.offsetWidth < node.parentElement.clientWidth), true,
+          'the confirmation heading focus outline should stay near the heading');
+        await cancel.press('Enter');
+        await section.getByRole('radio', { name: 'Vlastní období' }).check();
+        assert.equal(await review.isDisabled(), true);
+        await section.getByLabel('Datum od').fill('2026-12-01');
+        await review.press('Enter');
+        await title.waitFor();
+        await cancel.press('Enter');
+        assert.equal(await section.getByLabel('Datum od').inputValue(), '2026-12-01');
+        assert.equal(await section.getByRole('checkbox', { name: 'Spam', exact: true }).isChecked(), true);
+        await review.press('Enter');
+        await section.getByLabel('Kód z ověřovací aplikace', { exact: true }).fill('123456');
+        await section.getByRole('button', { name: 'Ověřit', exact: true }).press('Enter');
+        await section.getByText('Připravuje se', { exact: true }).waitFor();
+        assert.equal(exportFixture.job.scope.from, '2026-12-01');
+        exportFixture.job.state = 'partial';
+        exportFixture.job.counts = { original: 1, reconstructed: 1, skipped: 1, missingAttachments: 0 };
+        await page.addInitScript(() => { Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }); });
+        await page.reload();
+        await page.getByRole('button', { name: 'Složky', exact: true }).waitFor();
+        await openExport();
+        await section.getByText('Částečný výsledek', { exact: true }).waitFor();
+        await section.getByRole('button', { name: 'Připravit stažení' }).press('Enter');
+        await section.getByLabel('Kód z ověřovací aplikace', { exact: true }).fill('123456');
+        await section.getByRole('button', { name: 'Ověřit', exact: true }).press('Enter');
+        const downloaded = page.waitForEvent('download');
+        await section.getByRole('button', { name: 'Stáhnout ZIP' }).press('Enter');
+        assert.equal((await downloaded).suggestedFilename(), 'festapp-mail.zip');
+        assert.ok(await section.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+        await showInbox();
+        console.log('Mailbox export selection, confirmation and reload passed (mobile fixture)');
+      } finally { exportFixture = undefined; }
+    }
     contextMailboxes = [first, second];
     console.log(`Out-of-office settings and banner passed (${absenceDesktop ? 'desktop' : 'mobile'})`);
     if (viewport.width >= 700) {
@@ -702,10 +943,10 @@ try {
     const searchForm = page.getByRole('search');
     assert.equal(await searchForm.getByRole('button', { name: 'Hledat', exact: true })
       .locator('svg[aria-hidden="true"]').count(), 1);
-    assert.equal(await searchForm.locator('.search-scope svg[aria-hidden="true"]').count(), 1);
+    assert.equal(await searchForm.locator('.search-scope svg[aria-hidden="true"]:visible').count(), viewport.width >= 701 ? 2 : 1);
     pendingSearch = Promise.withResolvers();
     await searchForm.getByRole('searchbox').fill('program');
-    assert.equal(await searchScope.inputValue(), 'all');
+    assert.equal(await searchScope.locator('.mail-select-value').textContent(), 'Všechny schránky');
     await searchForm.getByRole('button', { name: 'Hledat', exact: true }).click();
     await page.getByRole('heading', { name: 'Výsledky hledání', exact: true }).waitFor();
     const skeleton = page.locator('.search-loading');
@@ -719,6 +960,7 @@ try {
     await skeleton.waitFor({ state: 'hidden' });
     const searchCount = page.locator('.pagination').getByText(/^1 - [1-9]\d* z [1-9]\d*$/);
     await searchCount.waitFor();
+    assert.equal(await page.locator('.message-list th.message-sender').textContent(), 'Od');
     const matchingMessages = await page.locator('.message-row').count();
     assert.equal(await searchCount.textContent(), `1 - ${matchingMessages} z ${matchingMessages}`);
     const crossResult = page.getByRole('button', { name: /Program registrací/ });
@@ -728,16 +970,18 @@ try {
     const sameMailboxResult = page.locator(`[data-mailbox-id="${second.id}"][data-message-id="${incoming.id}"]`);
     assert.equal(await sameMailboxResult.locator('.result-mailbox').textContent(), second.address);
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-hledani-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
-    await searchScope.selectOption('current');
+    await searchScope.press('ArrowDown');
+    await searchScope.press('End');
+    await searchScope.press('Enter');
     await crossResult.waitFor({ state: 'hidden' });
     await sameMailboxResult.waitFor();
-    await searchScope.selectOption('all');
+    await pickOption(searchScope, 'Všechny schránky');
     const openedOther = page.waitForRequest((request) => request.url().endsWith('/rpc/webmail') &&
       request.postDataJSON()?.p_action === 'get' && request.postDataJSON()?.p_data.mailboxId === first.id);
     await crossResult.click();
     assert.equal((await openedOther).postDataJSON().p_data.id, otherSearchResult.id);
     await page.getByRole('heading', { name: 'Program registrací', exact: true }).waitFor();
-    assert.equal(await page.locator('.thread > .result-mailbox').textContent(), first.address);
+    assert.equal(await page.locator('.thread .reader-chrome > .result-mailbox').textContent(), first.address);
     if (viewport.width > 700) await selectedMailbox.getByText(second.address, { exact: true }).waitFor();
     await page.waitForURL((url) => url.hash === `#mail/8/${first.id}/inbox?message=${otherSearchResult.id}`);
     if (viewport.width > 700) {
@@ -746,7 +990,7 @@ try {
       assert.equal(await searchForm.getByRole('searchbox').inputValue(), 'program');
       await page.goForward();
       await page.getByRole('heading', { name: 'Program registrací', exact: true }).waitFor();
-      assert.equal(await page.locator('.thread > .result-mailbox').textContent(), first.address);
+      assert.equal(await page.locator('.thread .reader-chrome > .result-mailbox').textContent(), first.address);
     }
     await page.getByRole('button', { name: 'Zpět na zprávy', exact: true }).click();
     await selectedMailbox.getByText(second.address, { exact: true }).waitFor();
@@ -819,6 +1063,11 @@ try {
       status: 'imported', archivedSource: true,
       subject: `Přípravy programu ${index + 1}`, html: '<p>Poznámky k programu velehradu.</p>'.repeat(65), text: 'Poznámky k programu velehradu.\n'.repeat(65),
     }));
+    newMail[29].html = `<style>
+      html, body { height: 100% !important }
+      @media (max-height: 3500px) { .program { min-height: 4000px !important } }
+      </style>
+      <div class="program" style="min-height: calc(100dvh + 900px)">${newMail[29].html}</div>`;
     Object.assign(newMail[0], {
       text: '\r\n\u00a0\u200b',
       html: '<div style="display: none !important">Skryté záhlaví</div><p>&nbsp;</p><script>Skrytý skript</script>' +
@@ -887,6 +1136,20 @@ try {
       const area = document.querySelector('.workspace');
       return area.scrollHeight > area.clientHeight + 20;
     });
+    await page.waitForFunction(() => document.querySelector('.mail-body').clientHeight > 160);
+    const scrollHeights = await workspace.evaluate(async (pane) => {
+      const heights = new Set();
+      for (let frame = 0; frame < 12; frame++) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        pane.scrollTop += 30;
+        heights.add(pane.scrollHeight);
+      }
+      return [...heights];
+    });
+    assert.equal(scrollHeights.length, 1, `Reader layout kept changing while scrolling: ${scrollHeights.join(', ')}`);
+    assert.ok(await page.locator('.mail-body').evaluate(frame =>
+      frame.clientHeight >= frame.contentDocument.querySelector('.program').getBoundingClientRect().bottom),
+    'the complete message must fit inside the reader frame');
     await assertReaderFooter(page);
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-dlouha-zprava-${desktop ? 'desktop' : 'mobil'}.png`) });
     await workspace.evaluate((element) => { element.scrollTop = element.scrollHeight / 2; });
@@ -912,14 +1175,14 @@ try {
     const readerBack = readerToolbar.getByRole('button', { name: 'Zpět na zprávy', exact: true });
     const archive = readerToolbar.getByRole('button', { name: 'Archivovat', exact: true });
     const trash = readerToolbar.getByRole('button', { name: 'Do koše', exact: true });
-    const star = readerToolbar.getByRole('button', { name: 'Přidat hvězdičku', exact: true });
+    const message = page.locator('.thread-mail').first();
+    const star = message.getByRole('button', { name: 'Přidat hvězdičku', exact: true });
     const more = readerToolbar.getByRole('button', { name: 'Další akce', exact: true });
     for (const action of [readerBack, archive, trash, star, more]) {
       const area = await action.boundingBox();
       assert.ok(area && area.width >= 44 && area.height >= 44, 'reader action must have a 44px touch target');
       assert.equal(await action.locator('svg[aria-hidden="true"]').count(), 1);
     }
-    const message = page.locator('.thread-mail').first();
     assert.equal(await message.locator('.reader-sender strong').textContent(), 'Jana z programu');
     assert.equal(await page.locator(`[data-message-id="${discardedReply.id}"]`).count(), 0);
     assert.equal(await page.getByText('Odeslal/a Petr Dvořák', { exact: true }).count(), 0);
@@ -942,15 +1205,15 @@ try {
     const messageLabels = readerToolbar.getByRole('combobox', { name: 'Štítky zprávy', exact: true });
     const appliedLabels = page.locator('.reader-labels');
     await more.click();
-    await messageLabels.selectOption('Program');
+    await pickOption(messageLabels, 'Program');
     await appliedLabels.getByText('Program', { exact: true }).waitFor();
     assert.deepEqual(openedMail.labels, ['Dovezené', 'Program']);
     await more.click();
-    await messageLabels.selectOption('Program');
+    await pickOption(messageLabels, 'Program');
     await appliedLabels.getByText('Program', { exact: true }).waitFor({ state: 'hidden' });
     assert.deepEqual(openedMail.labels, ['Dovezené']);
     await star.click();
-    const unstar = readerToolbar.getByRole('button', { name: 'Odebrat hvězdičku', exact: true });
+    const unstar = message.getByRole('button', { name: 'Odebrat hvězdičku', exact: true });
     await unstar.waitFor();
     assert.equal(openedMail.starred, true);
     await unstar.click();
@@ -980,7 +1243,10 @@ try {
     const replyBar = page.locator('.thread-actions');
     await assertReaderFooter(page);
     assert.deepEqual(await replyBar.getByRole('button').allTextContents(), ['Odpovědět', 'Odpovědět všem', 'Přeposlat']);
-    assert.equal(await page.locator('.mail-meta').getByRole('button', { name: 'Odpovědět všem', exact: true }).count(), 1);
+    const messageMore = message.getByRole('button', { name: 'Další akce', exact: true });
+    assert.equal(await message.getByRole('button', { name: 'Odpovědět všem', exact: true }).count(), 0);
+    await messageMore.click();
+    assert.equal(await message.getByRole('button', { name: 'Odpovědět všem', exact: true }).count(), 1);
     const original = page.waitForEvent('download');
     await message.getByRole('button', { name: 'Stáhnout originál', exact: true }).click();
     assert.equal((await original).suggestedFilename(), `${incoming.id}.eml`);
@@ -1023,22 +1289,32 @@ try {
     assert.equal((await closePreview.boundingBox()).y, closeTop);
     assert.equal(await pdfDialog.getByRole('button', { name: 'Další', exact: true }).count(), 0);
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-pdf-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
-    await page.keyboard.press('Escape');
-    await pdfDialog.waitFor({ state: 'hidden' });
-    assert.equal(await page.getByRole('button', { name: /^program\.pdf/ }).evaluate((element) => element === document.activeElement), true);
-    await page.getByRole('button', { name: /^poznámka\.txt/ }).click();
+    assert.ok(await pdfDialog.getByRole('button', { name: 'Předchozí příloha' }).isDisabled());
+    await page.keyboard.press('ArrowLeft');
+    assert.ok(await pdfDialog.isVisible());
+    await page.keyboard.press('ArrowRight');
     const textDialog = page.getByRole('dialog', { name: 'poznámka.txt' });
     await textDialog.getByText('Registrace začíná v devět.', { exact: false }).waitFor();
     assert.equal(await page.evaluate(() => window.fixturePreviewScript), undefined);
-    await textDialog.getByRole('button', { name: 'Zavřít' }).click();
-    await page.getByRole('button', { name: /^pozvánka\.html/ }).click();
+    await textDialog.getByRole('button', { name: 'Další příloha' }).click();
     const unsafeDialog = page.getByRole('dialog', { name: 'pozvánka.html' });
     await unsafeDialog.getByText('Tento formát v prohlížeči otevřít nejde.', { exact: false }).waitFor();
     assert.equal(await page.evaluate(() => window.fixturePreviewScript), undefined);
-    await unsafeDialog.getByRole('button', { name: 'Zavřít' }).click();
-    await imageCard.click();
+    const activeDownload = page.waitForEvent('download');
+    await unsafeDialog.getByRole('button', { name: 'Stáhnout', exact: true }).click();
+    assert.equal((await activeDownload).suggestedFilename(), 'pozvánka.html');
+    await page.keyboard.press('ArrowRight');
     const imageDialog = page.getByRole('dialog', { name: 'plánek sálu.jpg' });
     await imageDialog.getByRole('img', { name: 'plánek sálu.jpg' }).waitFor();
+    assert.ok(await imageDialog.getByRole('button', { name: 'Další příloha' }).isDisabled());
+    await page.keyboard.press('ArrowRight');
+    assert.ok(await imageDialog.isVisible());
+    await imageDialog.getByRole('button', { name: 'Předchozí příloha' }).click();
+    await unsafeDialog.waitFor();
+    await page.keyboard.press('Escape');
+    await unsafeDialog.waitFor({ state: 'hidden' });
+    assert.ok(await pdfCard.evaluate((element) => element === document.activeElement));
+    await imageCard.click();
     await page.waitForFunction(() => document.querySelector('.attachment-preview-body img')?.naturalWidth > 384);
     const imageArea = imageDialog.locator('.image-area');
     const actualSize = imageDialog.getByRole('button', { name: '100 %', exact: true });
@@ -1086,10 +1362,12 @@ try {
     await page.clock.runFor(16_000);
     await page.locator('.thread-mail').nth(1).waitFor();
     const received = page.locator('.thread-mail iframe').last().contentFrame().getByText('Doplněné informace.', { exact: true });
+    assert.equal(await received.count(), 0);
+    await page.locator('.thread-mail').nth(1).locator('.thread-summary').press('Enter');
     await received.waitFor();
     await page.getByRole('button', { name: 'Zpět na zprávy' }).click();
     await arrivingRow.waitFor({ state: 'hidden' });
-    assert.equal(newMail[0].read, false);
+    assert.equal(newMail[0].read, true);
     openedMail = { ...openedMail, read: true, readByViewer: false };
     const markConversationRead = page.waitForResponse((response) => {
       if (!response.ok() || !response.url().endsWith('/rpc/webmail')) return false;
@@ -1099,7 +1377,7 @@ try {
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
     const readConversation = (await markConversationRead).request().postDataJSON().p_data;
     assert.equal(readConversation.mailboxId, second.id);
-    assert.deepEqual(readConversation.ids, [incoming.id, liveReply.id]);
+    assert.deepEqual(readConversation.ids, [incoming.id]);
     assert.equal(openedMail.readByViewer, true);
     assert.equal(newMail[0].read, true);
     await page.getByRole('button', { name: 'Zpět na zprávy' }).click();
@@ -1202,6 +1480,7 @@ try {
     assert.ok(await inlineEditor.evaluate((node, before) => node === before, editorNode));
     if (!desktop) await page.setViewportSize({ width: 900, height: 844 });
     await page.locator('.thread .draft-window.inline .tiptap').waitFor();
+    await page.locator('.mail-meta').getByRole('button', { name: 'Další akce', exact: true }).click();
     await page.locator('.mail-meta').getByRole('button', { name: 'Odpovědět všem', exact: true }).click();
     assert.equal(await page.locator('.composer').count(), 1);
     await reply.getByRole('button', { name: 'Otevřít v okně', exact: true }).press('Enter');
@@ -1241,9 +1520,16 @@ try {
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
     await page.locator('.mail-meta').getByRole('button', { name: 'Odpovědět', exact: true }).click();
     await inlineEditor.waitFor();
+    await reply.getByRole('button', { name: 'Formátování zprávy' }).click();
+    const replyHtmlToggle = reply.getByRole('group', { name: 'Formátování zprávy' })
+      .getByRole('button', { name: 'Upravit HTML zprávy', exact: true });
+    await replyHtmlToggle.click();
+    const replySource = reply.getByRole('textbox', { name: 'HTML zprávy', exact: true });
+    assert.doesNotMatch(await replySource.inputValue(), /Důležité informace/);
     await quote.locator('summary').click();
     await quote.getByRole('button', { name: 'Odstranit citaci', exact: true }).click();
     await quote.waitFor({ state: 'hidden' });
+    await replyHtmlToggle.click();
     await replyEditor.fill('Děkuji, potvrzeno.');
     await reply.getByText('Uloženo', { exact: true }).waitFor();
     const unquoted = [...drafts.values()].find((item) => item.subject === 'Re: Podklady k programu' && item.folder === 'drafts');
@@ -1264,13 +1550,16 @@ try {
       await reply.getByRole('button', { name: 'Odeslat', exact: true }).click();
       await reply.waitFor({ state: 'hidden' });
       const submitted = page.locator('.thread-mail').last();
-      await submitted.getByText('Čeká na odeslání', { exact: true }).waitFor({ timeout: 3000 });
+      await submitted.getByText('Odesílá se', { exact: true }).waitFor({ timeout: 3000 });
+      assert.equal(await submitted.getByRole('button', { name: 'Vrátit do konceptů' }).count(), 0);
       assert.equal(await submitted.locator('.reader-sender strong').textContent(), 'Já');
+      assert.equal(await submitted.locator('.own-message-mark').getAttribute('aria-label'), 'Moje zpráva');
       assert.equal(await submitted.locator('.message-author').count(), 0);
       assert.equal(await page.getByText('Odpovězeno', { exact: true }).count(), 0);
       await submitted.locator('iframe').contentFrame().getByText('V sobotu se uvidíme.', { exact: true }).waitFor();
       assert.equal(await page.locator('.thread-mail').count(), 2);
       submittedReplies = [{ ...sends.at(-1), author: ownUser.name, folder: 'sent', status: 'sent', read: true }];
+      drafts.set(submittedReplies[0].id, submittedReplies[0]);
     } finally {
       threadBarrier = undefined;
       releaseThread.resolve();
@@ -1393,6 +1682,10 @@ try {
     if (viewport.width >= 500) await currentDialog.getByRole('button', { name: /Zmenšit koncept/ }).click();
     await activeEditor.locator('.sender-address').getByText(second.address, { exact: true }).waitFor();
     assert.equal(await activeEditor.getByRole('combobox', { name: 'Od', exact: true }).count(), 0);
+    await activeEditor.getByRole('button', { name: 'Zahodit koncept', exact: true }).click();
+    await activeEditor.waitFor({ state: 'hidden' });
+    if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
+    await page.getByRole('button', { name: 'Napsat zprávu' }).click();
     const throwaway = 'Ověření zahození ' + viewport.width;
     await activeEditor.getByLabel('Předmět').fill(throwaway);
     const discard = activeEditor.getByRole('button', { name: 'Zahodit koncept', exact: true });
@@ -1463,14 +1756,14 @@ try {
     const to = page.getByRole('combobox', { name: 'Komu', exact: true });
     await to.fill('novak jana');
     await page.getByRole('option', { name: /Jana Nováková.*Účastníci/ }).waitFor();
-    await page.getByRole('option', { name: /Jana Nováková/ }).getByText('Správce organizace', { exact: true }).waitFor();
-    await page.getByRole('option', { name: /Jana Nováková/ }).getByText('Program · Správce jednotky', { exact: true }).waitFor();
+    await page.getByRole('option', { name: /Jana Nováková/ }).getByText('Administrátor aplikace', { exact: true }).waitFor();
+    await page.getByRole('option', { name: /Jana Nováková/ }).getByText('Program · Správce organizace', { exact: true }).waitFor();
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-adresati-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
     await to.press('ArrowDown');
     await to.press('Enter');
     assert.equal(await to.inputValue(), '');
     await activeEditor.getByRole('button', { name: 'Odebrat jana@example.org' }).waitFor();
-    assert.equal(await activeEditor.getByText('Správce organizace', { exact: true }).count(), 0);
+    assert.equal(await activeEditor.getByText('Administrátor aplikace', { exact: true }).count(), 0);
     await to.evaluate((field) => {
       const clipboardData = new DataTransfer();
       clipboardData.setData('text/plain', 'Petr Dvořák <petr@example.org>; kontrola@example.org');
@@ -1534,6 +1827,25 @@ try {
     await page.getByText('Uloženo', { exact: true }).waitFor();
     await page.getByLabel('Předmět', { exact: true }).click();
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`), fullPage: true });
+    const htmlToggle = activeEditor.getByRole('group', { name: 'Formátování zprávy' })
+      .getByRole('button', { name: 'Upravit HTML zprávy', exact: true });
+    const htmlEditor = activeEditor.getByRole('textbox', { name: 'HTML zprávy', exact: true });
+    if (!desktop) {
+      await page.setViewportSize({ width: 320, height: 760 });
+      assert.ok(await activeEditor.evaluate((window) => {
+        const { left, right } = window.getBoundingClientRect();
+        return Array.from(window.querySelectorAll('.compose-controls button, .compose-footer-row button, .toolbar button')).every((button) => {
+          const box = button.getBoundingClientRect();
+          return !box.width || (box.left >= left - 1 && box.right <= right + 1);
+        });
+      }));
+    }
+    await htmlToggle.click();
+    assert.ok((await htmlEditor.inputValue()).includes(`cid:${uploads.at(-1).attachment.cid}`));
+    await htmlEditor.fill(`${await htmlEditor.inputValue()}<p>Pozvánka pro účastníky.</p>`);
+    await htmlToggle.click();
+    await body.getByText('Pozvánka pro účastníky.', { exact: true }).waitFor();
+    await body.locator('img[src^="data:image/png"]').waitFor();
     await page.getByRole('button', { name: 'Zavřít' }).click();
     await chooseMailbox(first);
     await chooseMailbox(second);
@@ -1553,6 +1865,37 @@ try {
     await page.keyboard.type('Aktualizace: ');
     releasePreview.resolve();
     await body.locator('img[src^="data:image/png"]').waitFor();
+    const originalCid = uploads.at(-1).attachment.cid;
+    await formatting.click();
+    await htmlToggle.click();
+    await htmlEditor.fill(`${await htmlEditor.inputValue()}
+      <div>Program dne<p>Podrobnosti</p></div>
+      <span style="display: none">Nezobrazovat</span>
+      <table>
+        <tr><th colspan="2" style="text-align: left; unknown-property: example">Program</th></tr>
+        <tr>
+          <th>Začátek</th>
+          <td rowspan="2" style="color: #124578; position: fixed">14.00</td>
+        </tr>
+        <tr><th>Setkání</th></tr>
+      </table><img src="https://example.org/nepripojeno.png" alt="Nepřipojený obrázek">`);
+    await htmlEditor.evaluate(textarea => textarea.setSelectionRange(textarea.value.length, textarea.value.length));
+    const inlineChooser = page.waitForEvent('filechooser');
+    await activeEditor.getByRole('button', { name: 'Obrázek', exact: true }).click();
+    await (await inlineChooser).setFiles({ name: 'mapa.png', mimeType: 'image/png', buffer: Buffer.from(preview, 'base64') });
+    await activeEditor.getByRole('button', { name: 'Odebrat mapa.png', exact: true }).waitFor();
+    assert.ok((await htmlEditor.inputValue()).includes(`cid:${uploads.at(-1).attachment.cid}`));
+    await htmlToggle.click();
+    assert.equal(await htmlEditor.isVisible(), true);
+    await activeEditor.getByRole('status').filter({ hasText: /obsahuje formátování/ }).waitFor();
+    await page.getByRole('button', { name: 'Zavřít' }).click();
+    await activeEditor.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: /Program na Velehradě/ }).click();
+    await htmlEditor.waitFor();
+    const savedSource = await htmlEditor.inputValue();
+    assert.match(savedSource, /<table>.*Začátek.*14\.00.*<\/table>/s);
+    assert.match(savedSource, /colspan="2".*rowspan="2"/s);
+    assert.doesNotMatch(savedSource, /position: fixed|unknown-property|nepripojeno\.png/);
     await page.getByRole('button', { name: 'Odeslat', exact: true }).click();
     await activeEditor.waitFor({ state: 'hidden' });
     assert.equal(sends.at(-1).from, second.address);
@@ -1562,8 +1905,14 @@ try {
     assert.deepEqual(sends.at(-1).bcc, ['karel@example.org']);
     assert.match(sends.at(-1).html, /<strong>/);
     assert.match(sends.at(-1).html, /Aktualizace/);
+    assert.match(sends.at(-1).html, /color: rgb\(18, 69, 120\)/);
+    assert.match(sends.at(-1).text, /Začátek\t14\.00/);
+    assert.match(sends.at(-1).text, /Program dne\nPodrobnosti/);
+    assert.doesNotMatch(sends.at(-1).text, /Nezobrazovat/);
+    assert.ok(sends.at(-1).html.includes(`cid:${originalCid}`));
     assert.ok(sends.at(-1).html.includes(`cid:${uploads.at(-1).attachment.cid}`));
     assert.equal(uploads.at(-1).target, second.id);
+    if (!desktop) await page.setViewportSize(viewport);
     if (viewport.width < 500) await page.getByRole('button', { name: 'Složky' }).click();
     await page.getByRole('button', { name: 'Napsat zprávu' }).click();
     const scheduleToggle = activeEditor.getByRole('button', { name: 'Odeslat později' });
@@ -1634,6 +1983,14 @@ try {
     assert.equal(await schedulePanel.isVisible(), false);
     assert.equal(await scheduleToggle.evaluate((element) => element === document.activeElement), true);
     await scheduleToggle.click();
+    await afternoon.click();
+    const formatWasOpen = await formatting.getAttribute('aria-expanded') === 'true';
+    await formatting.click();
+    await schedulePanel.waitFor({ state: 'hidden' });
+    assert.equal(await formatting.getAttribute('aria-expanded'), String(!formatWasOpen));
+    assert.equal(sends.length, sendsBeforeSchedule);
+    await formatting.click();
+    await scheduleToggle.click();
     assert.equal(await afternoon.getAttribute('aria-pressed'), 'false');
     await afternoon.click();
     await schedulePanel.getByRole('button', { name: 'Vybrat vlastní termín' }).click();
@@ -1657,6 +2014,8 @@ try {
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `webmail-planovani-${viewport.width < 500 ? 'mobil' : 'desktop'}.png`) });
     await confirmSchedule.click();
     await activeEditor.waitFor({ state: 'hidden' });
+    const sendConfirmation = page.locator('.mail-send-confirmation[role=status]');
+    await sendConfirmation.getByText('Odeslání zprávy bylo naplánováno.').waitFor();
     assert.equal(sends.at(-1).sendAt, expectedSendTime);
     assert.deepEqual(sends.at(-1).to, []);
     assert.deepEqual(sends.at(-1).bcc, ['karel@example.org']);
@@ -1712,9 +2071,30 @@ try {
     await to.fill('jana@example.org');
     await to.press('Enter');
     await activeEditor.getByLabel('Předmět').fill('Potvrzení programu');
+    await formatting.click();
+    await htmlToggle.click();
+    assert.match(await htmlEditor.inputValue(), /src="data:image\/png/);
+    rejectNextSend = true;
+    await activeEditor.getByRole('button', { name: 'Odeslat', exact: true }).click();
+    await activeEditor.getByRole('alert').filter({ hasText: 'Operaci se nepodařilo dokončit.' }).waitFor();
+    const sentToast = sendConfirmation.getByText('Zpráva byla odeslána.', { exact: true });
+    assert.equal(await sentToast.count(), 0);
+    const queuedRead = page.waitForResponse(response => {
+      if (!response.url().endsWith('/rpc/webmail') || response.request().method() !== 'POST') return false;
+      const body = response.request().postDataJSON();
+      return body.p_action === 'get' && body.p_data.id === sends.at(-1)?.id && sends.at(-1)?.subject === 'Potvrzení programu';
+    });
     await activeEditor.getByRole('button', { name: 'Odeslat', exact: true }).click();
     await activeEditor.waitFor({ state: 'hidden' });
     const signed = sends.at(-1);
+    const pendingToast = sendConfirmation.getByText('Odesílá se…', { exact: true });
+    await pendingToast.waitFor();
+    const toastNode = await pendingToast.elementHandle();
+    assert.equal((await (await queuedRead).json()).status, 'queued');
+    assert.equal(await sentToast.count(), 0);
+    drafts.set(signed.id, { ...drafts.get(signed.id), folder: 'sent', status: 'sent' });
+    await sentToast.waitFor();
+    assert.ok(await sentToast.evaluate((node, before) => node === before, toastNode));
     assert.match(signed.html, /Dobrý den,[\s\S]*<strong>Jana<\/strong>[\s\S]*src="cid:/);
     assert.doesNotMatch(signed.html, /data:image/);
     assert.equal(signed.attachments.length, 1);
@@ -1731,16 +2111,16 @@ try {
     await admin.getByRole('searchbox').fill('prednasky');
     assert.equal(await admin.locator('.settings-list li').count(), 1);
     await admin.getByRole('button', { name: 'Upravit schránku Přednášky' }).click();
-    await admin.getByRole('textbox', { name: /Aliasy/ }).fill('hoste@example.org');
+    await admin.getByLabel('Název', { exact: true }).fill('Program a přednášky');
     const writesBeforeSwitch = writes.length;
     await admin.getByRole('button', { name: 'Přístupy', exact: true }).click();
     await admin.getByText('Žádný účet s přístupem.').waitFor();
     await admin.getByRole('button', { name: 'Schránky', exact: true }).click();
-    assert.equal(await admin.getByRole('textbox', { name: /Aliasy/ }).inputValue(), 'hoste@example.org');
+    assert.equal(await admin.getByLabel('Název', { exact: true }).inputValue(), 'Program a přednášky');
     assert.equal(writes.length, writesBeforeSwitch);
     await admin.getByRole('button', { name: 'Uložit schránku' }).click();
     await admin.getByRole('button', { name: 'Přidělit přístup' }).waitFor();
-    assert.deepEqual(writes.at(-1).data.aliases, ['hoste@example.org']);
+    assert.deepEqual(writes.at(-1).data.aliases, []);
     assert.equal(writes.at(-1).data.id, second.id);
     await admin.getByRole('button', { name: 'Přidělit přístup' }).click();
     await admin.getByRole('button', { name: 'Správci organizace', pressed: true }).waitFor();
@@ -1753,6 +2133,8 @@ try {
     await admin.getByRole('button', { name: 'Přidělit přístup' }).waitFor();
     assert.equal(writes.at(-1).data.id, undefined);
     assert.equal(writes.at(-1).data.name, 'Hosté');
+    const inheritedAlias = 'programovy-tym@example.org';
+    contextMailboxes = contextMailboxes.map((item) => item.id === second.id ? { ...item, aliases: [inheritedAlias] } : item);
     await admin.getByRole('button', { name: 'Provoz pošty' }).click();
     await admin.getByLabel('Nejkratší odstup').fill('36');
     await admin.getByRole('button', { name: 'Uložit intervaly' }).click();
@@ -1818,6 +2200,15 @@ try {
     const assigned = page.getByRole('group', { name: /Přednášky/ });
     assert.equal(await firstGrant.isChecked(), true);
     assert.equal(await assigned.getByLabel('Přístup ke zprávám').isChecked(), true);
+    const manageGrant = assigned.getByLabel('Spravovat schránku', { exact: true });
+    const inheritedSender = assigned.getByLabel(`Odesílat jako ${inheritedAlias}`, { exact: true });
+    assert.equal(await inheritedSender.isChecked(), false);
+    await manageGrant.check();
+    assert.equal(await inheritedSender.isChecked(), true);
+    assert.equal(await inheritedSender.isDisabled(), true);
+    await manageGrant.uncheck();
+    assert.equal(await inheritedSender.isChecked(), false);
+    assert.equal(await inheritedSender.isDisabled(), false);
     await assigned.getByLabel(`Odesílat jako ${second.address}`).check();
     await firstGrant.uncheck();
     await page.getByRole('button', { name: 'Přidat všechny současné schránky' }).click();
@@ -1839,7 +2230,7 @@ try {
     assert.deepEqual(failures, []);
     await page.close();
   }
-  if (scenario !== 'mobile') await assertWebmailOrigins(browser);
+  if (scenario !== 'mobile' && scenario !== 'aliases') await assertWebmailOrigins(browser);
   assert.equal(unexpectedCredentials, false);
   console.log(`Expo webmail browser scenarios passed: ${scenario}.`);
 } finally {
@@ -1847,16 +2238,989 @@ try {
   await Promise.all([server, festappSource].map((listener) => new Promise((done) => listener.close(done))));
 }
 
+async function assertAliases(page, desktop) {
+  const folders = (name) => page.getByRole('button', { name, exact: true });
+  const navigate = async (name) => {
+    if (!desktop) await folders('Složky').click();
+    await folders(name).click();
+  };
+  const editor = page.locator('.draft-window:visible');
+  const from = () => editor.getByRole('combobox', { name: 'Od', exact: true });
+  const exportUrl = `${loopback(server)}/#mail/8/${second.id}/inbox?view=settings&section=export`;
+  const projected = () => contextMailboxes.find((item) => item.id === second.id);
+  const replace = (fields) => { contextMailboxes = [first, { ...projected(), ...fields }]; };
+  replace({ manage: false });
+  await page.goto(exportUrl);
+  await page.getByRole('heading', { name: 'Export zpráv', exact: true }).waitFor();
+  await page.getByText('Zprávy mohou exportovat správci této schránky.', { exact: false }).waitFor();
+  replace({ manage: true });
+  await page.reload();
+  await page.getByRole('button', { name: 'Zkontrolovat rozsah exportu', exact: true }).waitFor();
+  const exportPanel = page.locator('.mail-export');
+  assert.equal(await exportPanel.getByRole('radio').count(), 5);
+  assert.ok(await exportPanel.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'export setup overflows');
+  await navigate('Správa pošty');
+  const admin = page.locator('.admin-settings');
+  await admin.getByRole('button', { name: 'Upravit schránku Přednášky' }).click();
+  await admin.getByText('Hlavní adresa', { exact: true }).waitFor();
+  await admin.getByLabel('Část před @', { exact: true }).fill('hoste');
+  await admin.getByText('Celá adresa ' + fixtureAlias, { exact: true }).waitFor();
+  await admin.getByRole('button', { name: 'Přidat alias' }).click();
+  const removeAlias = admin.getByRole('button', { name: 'Odebrat alias ' + fixtureAlias });
+  await removeAlias.waitFor();
+  assert.equal(writes.at(-1).action, 'alias_add');
+  assert.deepEqual(contextMailboxes.find((item) => item.id === second.id).sendAs, [second.address]);
+  assert.ok(await admin.evaluate((node) => node.scrollWidth <= node.clientWidth + 1), 'alias administration overflows');
+
+  await navigate('Nastavení schránky');
+  const settings = page.locator('.mailbox-settings');
+  const defaultFrom = settings.getByRole('combobox', { name: 'Výchozí adresa odesílatele' });
+  await defaultFrom.press('ArrowDown');
+  await defaultFrom.locator('..').getByRole('option', { name: fixtureAlias, exact: true }).waitFor();
+  await defaultFrom.press('Escape');
+  assert.equal(await defaultFrom.getAttribute('aria-expanded'), 'false');
+
+  const layout = await settings.locator('.mailbox-settings-scroll').evaluate((area) => {
+    const footer = area.nextElementSibling;
+    const before = footer.getBoundingClientRect().top;
+    area.scrollTop = area.scrollHeight;
+    const after = footer.getBoundingClientRect().top;
+    const bottom = area.getBoundingClientRect().bottom;
+    const scrollTop = area.scrollTop;
+    area.scrollTop = 0;
+    return { before, after, bottom, scrollTop };
+  });
+  assert.ok(layout.scrollTop > 0, 'long mailbox settings must scroll');
+  assert.ok(Math.abs(layout.before - layout.after) <= 1, 'saving controls move when settings scroll');
+  assert.ok(layout.bottom <= layout.after + 1, 'saving controls overlap the scroll area');
+
+  // The SQL suite exercises granting rights via the real Access RPC.
+  organizationAdmin = false;
+  replace({ sendAs: [], manage: false, aliasLimit: 5, aliasDomains: null });
+  await page.goto(`${loopback(server)}/#mail/8/${second.id}/inbox`);
+  await page.reload();
+  await navigate('Nastavení schránky');
+  await settings.getByRole('heading', { name: 'Nastavení schránky' }).waitFor();
+  assert.equal(await settings.getByRole('button', { name: 'Aliasy', exact: true }).count(), 0);
+  const mailboxUrl = `${loopback(server)}/#mail/8/${second.id}/inbox`;
+  await page.goto('about:blank');
+  await page.goto(mailboxUrl + '?view=settings&section=aliases');
+  await settings.getByText('Aliasy může spravovat správce schránky', { exact: false }).waitFor();
+  assert.equal(await settings.getByRole('button', { name: 'Přidat alias', exact: true }).count(), 0);
+
+  replace({ manage: true, aliasDomains: ['example.org'] });
+  await page.reload();
+  await settings.getByRole('button', { name: 'Přidat alias', exact: true }).waitFor();
+  await settings.getByRole('button', { name: 'Moje nastavení', exact: true }).click();
+  await settings.getByRole('button', { name: 'Spravovat aliasy', exact: true }).click();
+  await page.waitForURL((url) => url.hash.endsWith('?view=settings&section=aliases'));
+  await settings.getByText('Počet aliasů 1 z 5', { exact: true }).waitFor();
+  await settings.getByLabel('Část před @', { exact: true }).fill('harmonogram');
+  await settings.getByRole('button', { name: 'Přidat alias', exact: true }).click();
+  await settings.getByText('harmonogram@example.org', { exact: true }).waitFor();
+  assert.deepEqual(writes.at(-1), { action: 'alias_add', data: { mailboxId: second.id, address: 'harmonogram@example.org' } });
+  assert.deepEqual(projected().sendAs, []);
+  await settings.getByRole('button', { name: 'Moje nastavení', exact: true }).click();
+  await defaultFrom.click();
+  const senderOptions = defaultFrom.locator('..').getByRole('listbox');
+  await senderOptions.getByRole('option', { name: 'harmonogram@example.org', exact: true }).waitFor();
+  assert.equal(await senderOptions.getByRole('option', { name: second.address, exact: true }).count(), 0);
+  await defaultFrom.press('Escape');
+  await settings.getByRole('button', { name: 'Aliasy', exact: true }).click();
+  assert.equal(await settings.getByRole('button', { name: 'Odebrat alias ' + second.address, exact: true }).count(), 0);
+  const removeManaged = settings.getByRole('button', { name: 'Odebrat alias harmonogram@example.org', exact: true });
+  await removeManaged.click();
+  const confirmRemoval = settings.getByRole('dialog');
+  await confirmRemoval.getByRole('button', { name: 'Zrušit', exact: true }).click();
+  assert.equal(await removeManaged.count(), 1);
+  await removeManaged.click();
+  await confirmRemoval.getByRole('button', { name: 'Odebrat alias', exact: true }).click();
+  await removeManaged.waitFor({ state: 'detached' });
+  assert.deepEqual(writes.at(-1), { action: 'alias_remove', data: { mailboxId: second.id, address: 'harmonogram@example.org' } });
+
+  organizationAdmin = true;
+  replace({ sendAs: [second.address] });
+  await page.goto(`${loopback(server)}/#mail/8/${second.id}/inbox`);
+  await page.reload();
+  await navigate('Nastavení schránky');
+  const senderRadio = settings.getByRole('radio', { name: 'Použít adresu, na kterou zpráva přišla' });
+  const senderLayout = await senderRadio.evaluate((radio) => {
+    const label = radio.closest('label');
+    const input = radio.getBoundingClientRect();
+    const bounds = label.getBoundingClientRect();
+    return { inputWidth: input.width, labelWidth: bounds.width, inputLeft: input.left, labelLeft: bounds.left };
+  });
+  assert.ok(senderLayout.inputWidth <= 24, `sender radio is too wide: ${senderLayout.inputWidth}px`);
+  assert.ok(senderLayout.labelWidth - senderLayout.inputWidth >= 120, 'sender radio label has insufficient room');
+  assert.ok(senderLayout.inputLeft >= senderLayout.labelLeft - 1, 'sender radio escapes its label');
+  await pickOption(settings.getByRole('combobox', { name: 'Výchozí adresa odesílatele' }), fixtureAlias);
+  await settings.getByRole('radio', { name: 'Použít adresu, na kterou zpráva přišla' }).check();
+  await settings.getByRole('button', { name: 'Uložit nastavení' }).click();
+  await settings.getByText('Nastavení je uložené.', { exact: true }).waitFor();
+  assert.deepEqual(writes.at(-1).data, { mailboxId: second.id, preferredSender: fixtureAlias, replySenderMode: 'delivered' });
+
+  await navigate('Napsat zprávu');
+  assert.equal(await from().locator('.mail-select-value').textContent(), fixtureAlias);
+  await pickOption(from(), second.address);
+  assert.equal(projected().effectiveSender, fixtureAlias);
+  await editor.getByLabel('Předmět').fill('Nabídka pro hosty');
+  await editor.getByRole('button', { name: 'Zavřít', exact: true }).click();
+  await editor.waitFor({ state: 'hidden' });
+
+  const currentInbox = `${loopback(server)}/#mail/8/${second.id}/inbox`;
+  const openIncoming = () => page.locator('.message-row').filter({ hasText: incoming.subject }).locator('.message-open').click();
+  const reply = () => page.locator('.thread-mail').first().getByRole('button', { name: 'Odpovědět', exact: true }).click();
+  // The verified blind-copy recipient is absent from the message's To/Cc headers.
+  replace({ preferredSender: second.address, effectiveSender: second.address });
+  deliveryDetails = { recipient: fixtureAlias };
+  await page.goto(currentInbox);
+  await page.reload();
+  await openIncoming();
+  await reply();
+  assert.equal(await from().locator('.mail-select-value').textContent(), fixtureAlias);
+  await editor.getByLabel('Text zprávy').fill('Připravíme další podklady.');
+  await editor.getByText('Uloženo', { exact: true }).waitFor();
+  const replyId = [...drafts.values()].find((item) => item.replyToId === incoming.id && item.from === fixtureAlias)?.id;
+  assert.ok(replyId);
+
+  replace({ manage: false, sendAs: [second.address], preferredSender: null, effectiveSender: second.address });
+  await page.reload();
+  await editor.getByText(/Pro původní adresu chybí oprávnění/).waitFor();
+  assert.equal(await from().locator('.mail-select-value').textContent(), fixtureAlias);
+  assert.equal(await editor.getByRole('button', { name: 'Odeslat', exact: true }).isDisabled(), true);
+  assert.match(await editor.getByLabel('Text zprávy').textContent(), /Připravíme další podklady/);
+  await pickOption(from(), second.address);
+  assert.equal(await editor.getByRole('button', { name: 'Odeslat', exact: true }).isEnabled(), true);
+  if (!desktop) await editor.getByRole('button', { name: 'Zavřít', exact: true }).click();
+  else await editor.getByRole('button', { name: 'Odeslat', exact: true }).click();
+  await editor.waitFor({ state: 'hidden' });
+
+  replace({ sendAs: [second.address, fixtureAlias], effectiveSender: second.address });
+  deliveryDetails = {};
+  await page.goto(currentInbox);
+  await page.reload();
+  await openIncoming();
+  await reply();
+  assert.equal(await from().locator('.mail-select-value').textContent(), second.address);
+  await pickOption(from(), fixtureAlias);
+  assert.equal(await from().locator('.mail-select-value').textContent(), fixtureAlias);
+  await editor.getByText('Uloženo', { exact: true }).waitFor();
+  const persistedReply = [...drafts.values()].find((item) => item.id !== replyId && item.replyToId === incoming.id && item.from === fixtureAlias);
+  assert.ok(persistedReply);
+
+  replace({ sendAs: [], preferredSender: null, effectiveSender: null });
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await editor.getByText('Pro tuto schránku nemáte k dispozici žádnou adresu pro odesílání.', { exact: true }).waitFor();
+  if (desktop) await editor.getByRole('button', { name: 'Otevřít v okně', exact: true }).click();
+  await editor.getByLabel('Předmět').fill('Nabídka uložená v zařízení');
+  await editor.getByLabel('Text zprávy').fill('Nabídka zůstala v konceptu.');
+  await editor.getByRole('button', { name: 'Zavřít', exact: true }).click();
+  await editor.waitFor({ state: 'hidden' });
+  await page.getByText(/Úpravy konceptu jsou uložené v tomto zařízení/).waitFor();
+  await page.goto(`${loopback(server)}/#mail/8/${second.id}/drafts`);
+  await page.locator(`.message-open[data-message-id="${persistedReply.id}"]`).click();
+  assert.match(await editor.getByLabel('Text zprávy').textContent(), /Nabídka zůstala v konceptu/);
+
+  contextMailboxes = [first, second];
+  deliveryDetails = undefined;
+  drafts.clear();
+  openedMail = incoming;
+  console.log(`Alias management, personal senders and draft recovery passed (${desktop ? 'desktop' : 'mobile'})`);
+}
+
+async function assertThreadReading(page, desktop) {
+  const threadId = crypto.randomUUID();
+  const subject = 'Příjezd v pátek';
+  const create = (index, fromName, props = {}) => ({ ...incoming, threadId, id: crypto.randomUUID(),
+    to: [second.address], fromName, from: 'produkce@example.org', subject, text: `Zpráva od ${fromName}.`, html: '', attachments: [], labels: [],
+    read: true, date: new Date(Date.UTC(2026, 11, 22, 8, index)).toISOString(), ...props });
+  const firstMessage = create(0, 'Anna Veselá', { attachments: [incoming.attachments[0]] });
+  const secondMessage = create(204, 'Tomáš Beran', { read: false });
+  const firstRecipient = 'produkcni-koordinace-pro-patecni-program@example.org';
+  const secondRecipient = 'program@example.org';
+  const copyRecipient = 'organizace@example.org';
+  const thirdMessage = create(207, 'Klára Dvořáková', { read: false, direction: 'incoming',
+    to: [firstRecipient, secondRecipient], cc: [copyRecipient, firstRecipient.toUpperCase()],
+    html: '<p>Aktuální odpověď.</p><blockquote>Samostatný úryvek.</blockquote><blockquote type="cite">Předchozí odpověď.</blockquote>' });
+  const scheduled = create(205, 'Produkce festivalu', { folder: 'outbox', status: 'scheduled', direction: 'outgoing', sentByViewer: true });
+  const failed = create(206, 'Dobrovolníci', { folder: 'outbox', status: 'failed', direction: 'outgoing' });
+  const unrelated = create(208, 'Pavel Novotný', { threadId: crypto.randomUUID(), read: false });
+  const changedSubject = 'Jiný termín příjezdu a podrobnosti ke zvukové zkoušce, ubytování a pátečnímu programu';
+  const changed = create(209, 'Jana Nováková', { threadId: crypto.randomUUID(), subject: changedSubject });
+  readingFixture = [firstMessage, secondMessage, thirdMessage, scheduled, failed, unrelated, changed,
+    ...Array.from({ length: 203 }, (_, index) => create(index + 1, 'Anna Veselá', { folder: 'archive' }))];
+  if (!desktop) await page.setViewportSize({ width: 320, height: 760 });
+
+  await page.goto(`${loopback(server)}/#mail/8/${second.id}/inbox`);
+  const row = (id) => page.locator(`button.message-open[data-message-id="${id}"]`);
+  const article = (id) => page.locator(`article.thread-mail[data-message-id="${id}"]`);
+  const mode = (name) => page.getByRole('button', { name, exact: true });
+  const back = mode('Zpět na zprávy');
+  await row(thirdMessage.id).waitFor();
+  assert.equal(await mode('Konverzace').count(), 0);
+  await row(unrelated.id).waitFor();
+  assert.equal(await row(thirdMessage.id).getByLabel('Počet zpráv: 208').count(), 1);
+  assert.equal(await row(firstMessage.id).count(), 0);
+  await row(changed.id).waitFor();
+  const threadReviewDir = process.env.WEBMAIL_THREAD_REVIEW_DIR;
+  const captureReading = async (moment) => {
+    if (!threadReviewDir) return;
+    await mkdir(threadReviewDir, { recursive: true });
+    await page.screenshot({ path: join(threadReviewDir, `${desktop ? 'desktop' : 'mobile'}-${moment}.png`) });
+  };
+  await captureReading('inbox');
+  await row(thirdMessage.id).press('Enter');
+  const target = article(thirdMessage.id);
+  await target.locator('.mail-body').waitFor();
+  const chromeFits = await page.locator('.reader-chrome[data-grouped]').evaluate((chrome) => {
+    const pane = chrome.closest('.workspace').getBoundingClientRect();
+    const heading = chrome.querySelector('h1').getBoundingClientRect();
+    return heading.height > 0 && heading.top >= pane.top && heading.bottom < pane.bottom;
+  });
+  assert.equal(chromeFits, true, 'the conversation subject must remain visible when opening a long thread');
+  assert.equal(await target.locator('.thread-summary').getAttribute('aria-current'), 'true');
+  assert.match(await target.locator('.thread-summary').getAttribute('aria-label'), /^Sbalit zprávu/);
+  assert.match(await target.locator('.thread-summary').innerText(), /Klára Dvořáková/);
+  assert.equal(await target.getByRole('img', { name: 'Přijatá zpráva' }).count(), 1);
+  assert.equal(await target.locator('.own-message-mark').count(), 0);
+  const ownMark = article(scheduled.id).locator('.own-message-mark');
+  assert.ok(await ownMark.evaluate(mark => mark.getBoundingClientRect().width >= 20));
+  assert.equal(await article(failed.id).locator('.own-message-mark').count(), 0);
+  const details = target.getByRole('button', { name: 'Podrobnosti zprávy', exact: true });
+  assert.match(await details.innerText(), /a 2 další/);
+  assert.equal(await details.getByText(secondRecipient, { exact: true }).count(), 0);
+  const summary = target.locator('.thread-summary');
+  if (desktop) await summary.hover();
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    await page.waitForFunction(mode => getComputedStyle(document.documentElement).colorScheme === 'light dark'
+      ? matchMedia(`(prefers-color-scheme: ${mode})`).matches
+      : getComputedStyle(document.documentElement).colorScheme === mode, colorScheme);
+    const layout = await target.evaluate((entry) => {
+      const { left, right } = entry.getBoundingClientRect();
+      const selector = (value) => entry.querySelector(value);
+      const background = (value) => getComputedStyle(selector(value)).backgroundColor;
+      const edge = (value, side) => selector(value).getBoundingClientRect()[side];
+      return {
+        header: background('.mail-meta'), body: background('.thread-content'), summary: background('.thread-summary'),
+        aligned: Math.abs(edge('.reader-sender strong', 'left') - edge('.mail-body', 'left')) <= 1,
+        fits: edge('.reader-context', 'right') <= right + 1 && edge('.thread-summary > svg', 'left') >= left - 1
+          && edge('.reader-recipient-count', 'right') <= edge('.reader-recipients', 'right'),
+      };
+    });
+    assert.equal(layout.header, layout.body, `${colorScheme}: header and body share the reading surface`);
+    assert.equal(layout.summary, layout.body, `${colorScheme}: the summary remains flat on hover`);
+    assert.ok(layout.aligned && layout.fits, `${colorScheme}: the header fits and aligns with the message`);
+    const markContrast = await measureContrast(page, [['outline', '.own-message-mark', '.thread', 'borderTopColor']]);
+    assert.ok(markContrast.outline >= 3, `${colorScheme}: the own-message outline stays distinguishable`);
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await details.press('Enter');
+  const messageDetails = target.locator('.reader-details').first();
+  assert.ok((await messageDetails.innerText()).includes(secondRecipient));
+  assert.ok((await messageDetails.innerText()).includes(copyRecipient));
+  assert.equal(await target.locator('.mail-meta').evaluate(header => getComputedStyle(header).backgroundColor),
+    await target.locator('.thread-content').evaluate(content => getComputedStyle(content).backgroundColor));
+  assert.ok(await details.evaluate(button => button.matches(':focus-visible') && getComputedStyle(button).outlineStyle !== 'none'));
+  await details.press('Escape');
+  assert.ok(await messageDetails.isHidden());
+  assert.ok(await details.evaluate(button => button === document.activeElement));
+  const body = target.locator('.mail-body').contentFrame();
+  await body.getByText('Samostatný úryvek.', { exact: true }).waitFor();
+  assert.equal(await body.getByText('Předchozí odpověď.', { exact: true }).count(), 0);
+  const showQuote = target.getByRole('button', { name: 'Zobrazit citovanou historii' });
+  await showQuote.press('Enter');
+  await body.getByText('Předchozí odpověď.', { exact: true }).waitFor();
+  await target.getByRole('button', { name: 'Skrýt citovanou historii' }).press('Enter');
+  await body.getByText('Předchozí odpověď.', { exact: true }).waitFor({ state: 'detached' });
+  const conversationFiles = mode('Přílohy konverzace');
+  await conversationFiles.click();
+  const attachmentPanel = page.getByRole('region', { name: 'Přílohy konverzace', exact: true });
+  await attachmentPanel.getByRole('heading', { name: /Anna Veselá/ }).waitFor();
+  await attachmentPanel.getByRole('button', { name: /^program\.pdf/ }).waitFor();
+  assert.equal(await article(firstMessage.id).count(), 0, 'attachment overview must not load older messages');
+  await conversationFiles.click();
+  await captureReading('conversation');
+  assert.equal(await page.locator('iframe.mail-body').count(), 1);
+  assert.equal(await article(secondMessage.id).getByText('Nepřečteno', { exact: true }).count(), 1);
+
+  const scheduledSummary = article(scheduled.id).locator('.thread-summary');
+  const collapsedOwnLeft = await ownMark.evaluate(mark => mark.getBoundingClientRect().left);
+  await scheduledSummary.locator(':scope > svg').click();
+  await article(scheduled.id).getByText('Naplánováno', { exact: true }).waitFor();
+  const openOwnBox = await ownMark.boundingBox();
+  const chevronBox = await scheduledSummary.locator(':scope > svg').boundingBox();
+  assert.ok(openOwnBox && openOwnBox.width >= 20);
+  assert.ok(Math.abs(openOwnBox.x - collapsedOwnLeft) <= 1, 'own-message marker stays on the same axis when expanded');
+  assert.ok(chevronBox && Math.abs(chevronBox.y + chevronBox.height / 2 - openOwnBox.y - openOwnBox.height / 2) <= 2,
+    'chevron and own-message marker share the sender line');
+  await article(failed.id).locator('.thread-summary').press('Enter');
+  await article(failed.id).locator('.message-delivery-status').waitFor();
+
+  const older = mode('Načíst starší zprávy');
+  refuseOlderPage = true;
+  await older.press('Enter');
+  await page.getByRole('alert').getByText('Zprávy se nepodařilo načíst. Zkuste to znovu.').waitFor();
+  const olderResponse = page.waitForResponse((response) =>
+    response.ok() && response.url().endsWith('/rpc/webmail') && response.request().postDataJSON().p_data?.direction === 'older');
+  await older.press('Enter');
+  await olderResponse;
+  await page.waitForFunction(() => document.querySelectorAll('article.thread-mail').length === 50);
+  assert.ok(await older.evaluate((button) => button === document.activeElement));
+  assert.equal(await scheduledSummary.getAttribute('aria-expanded'), 'true');
+
+  const newReply = create(210, 'Eliška Horáková', { read: false });
+  readingFixture = [...readingFixture, newReply];
+  await page.clock.runFor(16_000);
+  const jump = page.getByRole('button', { name: /Přejít na novou zprávu/ });
+  await jump.waitFor();
+  assert.equal(await article(newReply.id).count(), 0);
+  assert.equal(await target.locator('.thread-summary').getAttribute('aria-expanded'), 'true');
+  await jump.press('Enter');
+  await article(newReply.id).locator('.mail-body').waitFor();
+
+  await mode('Zpět na zprávu').click();
+  assert.equal(await page.locator('article.thread-mail').count(), 1);
+  await article(newReply.id).locator('.mail-body').waitFor();
+  await back.click();
+  await row(newReply.id).waitFor();
+  if (!desktop) await mode('Složky').click();
+  await mode('Nastavení schránky').click();
+  const readingMode = page.getByRole('combobox', { name: 'Zobrazení doručené pošty', exact: true });
+  assert.equal(await readingMode.locator('.mail-select-value').textContent(), 'Konverzace');
+  await pickOption(readingMode, 'Jednotlivé zprávy');
+  if (!desktop) await mode('Složky').click();
+  await page.locator('.rail').getByRole('button', { name: /^Doručené/ }).click();
+  await row(newReply.id).waitFor();
+  await row(firstMessage.id).waitFor();
+  await row(firstMessage.id).press('Enter');
+  await article(firstMessage.id).locator('.mail-body').waitFor();
+  assert.equal(await page.locator('article.thread-mail').count(), 1);
+  assert.equal(readingFixture.find((item) => item.id === secondMessage.id).read, false);
+  await mode('Zobrazit konverzaci').click();
+  await mode('Načíst novější zprávy').waitFor();
+  assert.equal(await article(firstMessage.id).locator('iframe').count(), 1);
+  await mode('Načíst novější zprávy').press('Enter');
+  await page.waitForFunction(() => document.querySelectorAll('article.thread-mail').length === 26);
+  await mode('Zpět na zprávu').click();
+  await back.click();
+  await row(firstMessage.id).waitFor();
+  assert.ok(await row(firstMessage.id).evaluate((button) => button === document.activeElement));
+  await page.reload();
+  await row(firstMessage.id).waitFor();
+  const deepLink = new URL(page.url());
+  deepLink.hash = `mail/8/${second.id}/inbox?message=${firstMessage.id}`;
+  await page.goto(deepLink.href);
+  await article(firstMessage.id).locator('.mail-body').waitFor();
+  assert.equal(await page.locator('article.thread-mail').count(), 1);
+  await back.click();
+  await row(changed.id).press('Enter');
+  await page.getByRole('heading', { name: changedSubject }).waitFor();
+  const longEnglishSubject = 'Rehearsal and transportation arrangements for Friday evening with the production and volunteer teams';
+  await back.click();
+  readingFixture = readingFixture.map((item) => item.id === changed.id ? { ...item, subject: longEnglishSubject } : item);
+  if (!desktop) await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.runFor(16_000);
+  await row(changed.id).getByText(longEnglishSubject).waitFor();
+  await row(changed.id).press('Enter');
+  await page.getByRole('heading', { name: longEnglishSubject }).waitFor();
+  await page.locator('html').evaluate((html) => { html.style.zoom = '125%'; });
+  assert.equal(await page.locator('.workspace').evaluate((pane) => pane.scrollWidth <= pane.clientWidth + 1), true);
+  await page.locator('html').evaluate((html) => { html.style.zoom = ''; });
+  const sent = create(211, 'Produkce festivalu', { folder: 'sent', status: 'sent', to: [firstRecipient, secondRecipient], bcc: ['skryta-kopie@example.org'] });
+  const draft = create(212, 'Produkce festivalu', { folder: 'drafts', status: 'draft', to: [firstRecipient] });
+  const draftWithoutTo = create(213, 'Produkce festivalu', { folder: 'drafts', status: 'draft', to: [], cc: [copyRecipient] });
+  readingFixture.push(sent, draft, draftWithoutTo);
+  for (const [folder, messages] of [
+    ['sent', [[sent, `${firstRecipient}, ${secondRecipient}`]]],
+    ['drafts', [[draft, firstRecipient], [draftWithoutTo, 'Pole Komu je prázdné']]],
+  ]) {
+    await page.goto(`${loopback(server)}/#mail/8/${second.id}/${folder}`);
+    for (const [message, recipients] of messages) {
+      await row(message.id).waitFor();
+      assert.equal(await page.locator('.message-list th.message-sender').textContent(), 'Komu');
+      const messageRow = page.locator('.message-row').filter({ has: row(message.id) });
+      const correspondent = messageRow.locator(desktop ? '.message-sender > span' : '.mobile-correspondent > span');
+      assert.equal(await correspondent.isVisible(), true);
+      assert.equal(await correspondent.getAttribute('title'), recipients);
+    }
+  }
+  console.log(`Thread reading, exact target, 208 messages, retry and refresh passed (${desktop ? 'desktop' : '320/390 px'})`);
+}
+
+async function assertNewsletters(browser, signedIn) {
+  const page = await browser.newPage({ viewport: desktopViewport, colorScheme: 'light', storageState: await signedIn.context().storageState() });
+  page.setDefaultTimeout(8000);
+  const calls = [];
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  let allowed = false;
+  let campaign;
+  let preview;
+  let organizerRevision = 1;
+  let testAvailability = { status: 'ready', limit: 3, remaining: 1, retryAt: null };
+  let acceptedRequest;
+  const queuedAt = '2026-06-02T08:30:00Z';
+  const subscribers = [
+    ['Alena', 'Dvořáková', 'alena.dvorakova'], ['Barbora', 'Jelínková', 'barbora.jelinkova'],
+    ['David', 'Beneš', 'david.benes'], ['Eliška', 'Horáková', 'eliska.horakova'],
+    ['Jakub', 'Novotný', 'jakub.novotny'], ['Jana', 'Svobodová', 'jana.svobodova'],
+    ['Klára', 'Králová', 'klara.kralova'], ['Petr', 'Veselý', 'petr.vesely'],
+  ].map(([firstName, lastName, address], index) => ({
+    id: 'subscriber-' + index, email: address + '@example.org', firstName, lastName,
+    source: index % 2 ? 'Přihláška na Velehradě' : 'Klub absolventů', consentedAt: '2026-05-18T14:00:00Z',
+  }));
+  const deliveries = subscribers.map(({ id, email }, index) => ({
+    id, recipient: email, state: index === 1 ? 'bounce' : index === 4 ? 'accepted' : index === 6 ? 'open' : 'delivery',
+    state_at: queuedAt, accepted_at: queuedAt, delivered_at: index === 1 || index === 4 ? null : queuedAt,
+  }));
+  const archive = [
+    ['velehrad-jaro', 'Jarní zprávy z Velehradu', '2026-05-13T08:30:00Z', { delivery: 118, bounce: 2 }],
+    ['velehrad-pozvanka', 'Pozvánka na absolventské setkání', '2026-04-23T09:00:00Z', { delivery: 112 }],
+    ['velehrad-duben', 'Dubnový přehled Klubu absolventů', '2026-04-01T10:00:00Z', { delivery: 105, suppressed: 1 }],
+  ].map(([id, title, queuedAt, counts]) => ({ id, title, queuedAt, counts, deliveredCount: counts.delivery, state: 'materialized' }));
+  await page.route('**/rest/v1/rpc/get_operator_access_v1', route => route.fulfill({ json: {
+    units: [{ id: 21, title: 'Velehrad' }, { id: 22, title: 'Hosté' }],
+  } }));
+  await page.route('**/rest/v1/rpc/can_open_unit_newsletters', route =>
+    route.fulfill({ json: allowed && route.request().postDataJSON().p_unit === 21 }));
+  // An imported organizer can upload to its own project, not the default one.
+  await page.route('**/rest/v1/rpc/get_image_project_access_v1', (route) => {
+    const { p_project, p_occasion, p_unit } = route.request().postDataJSON();
+    return route.fulfill({ json: p_project === 'a' && p_occasion === null && p_unit === 21 });
+  });
+  const imageUrl = 'https://a.img.festapp.net/images/newsletter-browser-fixture.jpg';
+  const templates = await Promise.all(['invitation-abstract', 'events-abstract'].map(async name => ({
+    url: imageUrl.replace('fixture', name),
+    bytes: await readFile(join(dist, 'newsletter', name + '.jpg')),
+  })));
+  const image = Buffer.concat([templates[0].bytes, Buffer.from('webmail-drop-fixture')]);
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization,content-type',
+    'Access-Control-Allow-Methods': 'POST,OPTIONS' };
+  await page.route('https://image-api.festapp.net/upload', route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const upload = route.request().postDataBuffer();
+    if (!upload?.includes(Buffer.from('name="projectId"\r\n\r\na\r\n'))) {
+      return route.fulfill({ status: 403, json: { error: { code: 'FORBIDDEN' } }, headers: cors });
+    }
+    const asset = upload.includes(image) ? undefined : templates.find(({ bytes }) => upload?.includes(bytes));
+    return route.fulfill({ json: { url: asset?.url ?? imageUrl }, headers: cors });
+  });
+  for (const { url, bytes } of [...templates, { url: imageUrl, bytes: image }]) {
+    await page.route(url, route => route.fulfill({ body: bytes, contentType: 'image/jpeg' }));
+  }
+  await page.route('**/functions/v1/newsletter', route => {
+    const data = route.request().postDataJSON();
+    calls.push(data);
+    const reply = json => route.fulfill({ json });
+    switch (data.action) {
+      case 'list': return reply({ available: true, campaigns: campaign ? [campaign] : [],
+        forms: [{ id: 45, title: 'Registrace', occasionTitle: 'Letní setkání' }], senders: [],
+        preferredSenderId: null, defaultFrom: first.address, externalCount: 0, compositionKinds: [], compositionTargets: [] });
+      case 'contacts': {
+        const source = data.formId ? subscribers.slice(0, 3).map(({ id, email, consentedAt }) => ({ id, email, consentedAt })) : subscribers;
+        const matching = source.filter(row => [row.email, row.firstName, row.lastName].join(' ').toLowerCase().includes(data.search.toLowerCase()));
+        return reply({ contacts: matching, total: matching.length, organizerRevision: data.formId ? undefined : organizerRevision });
+      }
+      case 'exportContacts':
+        assert.equal(data.organizerRevision, organizerRevision);
+        return reply({ contacts: subscribers, asOf: queuedAt });
+      case 'saveContacts': {
+        assert.equal(data.organizerRevision, organizerRevision);
+        for (const contact of data.contacts) {
+          assert.equal(data.consentConfirmed, true);
+          subscribers.push({ ...contact, id: 'import-' + contact.email });
+        }
+        for (const update of data.updates) {
+          const contact = subscribers.find(({ id }) => id === update.contactId);
+          assert.equal(contact.firstName, update.previousFirstName);
+          assert.equal(contact.lastName, update.previousLastName);
+          contact.firstName = update.firstName;
+          contact.lastName = update.lastName;
+        }
+        for (const contactId of data.removals) {
+          const index = subscribers.findIndex(({ id }) => id === contactId);
+          assert.notEqual(index, -1);
+          subscribers.splice(index, 1);
+        }
+        organizerRevision++;
+        return reply({ saved: true });
+      }
+      case 'history': {
+        const rows = [...(campaign?.queuedAt ? [campaign] : []), ...archive];
+        return reply({ campaigns: rows.filter(row => !data.search || row.title.toLowerCase().includes(data.search.toLowerCase())), next: null });
+      }
+      case 'get': return reply(data.campaignId === campaign?.id ? campaign : archive.find(row => row.id === data.campaignId));
+      case 'renderDraft': {
+        const nodes = data.draft.document?.content ?? [];
+        const html = nodes.map(row => {
+          if (row.type === 'image') return '<img src="' + row.attrs.src + '" alt="' + row.attrs.alt + '" width="600">';
+          if (row.type === 'horizontalRule') return '<hr>';
+          const content = (row.content ?? []).map(item => item.marks?.some(mark => mark.type === 'bold') ?
+            '<strong>' + item.text + '</strong>' : item.text).join('');
+          return row.type === 'heading' ? '<h2>' + content + '</h2>' : '<p>' + content + '</p>';
+        }).join('');
+        preview = { html, text: data.draft.body, subject: data.draft.subject,
+          from: first.address, replyTo: first.address, imageSources: nodes.filter(row => row.type === 'image').map(row => row.attrs.src) };
+        return reply({ preview });
+      }
+      case 'save': {
+        const revision = campaign?.id === data.campaignId ? campaign.revision : 0;
+        assert.equal(data.revision, revision);
+        campaign = { ...data, id: data.campaignId, revision: revision + 1, state: 'draft', counts: {}, canStop: false };
+        return reply(campaign);
+      }
+      case 'deleteDraft':
+        assert.equal(data.campaignId, campaign?.id);
+        assert.equal(data.revision, campaign?.revision);
+        assert.equal(campaign?.state, 'draft');
+        campaign = undefined;
+        return reply({ deleted: true });
+      case 'preview':
+        assert.equal(data.revision, campaign.revision);
+        return reply({ preview, count: 2, maxRecipients: 0, testAvailable: testAvailability.status === 'ready', testAvailability,
+          recipientList: ['ada@example.org', 'petr@example.org'], recipientNames: ['Ada', 'Petr'], previewKey: 'fixture-preview' });
+      case 'test':
+        assert.equal(testAvailability.status, 'ready');
+        assert.equal(data.campaignId, campaign.id);
+        assert.equal(data.revision, campaign.revision);
+        testAvailability = { status: 'daily_limit', limit: 3, remaining: 0, retryAt: null };
+        return reply({ testAvailability });
+      case 'confirm':
+        if (acceptedRequest) {
+          assert.deepEqual(data, acceptedRequest);
+          return reply(campaign);
+        }
+        acceptedRequest = data;
+        campaign = { ...campaign, queuedAt, state: 'queued', canStop: true, deliveredCount: 6, counts: { delivery: 5, bounce: 1, accepted: 1, open: 1, waiting: 1 } };
+        return route.abort('failed');
+      case 'status': return reply({ ...campaign, testAvailability });
+      case 'stop':
+        assert.equal(data.campaignId, campaign?.id);
+        campaign = { ...campaign, state: 'stopped', canStop: false };
+        return reply(campaign);
+      case 'deliveryPage': return reply({ rows: deliveries.filter(row =>
+        (!data.state || row.state === data.state || (data.state === 'confirmed' && row.delivered_at)) && row.recipient.includes(data.search)), next: null });
+      case 'deliveryDetail': {
+        const row = deliveries.find(row => row.id === data.recipientId);
+        return reply({ attempts: [{ id: 'attempt', state: 'accepted', at: queuedAt }],
+          events: [{ type: 'send', at: queuedAt }, { type: row.state === 'bounce' ? 'bounce' : 'delivery', at: queuedAt }] });
+      }
+      default: return route.fulfill({ status: 400 });
+    }
+  });
+  const start = loopback(server) + '/?organization=8';
+  await page.route('**/mail-api/config', route => route.fulfill({ json: {
+    url: loopback(server), anonKey: 'fixture', organizations: [{
+      id: 8, name: 'Absolventský Velehrad', brandName: 'AV pošta', palette: tenantPalette,
+      mailOrigin: loopback(server), appOrigin: loopback(festappSource), timeZone: 'Europe/Prague',
+    }],
+  } }));
+  const unavailable = page.getByText('V této organizaci nemáte přístup k newsletterovým kampaním.');
+  const deniedLink = loopback(server) + '/?view=newsletters&organization=8&unit=22';
+
+  const mailboxAccessChecked = Promise.all([21, 22].map(unit => page.waitForResponse(response =>
+    response.url().endsWith('/rpc/can_open_unit_newsletters') && response.request().postDataJSON().p_unit === unit)));
+  await page.goto(start);
+  await page.getByRole('button', { name: /Doručené/ }).first().waitFor();
+  await Promise.all((await mailboxAccessChecked).map(response => response.finished()));
+  assert.equal(await page.getByRole('link', { name: 'Newslettery' }).count(), 0);
+
+  await page.goto(deniedLink);
+  await unavailable.waitFor().catch(async error => {
+    throw new Error('Newsletter access check failed: ' + (errors.join(', ') || (await page.locator('body').innerText()).slice(0, 160)), { cause: error });
+  });
+  assert.deepEqual(calls, []);
+  allowed = true;
+  await page.goto(deniedLink);
+  await unavailable.waitFor();
+  assert.deepEqual(calls, []);
+
+  await page.goto(start);
+  const account = page.getByLabel('Účet', { exact: true });
+  const panel = page.locator('.account-panel');
+  const brand = page.locator('.topbar .brand');
+  await brand.getByText('AV pošta', { exact: true }).waitFor();
+  if (guideLogo) await brand.locator('img').evaluate(image => image.decode());
+  await account.click();
+  await panel.getByText(ownUser.email, { exact: true }).waitFor();
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-av-posta-vzor.png') });
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'Newslettery' }).click();
+  await page.getByRole('heading', { name: 'Newslettery', exact: true }).waitFor();
+  await brand.getByText('AV pošta', { exact: true }).waitFor();
+  if (guideLogo) await brand.locator('img').evaluate(image => image.decode());
+  assert.equal(await page.title(), 'Festapp Newslettery');
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-hlavicka.png') });
+  const mailLink = panel.getByRole('link', { name: 'Otevřít Poštu' });
+  assert.equal(await mailLink.count(), 0);
+  assert.equal(await page.getByRole('combobox', { name: 'Jazyk', exact: true }).count(), 0);
+  await account.click();
+  await panel.getByText(ownUser.name, { exact: true }).waitFor();
+  await panel.getByText(ownUser.email, { exact: true }).waitFor();
+  await panel.getByRole('group', { name: 'Vzhled pošty' }).waitFor();
+  await panel.getByRole('button', { name: 'Odhlásit se' }).waitFor();
+  const language = panel.getByRole('combobox', { name: 'Jazyk', exact: true });
+  await pickOption(language, 'English');
+  await page.getByRole('heading', { name: 'Newsletters', exact: true }).waitFor();
+  await pickOption(panel.getByRole('combobox', { name: 'Language', exact: true }), 'Čeština');
+  await mailLink.waitFor();
+  assert.equal(new URL(await mailLink.getAttribute('href'), page.url()).href, start);
+  await page.getByRole('button', { name: 'Jarní zprávy z Velehradu', exact: true }).waitFor();
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-ucet.png') });
+  await page.setViewportSize({ width: 320, height: 760 });
+  const accountPanel = await panel.boundingBox();
+  assert.ok(accountPanel && accountPanel.x >= 0 && accountPanel.x + accountPanel.width <= 320);
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-ucet-mobil.png') });
+  await page.setViewportSize(desktopViewport);
+  await page.keyboard.press('Escape');
+  await mailLink.waitFor({ state: 'hidden' });
+  assert.equal(await account.evaluate(element => element === document.activeElement), true);
+  const button = name => page.getByRole('button', { name, exact: true });
+  const historyTitle = page.getByRole('heading', { name: 'Historie rozesílek', exact: true });
+  const subscribersTitle = page.getByRole('heading', { name: 'Odběratelé', exact: true });
+  await historyTitle.waitFor();
+  await button('Odběratelé').click();
+  await subscribersTitle.waitFor();
+  await page.goBack();
+  await historyTitle.waitFor();
+  await page.goForward();
+  await subscribersTitle.waitFor();
+  await page.goBack();
+  await historyTitle.waitFor();
+  await button('Nový newsletter').click();
+  const organizer = page.getByRole('combobox', { name: 'Pořadatel', exact: true });
+  await organizer.click();
+  const organizers = organizer.locator('..').getByRole('option');
+  await organizers.first().waitFor();
+  assert.deepEqual(await organizers.allTextContents(), ['Velehrad']);
+  await organizer.press('Escape');
+  const subject = page.getByLabel('Předmět', { exact: true });
+  const discard = page.getByRole('dialog', { name: 'Zahodit neuložené změny newsletteru?' });
+  const editorUrl = page.url();
+  await subject.fill('Rozpracovaná pozvánka');
+  await account.click();
+  await mailLink.click();
+  await discard.getByRole('button', { name: 'Zrušit' }).click();
+  assert.equal(page.url(), editorUrl);
+  assert.equal(await subject.inputValue(), 'Rozpracovaná pozvánka');
+  await button('Historie rozesílek').click();
+  if (screenshotDir) {
+    await discard.waitFor();
+    await discard.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.screenshot({ path: join(screenshotDir, 'newsletter-zahodit-zmeny.png') });
+  }
+  await discard.getByRole('button', { name: 'Zrušit' }).click();
+  assert.equal(await subject.inputValue(), 'Rozpracovaná pozvánka');
+  await page.goBack();
+  await discard.waitFor();
+  assert.equal(page.url(), editorUrl);
+  await page.keyboard.press('Escape');
+  await discard.waitFor({ state: 'detached' });
+  assert.equal(await subject.inputValue(), 'Rozpracovaná pozvánka');
+  await page.evaluate(() => history.back());
+  await discard.getByRole('button', { name: 'Zahodit změny' }).click();
+  await historyTitle.waitFor();
+  await page.goForward();
+  await subject.waitFor();
+  assert.equal(await subject.inputValue(), '');
+  const invitation = button('Pozvánka na přednášku');
+  const digest = button('Přehled akcí');
+  const templatesToggle = page.locator('.newsletter-template-choice:has(.newsletter-picker) > summary');
+  await invitation.waitFor();
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-sablony.png') });
+  await invitation.click();
+  const editor = page.getByRole('textbox', { name: 'Text zprávy', exact: true });
+  const emailPreview = page.locator('.newsletter-preview iframe').contentFrame();
+  const invitationTitle = editor.getByRole('heading', { name: 'Jak vzniká město' });
+  await invitationTitle.waitFor();
+  const invitationPhoto = emailPreview.getByRole('img', { name: 'Abstraktní kompozice v terakotové a krémové' });
+  await invitationPhoto.waitFor();
+  await invitationPhoto.evaluate(image => image.decode());
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-pozvanka.png') });
+  await templatesToggle.click();
+  await digest.click();
+  const replaceTemplate = page.getByRole('dialog', { name: 'Nahradit obsah newsletteru?' });
+  await replaceTemplate.waitFor();
+  assert.ok(await replaceTemplate.evaluate(dialog => {
+    const { x, y, width, height } = dialog.getBoundingClientRect();
+    return Math.abs(x + width / 2 - innerWidth / 2) < 2 && Math.abs(y + height / 2 - innerHeight / 2) < 2;
+  }));
+  assert.equal(await replaceTemplate.getByRole('button', { name: 'Zrušit' }).evaluate(button => button === document.activeElement), true);
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-zmena-sablony.png') });
+  await page.keyboard.press('Escape');
+  await replaceTemplate.waitFor({ state: 'hidden' });
+  await invitationTitle.waitFor();
+  await digest.click();
+  await replaceTemplate.getByRole('button', { name: 'Použít šablonu' }).click();
+  await editor.getByRole('heading', { name: 'Co nás čeká' }).waitFor();
+  const digestPhoto = emailPreview.getByRole('img', { name: 'Abstraktní kompozice v olivové a krémové' });
+  await digestPhoto.waitFor();
+  await digestPhoto.evaluate(image => image.decode());
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-prehled-akci.png') });
+  await templatesToggle.click();
+  await invitation.click();
+  await replaceTemplate.getByRole('button', { name: 'Použít šablonu' }).click();
+  await invitationTitle.waitFor();
+  await page.locator('.newsletter-delivery-settings summary').click();
+  await page.getByRole('checkbox', { name: /Registrace/ }).check();
+  await page.locator('.newsletter-delivery-settings summary').click();
+  await page.getByLabel('Předmět', { exact: true }).fill('Letní program');
+  await page.locator('.newsletter-editor-actions').getByRole('button', { name: 'Zavřít' }).click();
+  await discard.getByRole('button', { name: 'Zrušit' }).click();
+  assert.equal(await subject.inputValue(), 'Letní program');
+
+  await page.getByRole('button', { name: /HTML/ }).click();
+  const source = page.getByRole('textbox', { name: 'Upravit HTML zprávy' });
+  assert.match(await source.inputValue(), /Jak vzniká město/);
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-html-editor.png') });
+  await source.fill('<h2>Letní program</h2><p>Vítejte na Velehradě. <strong>Večerní koncert</strong> začíná v sobotu.</p>');
+  await button('Použít').click();
+  await editor.getByText('Večerní koncert').waitFor();
+  assert.equal(await editor.locator('strong').innerText(), 'Večerní koncert');
+
+  const pendingPhoto = page.waitForResponse(response => response.url().endsWith('/upload') && response.request().method() === 'POST');
+  await editor.evaluate((element, jpeg) => {
+    const bytes = Uint8Array.from(atob(jpeg), char => char.charCodeAt(0));
+    const drop = new DataTransfer();
+    drop.items.add(new File([bytes], 'koncert.jpg', { type: 'image/jpeg' }));
+    const bounds = element.getBoundingClientRect();
+    element.dispatchEvent(new DragEvent('drop', {
+      bubbles: true, cancelable: true, dataTransfer: drop, clientX: bounds.x + 15, clientY: bounds.bottom - 5,
+    }));
+  }, image.toString('base64'));
+  await pendingPhoto;
+  await editor.locator('img').waitFor();
+  await editor.locator('img').click();
+  await page.getByLabel('Alternativní text').fill('Klavír na pódiu');
+  await page.locator('.newsletter-preview strong').filter({ hasText: 'Letní program' }).waitFor();
+  await page.locator('.newsletter-preview iframe').contentFrame().getByRole('img', { name: 'Klavír na pódiu' }).waitFor();
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-vizualni-editor.png') });
+  await page.setViewportSize(mobileViewport);
+  await editor.getByRole('heading', { name: 'Letní program' }).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.setViewportSize(desktopViewport);
+  await button('Uložit koncept').click();
+  await page.waitForURL(url => !url.hash.includes('new=1'));
+  const savedDraftUrl = page.url();
+  await page.reload();
+  await subject.waitFor();
+  assert.equal(page.url(), savedDraftUrl);
+  assert.equal(await subject.inputValue(), 'Letní program');
+  await editor.getByRole('img', { name: 'Klavír na pódiu' }).waitFor();
+  await emailPreview.getByRole('img', { name: 'Klavír na pódiu' }).evaluate(image => image.decode());
+
+  await button('Zkontrolovat příjemce').click();
+  await page.getByText('Příjemci nad okamžitou kapacitu zůstanou ve frontě.', { exact: false }).waitFor();
+  await button('Poslat si test').click();
+  await page.getByRole('status').filter({ hasText: 'Testovací e-mail pro vaši ověřenou adresu byl zařazen do fronty.' }).waitFor();
+  assert.equal(await button('Poslat si test').isDisabled(), true);
+  await page.getByText('Vyčerpali jste limit testovacích e-mailů za 24 hodin.').waitFor();
+  assert.equal(calls.filter(row => row.action === 'test').length, 1);
+  assert.equal(calls.some(row => row.action === 'confirm'), false);
+  assert.equal(campaign.state, 'draft');
+  testAvailability = { status: 'ready', limit: 3, remaining: 1, retryAt: null };
+  await button('Aktualizovat dostupnost testu').click();
+  await page.getByText('Zbývá 1 z 3 testů', { exact: false }).waitFor();
+  assert.equal(await button('Poslat si test').isEnabled(), true);
+
+  const omittedRecipient = page.getByRole('checkbox', { name: /petr@example.org/ });
+  const retainedRecipient = page.getByRole('checkbox', { name: /ada@example.org/ });
+  await omittedRecipient.uncheck();
+  await retainedRecipient.uncheck();
+  assert.equal(await button('Odeslat').isDisabled(), true);
+  await retainedRecipient.check();
+  await page.goBack();
+  await editor.getByRole('heading', { name: 'Letní program' }).waitFor();
+  await page.goForward();
+  assert.equal(await omittedRecipient.isChecked(), false);
+  assert.deepEqual(campaign.formIds, [45]);
+  assert.equal(campaign.draft.edition.style, 'feature');
+  const authored = campaign.draft.document.content;
+  assert.ok(authored.some(row => row.type === 'heading' && row.content[0].text === 'Letní program'));
+  assert.ok(authored.some(row => row.type === 'image' && row.attrs.src === imageUrl && row.attrs.alt === 'Klavír na pódiu'));
+  await button('Odeslat').click();
+  await button('Potvrdit odeslání').waitFor();
+  await page.goBack();
+  await button('Odeslat').waitFor();
+  await page.goForward();
+  assert.equal(calls.some(row => row.action === 'confirm'), false);
+  await button('Potvrdit odeslání').click();
+  await page.getByRole('alert').waitFor();
+  await button('Potvrdit odeslání').click();
+  await page.getByText('Newsletter byl zařazen do fronty.').waitFor();
+  assert.ok(calls.every(row => row.unitId === 21 && row.workspace === 'mail'));
+  const confirmations = calls.filter(row => row.action === 'confirm');
+  assert.equal(confirmations.length, 2);
+  assert.deepEqual(confirmations[0], confirmations[1]);
+  assert.equal(confirmations[0].previewKey, 'fixture-preview');
+  assert.equal(confirmations[0].confirmedCount, 1);
+  assert.equal(confirmations[0].excludedRecipientMask, '02');
+  await page.getByRole('table', { name: 'Přehled doručení' }).waitFor();
+  await page.goBack();
+  const history = page.getByRole('table', { name: 'Historie rozesílek' });
+  await history.getByRole('button', { name: 'Jarní zprávy z Velehradu' }).waitFor();
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-historie.png') });
+  await page.getByLabel('Vyhledat kampaň').fill('Letní');
+  await history.getByRole('button', { name: 'Jarní zprávy z Velehradu' }).waitFor({ state: 'detached' });
+  await history.getByRole('button', { name: 'Letní program' }).click();
+  const report = page.getByRole('table', { name: 'Přehled doručení' });
+  await report.getByRole('button', { name: 'alena.dvorakova@example.org' }).waitFor();
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-doruceni.png') });
+  await pickOption(page.getByRole('combobox', { name: 'Stav doručení' }), 'Doručeno');
+  await report.getByRole('button', { name: 'klara.kralova@example.org' }).waitFor();
+  assert.equal(await report.getByRole('row').count(), 7);
+  await pickOption(page.getByRole('combobox', { name: 'Stav doručení' }), 'Nedoručeno');
+  await report.getByRole('button', { name: 'barbora.jelinkova@example.org' }).click();
+  const detail = page.getByRole('dialog', { name: 'barbora.jelinkova@example.org' });
+  await detail.getByRole('heading', { name: 'Pokusy o odeslání' }).waitFor();
+  assert.equal(await report.getByRole('row').count(), 2);
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-detail-doruceni.png') });
+  await page.keyboard.press('Escape');
+  await detail.waitFor({ state: 'detached' });
+  await button('Zastavit kampaň').click();
+  const stopDialog = page.getByRole('dialog', { name: 'Zastavit kampaň?' });
+  await stopDialog.getByRole('button', { name: 'Zastavit kampaň' }).click();
+  await page.getByText('Zastaveno', { exact: true }).waitFor();
+  assert.equal(calls.filter(row => row.action === 'stop').length, 1);
+  await button('Zpět na historii').click();
+  assert.equal(await page.getByLabel('Vyhledat kampaň').inputValue(), 'Letní');
+  await button('Odběratelé').click();
+  const audience = page.getByRole('table', { name: 'Odběratelé' });
+  await audience.getByText('Alena Dvořáková').waitFor();
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-odberatele.png') });
+  await button('Přidat odběratele').click();
+  const importForm = page.locator('form').filter({ has: page.getByLabel('Načíst CSV nebo TSV') });
+  await importForm.getByLabel('Načíst CSV nebo TSV').setInputFiles({
+    name: 'odberatele.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('email,first_name,last_name,consented_at,consent_source\ntereza@example.org,Tereza,Nová,2026-05-01,Setkání absolventů'),
+  });
+  const importButton = importForm.getByRole('button', { name: 'Přidat odběratele' });
+  await importButton.click();
+  assert.equal(calls.some(row => row.action === 'saveContacts'), false);
+  await importForm.getByRole('checkbox').check();
+  await importButton.click();
+  await audience.getByText('Tereza Nová').waitFor();
+  await audience.getByRole('button', { name: 'tereza@example.org' }).click();
+  const imported = page.getByRole('dialog', { name: 'tereza@example.org' });
+  await imported.getByText('Setkání absolventů').waitFor();
+  await imported.getByRole('button', { name: 'Upravit jméno' }).click();
+  await imported.getByLabel('Příjmení', { exact: true }).fill('Procházková');
+  await imported.getByRole('button', { name: 'Uložit změny' }).click();
+  await imported.getByText('Tereza Procházková').waitFor();
+  await page.keyboard.press('Escape');
+  await imported.waitFor({ state: 'detached' });
+  const csvDownload = page.waitForEvent('download');
+  await button('Exportovat CSV').click();
+  const csv = await csvDownload;
+  assert.equal(csv.suggestedFilename(), 'newsletter-contacts.csv');
+  const csvContents = await readFile(await csv.path(), 'utf8');
+  assert.match(csvContents, /"tereza@example\.org","Tereza","Procházková","2026-05-01T00:00:00\.000Z","Setkání absolventů"/);
+  await page.getByLabel('Vyhledat odběratele').fill('barbora');
+  await audience.getByText('Alena Dvořáková').waitFor({ state: 'detached' });
+  await audience.getByRole('button', { name: 'barbora.jelinkova@example.org' }).click();
+  const subscriber = page.getByRole('dialog', { name: 'barbora.jelinkova@example.org' });
+  await subscriber.getByText('Přihláška na Velehradě').waitFor();
+  await subscriber.getByRole('button', { name: 'Odhlásit odběratele' }).click();
+  const unsubscribe = page.getByRole('dialog', { name: 'Odhlásit odběratele?' });
+  await unsubscribe.getByText('Odhlásit adresu barbora.jelinkova@example.org z odběru newsletterů tohoto pořadatele?').waitFor();
+  if (screenshotDir) await page.screenshot({ path: join(screenshotDir, 'newsletter-odhlasit-odberatele.png') });
+  await page.keyboard.press('Escape');
+  await unsubscribe.waitFor({ state: 'detached' });
+  await subscriber.waitFor();
+  assert.equal(calls.some(row => row.action === 'saveContacts' && row.removals.length > 0), false);
+  await subscriber.getByRole('button', { name: 'Odhlásit odběratele' }).click();
+  await unsubscribe.getByRole('button', { name: 'Odhlásit odběratele' }).click();
+  await subscriber.waitFor({ state: 'detached' });
+  await audience.getByRole('button', { name: 'barbora.jelinkova@example.org' }).waitFor({ state: 'detached' });
+  assert.equal(calls.filter(row => row.action === 'saveContacts' && row.removals.length > 0).length, 1);
+  await pickOption(page.getByRole('combobox', { name: 'Zdroj odběru' }), 'Letní setkání · Registrace');
+  await audience.getByRole('button', { name: 'alena.dvorakova@example.org' }).click();
+  const formSubscriber = page.getByRole('dialog', { name: 'alena.dvorakova@example.org' });
+  await formSubscriber.getByText('Letní setkání · Registrace').waitFor();
+  assert.equal(await formSubscriber.getByRole('button', { name: 'Upravit jméno' }).count(), 0);
+  assert.ok(calls.some(row => row.action === 'contacts' && row.formId === 45));
+  assert.ok(calls.every(row => row.unitId === 21 && row.workspace === 'mail'));
+  await page.keyboard.press('Escape');
+  await button('Nový newsletter').click();
+  await invitation.click();
+  await invitationTitle.waitFor();
+  await page.getByLabel('Předmět', { exact: true }).fill('Koncept k odstranění');
+  await page.locator('.newsletter-delivery-settings summary').click();
+  await page.getByRole('checkbox', { name: /Registrace/ }).check();
+  await button('Uložit koncept').click();
+  await button('Smazat koncept').click();
+  const deleteDialog = page.getByRole('dialog', { name: 'Smazat koncept newsletteru?' });
+  await deleteDialog.getByRole('button', { name: 'Zrušit' }).click();
+  assert.equal(calls.some(row => row.action === 'deleteDraft'), false);
+  await button('Smazat koncept').click();
+  await deleteDialog.getByRole('button', { name: 'Smazat koncept' }).click();
+  await page.getByText('Koncept byl smazán.').waitFor();
+  await historyTitle.waitFor();
+  await button('Koncept k odstranění').waitFor({ state: 'detached' });
+  assert.equal(calls.filter(row => row.action === 'deleteDraft').length, 1);
+  await account.click();
+  await mailLink.click();
+  await page.waitForURL(start);
+  await page.getByRole('link', { name: 'Newslettery' }).waitFor();
+  await page.route('**/mail-api/config', route => route.fulfill({ json: {
+    url: loopback(server), anonKey: 'fixture', organizations: [{
+      id: 3, name: 'vstupenky.online', mailOrigin: loopback(server), appOrigin: loopback(festappSource), newsletterOnly: true,
+    }],
+  } }));
+  const ticketsAccess = page.waitForRequest(request => request.url().endsWith('/get_operator_access_v1') &&
+    request.postDataJSON().p_organization === 3);
+  await page.goto(loopback(server));
+  await ticketsAccess;
+  await historyTitle.waitFor();
+  await account.click();
+  await panel.getByText(ownUser.email, { exact: true }).waitFor();
+  assert.equal(await mailLink.count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 async function assertWebmailOrigins(browser) {
+  const shared = await browser.newPage({ colorScheme: 'light' });
+  await shared.route('**/mail-api/config', route => route.fulfill({ json: {
+    url: loopback(server), anonKey: 'fixture', shared: true, organizations: [
+      { id: 8, name: 'Absolventský Velehrad', appOrigin: loopback(festappSource), mailOrigin: 'https://mail.absolventskyvelehrad.cz' },
+      { id: 3, name: 'vstupenky.online', mailOrigin: loopback(server), brandName: 'Vstupenky Pošta', newsletterOnly: true },
+    ],
+  } }));
+  await shared.goto(loopback(server));
+  const sharedLogin = shared.getByRole('dialog', { name: 'Přihlášení' });
+  await sharedLogin.getByText('Festapp Pošta', { exact: true }).waitFor();
+  await sharedLogin.locator('.login-header img[src*="fstappicon"]').evaluate((icon) => icon.decode());
+  const platform = sharedLogin.getByRole('combobox', { name: 'Platforma' });
+  assert.equal(await platform.locator('.mail-select-value').evaluate((name) =>
+    getComputedStyle(name).textDecorationLine), 'underline');
+  assert.equal(await platform.innerText(), 'vstupenky.online');
+  await shared.goto(loopback(server) + '/?organization=8');
+  await platform.getByText('Absolventský Velehrad', { exact: true }).waitFor();
+  await pickOption(platform, 'vstupenky.online');
+  await shared.route('**/auth/v1/token?grant_type=password', route => route.fulfill({ status: 400, json: { message: 'Invalid credentials' } }));
+  const passwordRequest = shared.waitForRequest(request => request.url().includes('/auth/v1/token?grant_type=password'));
+  await sharedLogin.getByLabel('E-mail').fill('tester@example.org');
+  await sharedLogin.getByLabel('Heslo').fill('example-password');
+  await sharedLogin.getByRole('button', { name: 'Přihlásit se', exact: true }).click();
+  assert.equal((await passwordRequest).postDataJSON().email, '3+tester@example.org');
+  await shared.close();
+
   dedicatedOrigin = true;
   const direct = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'light', isMobile: true, hasTouch: true });
   await direct.goto(loopback(server));
   const login = direct.getByRole('dialog', { name: 'Přihlášení' });
   await login.waitFor();
-  assert.equal(await login.getByRole('link').count(), 0);
+  const recoveryLink = login.getByRole('link', { name: 'Obnovit přístup', exact: true });
+  await recoveryLink.waitFor({ state: 'visible' });
+  assert.equal(await login.getByRole('link').count(), 1);
+  assert.equal(await recoveryLink.getAttribute('href'), loopback(festappSource) + '/login#recover-access');
+  assert.equal(await recoveryLink.getAttribute('target'), '_blank');
+  assert.deepEqual((await recoveryLink.getAttribute('rel')).split(/\s+/).sort(), ['noopener', 'noreferrer']);
   assert.equal(await direct.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mail-primary').trim()), tenantPalette.primary);
   if (screenshotDir) await direct.screenshot({ path: join(screenshotDir, 'webmail-velehrad-prihlaseni.png'), fullPage: true });
-  assert.equal(await login.getByRole('combobox', { name: 'Organizace' }).count(), 0);
+  assert.equal(await login.getByRole('combobox', { name: 'Platforma' }).count(), 0);
   assert.equal(await direct.evaluate(() => document.activeElement?.getAttribute('name')), 'email');
   await direct.keyboard.press('Escape');
   assert.equal(await login.isVisible(), true);
@@ -1880,6 +3244,22 @@ async function assertWebmailOrigins(browser) {
   deniedPassword = false;
   requiresMfa = false;
   await direct.close();
+
+  const newsletters = await browser.newPage({ colorScheme: 'light' });
+  await newsletters.route('**/mail-api/config', route => route.fulfill({ json: {
+    url: loopback(server), anonKey: 'fixture', organizations: [{
+      id: 3, name: 'vstupenky.online', mailOrigin: loopback(server),
+      appOrigin: loopback(festappSource), newsletterOnly: true,
+    }],
+  } }));
+  await newsletters.route('**/rest/v1/rpc/passkey_recovery_origin_v1', route => {
+    assert.equal(route.request().postDataJSON().p_organization, 3);
+    return route.fulfill({ json: loopback(festappSource) });
+  });
+  await newsletters.goto(loopback(server));
+  const newsletterRecovery = newsletters.getByRole('link', { name: 'Obnovit přístup', exact: true });
+  assert.equal(await newsletterRecovery.getAttribute('href'), loopback(festappSource) + '/login#recover-key');
+  await newsletters.close();
 
   const enrollment = await browser.newPage({ colorScheme: 'light' });
   let enrollmentChecks = 0;
@@ -1906,6 +3286,36 @@ async function assertWebmailOrigins(browser) {
   await enrollment.getByRole('button', { name: 'Odhlásit se', exact: true }).click();
   await enrollment.getByRole('dialog', { name: 'Přihlášení' }).waitFor();
   await enrollment.close();
+
+  // Password authentication must not open the mailbox when an existing key is required.
+  for (const managed of [true, false]) {
+    const required = await browser.newPage({ colorScheme: 'light' });
+    await required.route('**/rest/v1/rpc/get_account_assurance_v1', route =>
+      route.fulfill({ json: 'passkey_required' }));
+    await required.route('**/rest/v1/rpc/passkey_recovery_origin_v1', route => {
+      assert.equal(route.request().postDataJSON().p_organization, 8);
+      return route.fulfill({ json: managed ? loopback(festappSource) : 'https://other.example.test' });
+    });
+    required.on('request', request => {
+      if (new URL(request.url()).pathname === '/rest/v1/rpc/webmail') protectedRequests++;
+    });
+    await required.goto(loopback(server));
+    await required.getByLabel('E-mail').fill('tester@example.org');
+    await required.getByLabel('Heslo').fill('example-password');
+    await required.getByRole('button', { name: 'Přihlásit se', exact: true }).click();
+    await required.getByRole('heading', { name: 'Ověřte přihlášení přístupovým klíčem' }).waitFor();
+    await required.getByRole('button', { name: 'Použít přístupový klíč' }).waitFor();
+    if (managed) {
+      const lostKey = required.getByRole('link', { name: 'Obnovit ztracený přístupový klíč' });
+      assert.equal(await lostKey.getAttribute('href'), loopback(festappSource) + '/login#recover-key');
+      assert.equal(await lostKey.getAttribute('rel'), 'noopener noreferrer');
+    } else {
+      await required.getByText('Pokud jste přístupový klíč ztratili, obraťte se na správce organizace.').waitFor();
+    }
+    assert.equal(await required.getByRole('link').count(), managed ? 1 : 0);
+    assert.equal(protectedRequests, 0);
+    await required.close();
+  }
 
   const google = await browser.newPage({ colorScheme: 'light' });
   await google.goto(loopback(server));
@@ -2009,7 +3419,7 @@ async function assertWebmailOrigins(browser) {
   assert.deepEqual(imageRequests, [undefined]);
   // One-message consent expires on reload; an explicit preference survives it.
   const imagePrompt = passkey.getByRole('button', { name: 'Zobrazit obrázky', exact: true });
-  const imageSetting = passkey.getByLabel('Načítání externích obrázků', { exact: true });
+  const imageSetting = passkey.getByRole('combobox', { name: 'Načítání externích obrázků', exact: true });
   const openImageSettings = () => passkey.getByRole('button', { name: 'Nastavení schránky', exact: true }).click();
   await passkey.reload();
   await imagePrompt.waitFor();
@@ -2018,15 +3428,15 @@ async function assertWebmailOrigins(browser) {
   await template.locator('img[alt="Logo"]').evaluate((img) => img.decode());
   const requestsAfterAlways = imageRequests.length;
   await openImageSettings();
-  assert.equal(await imageSetting.inputValue(), 'always');
+  assert.equal(await imageSetting.locator('.mail-select-value').textContent(), 'Vždy načítat');
   await passkey.waitForURL(/view=settings/);
   await passkey.reload();
-  assert.equal(await imageSetting.inputValue(), 'always');
+  assert.equal(await imageSetting.locator('.mail-select-value').textContent(), 'Vždy načítat');
   await passkey.goto(readerLink);
   await template.locator('img[alt="Logo"]').evaluate((img) => img.decode());
   assert.ok(imageRequests.length > requestsAfterAlways, 'Always loads images in the next session');
   await openImageSettings();
-  await imageSetting.selectOption('never');
+  await pickOption(imageSetting, 'Nikdy nenačítat');
   const requestsBeforeNever = imageRequests.length;
   await passkey.goto(readerLink);
   await template.locator('.footer').waitFor();
@@ -2034,15 +3444,15 @@ async function assertWebmailOrigins(browser) {
   assert.equal(await imagePrompt.count(), 0);
   assert.equal(imageRequests.length, requestsBeforeNever, 'Never blocks images after navigation');
   await openImageSettings();
-  assert.equal(await imageSetting.inputValue(), 'never');
-  await imageSetting.selectOption('ask');
+  assert.equal(await imageSetting.locator('.mail-select-value').textContent(), 'Nikdy nenačítat');
+  await pickOption(imageSetting, 'Ptát se před načtením');
   await passkey.goto(readerLink);
   await imagePrompt.waitFor();
   await passkey.getByRole('button', { name: 'Nikdy nenačítat', exact: true }).click();
   await imagePrompt.waitFor({ state: 'hidden' });
   assert.equal(imageRequests.length, requestsBeforeNever, 'Never in the banner does not make a request');
   await openImageSettings();
-  assert.equal(await imageSetting.inputValue(), 'never');
+  assert.equal(await imageSetting.locator('.mail-select-value').textContent(), 'Nikdy nenačítat');
   await passkey.goto(readerLink);
   await template.locator('.footer').waitFor();
   await account.click();

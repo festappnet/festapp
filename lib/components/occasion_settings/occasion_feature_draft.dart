@@ -46,37 +46,52 @@ class OccasionFeatureDraft {
     FeatureConstants.metaIsEnabled: enabled,
   };
 
-  void acceptToggle(String code, bool enabled) {
-    _persistedCodes.add(code);
-    _baseline[code]?[FeatureConstants.metaIsEnabled] = enabled;
+  void acceptPatch(String code, Map<String, dynamic> patch) {
+    final firstSave = _persistedCodes.add(code);
+    // Enabling a previously absent feature sends its full settings.
+    if (firstSave && patch[FeatureConstants.metaIsEnabled] == true) {
+      _baseline.remove(code);
+    }
+    final baseline = _baseline.putIfAbsent(code, () => {});
+    for (final field in patch['clear_fields'] as List<String>? ?? const []) {
+      baseline.remove(field);
+    }
+    baseline.addAll(
+      {...patch}
+        ..remove(FeatureConstants.metaCode)
+        ..remove('clear_fields'),
+    );
   }
 
-  List<Map<String, dynamic>> changes(Iterable<Feature> features) {
-    const equality = DeepCollectionEquality();
-    final changes = <Map<String, dynamic>>[];
-    for (final feature in features) {
-      final current = _settings(feature);
-      final previous = _baseline[feature.code] ?? const <String, dynamic>{};
-      final update = <String, dynamic>{
-        for (final entry in current.entries)
-          if (!equality.equals(previous[entry.key], entry.value))
-            entry.key: entry.value,
-      };
-      final cleared = previous.keys
-          .where((key) => !current.containsKey(key))
-          .toList();
-      if (update.isEmpty && cleared.isEmpty) continue;
+  List<Map<String, dynamic>> changes(Iterable<Feature> features) => [
+    for (final feature in features)
+      if (change(feature) case final patch?) patch,
+  ];
 
-      // A new enabled feature needs the editor's defaults along with its toggle.
-      final starting =
-          !_persistedCodes.contains(feature.code) && feature.isEnabled;
-      changes.add({
-        FeatureConstants.metaCode: feature.code,
-        ...starting ? current : update,
-        if (!starting && cleared.isNotEmpty) 'clear_fields': cleared,
-      });
-    }
-    return changes;
+  Map<String, dynamic>? change(Feature feature, {bool? enabled}) {
+    const equality = DeepCollectionEquality();
+    final current = _settings(feature);
+    if (enabled != null) current[FeatureConstants.metaIsEnabled] = enabled;
+    final previous = _baseline[feature.code] ?? const <String, dynamic>{};
+    final update = <String, dynamic>{
+      for (final entry in current.entries)
+        if (!equality.equals(previous[entry.key], entry.value))
+          entry.key: entry.value,
+    };
+    final cleared = previous.keys
+        .where((key) => !current.containsKey(key))
+        .toList();
+    if (update.isEmpty && cleared.isEmpty) return null;
+
+    // A new enabled feature needs the editor's defaults along with its toggle.
+    final starting =
+        !_persistedCodes.contains(feature.code) &&
+        (enabled ?? feature.isEnabled);
+    return {
+      FeatureConstants.metaCode: feature.code,
+      ...starting ? current : update,
+      if (!starting && cleared.isNotEmpty) 'clear_fields': cleared,
+    };
   }
 
   Map<String, dynamic> _settings(Feature feature) {

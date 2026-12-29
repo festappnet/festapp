@@ -255,6 +255,11 @@ BEGIN
  INSERT INTO public.inventory_pools(occasion,title,type,sellable_capacity) VALUES(oc,'Standing','generic',2) RETURNING id INTO pool;
  INSERT INTO public.inventory_contexts(inventory_pool,title) VALUES(pool,'Standing') RETURNING id INTO ctx;
  INSERT INTO eshop.blueprint_area_bindings(blueprint,node_id,inventory_context,product) VALUES(bp,gen_random_uuid(),ctx,shirt);
+ r:=public.get_form_editor_bundle_internal(form_id,false);
+ PERFORM assert_eq((SELECT p->>'allows_quantity' FROM jsonb_array_elements(r#>'{data,products}') p WHERE p->>'id'=shirt::text),
+  'false','Editor quantity eligibility follows area bindings');
+ PERFORM assert_eq((SELECT p->>'ordered_count' FROM jsonb_array_elements(r#>'{data,products}') p WHERE p->>'id'=shirt::text),
+  '2','Editor ordered count retains both non-cancelled units');
  PERFORM assert_true(revision<>public.get_customer_form_revision_internal(form_id,'sale'),'late binding changes effective form revision');
  PERFORM assert_eq((SELECT p->>'max_per_participant' FROM jsonb_array_elements(public.blueprint_form_product_catalog_internal(form_id)) p WHERE p->>'id'=shirt::text),'1','blueprint projected limit');
  r:=public.get_form_by_link(jsonb_build_object('form_link',f->'slug','client_capabilities','["form_pages_v1","product_buyer_fields_v1","cash_reservations","no_payment_deadline"]'::jsonb));

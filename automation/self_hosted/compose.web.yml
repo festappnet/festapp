@@ -1,0 +1,8 @@
+services:
+  gateway:
+    image: ${PREVIEW_WEB_IMAGE:?}
+    build:
+      context: ../..
+      dockerfile: automation/self_hosted/Dockerfile
+    volumes: !override
+      - ${PREVIEW_PUBLIC_DIR:?}:/run/festapp:ro

@@ -138,21 +138,25 @@ Treat saved inbox content as personal data and manage its access/retention.
   jitters 75-125%, and caps at 6 hours. Retry-After is honored within that deadline.
   Unsafe destinations block a delivery. All other non-2xx responses retry except
   410, which disables the endpoint.
-- Checkout stores its event and delivery rows atomically. Payment processing
-  stores the event and pending recipient IDs. The worker creates payment
-  delivery rows independently. Leases recover on restart and retries keep their
-  original event and delivery IDs.
-- Snapshot reads stop after 7 days. Existing pg_cron purges payloads on a bounded
-  ten-minute schedule even after consent expiry. Safe delivery metadata lasts
-  30 days. Order/form/occasion deletion removes associated private snapshots
-  through foreign keys. Order creation counts pending order-created and
-  synthetic deliveries against the 100,000-delivery organization cap. Payment
-  delivery is outside that cap.
-  Monitor its aggregate unclaimed route count, oldest eligible receipt and
-  expiry outcomes with `automation/webhooks/payment-delivery-health.sql`
-  through the approved database operator connection. At one claim per
-  subscription per worker tick, a sustained backlog can hit retention before
-  the first delivery attempt.
+- Checkout and payment processing each store one event and its eligible
+  recipient IDs in the source transaction. The worker creates delivery rows
+  when claiming a receipt. A delivery backlog can delay notifications but
+  does not prevent checkout or payment commits. Existing delivery rows stay
+  claimable. New subscriptions get independent routing keys so a removed
+  subscription's queued snapshots cannot attach to its replacement. Delivery
+  history shows each route after claim or expiry. The worker compares capture
+  time for unclaimed receipts with the next attempt time for existing deliveries,
+  so newer test messages cannot starve an older order. Leases recover on restart
+  and retries keep their event and delivery IDs.
+- The outbox retains payloads for seven days. The scheduled purge retains
+  delivery metadata for 30 days and records expiry even when the worker never
+  made a first attempt. Order, form or occasion deletion removes associated
+  private snapshots through foreign keys.
+- An order-created snapshot over 256 KiB leaves the order intact and records
+  `payload_too_large` in delivery history without sending a partial payload.
+  Retrying cannot recreate the omitted snapshot. Monitor order and payment backlogs
+  with `automation/webhooks/payment-delivery-health.sql` through the approved
+  database operator connection.
 - The runtime's existing encrypted SQLite owner retains signing keys and
   command intents. Keys are persisted before SQL registration, so lost responses
   reconcile the same subscription/key. No new service/process is installed.
@@ -173,3 +177,65 @@ scheduler and targets the active application database through
 `cron.schedule_in_database`. Application schema migrations never schedule local
 cron jobs; the application database deliberately disables that scheduler.
 Verify the installer's job readback before enabling the new integration runtime.
+
+## Event-owned subscriptions
+
+Organizers can configure Order created and Payment received in event Settings →
+Advanced → Webhooks with event-settings and order-management permissions. These
+subscriptions belong to the event and survive their creator losing access.
+They optionally filter one form; deleting that form deletes its subscriptions.
+Deleting the event removes all its subscriptions. OAuth subscriptions retain
+all grant-based expiration and revocation rules described above.
+
+The same payment envelope, HTTPS protections, signatures and retry protocol
+apply. Event-owned `customer` fields (`name`, `surname`, `email`, `phone`) are
+always null. Event-owned Order created sends only `orderId`, `occasionId`
+and `formId`. Tests are synthetic. Expect duplicate
+and out-of-order deliveries: deduplicate by `webhook-id` and reconcile separate
+payment movements independently. Destination changes require a new subscription
+and signing secret. Rotate keys in administration; the previous key remains
+valid for one hour. HTTP 410 disables delivery and an organizer may resume it.
+
+Pause excludes new events from fanout and keeps existing work queued. Resume
+can deliver retained work; the seven-day body retention and 72-hour retry
+window continue during pause. Pause, rotation and deletion stop attempts before
+final authorization; an authorized request may still arrive. Delivery history
+is retained for 30 days and audit for two years. Delete removes destination and
+keys immediately. A filtered subscription never becomes unfiltered after form
+deletion.
+
+Claims rotate between subscriptions. If one subscription's Vault secret cannot
+be read, its delivery is postponed by five minutes without using an attempt and
+other events continue to be served.
+
+Runtime rollout is DB A (`20261228090000_event_webhook_storage.sql`), DB B
+(`20261228090100_event_webhooks.sql`), provision the worker-key hash, then deploy
+the runtime. The optional protected `eventWebhookWorkerKey` is a random 32-byte
+base64url value (43 characters); `secrets init` generates it. Print only its
+SHA-256 digest with:
+
+```sh
+node src/remote/main.mjs secrets webhook-worker-hash /protected/runtime-secrets.json
+```
+
+Provision as postgres with `provision_event_webhook_worker_internal(hash)`.
+Keep the returned UUID. The worker calls `event_webhook_worker_v1` using the
+backend profile's public key and POST, never a service-role credential. Its
+contract has only claim, authorize and complete; authorize supplies signing keys
+and retry counters, and `authorized:false` sends nothing and never completes.
+Transport and validation failures before authorization still require an authorized
+attempt before recording a blocked destination or normal retry backoff. Denied
+authorization never completes; shutdown aborts leave the lease for recovery.
+Readiness requires a heartbeat in the last five minutes. Without a runtime key,
+only OAuth runs. Each distinct backend polls once every five seconds while idle
+(720 calls/hour/runtime); shared contexts do not multiply polling. Busy cycles
+have four parallel sends and at most 16 deliveries. Missing SQL or invalid key
+backs off to 60 seconds with sanitized audit. OAuth runs independently.
+
+Rotate by provisioning a second hash, replacing the protected runtime key,
+restarting and verifying delivery, then revoking the old UUID with
+`revoke_event_webhook_worker_internal(uuid)`. At most two keys can be unrevoked.
+For rollback stop the worker or remove its optional key and restart, optionally
+revoking its UUID. Keep DB A/B installed so old OAuth runtimes remain compatible;
+pause subscriptions to stop accumulating new receipts during rollback. See the
+[full event-owned contract and operational guide](../../docs/integrations/order-payment-webhooks.md#event-owned-webhooks).

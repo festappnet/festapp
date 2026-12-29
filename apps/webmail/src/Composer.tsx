@@ -1,3 +1,4 @@
+import { MailSelect } from './MailSelect';
 import { createPortal } from 'react-dom';
 import { MailIcon } from './MailIcon';
 import { mailStorage } from './mobileFestapp';
@@ -8,9 +9,9 @@ import { getLocale } from './paraglide/runtime.js';
 import { Image } from '@tiptap/extension-image';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { isEditableDraft, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type MailApi, type Mailbox, type Message } from './api';
-import { asDataUrl, composedMarkup, draftMarkup, pendingSignatureImage, splitReply, textMarkup } from './markup';
+import { asDataUrl, bindHtmlSourceSignature, composedHtmlSource, composedMarkup, draftMarkup, hasHtmlSourceContent, htmlSourceImage, needsHtmlSource, pendingSignatureImage, splitReply, textMarkup } from './markup';
 import { MessageFrame } from './MessageFrame';
 import { RecipientInput } from './RecipientInput';
 import { ScheduleSendPanel } from './ScheduleSendPanel';
@@ -38,7 +39,8 @@ type Conflict = { conflict: true; current: Message | null };
 type Recovery = Message & { discardRevision?: number };
 type UploadPlacement = 'attachment' | 'inline' | 'body-drop';
 type Props = {
-  api: MailApi; mailbox: Mailbox; initial: Message; userId: string; close: (submitted?: Message) => void;
+  api: MailApi; mailbox: Mailbox; initial: Message; userId: string; close: (submitted?: Message, localOnly?: boolean) => void;
+  refreshSenderPermissions: () => Promise<void>;
   mode: DraftMode; restoreMode: OpenDraftMode; modalTitleId?: string; visible: boolean; modeChanged: (mode: DraftMode) => void;
   markPersisted: () => void;
   inlineSlot: RefObject<HTMLDivElement | null>; draftTray: RefObject<HTMLDivElement | null>;
@@ -78,7 +80,7 @@ export function clearRecoveries(userId: string) {
   for (const key of mailStorage().keys()) if (key.startsWith(prefix)) mailStorage().removeItem(key);
 }
 
-export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId, close, mode, restoreMode, modalTitleId, visible, modeChanged, markPersisted, mobile, timeZone }: Props) {
+export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId, close, refreshSenderPermissions, mode, restoreMode, modalTitleId, visible, modeChanged, markPersisted, mobile, timeZone }: Props) {
   const [recovery] = useState(() => openDraftRecoverySlot(recoveryKey(userId, mailbox.id, initial.id)));
   const [restored] = useState(() => parseRecovery(recovery.initial));
   const [draft, setDraft] = useState<Message>(() => {
@@ -87,6 +89,10 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     return message;
   });
   const [parts, setParts] = useState(() => splitReply(draft));
+  const [htmlSource, setHtmlSource] = useState<string | null>(() => needsHtmlSource(parts.body.html) ? parts.body.html : null);
+  const editingHtml = htmlSource !== null;
+  const [htmlModeNotice, setHtmlModeNotice] = useState(false);
+  const htmlInput = useRef<HTMLTextAreaElement>(null);
   const latest = useRef(draft);
   const revision = useRef(draft.revision);
   const [status, setStatus] = useNotice(restored ? m.restored : undefined);
@@ -131,8 +137,10 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const bodyId = useId();
   const envelopeId = useId();
   const formattingId = useId();
+  const htmlEditorId = useId();
   const scheduleId = useId();
   const formatToolbar = useRef<HTMLDivElement>(null);
+  const scheduleArea = useRef<HTMLDivElement>(null);
   const scheduleToggle = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const restore = useRef<HTMLButtonElement>(null);
@@ -157,12 +165,33 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const sendDisabled = uploading || fieldsDisabled || Boolean(conflict) || missingDraft || !canSendFrom;
   const hasRecipient = recipientFields.some((field) => draft[field].length);
   const needsRecipient = !hasRecipient && !recipientFields.some((field) => recipientQueries[field].trim());
-  const envelopeRequired = !canSendFrom || !hasRecipient;
+  const envelopeRequired = !hasRecipient;
   const showEnvelope = !inline || envelopeOpen || envelopeRequired;
   const showScheduleSummary = !scheduleOpen && scheduled !== null;
   const resizeLabel = mode === 'expanded' ? m.restoreNamedDraft({ subject: title }) : m.expandNamedDraft({ subject: title });
   const mounted = useRef(false);
   const [recoveryEpoch] = useState(() => recoveryEpochs.get(userId) ?? 0);
+
+  const closeSchedule = useCallback((restoreFocus: boolean) => {
+    setScheduleOpen(false);
+    setScheduled(null);
+    setScheduleExpired(false);
+    if (restoreFocus) scheduleToggle.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (!scheduleOpen || !visible || minimized || sending) return;
+    function dismissSchedule(event: MouseEvent) {
+      const target = event.target;
+      if (!(target instanceof Node) ||
+          scheduleArea.current?.contains(target) ||
+          scheduleToggle.current?.contains(target)) return;
+      closeSchedule(false);
+    }
+
+    document.addEventListener('click', dismissSchedule, true);
+    return () => document.removeEventListener('click', dismissSchedule, true);
+  }, [closeSchedule, minimized, scheduleOpen, sending, visible]);
 
   function backup(snapshot: Recovery) {
     if (!recovery.write(JSON.stringify(snapshot))) throw new MailError(m.backupFailed);
@@ -250,10 +279,20 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     });
   }
 
+  function editHtmlSource(source: string, attachments = latest.current.attachments, quote = parts.quote) {
+    const body = composedHtmlSource(source, attachments);
+    const html = body.html + (quote?.html ?? '');
+    const text = body.text + (quote?.text ?? '');
+    if (html !== latest.current.html || text !== latest.current.text || attachments !== latest.current.attachments) {
+      update({ attachments, html, text });
+    }
+    return body.html;
+  }
+
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [StarterKit.configure({ link: { openOnClick: false } }), LocalImage.configure({ allowBase64: true })],
-    content: parts.body.html ? draftMarkup(parts.body.html, imagePreviews.current) : textMarkup(parts.body.text),
+    content: htmlSource !== null ? '' : parts.body.html ? draftMarkup(parts.body.html, imagePreviews.current) : textMarkup(parts.body.text),
     editorProps: {
       attributes: { 'aria-label': m.messageBody() },
       handlePaste(_view, event) {
@@ -279,18 +318,38 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     },
   });
 
+  function toggleHtmlEditor() {
+    if (!editor || editor.isDestroyed || fieldsDisabled || uploadInProgress.current) return;
+    const { body } = splitReply(latest.current);
+    if (htmlSource === null) {
+      setHtmlSource(body.html || textMarkup(body.text));
+      requestAnimationFrame(() => htmlInput.current?.focus());
+      return;
+    }
+    if (needsHtmlSource(body.html)) {
+      setHtmlModeNotice(true);
+      htmlInput.current?.focus();
+      return;
+    }
+    const rich = body.html ? draftMarkup(body.html, imagePreviews.current) : textMarkup(body.text);
+    if (rich !== editor.getHTML()) editor.commands.setContent(rich, { emitUpdate: false });
+    setHtmlSource(null);
+    setHtmlModeNotice(false);
+    requestAnimationFrame(() => { if (!editor.isDestroyed) editor.commands.focus(); });
+  }
+
   useEffect(() => {
-    if (editor && initial.replyToId && !initial.revision && !restored && !lastBodyFocus.current && visible && !minimized) {
+    if (editor && !editingHtml && initial.replyToId && !initial.revision && !restored && !lastBodyFocus.current && visible && !minimized) {
       editor.commands.focus('start');
     }
-  }, [editor, initial.replyToId, initial.revision, restored, visible, minimized]);
+  }, [editor, editingHtml, initial.replyToId, initial.revision, restored, visible, minimized]);
 
   useEffect(() => {
-    editor?.setEditable(!fieldsDisabled, false);
-  }, [editor, fieldsDisabled]);
+    editor?.setEditable(!fieldsDisabled && !editingHtml, false);
+  }, [editor, fieldsDisabled, editingHtml]);
 
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || editingHtml) return;
     let active = true;
     for (const { id, cid } of draft.attachments) {
       if (!cid || imagePreviews.current.has(cid)) continue;
@@ -307,7 +366,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       }).catch(() => { if (active) setError(m.imagesUnavailable); });
     }
     return () => { active = false; };
-  }, [api, editor, mailbox.id, draft.id, draft.attachments]);
+  }, [api, editor, editingHtml, mailbox.id, draft.id, draft.attachments]);
 
   useEffect(() => {
     uploadAction.current = async (files, placement, position) => {
@@ -322,6 +381,8 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       setUploading(true);
       let insertionDocument = editor?.state.doc;
       let nextPosition = position;
+      let nextSource = htmlSource;
+      let sourcePosition = htmlInput.current?.selectionStart ?? htmlSource?.length ?? 0;
       try {
         for (const file of files) {
           if (!isActive()) return;
@@ -330,6 +391,14 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
           if (!isActive()) return;
           const attachment = await api.upload(mailbox.id, file, inline);
           if (!isActive()) return;
+          if (inline && nextSource !== null && attachment.cid) {
+            const image = htmlSourceImage(attachment);
+            nextSource = nextSource.slice(0, sourcePosition) + image + nextSource.slice(sourcePosition);
+            sourcePosition += image.length;
+            setHtmlSource(nextSource);
+            editHtmlSource(nextSource, [...latest.current.attachments, attachment]);
+            continue;
+          }
           const url = inline && attachment.cid ? await asDataUrl(file.slice(0, file.size, attachment.type)) : undefined;
           if (!isActive()) return;
           if (url && attachment.cid) imagePreviews.current.set(attachment.cid, url);
@@ -345,9 +414,21 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       finally {
         uploadInProgress.current = false;
         setUploading(false);
+        if (nextSource !== htmlSource) requestAnimationFrame(() => {
+          htmlInput.current?.focus();
+          htmlInput.current?.setSelectionRange(sourcePosition, sourcePosition);
+        });
       }
     };
   });
+
+  async function changeDraft<T>(action: 'save' | 'send', data: object) {
+    try { return await api.call<T>(action, data); }
+    catch (reason) {
+      if (reason instanceof MailError && reason.translate === m.senderUnavailable) void refreshSenderPermissions();
+      throw reason;
+    }
+  }
 
   const save = async (forDiscard = false): Promise<void> => {
     const discardBlocksSave = () => discardRevision.current !== null || (!forDiscard && (discardConfirmationOpen.current || terminal.current === 'discarding'));
@@ -358,7 +439,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     attemptedSave.current = true;
     const task = (async () => {
       setStatus(m.saving);
-      const result = await api.call<Message | Conflict>('save', { ...snapshot, revision: revision.current });
+      const result = await changeDraft<Message | Conflict>('save', { ...snapshot, revision: revision.current });
       if (!isActive()) return;
       if ('conflict' in result) {
         setConflict(result.current);
@@ -401,7 +482,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   async function attachSignatureImage() {
     const signature = pendingSignatureImage(latest.current.html);
     if (!signature) return;
-    if (!editor || editor.isDestroyed) throw new MailError(m.imagesUnavailable);
+    if (htmlSource === null && (!editor || editor.isDestroyed)) throw new MailError(m.imagesUnavailable);
     const files = latest.current.attachments;
     if (files.length >= MAX_ATTACHMENTS ||
         files.reduce((total, file) => total + file.size, signature.data.bytes.length) > MAX_ATTACHMENT_BYTES) {
@@ -411,6 +492,14 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     if (!isActive()) return;
     if (!attachment.cid) throw new MailError(m.uploadFailed);
     imagePreviews.current.set(attachment.cid, signature.src);
+    if (htmlSource !== null) {
+      const { body } = splitReply(latest.current);
+      const html = bindHtmlSourceSignature(body.html, attachment);
+      if (html === null) throw new MailError(m.imagesUnavailable);
+      setHtmlSource(editHtmlSource(html, [...files, attachment]));
+      return;
+    }
+    if (!editor || editor.isDestroyed) throw new MailError(m.imagesUnavailable);
     const transaction = editor.state.tr;
     editor.state.doc.descendants((node, pos) => {
       if (node.type.name === 'image' && node.attrs.signatureImage === '1' && node.attrs.src === signature.src) {
@@ -454,7 +543,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       if (revision.current === 0) dirty.current = true;
       await save();
       if (!isActive()) return;
-      const submitted = await api.call<Message>('send', { mailboxId: mailbox.id, id: initial.id, revision: revision.current,
+      const submitted = await changeDraft<Message>('send', { mailboxId: mailbox.id, id: initial.id, revision: revision.current,
         ...(sendAt ? { sendAt: sendAt.toISOString() } : {}) });
       if (!isActive()) return;
       try { recovery.clear(); } catch { /* The send is durable. */ }
@@ -499,7 +588,10 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
         try { recovery.clear(); } catch { /* The server version is available. */ }
         const server = splitReply(conflict);
         setParts(server);
-        editor?.commands.setContent(server.body.html ? draftMarkup(server.body.html, imagePreviews.current) : textMarkup(server.body.text), { emitUpdate: false });
+        const useHtml = htmlSource !== null || needsHtmlSource(server.body.html);
+        setHtmlSource(useHtml ? server.body.html || textMarkup(server.body.text) : null);
+        setHtmlModeNotice(false);
+        if (!useHtml) editor?.commands.setContent(server.body.html ? draftMarkup(server.body.html, imagePreviews.current) : textMarkup(server.body.text), { emitUpdate: false });
         setStatus(m.saved);
       }
       setError();
@@ -509,14 +601,25 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
 
   async function saveAndClose() {
     if (uploadInProgress.current || terminal.current || discardRevision.current !== null || !finishRecipientQueries()) return;
-    if (dirty.current && (conflict || missingDraft || !canSendFrom)) {
+    if (dirty.current && (conflict || missingDraft)) {
       if (minimized) modeChanged(restoreMode);
-      setError(!canSendFrom ? m.permissionDenied : m.chooseDraft);
+      setError(m.chooseDraft);
       return;
     }
     terminal.current = 'closing';
     setClosing(true);
-    try { await save(); if (isActive()) close(); }
+    try {
+      if (!canSendFrom && dirty.current) {
+        try { await pending.current; } catch { /* The local copy is required if the server save failed. */ }
+        if (!isActive()) return;
+        // The backup slot's ownership check keeps a newer copy from another tab safe.
+        if (dirty.current) backup({ ...latest.current, revision: revision.current });
+        close(undefined, dirty.current);
+      } else {
+        await save();
+        if (isActive()) close();
+      }
+    }
     catch (reason) { if (minimized) modeChanged(restoreMode); reportError(reason); }
     finally { terminal.current = null; setClosing(false); }
   }
@@ -529,6 +632,14 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     discardConfirmationOpen.current = false;
     setConfirmingDiscard(false);
     requestAnimationFrame(() => discardButton.current?.focus({ preventScroll: true }));
+  }
+
+  function isEmptyNewDraft() {
+    const { subject, text, html, attachments, replyToId } = latest.current;
+    return !attemptedSave.current && !replyToId && !scheduled &&
+      !subject.trim() && !attachments.length &&
+      !recipientFields.some((field) => latest.current[field].length || currentQueries.current[field].trim()) &&
+      (editingHtml ? !text.trim() && !hasHtmlSourceContent(html) : (editor?.isEmpty ?? (!text.trim() && !html)));
   }
 
   async function discard() {
@@ -603,13 +714,6 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     modeChanged(mode === 'expanded' ? 'docked' : 'expanded');
   }
 
-  function closeSchedule(restoreFocus: boolean) {
-    setScheduleOpen(false);
-    setScheduled(null);
-    setScheduleExpired(false);
-    if (restoreFocus) scheduleToggle.current?.focus();
-  }
-
   function handleEscape(event: KeyboardEvent) {
     if (event.key !== 'Escape' || minimized || event.defaultPrevented || event.nativeEvent.isComposing) return;
     event.preventDefault();
@@ -623,7 +727,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     onKeyDown={handleEscape}>
   <form className="composer panel" onSubmit={submit} onFocusCapture={(event) => {
     if (event.target instanceof HTMLElement && event.target.closest('.compose-body') &&
-        event.target.matches('input:not([type="file"]), select, textarea, [contenteditable="true"]')) lastBodyFocus.current = event.target;
+        event.target.matches('input:not([type="file"]), .mail-select-trigger, textarea, [contenteditable="true"]')) lastBodyFocus.current = event.target;
   }} onDragOver={(event) => {
     if (event.dataTransfer.types.includes('Files')) event.preventDefault();
   }} onDrop={(event) => {
@@ -683,16 +787,20 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     </header>
     <div className="compose-body" id={bodyId} hidden={minimized}>
     <fieldset className="compose-fields" disabled={fieldsDisabled}>
-    <div id={envelopeId} className="compose-envelope" hidden={!showEnvelope}>
-    {mailbox.sendAs.length === 1 && canSendFrom
+    <div className="compose-envelope">
+    {!mailbox.sendAs.length
+      ? <div className="sender-address"><strong>{m.from()}</strong> <span>{draft.from || m.noSendingAddresses()}</span>
+        {draft.from && <small className="recipient-issue" role="status">{m.noSendingAddresses()}</small>}</div>
+      : mailbox.sendAs.length === 1 && canSendFrom
       ? <div className="sender-address"><strong>{m.from()}</strong> <span>{draft.from}</span></div>
-      : <label>{m.from()}<select aria-label={m.from()} value={draft.from} onChange={(event) => {
-        if (inline) setEnvelopeOpen(true);
-        update({ from: event.target.value });
-      }}>
-        {!canSendFrom && <option value={draft.from} disabled>{draft.from || m.from()}</option>}
-        {mailbox.sendAs.map((email) => <option key={email}>{email}</option>)}
-      </select>{!canSendFrom && <small className="recipient-issue">{m.senderUnavailable()}</small>}</label>}
+      : <label>{m.from()}<MailSelect label={m.from()} describedBy={!canSendFrom ? envelopeId + "-sender" : undefined}
+        value={draft.from} onChange={(from) => update({ from })}
+        options={[
+          ...(!canSendFrom ? [{ value: draft.from, label: draft.from || m.from(), disabled: true }] : []),
+          ...mailbox.sendAs.map((email) => ({ value: email, label: email })),
+        ]} />{!canSendFrom && <small id={envelopeId + "-sender"} className="recipient-issue" role="status">{m.senderUnavailable()}</small>}</label>}
+    </div>
+    <div id={envelopeId} className="compose-envelope" hidden={!showEnvelope}>
     {recipientEditor('to', m.to(), !extraRecipients && (
       <button className="quiet compose-add-cc" type="button" onClick={() => {
         setExtraRecipients(true);
@@ -706,22 +814,38 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     <label>{m.subject()}<input value={draft.subject} onChange={(event) => update({ subject: event.target.value })} maxLength={400} /></label>
     </div>
     <div className="editor-shell">
-      <div className="toolbar" ref={formatToolbar} id={formattingId} hidden={!formattingOpen} role="group" aria-label={m.formatting()}>
-        <button type="button" onClick={() => editor?.chain().focus().toggleBold().run()}><strong>{m.bold()}</strong></button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleItalic().run()}><em>{m.italic()}</em></button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleUnderline().run()}><u>{m.underline()}</u></button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}>{m.heading()}</button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleBulletList().run()}>{m.bullets()}</button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleOrderedList().run()}>{m.numbering()}</button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleBlockquote().run()}>{m.quote()}</button>
-        <button type="button" onClick={() => {
-          const href = window.prompt(m.linkAddress());
-          if (href && /^(https?:\/\/|mailto:)/i.test(href)) editor?.chain().focus().extendMarkRange('link').setLink({ href }).run();
-        }}>{m.link()}</button>
+      <div className="toolbar" ref={formatToolbar} id={formattingId} hidden={!formattingOpen && !editingHtml} role="group" aria-label={m.formatting()}>
+        {!editingHtml && <>
+          <button type="button" onClick={() => editor?.chain().focus().toggleBold().run()}><strong>{m.bold()}</strong></button>
+          <button type="button" onClick={() => editor?.chain().focus().toggleItalic().run()}><em>{m.italic()}</em></button>
+          <button type="button" onClick={() => editor?.chain().focus().toggleUnderline().run()}><u>{m.underline()}</u></button>
+          <button type="button" onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}>{m.heading()}</button>
+          <button type="button" onClick={() => editor?.chain().focus().toggleBulletList().run()}>{m.bullets()}</button>
+          <button type="button" onClick={() => editor?.chain().focus().toggleOrderedList().run()}>{m.numbering()}</button>
+          <button type="button" onClick={() => editor?.chain().focus().toggleBlockquote().run()}>{m.quote()}</button>
+          <button type="button" onClick={() => {
+            const href = window.prompt(m.linkAddress());
+            if (href && /^(https?:\/\/|mailto:)/i.test(href)) editor?.chain().focus().extendMarkRange('link').setLink({ href }).run();
+          }}>{m.link()}</button>
+        </>}
         <button type="button" disabled={uploading} onClick={() => imageInput.current?.click()}>{m.image()}</button>
+        <button type="button" className="compose-html-toggle" aria-pressed={htmlSource !== null}
+          aria-label={m.editMailHtml()} title={m.editMailHtml()} aria-controls={htmlEditorId}
+          disabled={!editor || fieldsDisabled || uploading} onClick={toggleHtmlEditor}>HTML</button>
       </div>
       {/* Handle Escape before the rich-text keymap consumes it. Recipient menus still dismiss first. */}
-      <EditorContent editor={editor} className="editor-content" onKeyDownCapture={handleEscape} />
+      {htmlSource !== null ? <div className="compose-html-source">
+        <p id={`${htmlEditorId}-hint`}>{m.mailHtmlHint()}</p>
+        <textarea id={htmlEditorId} ref={htmlInput} aria-label={m.mailHtmlSource()} aria-describedby={`${htmlEditorId}-hint`}
+          spellCheck={false} autoCapitalize="off" readOnly={uploading} dir="ltr" value={htmlSource} onChange={(event) => {
+            const source = event.target.value;
+            setHtmlSource(source);
+            setHtmlModeNotice(false);
+            editHtmlSource(source);
+          }} />
+        {htmlModeNotice && <p role="status">{m.mailHtmlRichUnavailable()}</p>}
+      </div> :
+        <EditorContent editor={editor} id={htmlEditorId} className="editor-content" onKeyDownCapture={handleEscape} />}
     </div>
     {parts.quote && <details className="reply-quote" onToggle={(event) => {
       if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: 'start' });
@@ -730,15 +854,22 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       <button type="button" className="quiet" disabled={!editor} onClick={() => {
         if (!editor) return;
         setParts({ body: parts.body, quote: null });
-        editBody(editor.getHTML(), editor.getText(), latest.current.attachments, null);
-        editor.commands.focus();
+        if (htmlSource !== null) {
+          editHtmlSource(htmlSource, latest.current.attachments, null);
+          htmlInput.current?.focus();
+        } else {
+          editBody(editor.getHTML(), editor.getText(), latest.current.attachments, null);
+          editor.commands.focus();
+        }
       }}>{m.removeQuote()}</button>
       <MessageFrame html={parts.quote.html} text={parts.quote.text} />
     </details>}
     <input ref={fileInput} hidden type="file" multiple onChange={(event) => { void uploadAction.current(Array.from(event.currentTarget.files ?? []), 'attachment'); event.currentTarget.value = ''; }} />
     <input ref={imageInput} hidden type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" onChange={(event) => { void uploadAction.current(Array.from(event.currentTarget.files ?? []), 'inline'); event.currentTarget.value = ''; }} />
-    <div className="chips">{draft.attachments.map((file) => <span className="chip" key={file.id}><span>{file.name}</span><button type="button" aria-label={m.removeAttachment({ name: file.name })} disabled={sending || !editor} onClick={() => {
-      if (editor) editBody(editor.getHTML(), editor.getText(), latest.current.attachments.filter((item) => item.id !== file.id));
+    <div className="chips">{draft.attachments.map((file) => <span className="chip" key={file.id}><span>{file.name}</span><button type="button" aria-label={m.removeAttachment({ name: file.name })} disabled={sending || uploading || !editor} onClick={() => {
+      const attachments = latest.current.attachments.filter((item) => item.id !== file.id);
+      if (htmlSource !== null) setHtmlSource(editHtmlSource(htmlSource, attachments));
+      else if (editor) editBody(editor.getHTML(), editor.getText(), attachments);
     }}>×</button></span>)}</div>
     </fieldset>
     {missingDraft && <div role="alert" className="notice">{m.missingDraft()}
@@ -752,7 +883,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       <div className="actions"><button type="button" disabled={uploading || copying} onClick={() => chooseVersion(true)}>{m.useMine()}</button><button type="button" disabled={uploading || copying} onClick={() => chooseVersion(false)}>{m.useServer()}</button></div></div>}
     {error && <p className="error" role="alert">{error}</p>}
     </div>
-    {(scheduleOpen || scheduled) && <div className="compose-schedule-area" hidden={!scheduleOpen || minimized}>
+    {(scheduleOpen || scheduled) && <div ref={scheduleArea} className="compose-schedule-area" hidden={!scheduleOpen || minimized}>
       <ScheduleSendPanel id={scheduleId} open={scheduleOpen && !minimized && visible} selection={scheduled}
         disabled={fieldsDisabled} confirmDisabled={sendDisabled} needsRecipient={needsRecipient} configuredTimeZone={timeZone}
         expired={scheduleExpired} cancel={() => closeSchedule(true)} confirm={(date) => void send(date)} select={(value) => {
@@ -781,11 +912,11 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
               </svg>
             </button>
           </div>
-          <button className="quiet compose-icon" type="button" aria-label={m.formatting()} title={m.formatting()}
+          {htmlSource === null && <button className="quiet compose-icon" type="button" aria-label={m.formatting()} title={m.formatting()}
             aria-expanded={formattingOpen} aria-controls={formattingId} disabled={fieldsDisabled} onClick={(event) => {
               setFormattingOpen(!formattingOpen);
               if (!formattingOpen && event.detail === 0) requestAnimationFrame(() => formatToolbar.current?.querySelector('button')?.focus());
-            }}><span aria-hidden="true" className="compose-format-icon">Aa</span></button>
+            }}><span aria-hidden="true" className="compose-format-icon">Aa</span></button>}
           <button className={uploading ? 'quiet' : 'quiet compose-icon'} type="button" aria-label={uploading ? m.uploading() : m.attachFiles()} title={m.attachFiles()}
             disabled={uploading || fieldsDisabled} onClick={() => fileInput.current?.click()}>
             {uploading ? m.uploading() : (
@@ -799,7 +930,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
           aria-label={discardLabel} title={discardLabel} disabled={uploading || sending || closing || discarding || confirmingDiscard || Boolean(conflict) || missingDraft}
           onClick={() => {
             if (scheduleOpen) closeSchedule(false);
-            if (discardUncertain) void discard();
+            if (discardUncertain || isEmptyNewDraft()) void discard();
             else {
               discardConfirmationOpen.current = true;
               setConfirmingDiscard(true);

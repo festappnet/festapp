@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import worker from './index';
-import { legacyRecipient } from './inbound';
+import { legacyRecipient, recoveryQueue } from './inbound';
 import { digest } from './mail';
 import { webmailTransport } from '../../../supabase/functions/webmail-transport/handler';
 
@@ -72,7 +72,9 @@ function harness(t: TestContext) {
   t.mock.method(Date, 'now', () => time);
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
-  db.exec(readFileSync(new URL('../d1/0001_inbound.sql', import.meta.url), 'utf8'));
+  for (const migration of ['0001_inbound', '0002_inbound_recovery']) {
+    db.exec(readFileSync(new URL(`../d1/${migration}.sql`, import.meta.url), 'utf8'));
+  }
   db.exec(`INSERT INTO inbound_route_versions VALUES(1,'${firstDomain}',3);
       INSERT INTO inbound_routes VALUES(1,'${firstDomain}','${alias}','${boxA}'),
         (1,'${firstDomain}','${addressA}','${boxA}'),(1,'${firstDomain}','${addressB}','${boxB}');
@@ -100,6 +102,7 @@ function harness(t: TestContext) {
   const env = {
     SUPABASE_URL: 'https://backend.example.invalid',
     WEBMAIL_TRANSPORT_TOKEN: secret,
+    WEBMAIL_INBOUND_RAW_BUCKET: 'test-raw',
     WEBMAIL_INBOUND_OPERATIONS_TOKEN: secret,
     WEBMAIL_DURABLE_INBOUND_DOMAINS: `${firstDomain}, ${secondDomain.toUpperCase()}`, MAIL: mail, INBOUND_RAW: raw,
     INBOUND_DB: {
@@ -120,9 +123,9 @@ function harness(t: TestContext) {
     } as unknown as ForwardableEmailMessage;
     return worker.email(message, env).then(() => reject.mock.calls[0]?.arguments[0]);
   }
-  async function queue(id: string) {
+  async function queue(id: unknown, name = 'festapp-webmail-inbound') {
     const ack = t.mock.fn();
-    await worker.queue({ messages: [{ body: id, ack }] } as unknown as MessageBatch<unknown>, env);
+    await worker.queue({ queue: name, messages: [{ body: id, ack }] } as unknown as MessageBatch<unknown>, env);
     assert.equal(ack.mock.callCount(), 1);
   }
   function ops(path: string, method = 'GET', token = secret) {
@@ -137,10 +140,21 @@ function harness(t: TestContext) {
 
 test('receipt of mail waits for verified R2 and D1, while route publishing fails closed', async t => {
   const h = harness(t);
-  const fetch = t.mock.method(globalThis, 'fetch', () => assert.fail('SMTP intake contacted the backend'));
+  const fetch = t.mock.method(globalThis, 'fetch', (url: URL, init: RequestInit) => {
+    assert.ok(url.pathname.endsWith('/webmail_resolve_recipient'));
+    const { p_recipient } = JSON.parse(String(init.body));
+    return Response.json(p_recipient === addressA ? { mailboxId: boxA } : null);
+  });
   assert.equal(await h.receive(source('unknown'), 'unknown@absolventskyvelehrad.cz'), 'Unknown or unavailable mailbox');
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(await h.receive(source('removed snapshot alias'), alias), 'Unknown or unavailable mailbox');
+  assert.equal(h.raw.objects.size, 0);
+  fetch.mock.mockImplementationOnce(async () => new Response(null, { status: 503 }));
+  await assert.rejects(h.receive(source('unknown during outage'), 'unknown@absolventskyvelehrad.cz'), /temporarily_unavailable/);
+  assert.equal(h.raw.objects.size, 0);
   h.db.exec(`INSERT INTO inbound_paused_addresses VALUES('${alias}');`);
   assert.equal(await h.receive(source('paused'), alias), 'Unknown or unavailable mailbox');
+  assert.equal(fetch.mock.callCount(), 3);
   h.db.exec('UPDATE inbound_route_versions SET route_count=4;');
   await assert.rejects(h.receive(source('incomplete'), addressA), /temporarily_unavailable/);
   h.db.exec('UPDATE inbound_route_versions SET route_count=3;');
@@ -170,9 +184,11 @@ test('receipt of mail waits for verified R2 and D1, while route publishing fails
 
 test('configured domains require their own complete route snapshot and preserve unconfigured ingress', async t => {
   const h = harness(t);
-  const backend = t.mock.method(globalThis, 'fetch', async (url: URL) => {
+  const backend = t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
     assert.ok(url.pathname.endsWith('/webmail_resolve_recipient'));
-    return Response.json(null);
+    const { p_recipient } = JSON.parse(String(init.body));
+    const mailboxId = p_recipient === otherAddress ? boxB : p_recipient === addressA ? boxA : undefined;
+    return Response.json(mailboxId ? { mailboxId } : null);
   });
   const email = source('separate route version');
   await assert.rejects(h.receive(email, otherAddress), /temporarily_unavailable/);
@@ -185,6 +201,85 @@ test('configured domains require their own complete route snapshot and preserve 
   await Promise.all([h.receive(email, addressA), h.receive(email, otherAddress)]);
   const rows = h.db.prepare('SELECT mailbox_id,route_version FROM inbound_deliveries ORDER BY route_version').all();
   assert.deepEqual(rows.map(row => [row.mailbox_id, row.route_version]), [[boxA, 1], [boxB, 2]]);
+});
+
+test('R2 repairs a missing D1 write independently of history and observes retries and pauses', async t => {
+  const h = harness(t);
+  let commits = 0;
+  t.mock.method(globalThis, 'fetch', async (url: URL) => {
+    if (url.pathname.endsWith('/webmail_resolve_recipient')) return Response.json({ mailboxId: boxA });
+    if (url.pathname.endsWith('/webmail_inbound_receipts')) return Response.json([]);
+    assert.ok(url.pathname.endsWith('/webmail_receive'));
+    commits++;
+    return Response.json({ id: boxB, mailboxId: boxA });
+  });
+  const email = source('event before ledger');
+  h.fail.ledger = true;
+  await assert.rejects(h.receive(email, addressA), /temporarily_unavailable/);
+  const [key, object] = [...h.raw.objects][0];
+  const event = { action: 'PutObject', bucket: 'test-raw', object: { key }, mailboxId: boxB };
+  await assert.rejects(h.queue(event, recoveryQueue), /webmail_inbound_event_failed/);
+  h.fail.ledger = false;
+  for (const wrong of [{ bucket: 'wrong' }, { action: 'DeleteObject' }, { object: { key: key + '.bak' } }]) {
+    await h.queue({ ...event, ...wrong }, recoveryQueue);
+  }
+  assert.equal(h.db.prepare('SELECT count(*) AS n FROM inbound_deliveries').get()?.n, 0);
+  h.raw.objects.delete(key);
+  await assert.rejects(h.queue(event, recoveryQueue), /webmail_inbound_event_failed/);
+  h.raw.objects.set(key, { ...object, customMetadata: {} });
+  await assert.rejects(h.queue(event, recoveryQueue), /webmail_inbound_event_failed/);
+  h.raw.objects.set(key, object);
+  for (let i = 0; i < 36_000; i++) h.raw.objects.set('inbound/v1/' + i.toString(16).padStart(64, '0') + '.eml', object);
+  const list = t.mock.method(h.raw, 'list');
+  h.db.exec('UPDATE inbound_control SET delivery_paused=1');
+  h.advance(45_000);
+  await Promise.all([h.queue(event, recoveryQueue), h.queue(event, recoveryQueue)]);
+  assert.equal(list.mock.callCount(), 0);
+  assert.equal(commits, 0);
+  assert.equal(h.db.prepare('SELECT mailbox_id FROM inbound_deliveries').get()?.mailbox_id, boxA);
+  h.db.exec('UPDATE inbound_control SET delivery_paused=0');
+  await Promise.all([h.queue(event, recoveryQueue), h.receive(email, addressA)]);
+  h.advance(240_000);
+  await h.queue(event, recoveryQueue);
+  assert.equal(commits, 1);
+  const state = await (await h.ops('status')).json() as Record<string, unknown>;
+  assert.equal(state.max_event_lag_ms_24h, 45_000);
+  assert.equal(state.pending, 0);
+  assert.equal(state.blocked, 0);
+  assert.ok(!JSON.stringify(state).includes(addressA));
+});
+
+test('missing ordinary signal, failed backend, blocked input and scan progress remain distinguishable', async t => {
+  const h = harness(t);
+  let available = false;
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(globalThis, 'fetch', async (url: URL) => {
+    if (url.pathname.endsWith('/webmail_resolve_recipient')) return Response.json({ mailboxId: boxA });
+    if (!available) return new Response(null, { status: 503 });
+    if (url.pathname.endsWith('/webmail_inbound_receipts')) return Response.json([]);
+    return new Response(null, { status: 422 });
+  });
+  h.fail.signal = true;
+  await h.receive(source('lost signal'), addressA);
+  assert.deepEqual(h.signals, []);
+  const key = [...h.raw.objects.keys()][0];
+  await h.queue({ bucket: 'test-raw', action: 'PutObject', object: { key } }, recoveryQueue);
+  h.advance(15_000);
+  const read = async () => await (await h.ops('status')).json() as Record<string, unknown>;
+  const state = await read();
+  assert.equal(state.oldest_pending_age_ms, 15_000);
+  assert.deepEqual(state.reasons, [{ reason: 'delivery_unavailable', count: 1 }]);
+  available = true;
+  await h.tick();
+  const next = await read();
+  assert.equal(next.scan_progress_at, Date.now());
+  assert.equal(next.scan_completed_at, Date.now());
+  assert.equal(next.blocked, 1);
+  assert.deepEqual(next.reasons, [{ reason: 'invalid_payload', count: 1 }]);
+  h.raw.offline = true;
+  h.advance(300_000);
+  await assert.rejects(h.tick(), /webmail_scheduled_scan_failed/);
+  assert.equal((await read()).scan_progress_at, next.scan_progress_at);
 });
 
 const dbUrl = process.env.FESTAPP_INBOUND_TEST_DB === '1' ? process.env.DATABASE_URL : undefined;
@@ -239,6 +334,12 @@ test('SMTP to real PostgreSQL survives outage, lost commit response, and paralle
       token: secret,
       async invoke(name, args) {
         if (offline) throw new Error('test PostgreSQL outage');
+        if (name === 'webmail_resolve_recipient') {
+          return psql("SELECT public.webmail_resolve_recipient(:'input');", String(args.p_recipient));
+        }
+        if (name === 'webmail_inbound_inventory') {
+          return psql("SELECT public.webmail_inbound_inventory(ARRAY(SELECT jsonb_array_elements_text(:'input'::jsonb)));", JSON.stringify(args.p_ids));
+        }
         if (name === 'webmail_inbound_receipts') {
           return psql("SELECT public.webmail_inbound_receipts(ARRAY(SELECT jsonb_array_elements_text(:'input'::jsonb)));", JSON.stringify(args.p_ids));
         }
@@ -311,6 +412,14 @@ test('SMTP to real PostgreSQL survives outage, lost commit response, and paralle
   }
   assert.equal(await psql(`SELECT count(*) FROM public.log_notifications WHERE data->>'mailbox' IN ('${boxA}','${boxB}');`), 5);
 
+  const inventory = await (await h.ops(`inventory?from=${windowStart}&to=${Date.now() + 1}`)).json() as {
+    rows: { state: string; receipt: string; raw: string; derived: string }[];
+  };
+  assert.equal(inventory.rows.length, 4);
+  for (const entry of inventory.rows) {
+    assert.deepEqual([entry.state, entry.receipt, entry.raw, entry.derived], ['delivered', 'present', 'present', 'present']);
+  }
+  assert.ok(!JSON.stringify(inventory).includes('mail/'));
   const compare = async () => await (await h.ops(`compare?from=${windowStart}&to=${Date.now() + 1}`)).json() as { rows: { id: string; status: string }[] };
   assert.deepEqual((await compare()).rows.map((row: { status: string }) => row.status), Array(4).fill('present'));
   await psql(`DELETE FROM mail.webmail_inbound_receipts WHERE delivery_id='${firstId}';`);
@@ -345,6 +454,74 @@ test('SMTP to real PostgreSQL survives outage, lost commit response, and paralle
   new Uint8Array(object.bytes)[0] ^= 1;
   await h.queue(corrupted);
   assert.equal(h.db.prepare('SELECT last_error FROM inbound_deliveries WHERE id=?').get(corrupted)?.last_error, 'invalid_original');
+
+  const replyAlias = 'finance-fixture@' + firstDomain;
+  await psql(`SELECT to_jsonb(public.webmail_add_address_internal(organization,id,:'input',false,true))
+    FROM mail.webmail_boxes WHERE id='${boxA}';`, replyAlias);
+  const blindReply = source('Reply to the finance alias', false);
+  assert.equal(await h.receive(blindReply, replyAlias), undefined);
+  const replyDeliveryId = h.signals.at(-1)!;
+  const aliasEnvelope = JSON.parse(h.raw.objects.get(`inbound/v1/${replyDeliveryId}.eml`)!.customMetadata!.envelope);
+  assert.equal(aliasEnvelope.routeSource, 'canonical');
+  assert.equal(aliasEnvelope.routeVersion, 1);
+  await h.queue(replyDeliveryId);
+  assert.equal(h.db.prepare('SELECT state FROM inbound_deliveries WHERE id=?').get(replyDeliveryId)?.state, 'delivered');
+  const snapshot = await psql(`SELECT jsonb_agg(jsonb_build_object('address',a.address,'mailbox',a.mailbox))
+    FROM mail.webmail_addresses a JOIN mail.webmail_domains d USING(organization,domain)
+    JOIN mail.webmail_settings s USING(organization) WHERE a.domain=:'input' AND d.receive AND s.receive;`,
+  firstDomain) as { address: string; mailbox: string }[];
+  h.db.exec('BEGIN');
+  h.db.prepare('INSERT INTO inbound_route_versions VALUES(2,?,?)').run(firstDomain, snapshot.length);
+  const addRoute = h.db.prepare('INSERT INTO inbound_routes VALUES(2,?,?,?)');
+  for (const route of snapshot) addRoute.run(firstDomain, route.address, route.mailbox);
+  h.db.prepare('UPDATE inbound_route_domains SET active_version=2 WHERE domain=?').run(firstDomain);
+  h.db.exec('COMMIT');
+  assert.equal(await h.receive(blindReply, replyAlias), undefined);
+  assert.equal(h.signals.at(-1), replyDeliveryId);
+  await h.queue(replyDeliveryId);
+  assert.equal(await psql(`SELECT count(*) FROM mail.webmail_items WHERE mailbox='${boxA}'
+    AND content->>'subject'='Reply to the finance alias' AND NOT (content->'to' ? :'input');`, replyAlias), 1);
+  assert.equal(sent.at(-1)?.recipient, replyAlias);
+
+  const subject = 'Příjezd v pátek';
+  const conversation = [
+    { id: 'root', author: 'anna', subject, to: addressA },
+    { id: 'parallel', author: 'pavel', subject, to: addressA },
+    { id: 'reply', author: 'tomas', subject: `Re: ${subject}`, parent: 'root', references: ['parallel'], to: replyAlias },
+    { id: 'next', author: 'klara', subject: `Re: ${subject}`, parent: 'missing', references: ['root', 'reply'], to: addressA },
+    { id: 'changed', author: 'klara', subject: 'Jiný termín příjezdu', parent: 'reply', to: addressA },
+  ];
+  const internetId = (id: string) => `<threading-${id}@example.invalid>`;
+  for (const mail of conversation) {
+    const headers = [`From: ${mail.author}@example.invalid`, `To: ${mail.to}`, `Subject: ${mail.subject}`,
+      `Message-ID: ${internetId(mail.id)}`];
+    if (mail.parent) headers.push(`In-Reply-To: ${internetId(mail.parent)}`);
+    if (mail.references) headers.push(`References: ${mail.references.map(internetId).join(' ')}`);
+    assert.equal(await h.receive([...headers, '', 'Přijedeme včas.'].join('\r\n'), mail.to), undefined);
+    await h.queue(h.signals.at(-1)!);
+  }
+  const stored = await psql(`SELECT jsonb_object_agg(split_part(internet_id,'@',1),
+    jsonb_build_object('id',id,'thread',thread_id,'parent',reply_to_id)) FROM mail.webmail_items
+    WHERE mailbox='${boxA}' AND internet_id LIKE 'threading-%@example.invalid';`) as
+    Record<string, { id: string; thread: string; parent: string | null }>;
+  const root = stored['threading-root'];
+  const parallel = stored['threading-parallel'];
+  const reply = stored['threading-reply'];
+  const next = stored['threading-next'];
+  const changed = stored['threading-changed'];
+  assert.equal(root.thread, root.id);
+  assert.equal(parallel.thread, parallel.id);
+  assert.equal(reply.thread, root.id);
+  assert.equal(reply.parent, root.id);
+  assert.equal(next.thread, root.id);
+  assert.equal(next.parent, reply.id);
+  assert.equal(changed.thread, changed.id);
+  assert.equal(changed.parent, null);
+
+  await psql("DELETE FROM mail.webmail_addresses WHERE address=:'input';", replyAlias);
+  assert.equal(await h.receive(source('new mail to the removed alias'), replyAlias), 'Unknown or unavailable mailbox');
+  assert.equal(await h.receive(blindReply, replyAlias), undefined);
+  assert.equal(h.signals.at(-1), replyDeliveryId);
 });
 
 test('parallel spam checks cannot overspend or charge a retry twice', { skip: !dbUrl }, async () => {

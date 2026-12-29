@@ -19,6 +19,45 @@ def check(name, conclusion='success', status='completed', id=1, sha=SHA):
 
 
 class CheckPolicyTest(unittest.TestCase):
+    def test_group_only_covers_its_exact_skipped_jobs(self):
+        repository = 'fixture/repo'
+        workflow = 'checks.yml'
+        name = gate.grouped.check_name(workflow)
+        groups = {workflow: ['a', 'b']}
+        group_check = {**check(name, id=10),
+                       'details_url': f'https://github.com/{repository}/actions/runs/50/job/10'}
+        run = dict(id=50, head_sha=SHA, event='push', head_branch='main', run_attempt=1,
+                   path=f'.github/workflows/{workflow}',
+                   repository={'full_name':repository}, head_repository={'full_name':repository})
+        binding = dict(run_id=50, head_sha=SHA, run_attempt=1, status='completed')
+        group = dict(binding, name=name, id=10, conclusion='success',
+                     steps=[{'name':gate.grouped.MARKER, 'conclusion':'success'}])
+        a = dict(binding, name='a', id=11, conclusion='skipped', steps=[])
+        b = dict(binding, name='b', id=12, conclusion='skipped', steps=[])
+        checks = [group_check, check('a', 'skipped', id=11), check('b', 'skipped', id=12)]
+
+        def verify(run_metadata, jobs):
+            with patch.object(gate, 'actions_api', side_effect=[run_metadata, {'jobs':jobs}]):
+                return gate.grouped_coverage(checks, groups, SHA, repository)
+
+        covered = verify(run, [group, a, b])
+        self.assertEqual(covered, {11, 12})
+        self.assertEqual(gate.problems(checks, ['a', 'b'], SHA, grouped_jobs=[name], covered_jobs=covered), [])
+        for outcome in ('failure', 'skipped', None):
+            latest = [*checks, check('a', outcome, id=20)]
+            self.assertTrue(gate.problems(latest, ['a', 'b'], SHA, grouped_jobs=[name], covered_jobs=covered))
+        for metadata in ({**run, 'run_attempt':2}, {**run, 'head_sha':'b'*40},
+                         {**run, 'path':'.github/workflows/other.yml'}, {**run, 'event':'workflow_dispatch'}):
+            self.assertFalse(verify(metadata, [group, a, b]))
+        for jobs in ([{**group, 'steps':[]}, a, b], [group, a],
+                     [group, {**a, 'run_attempt':2}, b], [group, a, {**b, 'conclusion':'failure'}]):
+            self.assertFalse(verify(run, jobs))
+
+    def test_incomplete_group_leaves_the_ordinary_checks_required(self):
+        name = gate.grouped.check_name('checks.yml')
+        self.assertFalse(gate.problems([check(name, 'failure'), check('a')], ['a'], SHA, grouped_jobs=[name]))
+        self.assertTrue(gate.problems([check(name), check('a', 'skipped')], ['a'], SHA, grouped_jobs=[name]))
+
     def test_every_required_job_must_succeed(self):
         self.assertEqual(gate.problems([check('a'), check('b')], ['a', 'b'], SHA), [])
         for outcome in ['failure', 'cancelled', 'skipped', 'neutral', 'timed_out', None]:

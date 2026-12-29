@@ -9,15 +9,20 @@ class PaymentOperationContext {
     this.available = '0',
     this.currency = '',
     this.invalidIdentity = false,
+    this.pairingAccountId,
     this.methods = const [],
     this.requests = const [],
   });
   final String gross, refunded, net, pending, available, currency;
   final bool invalidIdentity;
+  final int? pairingAccountId;
   final List<PaymentOperationMethod> methods;
   final List<Map<String, dynamic>> requests;
   bool get canViewHistory => requests.isNotEmpty;
   bool get canRecord => !invalidIdentity && methods.any((m) => m.record);
+  bool get canAddPayment => canRecord || pairingAccountId != null;
+  bool get canOpenRefund => canRefund || canViewHistory;
+  bool get refundHistoryOnly => canViewHistory && !canRefund;
   bool get canRefund =>
       ((double.tryParse(available) ?? 0) > 0 &&
           methods.any((m) => m.canStartRefund)) ||
@@ -32,27 +37,32 @@ class PaymentOperationContext {
                 r['canReopen'] == true ||
             r['canCorrect'] == true,
       );
-  factory PaymentOperationContext.fromJson(Map value) =>
-      PaymentOperationContext(
-        invalidIdentity: value['invalidIdentity'] != false,
-        gross: '${value['gross'] ?? 0}',
-        refunded: '${value['refunded'] ?? 0}',
-        net: '${value['net'] ?? 0}',
-        pending: '${value['pending'] ?? 0}',
-        available: '${value['available'] ?? 0}',
-        currency: '${value['currency'] ?? ''}',
-        methods: List.unmodifiable(
-          (value['methods'] as List? ?? const [])
-              .whereType<Map>()
-              .where((m) => m['visible'] != false)
-              .map(PaymentOperationMethod.fromJson),
-        ),
-        requests: List.unmodifiable(
-          (value['requests'] as List? ?? const []).whereType<Map>().map(
-            (r) => Map<String, dynamic>.from(r),
-          ),
-        ),
-      );
+  factory PaymentOperationContext.fromJson(
+    Map value, {
+    int? legacyPairingAccountId,
+  }) => PaymentOperationContext(
+    pairingAccountId: value.containsKey('pairingAccountId')
+        ? value['pairingAccountId'] as int?
+        : legacyPairingAccountId,
+    invalidIdentity: value['invalidIdentity'] != false,
+    gross: '${value['gross'] ?? 0}',
+    refunded: '${value['refunded'] ?? 0}',
+    net: '${value['net'] ?? 0}',
+    pending: '${value['pending'] ?? 0}',
+    available: '${value['available'] ?? 0}',
+    currency: '${value['currency'] ?? ''}',
+    methods: List.unmodifiable(
+      (value['methods'] as List? ?? const [])
+          .whereType<Map>()
+          .where((m) => m['visible'] != false)
+          .map(PaymentOperationMethod.fromJson),
+    ),
+    requests: List.unmodifiable(
+      (value['requests'] as List? ?? const []).whereType<Map>().map(
+        (r) => Map<String, dynamic>.from(r),
+      ),
+    ),
+  );
 }
 
 class PaymentOperationMethod {

@@ -1,12 +1,13 @@
-import { useContext, useEffect, useId, useRef } from 'react';
+import { useContext, useEffect, useId, useRef, type MouseEvent } from 'react';
 import type { AccountProfile } from './api';
 import { exactAppOrigin } from './festappSession';
 import { LanguagePicker } from './LanguagePicker';
 import { ChangeMailAppearance, MailAppearance } from './mailAppearance';
 import { m } from './paraglide/messages.js';
 
-export function AccountMenu({ profile, organization, appOrigin, inApp, signOut, offlineImages, changeOfflineImages }: {
+export function AccountMenu({ profile, organization, appOrigin, inApp, signOut, offlineImages, changeOfflineImages, mailHref, onNavigate }: {
   profile?: AccountProfile | null; organization?: string; appOrigin?: string; inApp?: boolean; signOut: () => void;
+  mailHref?: string; onNavigate?: (event: MouseEvent<HTMLAnchorElement>) => void;
   offlineImages?: boolean; changeOfflineImages?: (enabled: boolean) => void;
 }) {
   const menu = useRef<HTMLDetailsElement>(null);
@@ -47,7 +48,8 @@ export function AccountMenu({ profile, organization, appOrigin, inApp, signOut, 
         </div>
       </header>
       <div className="account-actions">
-        {app && <a className="account-action account-link" href={app}>{m.openFestapp()}<span aria-hidden>›</span></a>}
+        {mailHref && <a className="account-action account-link" href={mailHref} onClick={onNavigate}>{m.openMail()}<span aria-hidden>›</span></a>}
+        {app && <a className="account-action account-link" href={app} onClick={onNavigate}>{m.openFestapp()}<span aria-hidden>›</span></a>}
         {!inApp && <label className="account-language"><span>{m.language()}</span><LanguagePicker /></label>}
         <fieldset className="account-appearance">
           <legend>{m.appearance()}</legend>

@@ -207,40 +207,50 @@ test('exact Meta Purchase sender replacement preserves the installed lock and re
  assert.notEqual(plan().status,0);
 });
 
-test('exact newsletter replacement requires unchanged imports and preserves all other installed bytes', t => {
-    const f = fixture(t), entry = 'newsletter/index.ts';
-    for (const root of [f.base, f.source]) mkdirSync(join(root, 'newsletter'));
-    const dependency = 'import "../_shared/common.ts";';
-    writeFileSync(join(f.base, entry), dependency + ' export const revision = 1;');
-    writeFileSync(join(f.source, '_shared/common.ts'), 'export const value = 2;');
-    const original = JSON.parse(f.run('inventory', []).stdout);
-    const inventory = join(f.root, 'base.json');
-    writeFileSync(inventory, JSON.stringify(original));
-    const plan = modules => spawnSync('python3', [script, 'plan-exact-shared', '--root', f.source,
-        '--base', inventory, '--shared-modules', modules], { encoding: 'utf8' });
-    const stage = (folder, imports) => {
-        writeFileSync(join(f.source, entry), imports + ' export const revision = 2;');
-        const selected = plan(entry);
-        assert.equal(selected.status, 0, selected.stderr);
-        const target = join(f.root, folder);
-        mkdirSync(join(target, 'newsletter'), { recursive: true });
-        cpSync(join(f.source, entry), join(target, entry));
-        writeFileSync(f.manifest, JSON.stringify({ exact_shared_replacement: JSON.parse(selected.stdout) }));
-        return f.run('stage-exact-shared', ['--stage', target, '--manifest', f.manifest]);
-    };
-    const accepted = stage('accepted', dependency);
-    assert.equal(accepted.status, 0, accepted.stderr);
-    const after = spawnSync('python3', [script, 'inventory', '--root', join(f.root, 'accepted')], { encoding: 'utf8' });
-    assert.equal(after.status, 0, after.stderr);
-    const files = JSON.parse(after.stdout).files;
-    assert.notEqual(files[entry], original.files[entry]);
-    assert.deepEqual(files, { ...original.files, [entry]: files[entry] });
-    assert.match(stage('removed', '').stderr, /Exact newsletter replacement changes dependencies/);
-    assert.match(stage('added', dependency + ' import "../_shared/unrelated.ts";').stderr,
-        /Exact newsletter replacement changes dependencies/);
-    assert.match(plan(entry + ',_shared/common.ts').stderr, /must be staged alone/);
-    assert.match(plan('beta/index.ts').stderr, /existing allowed runtime file/);
-});
+for (const [label, directory] of [
+    ['newsletter', 'newsletter'],
+    ['password recovery', 'send-reset-password-link'],
+    ['account deletion', 'request-account-deletion'],
+]) {
+    test(`exact ${label} replacement requires unchanged imports and preserves all other installed bytes`, t => {
+        const f = fixture(t), entry = directory + '/index.ts';
+        for (const root of [f.base, f.source]) mkdirSync(join(root, directory));
+        const dependency = 'import "../_shared/common.ts";';
+        writeFileSync(join(f.base, entry), dependency + ' export const revision = 1;');
+        writeFileSync(join(f.source, '_shared/common.ts'), 'export const value = 2;');
+        const original = JSON.parse(f.run('inventory', []).stdout);
+        const inventory = join(f.root, 'base.json');
+        writeFileSync(inventory, JSON.stringify(original));
+        const plan = modules => spawnSync('python3', [script, 'plan-exact-shared', '--root', f.source,
+            '--base', inventory, '--shared-modules', modules], { encoding: 'utf8' });
+        const stage = (folder, imports) => {
+            writeFileSync(join(f.source, entry), imports + ' export const revision = 2;');
+            const selected = plan(entry);
+            assert.equal(selected.status, 0, selected.stderr);
+            const target = join(f.root, folder);
+            mkdirSync(join(target, directory), { recursive: true });
+            cpSync(join(f.source, entry), join(target, entry));
+            const replacement = JSON.parse(selected.stdout);
+            if (directory !== 'newsletter') {
+                assert.equal(replacement.base_entrypoint_sha256, original.files[entry]);
+            }
+            writeFileSync(f.manifest, JSON.stringify({ exact_shared_replacement: replacement }));
+            return f.run('stage-exact-shared', ['--stage', target, '--manifest', f.manifest]);
+        };
+        const accepted = stage('accepted', dependency);
+        assert.equal(accepted.status, 0, accepted.stderr);
+        const after = spawnSync('python3', [script, 'inventory', '--root', join(f.root, 'accepted')], { encoding: 'utf8' });
+        assert.equal(after.status, 0, after.stderr);
+        const files = JSON.parse(after.stdout).files;
+        assert.notEqual(files[entry], original.files[entry]);
+        assert.deepEqual(files, { ...original.files, [entry]: files[entry] });
+        assert.match(stage('removed', '').stderr, /replacement changes dependencies/);
+        assert.match(stage('added', dependency + ' import "../_shared/unrelated.ts";').stderr,
+            /replacement changes dependencies/);
+        assert.match(plan(entry + ',_shared/common.ts').stderr, /must be staged alone/);
+        assert.match(plan('beta/index.ts').stderr, /existing allowed runtime file/);
+    });
+}
 
 test('exact organizer contact replacement preserves the installed lock and imports', t => {
  const f=fixture(t), intent='organizer-contact/contact_intent.ts';
@@ -270,8 +280,9 @@ test('exact organizer contact replacement preserves the installed lock and impor
  assert.notEqual(changed.result.status, 0);
 });
 
-for (const exact of [false, true]) test(
-    `canonical builder packages ${exact ? 'an exact shared replacement' : 'explicit shared code with a Function'} for the pinned base`, t=>{
+for (const mode of ['selected', 'exact', 'historical']) test(`canonical builder packages the ${mode} release`, t=>{
+ const exact=mode==='exact';
+ const historical=mode==='historical';
  const f=fixture(t),repo=join(f.root,'repo'),output=join(f.root,'bundles');
  const locale='_shared/translations/translations.cs.ts';
  if (exact) {
@@ -296,20 +307,37 @@ for (const exact of [false, true]) test(
  const git=(...args)=>{const r=spawnSync('git',['-C',repo,...args],{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
  git('init','-b','main');git('add','-A');
  git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null','commit','-m','fixture source');
+ const pinned=git('rev-parse','HEAD');
+ if (historical) {
+  mkdirSync(join(repo,'automation/ci'),{recursive:true});
+  writeFileSync(join(repo,'automation/ci/release_gate.py'),
+   'import sys\nraise SystemExit(0 if sys.argv[1:] == ["--source-sha", "' + pinned + '"] else 1)\n');
+  writeFileSync(join(repo,'supabase/functions/deno.lock'),'{"newer":"dependency"}');
+  writeFileSync(join(repo,'supabase/functions/alpha/index.ts'),'export const newest = true;');
+  git('add','-A');
+  git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null','commit','-m','unrelated dependency release');
+ }
  git('update-ref','refs/remotes/origin/main',git('rev-parse','HEAD'));
  const built=spawnSync('bash',[join(repo,'automation/hetzner-supabase/runtime/build-production-function-bundle.sh')],{
   cwd:repo,encoding:'utf8',env:{...process.env,FESTAPP_FUNCTION_BUNDLE_ACK:'build-reviewed-production-function-bundle',FESTAPP_FUNCTION_BUNDLE_OUTPUT_DIR:output,
    FESTAPP_FUNCTION_BUNDLE_BASE_INVENTORY:join(f.root,'base.json'),
+   ...(historical ? {FESTAPP_FUNCTION_BUNDLE_SOURCE_SHA:pinned} : {}),
    ...(exact ? {FESTAPP_FUNCTION_BUNDLE_EXACT_SHARED_MODULES:`_shared/common.ts,${locale}`} :
        {FESTAPP_FUNCTION_BUNDLE_FUNCTIONS:'alpha',FESTAPP_FUNCTION_BUNDLE_SHARED_MODULES:'_shared/common.ts'})}});
  assert.equal(built.status,0,built.stderr);
  const run=join(output,readdirSync(output)[0]),manifest=join(run,'manifest.json');
- assert.deepEqual(JSON.parse(readFileSync(manifest,'utf8')).packaged_directories,exact ? ['_shared'] : ['_shared','alpha']);
+ const metadata=JSON.parse(readFileSync(manifest,'utf8'));
+ assert.equal(metadata.source_sha,pinned);
+ assert.deepEqual(metadata.packaged_directories,exact ? ['_shared'] : ['_shared','alpha']);
  const extracted=join(f.root,'extracted');mkdirSync(extracted);
  const untar=spawnSync('tar',['-xzf',join(run,'functions.tar.gz'),'-C',extracted],{encoding:'utf8'});assert.equal(untar.status,0,untar.stderr);
  assert.deepEqual(readdirSync(join(extracted,'_shared')).sort(),exact ? ['common.ts','translations'] : ['common.ts']);
  if (exact) assert.deepEqual(readdirSync(join(extracted,'_shared/translations')),['translations.cs.ts']);
  const staged=f.run(exact ? 'stage-exact-shared' : 'stage',['--stage',extracted,'--manifest',manifest]);assert.equal(staged.status,0,staged.stderr);
+ if (historical) {
+  assert.deepEqual(readFileSync(join(extracted,'alpha/index.ts')),readFileSync(join(f.source,'alpha/index.ts')));
+  assert.deepEqual(readdirSync(run).sort(),['functions.tar.gz','manifest.json']);
+ }
  if (exact) {
   assert.deepEqual(readFileSync(join(extracted,locale)),readFileSync(join(f.source,locale)));
   assert.deepEqual(readFileSync(join(extracted,'_shared/translations/translations.en.ts')),

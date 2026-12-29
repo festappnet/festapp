@@ -1,16 +1,21 @@
+import { buildExport, exportKey, exportQueue, sweepExports } from "./exportJob";
 import { classifySpam, excerpt, type DecisionsAi } from './classification';
 import { digest, imageContentType, inlineType, MAX_MAIL_BYTES, MAX_UPLOAD_BYTES, parseInbound, tidyFilename, UUID } from './mail';
 import { authentication, dmarcAlignedSender } from './delivery';
-import { inbound, legacyRecipient, usesDurableInbound, type Envelope, type InboundBindings, type Receipt, type ReceiveResult } from './inbound';
+import { inbound, legacyRecipient, recoveryQueue, matchesRecipientDomain, type Envelope, type InboundBindings, type InventoryReceipt, type Receipt, type ReceiveResult } from './inbound';
+import { originalWithoutBcc } from './original';
 import { readMailPalette } from '../src/theme';
 
 type Env = InboundBindings & {
   AI?: DecisionsAi;
   WEBMAIL_DURABLE_INBOUND_DOMAINS?: string;
   WEBMAIL_SPAM_ALLOWLIST_DOMAINS?: string;
+  WEBMAIL_SPAM_LINK_EVIDENCE_DOMAINS?: string;
   WEBMAIL_INBOUND_OPERATIONS_TOKEN?: string;
   ASSETS: Fetcher;
   MAIL: R2Bucket;
+  EXPORTS?: R2Bucket;
+  EXPORT_SIGNAL?: Queue<string>;
   SUPABASE_URL: string;
   SUPABASE_ANON_KEY: string;
   WEBMAIL_TRANSPORT_TOKEN: string;
@@ -21,8 +26,8 @@ type Env = InboundBindings & {
 };
 
 type Attachment = { id: string; name: string; type: string; size: number; cid?: string };
-type Scope = { ok: boolean; key?: string; name?: string; type?: string; size?: number };
-type OrganizationConfig = { id: number; name: string; brandName?: string; mailOrigin?: string; appOrigin?: string; prefixEmail?: boolean; palette?: unknown; timeZone?: string; iosStoreUrl?: string; androidStoreUrl?: string; mailboxNoticeSender?: string; mailboxNoticeWrapper?: string; mailboxNoticeGuide?: { login: string; mailbox: string } };
+type Scope = { ok: boolean; key?: string; name?: string; type?: string; size?: number; allowRawBcc?: boolean };
+type OrganizationConfig = { id: number; name: string; brandName?: string; mailOrigin?: string; appOrigin?: string; newsletterOnly?: boolean; prefixEmail?: boolean; palette?: unknown; timeZone?: string; iosStoreUrl?: string; androidStoreUrl?: string; mailboxNoticeSender?: string; mailboxNoticeWrapper?: string; mailboxNoticeGuide?: { login: string; mailbox: string } };
 const FILE_ROOT = 'mail';
 const paidSenderCache = new Map<string, number>();
 const PAID_SENDER_CACHE_MS = 60_000;
@@ -82,13 +87,17 @@ async function sameSecret(left: string, right: string) {
   return different === 0;
 }
 
+function resolveRecipient(env: Env, recipient: string, timeout?: number) {
+  return serviceRpc<{ mailboxId: string } | null>(env, 'webmail_resolve_recipient', { p_recipient: recipient }, timeout);
+}
+
 async function receive(message: ForwardableEmailMessage, env: Env) {
   if (message.rawSize > MAX_MAIL_BYTES) {
     message.setReject('Message size exceeds the mailbox limit');
     return;
   }
   const recipient = message.to.toLowerCase();
-  if (usesDurableInbound(recipient, env.WEBMAIL_DURABLE_INBOUND_DOMAINS)) {
+  if (matchesRecipientDomain(recipient, env.WEBMAIL_DURABLE_INBOUND_DOMAINS)) {
     try {
       await durable(env).receive(message);
     } catch {
@@ -97,7 +106,7 @@ async function receive(message: ForwardableEmailMessage, env: Env) {
     }
     return;
   }
-  const mailbox = await serviceRpc<{ mailboxId: string } | null>(env, 'webmail_resolve_recipient', { p_recipient: recipient });
+  const mailbox = await resolveRecipient(env, recipient);
   if (!mailbox) {
     message.setReject('Unknown or unavailable mailbox');
     return;
@@ -127,7 +136,7 @@ async function materialize(env: Env, mailboxId: string, raw: ArrayBuffer, sender
     return null;
   });
   if (!parsed) return { blocked: 'invalid_mime' };
-  const { attachments, ...mail } = parsed;
+  const { attachments, completeBody, ...mail } = parsed;
   const objectId = envelope ? uuidFromHash(envelope.id) : crypto.randomUUID();
   const prefix = `${FILE_ROOT}/${mailboxId}/incoming/${mail.digest}/${objectId}`;
   const rawKey = `${prefix}/original.eml`;
@@ -160,30 +169,51 @@ async function materialize(env: Env, mailboxId: string, raw: ArrayBuffer, sender
   const listedDomain = domain && env.WEBMAIL_SPAM_ALLOWLIST_DOMAINS?.split(',').some(entry => entry.trim() === domain);
   let bypassSpam = Boolean(listedDomain || (senderKey && (paidSenderCache.get(senderKey) ?? 0) > Date.now()));
   let classification;
+  let spamFingerprint: string | undefined;
+  let reuseSpam = false;
   if (!bypassSpam) {
-    const state = env.AI && !recoverySilent ? excerpt(mail) : undefined;
+    if (verifiedSender && !recoverySilent && completeBody && (mail.text.trim() || mail.html.trim())) {
+      // Ignore delivery metadata while retaining the complete content, including link targets.
+      spamFingerprint = await digest(JSON.stringify([
+        'webmail-spam-v1', verifiedSender, mail.subject, mail.replyTo,
+        mail.text.replace(/\r\n?/g, '\n').trim(), mail.html.replace(/\r\n?/g, '\n').trim(),
+        attachments.map(({ digest, name, cid, type }) => [digest, name, cid, type]),
+      ]));
+    }
+    const structuredLinks = matchesRecipientDomain(recipient, env.WEBMAIL_SPAM_LINK_EVIDENCE_DOMAINS);
+    const state = env.AI && !recoverySilent ? excerpt(mail, structuredLinks) : undefined;
     const wantsClassification = Boolean(state?.subject || state?.body);
     if (verifiedSender || wantsClassification) {
       // Share the reservation request with the authenticated sender lookup.
-      const permit = await serviceRpc<{ allowed: boolean; paidParticipant?: boolean }>(env, 'webmail_reserve_classification', {
+      const permit = await serviceRpc<{ allowed: boolean; paidParticipant?: boolean; reuseSpam?: boolean }>(env, 'webmail_reserve_classification', {
         p_mailbox: mailboxId, p_recipient: recipient, p_digest: wantsClassification ? mail.digest : null,
         ...(verifiedSender && { p_authenticated_from: verifiedSender }),
+        ...(spamFingerprint && { p_spam_fingerprint: spamFingerprint }),
       }, 2000).catch(() => null);
       if (senderKey && permit?.paidParticipant === true) {
         bypassSpam = true;
+        spamFingerprint = undefined;
         if (paidSenderCache.size >= PAID_SENDER_CACHE_LIMIT) paidSenderCache.clear();
         paidSenderCache.set(senderKey, Date.now() + PAID_SENDER_CACHE_MS);
+      } else if (spamFingerprint && permit?.reuseSpam === true) {
+        reuseSpam = true;
       } else if (env.AI && state && permit?.allowed === true) {
-        classification = await classifySpam(env.AI, state);
+        const receipt = await classifySpam(env.AI, state, undefined, structuredLinks);
+        // Old databases can settle the charge and still deliver the message.
+        classification = receipt.outcome === 'suspicious'
+          ? { ...receipt, outcome: 'keep', verdict: 'suspicious' }
+          : receipt;
       }
     }
   }
   try {
     return await serviceRpc<ReceiveResult>(env, 'webmail_receive', {
       p_data: { ...mail, classification, ...(bypassSpam && { spamAllowlisted: true }), mailboxId, rawKey, rawSize: raw.byteLength, attachments: refs,
+        ...(spamFingerprint && { spamFingerprint }), ...(reuseSpam && { reuseSpam }),
         ...(envelope && { deliveryId: envelope.id, rawHash: envelope.rawHash, recoverySilent }) },
     });
   } catch (error) {
+    if (envelope && error instanceof BackendError && error.status === 422) return { blocked: 'invalid_payload' };
     if (envelope && error instanceof BackendError && error.status === 413) return { blocked: 'payload_too_large' };
     throw error;
   }
@@ -191,6 +221,13 @@ async function materialize(env: Env, mailboxId: string, raw: ArrayBuffer, sender
 
 function durable(env: Env) {
   return inbound(env, {
+    resolveRecipient: async (recipient) => {
+      try { return await resolveRecipient(env, recipient, 2500); }
+      catch (error) {
+        if (error instanceof BackendError && (error.status >= 500 || error.status === 429)) return undefined;
+        throw error;
+      }
+    },
     receipts: (ids) => serviceRpc<Receipt[]>(env, 'webmail_inbound_receipts', { p_ids: ids }),
     deliver: (envelope, raw, silent) =>
       materialize(env, envelope.mailboxId, raw, envelope.sender, envelope.recipient, envelope, silent),
@@ -204,12 +241,16 @@ async function inboundOperations(request: Request, env: Env, url: URL, token?: s
   }
   const delivery = durable(env);
   if (request.method === 'GET' && url.pathname === '/internal/inbound/status') return response(await delivery.status());
-  if (request.method === 'GET' && url.pathname === '/internal/inbound/compare') {
+  if (request.method === 'GET' && ['/internal/inbound/compare', '/internal/inbound/inventory'].includes(url.pathname)) {
     const from = Number(url.searchParams.get('from'));
     const to = Number(url.searchParams.get('to'));
     const after = url.searchParams.get('after') ?? '';
     if (!Number.isSafeInteger(from) || from <= 0 || !Number.isSafeInteger(to) || to <= from
       || (after && !/^[a-f0-9]{64}$/.test(after))) return response({ error: 'Neplatný interval nebo kurzor.' }, 400);
+    if (url.pathname === '/internal/inbound/inventory') {
+      return response(await delivery.inventory(from, to, after, env.MAIL,
+        ids => serviceRpc<InventoryReceipt[]>(env, 'webmail_inbound_inventory', { p_ids: ids })));
+    }
     return response(await delivery.compare(from, to, after));
   }
   const retry = url.pathname.match(/^\/internal\/inbound\/retry\/([a-f0-9]{64})$/);
@@ -247,7 +288,7 @@ async function upload(request: Request, env: Env, token: string, mailboxId: stri
   return response(attachment, 201);
 }
 
-function fileResponse(object: R2ObjectBody, scope: Pick<Scope, 'name' | 'type'>, shouldInline: boolean) {
+function fileResponse(object: Pick<R2ObjectBody, 'body' | 'size'>, scope: Pick<Scope, 'name' | 'type'>, shouldInline: boolean) {
   const safeType = inlineType(scope.type ?? '');
   const inline = shouldInline && safeType !== 'application/octet-stream';
   return new Response(object.body, { headers: {
@@ -314,19 +355,20 @@ function configuredAppOrigin(appOrigin?: string) {
   return origin.protocol === 'https:' && origin.origin === appOrigin ? origin : null;
 }
 
-async function brandLogo(appOrigin?: string) {
+async function tenantBrandImage(path: '/brand-logo-light.svg' | '/android-chrome-192x192.png',
+  contentType: 'image/svg+xml' | 'image/png', appOrigin?: string, method = 'GET') {
   const origin = configuredAppOrigin(appOrigin);
   if (!origin) return new Response(null, { status: 404 });
-  const logo = await fetch(new URL('/brand-logo-light.svg', origin), {
-    redirect: 'manual', signal: AbortSignal.timeout(5000),
+  const image = await fetch(new URL(path, origin), {
+    method, redirect: 'manual', signal: AbortSignal.timeout(5000),
   });
-  const type = logo.headers.get('content-type')?.split(';')[0]?.trim();
-  if (!logo.ok || type !== 'image/svg+xml') {
-    await logo.body?.cancel();
+  const type = image.headers.get('content-type')?.split(';')[0]?.trim();
+  if (!image.ok || type !== contentType) {
+    await image.body?.cancel();
     return new Response(null, { status: 404 });
   }
-  return new Response(logo.body, { headers: {
-    'content-type': 'image/svg+xml',
+  return new Response(image.body, { headers: {
+    'content-type': contentType,
     'cache-control': 'public, max-age=300',
     'content-security-policy': "default-src 'none'; img-src data:; sandbox",
     'x-content-type-options': 'nosniff',
@@ -350,15 +392,26 @@ async function appVersion(appOrigin?: string) {
     ? response({ version }) : response(null, 502);
 }
 
+const sharedMailOrigin = 'https://mail.festapp.net';
+
 function webmailBrand(name: unknown) {
   return typeof name === 'string' && name.length <= 80 ? name : undefined;
 }
 
 async function webmailPage(request: Request, env: Env, origin: string) {
   const organizations = JSON.parse(env.LOGIN_ORGANIZATIONS || '[]') as OrganizationConfig[];
-  const dedicated = organizations.filter(({ mailOrigin }) => mailOrigin === origin);
+  const dedicated = origin === sharedMailOrigin ? [] : organizations.filter(({ mailOrigin }) => mailOrigin === origin);
   const brand = dedicated.length === 1 ? webmailBrand(dedicated[0].brandName) : undefined;
-  if (!brand || !['GET', 'HEAD'].includes(request.method)) return env.ASSETS.fetch(request);
+  if (!['GET', 'HEAD'].includes(request.method)) return env.ASSETS.fetch(request);
+  if (new URL(request.url).pathname === '/favicon.ico') {
+    if (dedicated.length === 1 && dedicated[0].appOrigin) {
+      const icon = await tenantBrandImage('/android-chrome-192x192.png', 'image/png',
+        dedicated[0].appOrigin, request.method).catch(() => null);
+      if (icon?.ok) return icon;
+    }
+    const fallback = new URL('/mail-icon.svg', origin);
+    return env.ASSETS.fetch(new Request(fallback, { method: request.method }));
+  }
 
   const headers = new Headers(request.headers);
   headers.delete('if-none-match');
@@ -371,12 +424,18 @@ async function webmailPage(request: Request, env: Env, origin: string) {
   branded.headers.delete('etag');
   branded.headers.delete('last-modified');
   if (!asset.body) return branded;
-  return new HTMLRewriter().on('title', {
-    element(title) {
-      title.setInnerContent(brand);
-      title.setAttribute('data-mail-brand', brand);
-    },
-  }).transform(branded);
+  const rewriter = new HTMLRewriter()
+    .on('link[rel~="icon"]', { element(link) { link.remove(); } })
+    .on('head', { element(head) { head.append('<link rel="icon" href="/favicon.ico?mail-icon=1">', { html: true }); } });
+  if (brand) {
+    rewriter.on('title', {
+      element(title) {
+        title.setInnerContent(brand);
+        title.setAttribute('data-mail-brand', brand);
+      },
+    });
+  }
+  return rewriter.transform(branded);
 }
 
 async function handle(request: Request, env: Env) {
@@ -384,8 +443,8 @@ async function handle(request: Request, env: Env) {
   if (!url.pathname.startsWith('/mail-api/') && !url.pathname.startsWith('/internal/')) {
     return webmailPage(request, env, url.origin);
   }
-  // srcdoc inherits the app's local-only img-src. After explicit consent the
-  // reader mounts sanitized nodes in this empty, separately restricted frame.
+  // The reader's srcdoc sets its own data-only image policy. After consent or
+  // validation of newsletter images, render sanitized content in this frame.
   if (request.method === 'GET' && url.pathname === '/mail-api/image-frame') {
     return new Response('<!doctype html><html><head></head><body></body></html>', { headers: {
       'content-type': 'text/html; charset=utf-8',
@@ -396,18 +455,22 @@ async function handle(request: Request, env: Env) {
   }
   if (request.method === 'GET' && ['/mail-api/config', '/mail-api/brand-logo', '/mail-api/app-version'].includes(url.pathname)) {
     const organizations = JSON.parse(env.LOGIN_ORGANIZATIONS || '[]') as OrganizationConfig[];
-    const dedicated = organizations.filter((organization) => organization.mailOrigin === url.origin);
+    const shared = url.origin === sharedMailOrigin;
+    const dedicated = shared ? [] : organizations.filter(({ mailOrigin }) => mailOrigin === url.origin);
     if (dedicated.length > 1) throw new BackendError('organization_origin', 503);
-    if (url.pathname === '/mail-api/brand-logo') return await brandLogo(dedicated[0]?.appOrigin);
-    const selected = dedicated.length ? dedicated : organizations.filter((organization) => !organization.mailOrigin);
+    if (url.pathname === '/mail-api/brand-logo') {
+      return await tenantBrandImage('/brand-logo-light.svg', 'image/svg+xml', dedicated[0]?.appOrigin);
+    }
+    const selected = shared ? organizations
+      : dedicated.length ? dedicated : organizations.filter((organization) => !organization.mailOrigin);
     if (url.pathname === '/mail-api/app-version') {
       const organization = selected.find(({ id }) => String(id) === url.searchParams.get('organization'));
       return await appVersion(organization?.appOrigin);
     }
-    return response({ url: env.SUPABASE_URL, anonKey: env.SUPABASE_ANON_KEY,
-      organizations: selected.map(({ id, name, brandName, mailOrigin, appOrigin, prefixEmail, palette, timeZone, iosStoreUrl, androidStoreUrl, mailboxNoticeSender, mailboxNoticeWrapper, mailboxNoticeGuide }) => ({
+    return response({ url: env.SUPABASE_URL, anonKey: env.SUPABASE_ANON_KEY, shared: shared || undefined,
+      organizations: selected.map(({ id, name, brandName, mailOrigin, appOrigin, newsletterOnly, prefixEmail, palette, timeZone, iosStoreUrl, androidStoreUrl, mailboxNoticeSender, mailboxNoticeWrapper, mailboxNoticeGuide }) => ({
         id, name, brandName: webmailBrand(brandName),
-        mailOrigin, appOrigin, prefixEmail, palette: readMailPalette(palette) ?? undefined,
+        mailOrigin, appOrigin, newsletterOnly: newsletterOnly === true || undefined, prefixEmail, palette: readMailPalette(palette) ?? undefined,
         iosStoreUrl, androidStoreUrl, mailboxNoticeSender, mailboxNoticeWrapper, mailboxNoticeGuide,
         timeZone: typeof timeZone === 'string' && timeZone.length <= 64 ? timeZone : undefined,
       })) });
@@ -424,6 +487,22 @@ async function handle(request: Request, env: Env) {
     if (!UUID.test(mailboxId) || !UUID.test(attachmentId)) return response({ error: 'Soubor nebyl nalezen.' }, 404);
     const object = await env.MAIL.get(`${FILE_ROOT}/${mailboxId}/uploads/${attachmentId}`);
     return object ? fileResponse(object, {}, false) : response({ error: 'Soubor nebyl nalezen.' }, 404);
+  }
+  const archive = url.pathname.match(/^\/mail-api\/exports\/([a-f0-9-]{36})$/);
+  if (archive) {
+    if (!token) return response({ error: 'webmail_export_denied' }, 401);
+    if (!env.EXPORTS || request.method !== 'GET') return response({ error: 'webmail_export_denied' }, 404);
+    const id = archive[1];
+    const mailboxId = url.searchParams.get('mailbox');
+    const organization = Number(url.searchParams.get('organization'));
+    if (!UUID.test(id) || !mailboxId || !UUID.test(mailboxId) || !Number.isSafeInteger(organization) || organization<1) {
+      return response({ error: 'webmail_export_denied' }, 404);
+    }
+    const { lease } = await supabase<{ lease: string }>(env, '/rest/v1/rpc/webmail_export', token,
+      { p_action: 'authorize', p_data: { mailboxId, organization, exportId: id } });
+    const object = await env.EXPORTS.get(exportKey(id, lease));
+    if (!object) return response({ error: 'webmail_export_missing' }, 404);
+    return fileResponse(object, { name: 'festapp-mail.zip', type: 'application/zip' }, false);
   }
   const file = url.pathname.match(/^\/mail-api\/files\/([^/]+)(?:\/([^/]+)\/([^/]+))?$/);
   if (!file) return response({ error: 'Cesta nebyla nalezena.' }, 404);
@@ -448,7 +527,10 @@ async function handle(request: Request, env: Env) {
     return response({ recipient, ...authentication(prefix, recipient) });
   }
   const object = await env.MAIL.get(scope.key);
-  return object ? fileResponse(object, scope, url.searchParams.get('inline') === '1') : response({ error: 'Soubor nebyl nalezen.' }, 404);
+  if (!object) return response({ error: 'Soubor nebyl nalezen.' }, 404);
+  const body = raw && !scope.allowRawBcc ? await originalWithoutBcc(object.body) : object.body;
+  return body ? fileResponse({ body, size: object.size }, scope, url.searchParams.get('inline') === '1')
+    : response({ error: 'Stažení originálu není dostupné.' }, 403);
 }
 
 async function purge(env: Env) {
@@ -467,9 +549,25 @@ async function purge(env: Env) {
 export default {
   email: receive,
   async queue(batch, env) {
+    if (batch.queue === exportQueue) {
+      if (!env.EXPORTS) throw new Error('webmail_export_storage_missing');
+      for (const message of batch.messages) {
+        if (typeof message.body === 'string' && UUID.test(message.body)) {
+          await buildExport(message.body, env.MAIL, env.EXPORTS, (action, data) =>
+            serviceRpc(env, 'webmail_export_worker', { p_action: action, p_data: data }));
+        }
+        message.ack();
+      }
+      return;
+    }
     const delivery = durable(env);
     for (const message of batch.messages) {
-      if (typeof message.body === 'string') await delivery.consume(message.body);
+      if (batch.queue === recoveryQueue) {
+        try { await delivery.objectCreated(message.body); }
+        catch { throw new Error('webmail_inbound_event_failed'); }
+      } else if (batch.queue === 'festapp-webmail-inbound' && typeof message.body === 'string') {
+        await delivery.consume(message.body);
+      }
       message.ack();
     }
   },
@@ -479,8 +577,11 @@ export default {
     } else if (event.cron === '* * * * *') {
       const delivery = durable(env);
       // A failure listing R2 must not prevent existing ledger rows from progressing.
-      const outcomes = await Promise.allSettled([delivery.recover(), delivery.sweep()]);
-      if (outcomes.some(item => item.status === 'rejected')) throw new Error('webmail_inbound_scan_failed');
+      const operations = [delivery.recover(), delivery.sweep()];
+      if (env.EXPORTS && env.EXPORT_SIGNAL) operations.push(sweepExports(env.EXPORTS, env.EXPORT_SIGNAL, (action, data) =>
+        serviceRpc(env, 'webmail_export_worker', { p_action: action, p_data: data })));
+      const outcomes = await Promise.allSettled(operations);
+      if (outcomes.some(item => item.status === 'rejected')) throw new Error('webmail_scheduled_scan_failed');
     }
   },
   async fetch(request, env) {

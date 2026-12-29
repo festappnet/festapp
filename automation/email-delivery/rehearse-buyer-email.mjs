@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { spawnSync } from 'node:child_process';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { campaignSink as sink } from './campaign-rehearsal.mjs';
 import { assertLocalDatabaseUrl, assertDisposableDatabase } from '../../web_client/tests/database/disposable_database.js';
 
 const root = new URL('../../', import.meta.url);
@@ -26,15 +25,6 @@ async function rpc(name, placeholders, args = []) {
     await db.query('ROLLBACK TO SAVEPOINT buyer_sink_rpc; RELEASE SAVEPOINT buyer_sink_rpc');
     throw error;
   }
-}
-function sink(input) {
-  const result = spawnSync('deno', ['run', '--frozen',
-    '--lock=supabase/functions/deno.lock', '--allow-env', '--allow-read',
-    'automation/email-delivery/buyer-email-rehearsal-render.ts'], {
-    cwd: fileURLToPath(root), env: { ...process.env, SUPABASE_URL: 'http://127.0.0.1:1', SUPABASE_SERVICE_ROLE_KEY: 'fixture' }, input: JSON.stringify(input), encoding: 'utf8',
-  });
-  assert.equal(result.status, 0, result.stderr);
-  return JSON.parse(result.stdout.trim().split('\n').at(-1));
 }
 async function prepare(row) {
   const context = await rpc('get_buyer_email_render_context', '$1,$2', [row.message_id, row.lease_token]);
@@ -126,16 +116,16 @@ try {
   await assert.rejects(command('status', { batchId: batch.id }), { code: 'PT403' });
   assert.deepEqual(await scalar('select public.buyer_email_counts_internal($1) value', [batch.id]), { delivered: 1, skipped: 1 });
   assert.deepEqual(await scalar('select public.buyer_email_counts_internal($1) value', [test.id]), { accepted: 1 });
-  await rpc('recover_email_delivery', '');
+  await rpc('maintain_buyer_email', '');
   assert.equal(await scalar('select count(*)::int value from public.buyer_email_batches where content is not null'), 0);
   // A sibling's unresolved attempt must not retain this resolved address.
   await db.query("UPDATE public.buyer_email_batches SET expires_at=now()-interval '31 days' WHERE id=$1", [batch.id]);
   await db.query("UPDATE public.email_messages SET workflow_state='unknown' WHERE buyer_email_batch_id=$1 AND recipient=$2", [batch.id, willSkip]);
-  await rpc('recover_email_delivery', '');
+  await rpc('maintain_buyer_email', '');
   assert.equal(await scalar('select count(*)::int value from public.email_messages where buyer_email_batch_id=$1 and recipient is not null', [batch.id]), 1);
   assert.deepEqual(await scalar('select public.buyer_email_counts_internal($1) value', [batch.id]), { delivered: 1, unknown: 1 });
   await db.query("UPDATE public.email_messages SET workflow_state='cancelled' WHERE buyer_email_batch_id=$1 AND workflow_state='unknown'", [batch.id]);
-  await rpc('recover_email_delivery', '');
+  await rpc('maintain_buyer_email', '');
   assert.equal(await scalar('select count(*)::int value from public.email_messages where buyer_email_batch_id=$1 and recipient is not null', [batch.id]), 0);
   const lateBounce = { ...delivered, key: randomUUID(), type: 'bounce', hard_bounce: true };
   await rpc('record_email_events', '$1', [JSON.stringify([lateBounce, delivered])]);

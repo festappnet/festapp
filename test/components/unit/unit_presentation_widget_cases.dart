@@ -10,6 +10,8 @@ import 'package:fstapp/components/unit/unit_model.dart';
 import 'package:fstapp/components/unit/views/occasion_card.dart';
 import 'package:fstapp/components/unit/views/unit_page.dart';
 import 'package:fstapp/components/users/widgets/account_passkey_panel.dart';
+import 'package:fstapp/components/users/widgets/manager_passkey_policy.dart';
+import 'package:fstapp/router_service.dart';
 import 'package:fstapp/data_services/rights_service.dart';
 import 'package:fstapp/services/time_helper.dart';
 import 'package:fstapp/widgets/dependency_material_bridge.dart';
@@ -30,8 +32,62 @@ void main() {
   group('unit_context_switch', suite1.main);
   group('unit_commands', suite2.main);
 
+  test('switching organizations keeps the current administration tab', () {
+    expect(
+      RouterService.unitSwitchPath(10, Uri.parse('/unit/1/edit/users')),
+      'unit/10/edit/users',
+    );
+    expect(
+      RouterService.unitSwitchPath(
+        10,
+        Uri.parse('/unit/1/edit/bank-accounts/99/connection?draft=true'),
+      ),
+      'unit/10/edit/bank-accounts',
+    );
+    expect(
+      RouterService.unitSwitchPath(10, Uri.parse('/event/admin/users')),
+      'unit/10/edit',
+    );
+  });
+
+  testWidgets('checking readers includes editors and administrators', (
+    tester,
+  ) async {
+    final logs = LocalizationLogFixture.install(expectedMissingCatalog: true);
+    addTearDown(logs.dispose);
+    var access = PasskeyPolicyAccess.off;
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: DependencyMaterialBridge.builder,
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (_, setState) => PasskeyPolicyRoles(
+              access: access,
+              onChanged: (value) => setState(() => access = value),
+            ),
+          ),
+        ),
+      ),
+    );
+    final boxes = find.byType(CheckboxListTile);
+    await tester.tap(boxes.at(2));
+    await tester.pumpAndSettle();
+    expect(tester.widgetList<CheckboxListTile>(boxes).map((w) => w.value), [
+      true,
+      true,
+      true,
+    ]);
+    await tester.tap(boxes.at(1));
+    await tester.pumpAndSettle();
+    expect(tester.widgetList<CheckboxListTile>(boxes).map((w) => w.value), [
+      true,
+      false,
+      false,
+    ]);
+  });
+
   testWidgets(
-    'organization passkey change previews an audit reason before saving',
+    'organization passkey change can be confirmed without an audit note',
     (tester) async {
       final logs = LocalizationLogFixture.install(expectedMissingCatalog: true);
       addTearDown(logs.dispose);
@@ -66,22 +122,17 @@ void main() {
       await tester.tap(find.text('Open settings'));
       await tester.pumpAndSettle();
       final action = find.byType(FilledButton);
-      expect(tester.widget<FilledButton>(action).onPressed, isNull);
-      await tester.enterText(
-        find.byType(TextField),
-        'Ochrana organizačního účtu',
-      );
-      await tester.pump();
+      expect(tester.widget<FilledButton>(action).onPressed, isNotNull);
+      expect(find.byType(TextField), findsNothing);
       await tester.tap(action);
       await tester.pumpAndSettle();
-      expect(calls, [(true, 'Ochrana organizačního účtu')]);
+      expect(calls, [(true, '')]);
       expect(find.text('Jana Nováková'), findsOneWidget);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(tester.widget<FilledButton>(action).onPressed, isNotNull);
       await tester.tap(action);
       await tester.pumpAndSettle();
-      expect(calls, [
-        (true, 'Ochrana organizačního účtu'),
-        (false, 'Ochrana organizačního účtu'),
-      ]);
+      expect(calls, [(true, ''), (false, '')]);
       expect(find.byType(AccountPasskeyPanel), findsNothing);
     },
   );

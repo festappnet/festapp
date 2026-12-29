@@ -30,12 +30,15 @@ BEGIN
  UPDATE public.abuse_policy_rules SET base_limit=hard_cap WHERE rule_key='email.ordinary.unit.day';
 
  UPDATE public.forms SET data=jsonb_set(data,'{schedule,start_time}',to_jsonb(now()-interval '1 minute')) WHERE id=fid;
+ PERFORM public.sync_sale_opening_settings_internal(fid,NULL);
  -- Pausing collection preserves active delivery commitments.
  UPDATE public.forms SET data=jsonb_set(data,'{sale_opening_notifications,collection_paused}','true') WHERE id=fid;
  UPDATE public.abuse_policy_rules SET base_limit=1 WHERE rule_key='email.backlog.unit.bytes';
  PERFORM public.maintain_sale_opening_notifications(100);
  PERFORM assert_false(EXISTS(SELECT 1 FROM public.email_messages WHERE data->>'subscription_id'=sid::text AND message_kind='sale_opening_opened'),'Fanout quota denial leaves the contact retryable');
+ PERFORM assert_true((SELECT next_maintenance_at>=date_trunc('minute',statement_timestamp())+interval '1 minute' FROM public.sale_opening_campaigns WHERE id=cid),'Quota denial defers the next attempt');
  UPDATE public.abuse_policy_rules SET base_limit=hard_cap WHERE rule_key='email.backlog.unit.bytes';
+ UPDATE public.sale_opening_campaigns SET next_maintenance_at=clock_timestamp() WHERE id=cid;
  PERFORM public.maintain_sale_opening_notifications(100);
  SELECT * INTO m FROM public.email_messages WHERE data->>'subscription_id'=sid::text AND message_kind='sale_opening_opened';
  PERFORM assert_not_null(m.message_id,'Recovery emits the original launch intent');
@@ -50,11 +53,13 @@ BEGIN
  permit:=public.begin_email_send((msg->>'attempt_id')::uuid,(msg->>'lease_token')::uuid);
  PERFORM assert_eq(permit->>'disposition','cancelled','Final fenced send refuses a cached snapshot after closure');
  UPDATE public.forms SET is_open=true WHERE id=fid;
+ PERFORM public.sync_sale_opening_settings_internal(fid,NULL);
  PERFORM public.maintain_sale_opening_notifications(100);
  PERFORM assert_eq((SELECT workflow_state FROM public.email_messages WHERE id=m.id),'pending','Temporary closure recovers the same unstarted intent');
  PERFORM assert_eq((SELECT opened_at FROM public.sale_opening_campaigns WHERE id=cid),expiry,'Reopening never resets the 24 hour window');
  -- Unknown provider results cannot be resurrected by maintenance.
  UPDATE public.email_messages SET workflow_state='unknown' WHERE id=m.id;
+ UPDATE public.sale_opening_campaigns SET next_maintenance_at=clock_timestamp() WHERE id=cid;
  PERFORM public.maintain_sale_opening_notifications(100);
  PERFORM assert_eq((SELECT workflow_state FROM public.email_messages WHERE id=m.id),'unknown','Unknown remains fenced');
  UPDATE public.forms SET data=jsonb_set(data,'{sale_opening_notifications,enabled}','false') WHERE id=fid;
@@ -67,4 +72,7 @@ BEGIN
  PERFORM assert_false(EXISTS(SELECT 1 FROM public.sale_opening_subscriptions WHERE id=sid),'Closed contact removed within retention sweep');
  PERFORM assert_false(EXISTS(SELECT 1 FROM public.sale_opening_capabilities WHERE subscription_id=sid),'Encrypted capability sources are removed with contact');
  PERFORM assert_eq((SELECT retained_counts->>'closed' FROM public.sale_opening_campaigns WHERE id=cid),'1','Anonymous total survives');
+ PERFORM assert_true((SELECT next_maintenance_at='infinity' FROM public.sale_opening_campaigns WHERE id=cid),'History without contacts exits the due index');
+ PERFORM public.maintain_sale_opening_notifications(100);
+ PERFORM assert_eq((SELECT retained_counts->>'closed' FROM public.sale_opening_campaigns WHERE id=cid),'1','Retention resumes without counting a contact twice');
 END $$;

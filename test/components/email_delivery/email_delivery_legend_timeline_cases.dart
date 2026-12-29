@@ -106,15 +106,33 @@ void main() {
         row(3, 'dead'),
         row(2, 'cancelled', kind: 'order_tickets'),
         row(1, 'cancelled', error: 'reminder_superseded', submitted: true),
+        {
+          ...row(0, 'expired', kind: 'custom'),
+          'customer_change': true,
+          'delivery': {
+            'reason': 'capacity_expired',
+            'state_at': '2026-10-11T13:56:00Z',
+          },
+        },
       ];
       Future<dynamic> read(String name, Map<String, dynamic> args) async {
+        if (name == 'get_order_email_summary') {
+          return {
+            'unenqueued_changes': [
+              {
+                'created_at': '2026-10-11T13:58:00Z',
+                'reason': 'email_recipient',
+              },
+            ],
+          };
+        }
         expect(name, 'get_email_delivery_page');
         expect(args['p_order'], 42);
         return rows;
       }
 
       final audit = await EmailDeliveryModel.loadHistory(read, {'p_order': 42});
-      expect(audit.length, 7);
+      expect(audit.length, 8);
       expect(audit.where((m) => m.isSupersededReminderPlan).length, 2);
       await open(
         tester,
@@ -122,7 +140,10 @@ void main() {
           child: EmailDeliveryTimeline(occasionId: 71, orderId: 42, read: read),
         ),
       );
-      expect(find.byType(ExpansionTile), findsNWidgets(5));
+      expect(find.byType(ExpansionTile), findsNWidgets(6));
+      expect(find.text('Výzva ke změně objednávky'), findsNWidgets(2));
+      expect(find.textContaining('Nezařazeno'), findsOneWidget);
+      expect(find.textContaining('Při čekání na kapacitu služby'), findsOneWidget);
       expect(find.text('Připomínka platby'), findsNWidgets(3));
       expect(find.textContaining('Zrušeno'), findsNWidgets(2));
       expect(

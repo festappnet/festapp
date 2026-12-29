@@ -292,6 +292,7 @@ python3 "$PROJECT_ROOT/automation/configure_brand_assets.py" --root "$PROJECT_RO
     --loading-style "$WEB_LOADING_STYLE" \
     --animation "${WEB_LOADING_ANIMATION_ASSET:-}" \
     --dark-animation "${WEB_LOADING_DARK_ANIMATION_ASSET:-}" \
+    --tenant-id "${BACKEND_ACTIVATION_TENANT_ID:-}" \
     --icon-dir "${WEB_BRAND_ICON_DIR:-}" "${PWA_ICON_OPTIONS[@]}"
 [ -f "$PROJECT_ROOT/web/$WEB_LOADING_LOGO_ASSET" ] || {
     echo "Error: configured web loading asset does not exist: $WEB_LOADING_LOGO_ASSET"; exit 1;
@@ -521,13 +522,14 @@ if [ "$BACKEND_ACTIVATION_PHASE" = canonical ]; then
     DELETE_ACCOUNT_ANON_KEY="$BACKEND_ACTIVATION_CANONICAL_SUPABASE_ANON_KEY"
 fi
 python3 - "$DELETE_ACCOUNT_TEMPLATE" "$DELETE_ACCOUNT_FILE" "$APP_NAME" \
-    "$DELETE_ACCOUNT_SUPABASE_URL" "$DELETE_ACCOUNT_ANON_KEY" "$WEB_SUPPORTED_LANGUAGES" <<'PY'
+    "$DELETE_ACCOUNT_SUPABASE_URL" "$DELETE_ACCOUNT_ANON_KEY" "$WEB_SUPPORTED_LANGUAGES" \
+    "$SUPABASE_AUTH_STORAGE_KEY" <<'PY'
 from write_if_changed import write_text
 import html
 import json
 import sys
 
-template_path, output_path, app_name, supabase_url, anon_key, languages = sys.argv[1:]
+template_path, output_path, app_name, supabase_url, anon_key, languages, auth_storage_key = sys.argv[1:]
 source = open(template_path, encoding="utf-8").read()
 from pathlib import Path
 locale = languages.split(',')[0]
@@ -544,6 +546,7 @@ replacements = {
         supabase_url.rstrip("/") + "/functions/v1/confirm-account-deletion"
     ),
     "__FESTAPP_ANON_KEY__": json.dumps(anon_key),
+    "__FESTAPP_AUTH_STORAGE_KEY__": json.dumps(auth_storage_key),
 }
 for token, value in replacements.items():
     if token not in source:
@@ -800,7 +803,7 @@ PY
     if [ ! -z "$WEB_LINK" ]; then
         PLATFORM_UPDATES_ENABLED=$(node "$PROJECT_ROOT/automation/release/organizers/context.mjs" --config "$CONFIG_FILE" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>process.stdout.write(String((JSON.parse(s).feeds??[]).includes("/platform-updates.json"))))')
         sed_inplace "s|static const bool platformUpdatesEnabled = .*;|static const bool platformUpdatesEnabled = $PLATFORM_UPDATES_ENABLED;|g" "$FLUTTER_CONFIG"
-        sed_inplace "s|static const String webLink = \".*\";|static const String webLink = \"$WEB_LINK\";|g" "$FLUTTER_CONFIG"
+        sed_inplace "s|static const String configuredWebLink = \".*\";|static const String configuredWebLink = \"$WEB_LINK\";|g" "$FLUTTER_CONFIG"
     fi
     python3 - "$FLUTTER_CONFIG" "$PRIVACY_URL" "$PRIVACY_CHOICES_URL" \
         "$TERMS_URL" "$SUPPORT_URL" "$DELETE_ACCOUNT_URL" <<'PY'
@@ -875,6 +878,9 @@ if manifest.exists():
     source = manifest.read_text(encoding="utf-8")
     label = escape(android_label, {'"': "&quot;"})
     source = re.sub(r'android:label="[^"]*"', lambda _: f'android:label="{label}"', source, count=1)
+    # Android also uses the application icon in system notification previews.
+    icon = 'ic_launcher_absolventskyvelehrad' if android_id == 'fstapp.AV25' else 'ic_launcher'
+    source = re.sub(r'android:icon="[^"]*"', f'android:icon="@mipmap/{icon}"', source, count=1)
     write_text(manifest, source, encoding="utf-8")
 
 for activity in pathlib.Path(kotlin_root).glob("**/MainActivity.kt"):

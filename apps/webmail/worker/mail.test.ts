@@ -31,6 +31,21 @@ test('parses Czech MIME, envelope routing, references and CID without retaining 
   assert.equal(mail.digestEligible, true);
 });
 
+test('preserves the decoded bytes of a calendar attachment', async () => {
+  const raw = [
+    'From: alice@example.net', 'To: archive@example.org', 'MIME-Version: 1.0',
+    'Content-Type: multipart/mixed; boundary=example', '',
+    '--example', 'Content-Type: text/plain', '', 'Ahoj',
+    '--example', 'Content-Type: text/calendar; charset=UTF-8; method=REQUEST',
+    'Content-Disposition: attachment; filename=invite.ics', '',
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'END:VCALENDAR', '--example--', '',
+  ].join('\r\n');
+  const mail = await parseInbound(bytes(raw), 'alice@example.net', 'archive@example.org');
+  const [event] = mail.attachments;
+  assert.equal(event.name, 'invite.ics');
+  assert.equal(new TextDecoder().decode(event.content), 'BEGIN:VCALENDAR\nVERSION:2.0\nEND:VCALENDAR\n');
+});
+
 test('decodes display names without changing retry identity or accepting controls', async () => {
   const parse = (from: string) => parseInbound(bytes(body.replace('Alice <alice@example.net>', from)), 'alice@example.net', 'a@example.org');
   const named = await parse('=?UTF-8?B?xb1sw7p0w70ga8WvxYg=?= <alice@example.net>');
@@ -53,6 +68,21 @@ test('deduplicates equivalent SMTP retries per mailbox without trusting Message-
   assert.notEqual(initial.digest, changed.digest);
 });
 
+test('long messages use full decoded bodies and keep the bounded reader projection', async () => {
+  const raw = 'From: alice@example.net\r\nMessage-ID: <long@example.net>\r\n' +
+    'Content-Type: text/plain; charset=UTF-8\r\n\r\n' + ('x'.repeat(800) + '\r\n').repeat(760);
+  const parse = (input: string, recipient = 'podpora@example.org') =>
+    parseInbound(bytes(input), 'alice@example.net', recipient);
+  const [first, retry, different] = await Promise.all([
+    parse(raw + 'První'), parse('Received: retry trace\r\n' + raw + 'První', 'alias@example.org'), parse(raw + 'Druhá'),
+  ]);
+  assert.equal(first.text.length, 600_000);
+  assert.equal(first.text, different.text);
+  assert.equal(first.legacyDigest, different.legacyDigest);
+  assert.notEqual(first.digest, different.digest);
+  assert.equal(first.digest, retry.digest);
+});
+
 test('auto replies require the first trusted aligned result and skip automated mail', () => {
   const auth = { key: 'authentication-results', value: 'mx.cloudflare.net; dmarc=pass header.from=example.net' };
   const sender = 'alice@example.net';
@@ -73,7 +103,8 @@ test('only one unambiguous In-Reply-To without References is a reply ancestry fa
   assert.equal((await parse(one + '\r\nReferences: <first@example.net>')).singleParent, false);
   assert.equal((await parse(one + '\r\n' + one)).singleParent, false);
   const multiple = await parse(one + ' <third@example.net>');
-  assert.equal(multiple.inReplyTo, '<third@example.net>');
+  assert.equal(multiple.inReplyTo, undefined);
+  assert.equal((await parse(one + '\r\n' + one)).inReplyTo, undefined);
   assert.equal(multiple.singleParent, false);
 });
 
@@ -82,4 +113,24 @@ test('digest ignores auto-responses, mailing lists, spam and null reverse paths'
     assert.equal((await parseInbound(bytes(header + '\r\n' + body), 'alice@example.net', 'a@example.org')).digestEligible, false);
   }
   assert.equal((await parseInbound(bytes(body), '', 'a@example.org')).digestEligible, false);
+});
+
+test('parallel subjects, several senders and SES references travel as distinct identity fields', async () => {
+  const receive = (name: string, subject: string, id: string, ancestry = '') =>
+    parseInbound(bytes(`From: ${name} <${name.toLowerCase()}@example.net>\r\nSubject: ${subject}\r\nMessage-ID: <${id}@example.net>\r\n${ancestry}\r\nPřijedeme v pátek.`),
+      `${name.toLowerCase()}@example.net`, 'alias@example.org');
+  const first = await receive('Anna', 'Příjezd v pátek', 'first');
+  const other = await receive('Pavel', 'Příjezd v pátek', 'parallel');
+  const ancestry = 'In-Reply-To: <ses-reply@email.amazonses.com>\r\nReferences: <first@example.net>\r\n <ses-reply@email.amazonses.com>\r\n';
+  const reply = await receive('Tomáš', 'Re: Příjezd v pátek', 'reply', ancestry);
+  const changed = await receive('Klára', 'Jiný termín příjezdu', 'changed', ancestry);
+  assert.equal(first.subject, other.subject);
+  assert.notEqual(first.messageId, other.messageId);
+  assert.equal(first.inReplyTo, undefined);
+  assert.equal(other.inReplyTo, undefined);
+  assert.equal(reply.inReplyTo, '<ses-reply@email.amazonses.com>');
+  assert.deepEqual(reply.references, ['<first@example.net>', '<ses-reply@email.amazonses.com>']);
+  assert.deepEqual(changed.references, reply.references);
+  assert.notEqual(changed.subject, reply.subject);
+  assert.notEqual(changed.from, reply.from);
 });

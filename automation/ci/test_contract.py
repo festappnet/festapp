@@ -78,16 +78,33 @@ class MirrorContractTest(unittest.TestCase):
                 self.assertIn('merge_group', triggers)
                 self.assertEqual(workflow['concurrency']['cancel-in-progress'],
                                  "${{ github.event_name == 'pull_request' }}")
-                self.assertIn('github.event.pull_request.number', workflow['concurrency']['group'])
+                self.assertEqual(workflow['concurrency']['group'],
+                                 "${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}"
+                                 "${{ github.event.pull_request.draft && '-draft' || '' }}"
+                                 "${{ github.event_name == 'push' && github.run_attempt == 1 && "
+                                 "startsWith(github.event.head_commit.message, 'CI verified reuse: ') && '-verified-inputs' || '' }}")
                 job = workflow['jobs'][name]
+                group = workflow['jobs']['grouped-proof']
+                self.assertEqual(group['runs-on'], 'ubuntu-latest')
+                self.assertIn("startsWith(github.event.head_commit.message, 'CI verified reuse: ')", group['if'])
+                self.assertIn("github.event_name == 'push'", group['if'])
+                self.assertIn('github.run_attempt == 1', group['if'])
+                self.assertEqual(job['needs'], 'grouped-proof')
+                self.assertIn("!cancelled() && (needs.grouped-proof.result != 'success' || "
+                              "needs.grouped-proof.outputs.complete != 'true')", job['if'])
                 self.assertIn('!github.event.pull_request.draft', job['if'])
                 steps = job['steps']
                 self.assertEqual(steps[0]['with']['fetch-depth'], 0)
+                self.assertFalse(steps[0]['with']['sparse-checkout-cone-mode'])
+                self.assertIn('/automation/ci/', steps[0]['with']['sparse-checkout'].splitlines())
                 selection_index = 2 if name == 'server-policy' else 1
                 if name == 'server-policy':
                     self.assertEqual(steps[1]['run'].strip(), GROWTH_GUARD)
                     self.assertNotIn('if', steps[1])
                 self.assertEqual(steps[selection_index]['id'], 'selection')
+                materialize = steps[selection_index + 1]
+                self.assertEqual(materialize['run'], 'git sparse-checkout disable')
+                self.assertEqual(materialize['if'], "steps.selection.outputs.run == 'true'")
                 self.assertEqual(steps[-2]['name'], 'Lane coverage verified')
                 for step in steps[selection_index + 1:]:
                     if step.get('uses', '').startswith('actions/upload-artifact@'):
@@ -129,7 +146,7 @@ class MirrorContractTest(unittest.TestCase):
             commands=[step['run'].strip().replace('${{ github.job }}', name) for step in steps if 'run' in step]
             self.assertIn('python3 automation/ci/run.py lane '+name,commands)
             for command in commands:
-                self.assertTrue(command=='python3 automation/ci/run.py lane '+name or
+                self.assertTrue(command in {'python3 automation/ci/run.py lane '+name, 'git sparse-checkout disable'} or
                     (name == 'server-policy' and command == GROWTH_GUARD) or any(marker in command for marker in
                     ('automation/ci/selection.py ',"echo 'All lane tests executed'","echo 'Some lane tests executed'","echo 'Lane coverage verified'",'GITHUB_OUTPUT','dart pub global activate fvm','sudo apt-get','bash automation/ci/browser.sh','bash automation/ci/prepare-seat.sh','bash automation/ci/deno.sh','bash automation/ci/supabase.sh','python3 -m venv')),command)
             self.assertFalse(any('run.py step ' in command for command in commands))
@@ -142,7 +159,7 @@ class MirrorContractTest(unittest.TestCase):
             self.assertTrue(set(unit['after']).issubset(contract['steps']))
             self.assertTrue(set(unit['resources']).issubset(contract['resources']))
 
-    def test_webmail_reuses_one_preparation_and_two_isolated_browser_scenarios(self):
+    def test_webmail_reuses_one_preparation_and_two_isolated_browser_jobs(self):
         contract = runner.CONTRACT
         steps = contract['steps']
         lane = contract['jobs']['server-policy']
@@ -154,13 +171,14 @@ class MirrorContractTest(unittest.TestCase):
         self.assertIn('pnpm --dir apps/webmail run build:catalog', steps['webmail-install']['script'])
         self.assertIn('pnpm --dir apps/webmail run worker:check', steps['webmail-build']['script'])
         self.assertNotIn('worker:check', steps['webmail-contract']['script'])
-        for scenario, argument in (('desktop', 'desktop-and-origins'), ('mobile', 'mobile')):
+        for scenario, arguments in (('desktop', ('desktop-and-origins', 'aliases')), ('mobile', ('mobile',))):
             name = 'webmail-browser-' + scenario
             self.assertIn(name, lane['steps'])
             unit = steps[name]
             self.assertEqual(set(unit['after']), {'web-install', 'webmail-build'})
             self.assertEqual(unit['resources']['browser'], 1)
-            self.assertEqual(unit['script'].strip(), f'node web_client/scripts/test_festapp_webmail.mjs {argument}')
+            self.assertEqual(unit['script'].strip().splitlines(),
+                [f'node web_client/scripts/test_festapp_webmail.mjs {argument}' for argument in arguments])
         workflow = yaml.safe_load((ROOT / '.github/workflows' / lane['workflow']).read_text())
         node_setup, = [step['with'] for step in workflow['jobs']['server-policy']['steps']
                        if step.get('uses', '').startswith('actions/setup-node@')]
@@ -294,6 +312,11 @@ class MirrorContractTest(unittest.TestCase):
         self.assertEqual(sdk['if'],"steps.selection.outputs.flutter == 'true'")
         node=next(s for s in ticket if s.get('uses','').startswith('actions/setup-node'))
         self.assertEqual(node['if'],"steps.selection.outputs.run == 'true'")
+        for lane in ('ticket-preview-and-delivery', 'ticket-rendering-contracts'):
+            self.assertFalse(any(s.get('uses', '').startswith('pnpm/action-setup')
+                                 for s in workflow['jobs'][lane]['steps']))
+            for name in runner.CONTRACT['jobs'][lane]['steps']:
+                self.assertNotRegex(runner.CONTRACT['steps'][name]['script'], r'\bpnpm\b', name)
 
     def test_unselected_tools_are_not_downloaded_and_bad_flags_fail(self):
         for database,browser,code in [('false','false',0),('true','false',0),('false','true',0),('unknown','false',2)]:
@@ -323,6 +346,35 @@ class MirrorContractTest(unittest.TestCase):
             contract={'sqlInventory':{'knownTests':[]},'knownTestInputs':['web_client/tests/core/new.test.js'],'sqlGroups':{}}
             with patch.object(runner,'ROOT',root),patch.object(runner,'CONTRACT',contract):runner.inventory()
             self.assertIn('old.test.js',subprocess.check_output(['git','ls-files'],cwd=root,text=True))
+
+    def test_sparse_inventory_checks_paths_outside_the_worktree(self):
+        import selection as selection_module
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(['git', 'init', '-q'], cwd=root, check=True)
+            test = root / 'database/tests/missing_test.sql'
+            test.parent.mkdir(parents=True)
+            test.write_text('select 1;')
+            (root/'automation').mkdir()
+            (root/'automation/client_test_inventory.json').write_text('{"ci_cases":{},"ci_moves":{}}')
+            subprocess.run(['git', 'add', '.'], cwd=root, check=True)
+            subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=ci@example.invalid',
+                            'commit', '-qm', 'Fixture'], cwd=root, check=True)
+            subprocess.run(['git', 'sparse-checkout', 'set', 'automation'], cwd=root, check=True)
+            self.assertFalse(test.exists())
+            identity = runner.input_identity(root, committed_tree=True)
+            self.assertEqual(identity['inputIdentity'], 'git-tree')
+            manifest = root/'automation/client_test_inventory.json'
+            original = manifest.read_text()
+            manifest.write_text('{}')
+            with self.assertRaisesRegex(ValueError, 'clean sparse checkout'):
+                runner.input_identity(root, committed_tree=True)
+            manifest.write_text(original)
+            contract = {'sqlInventory': {'knownTests': []}, 'knownTestInputs': [], 'sqlGroups': {}}
+            with patch.object(runner, 'ROOT', root), patch.object(selection_module, 'ROOT', root), \
+                 patch.object(runner, 'CONTRACT', contract):
+                with self.assertRaisesRegex(ValueError, 'New:.*missing_test.sql'):
+                    runner.inventory(committed=True)
 
     def test_inventory_requires_registration_of_core_package_tests(self):
         relative = 'packages/festapp_core/test/forms/new_test.dart'
@@ -580,8 +632,9 @@ sys.exit(int(os.environ['BROWSER_EXIT' if name=='pnpm' else 'IMAGE_EXIT']))
             root=Path(directory);plan=root/'plan.json'
             plan.write_text(json.dumps({'execute':[],'reuse':{'unit':proof}}))
             with patch.object(runner,'CONTRACT',contract),patch.object(runner,'CACHE',root), \
-                 patch.object(runner,'input_identity',return_value={'inputSha256':'same'}), \
-                 patch.object(runner,'host_state',return_value={}),patch.object(runner,'execution_identity',return_value=None), \
+                 patch.object(runner,'input_identity',return_value={'inputSha256':'same','head':'a'*40}), \
+                 patch.object(runner,'host_state',return_value={}),patch.object(runner,'execution_identity') as certify, \
+                 patch.object(runner,'sparse_checkout',return_value=True), \
                  patch.object(runner,'read_verified_plan',return_value=json.loads(plan.read_text())) as read_plan, \
                  patch.object(runner.subprocess,'check_output',return_value='a'*40), \
                  patch.dict(os.environ,{'GITHUB_ACTIONS':'true','FESTAPP_CI_SELECTION_PATH':str(plan),'FESTAPP_CI_SELECTION_SHA256':'fixture-digest'}), \
@@ -589,7 +642,12 @@ sys.exit(int(os.environ['BROWSER_EXIT' if name=='pnpm' else 'IMAGE_EXIT']))
                 receipt=runner.lane('fixture')
                 self.assertTrue(receipt['complete']);self.assertEqual(receipt['units']['unit']['state'],'reused')
                 read_plan.assert_called_once_with(plan,'fixture-digest','fixture','a'*40,contract)
+                self.assertEqual(receipt['execution']['state'], 'reused')
+                certify.assert_not_called()
                 execute.assert_not_called()
+                read_plan.return_value = {'execute': ['unit'], 'reuse': {}}
+                with self.assertRaisesRegex(ValueError, 'require the full source checkout'):
+                    runner.lane('fixture')
 
     def test_shell_failure_stops_following_commands(self):
         with tempfile.TemporaryDirectory() as directory:

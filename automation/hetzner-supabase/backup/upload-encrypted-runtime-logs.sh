@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly SCRIPT_DIR
 readonly EXPECTED_HOSTNAME="festapp-supabase-rehearsal-01"
 readonly COMPOSE_DIR="${FESTAPP_LOG_COMPOSE_DIR:-/opt/festapp-supabase/docker}"
 readonly CONFIG_FILE="${FESTAPP_LOG_CONFIG:-/etc/festapp-backup/r2.env}"
@@ -13,7 +15,7 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
   fail "run as root on the approved Festapp host"
 [[ -f "$CONFIG_FILE" && "$(stat -c '%U:%G' "$CONFIG_FILE")" == "root:root" &&
    "$(stat -c '%a' "$CONFIG_FILE")" == "600" ]] || fail "log archive config must be root-owned mode 0600"
-for dependency in age docker flock gzip jq rclone sha256sum; do
+for dependency in age docker flock gzip jq python3 rclone sha256sum; do
   command -v "$dependency" >/dev/null || fail "$dependency is required"
 done
 set -a
@@ -67,8 +69,7 @@ readonly REMOTE="r2:$R2_BUCKET/logs/$EXPECTED_HOSTNAME/$DAY/$RUN_ID"
 rclone --config "$RCLONE_CONFIG" copyto "$ARTIFACT" "$REMOTE/$ARCHIVE_NAME" --immutable --retries 3
 remote_sha="$(rclone --config "$RCLONE_CONFIG" cat "$REMOTE/$ARCHIVE_NAME" | sha256sum)"
 [[ "${remote_sha%% *}" == "$SHA256" ]] || fail "off-host log artifact checksum mismatch"
-rclone --config "$RCLONE_CONFIG" delete "r2:$R2_BUCKET/logs/$EXPECTED_HOSTNAME" \
-  --min-age "${RETENTION_DAYS}d" --rmdirs
+python3 "$SCRIPT_DIR/prune-runtime-logs.py" --config "$RCLONE_CONFIG" --days "$RETENTION_DAYS" --apply
 install -d -o root -g root -m 0700 "$EVIDENCE_ROOT/runtime-log-upload-$RUN_ID"
 jq -n --arg run_id "$RUN_ID" --arg uploaded_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --arg sha256 "$SHA256" --arg remote_prefix "logs/$EXPECTED_HOSTNAME/$DAY/$RUN_ID" \

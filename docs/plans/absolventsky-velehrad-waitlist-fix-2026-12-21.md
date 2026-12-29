@@ -1,0 +1,5 @@
+# Dokončení nabídky pro náhradníka na Absolventském Velehradě 2027
+
+1. Zrekonstruovat průchod z Petrovy přílohy. Běžná přihláška s pátečním programem projde. Po stornu a nabídnutí místa náhradníkovi zkontrolovat všech pět variant programu, volbu trička „Nechci“ a výběr celého programu. Zachovat jeden vstup na účastníka a vícenásobný výběr samostatných doplňků.
+2. V reálném prohlížeči ověřit výběr a změnu variant, zmizení validační hlášky, zachování volby při návratu ze souhrnu a odeslání správného účastníka, jediného vstupu a zvolených doplňků. Na izolované databázi ověřit, že přijetí nabídky převede stejného náhradníka na objednaného a kapacita se započítá právě jednou. Pokrýt i vložení celého českého nebo slovenského telefonu bez plusu.
+3. Publikovat ověřený zdroj na `main`, vyčkat na všechny požadované kontroly a připravit jedinou větev `prod/absolventskyvelehrad` z ověřené revize. Nasadit standardním lokálním postupem a ověřit živou verzi. Produkční nabídku ověřit čtením, pokud ji lze otevřít se stávajícím oprávněním. Přijetí nabídky ověřit na syntetické přihlášce.

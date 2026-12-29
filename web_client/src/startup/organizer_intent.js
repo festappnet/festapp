@@ -34,6 +34,7 @@ export async function handleOrganizerIntent() {
     window.history.replaceState(null, '', url.pathname + url.search + url.hash);
     const user = RightsService.currentUser;
     if (user?.id) {
+        if (AppConfig.standalonePublicWeb) return 'catalog';
         if (create) {
             await RouterService.navigateToFlutterRoute(organizerCreateFlutterPath());
             return 'navigated';

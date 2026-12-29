@@ -20,13 +20,14 @@ SET search_path = public, extensions
      new_blueprint_id BIGINT;
      v_form_id BIGINT;
      v_form_blueprint BIGINT;
-     v_form_settings JSONB;
      v_form_link TEXT;
-     v_reminder_interval_seconds BIGINT;
      v_email_order record;
 
      input_features JSONB;
      old_features JSONB;
+     old_unit bigint;
+     old_start_time timestamptz;
+     old_end_time timestamptz;
      old_sync_enabled boolean := false;
      processed_features JSONB;
      feature JSONB;
@@ -107,7 +108,9 @@ SET search_path = public, extensions
          -- This is an UPDATE operation
 
          -- Check for the existence of the occasion and get its current unit
-         SELECT unit, features, is_order_synchronization_enabled INTO final_unit, old_features, old_sync_enabled FROM public.occasions WHERE id = occ_id FOR UPDATE;
+         SELECT unit, features, start_time, end_time, is_order_synchronization_enabled
+         INTO old_unit,old_features,old_start_time,old_end_time,old_sync_enabled
+         FROM public.occasions WHERE id=occ_id FOR UPDATE;
          IF NOT FOUND THEN
              RAISE EXCEPTION 'Occasion with ID % not found', occ_id;
          END IF;
@@ -124,7 +127,7 @@ SET search_path = public, extensions
          PERFORM public.validate_ticket_layout_references(occ_id, f->'layout') FROM jsonb_array_elements(processed_features) f WHERE f->>'code'='ticket' AND f ? 'layout';
 
          -- Determine the final unit, allowing it to be updated.
-         final_unit := COALESCE((input_data->>'unit')::BIGINT, final_unit);
+         final_unit := COALESCE((input_data->>'unit')::BIGINT, old_unit);
 
          -- Security check: ensure the current user has editor rights on the target unit.
          IF NOT public.can_edit_occasion(occ_id,final_unit) THEN
@@ -246,11 +249,6 @@ SET search_path = public, extensions
      -- Check if form feature is enabled and handle related logic.
      -- This will now be triggered if is_app_supported was false (based on organization settings).
      IF jsonb_path_exists(updated_occ.features, '$[*] ? (@.code == "form" && @.is_enabled == true)') THEN
-         -- Extract the settings for the 'form' feature from the newly saved data
-         SELECT elem INTO v_form_settings
-         FROM jsonb_array_elements(updated_occ.features) AS elem
-         WHERE elem->>'code' = 'form';
-
          -- Create a default form if one doesn't exist for the occasion
          IF NOT EXISTS (SELECT 1 FROM public.forms WHERE occasion = occ_id) THEN
              v_form_link := NULLIF(btrim(input_data->>'form_link'), '');
@@ -260,21 +258,27 @@ SET search_path = public, extensions
                PERFORM public.create_form(occ_id,v_form_link,'Registration');
              END IF;
          END IF;
-
-         -- Check if reminders are enabled within the form feature
-         IF (v_form_settings->>'reminder_is_enabled')::boolean IS TRUE THEN
-             -- Get the reminder interval, defaulting to 1 day (86400 seconds) if not specified
-             v_reminder_interval_seconds := COALESCE(
-                 (v_form_settings->>'reminder_interval_seconds')::bigint,
-                 86400
-             );
-             -- Call the function to queue payment reminders for all relevant orders
-
-         END IF;
      END IF;
 
-     -- Revalidate in-flight reminders after every relevant occasion update.
-     PERFORM public.queue_payment_reminders(occ_id,coalesce(v_reminder_interval_seconds,86400));
+     IF old_unit IS NOT NULL AND old_unit IS DISTINCT FROM updated_occ.unit THEN
+         -- The unit owns both bank availability and the queued delivery scope.
+         PERFORM public.queue_payment_reminders_for_payments_internal(occ_id,NULL);
+     ELSIF old_unit IS NOT NULL AND (old_features IS DISTINCT FROM updated_occ.features
+       OR old_start_time IS DISTINCT FROM updated_occ.start_time) THEN
+         PERFORM public.queue_payment_reminders_for_payments_internal(occ_id,ARRAY(
+           SELECT DISTINCT p.id FROM eshop.orders o
+           JOIN eshop.payment_info p ON p.id=o.payment_info
+           JOIN public.forms f ON f.id=o.form AND f.occasion=occ_id
+           CROSS JOIN LATERAL public.payment_reminder_schedule_internal(old_features,old_start_time,f.data) previous_schedule
+           CROSS JOIN LATERAL public.payment_reminder_schedule_internal(updated_occ.features,updated_occ.start_time,f.data) next_schedule
+           WHERE o.occasion=occ_id AND p.payment_method='bank'
+             AND p.data#>>'{payment_policy,mode}' IS DISTINCT FROM 'none'
+             AND (previous_schedule.lead_seconds IS DISTINCT FROM next_schedule.lead_seconds OR
+               (p.deposit_amount IS NOT NULL AND previous_schedule.deposit_deadline IS DISTINCT FROM next_schedule.deposit_deadline))
+             AND public.payment_provider_call_internal('bank','form_availability',
+               jsonb_build_object('formId',f.id))->'available'='true'::jsonb
+         ));
+     END IF;
      IF updated_occ.is_order_synchronization_enabled AND (
        NOT coalesce(old_sync_enabled,false) OR (
         NOT jsonb_path_exists(coalesce(old_features,'[]'), '$[*] ? (@.code == "ticket" && @.is_enabled == true)')
@@ -299,6 +303,13 @@ SET search_path = public, extensions
          -- Saved seat selectors use the plan immediately. Ordinary forms keep
          -- their product choices, capacity and waitlist until that selector is enabled.
          PERFORM public.sync_form_blueprint_internal(id) FROM public.forms WHERE occasion=occ_id ORDER BY id;
+     END IF;
+     IF old_unit IS NOT NULL AND old_end_time IS DISTINCT FROM updated_occ.end_time THEN
+         -- An inherited end date can make even a future campaign due. The
+         -- scope lock serializes this with form saves and the maintenance worker.
+         UPDATE public.sale_opening_campaigns c SET next_maintenance_at=clock_timestamp()
+         FROM public.forms f WHERE f.id=c.form_id AND f.occasion=occ_id
+           AND c.phase<>'cancelled' AND c.closed_at IS NULL AND c.next_maintenance_at>clock_timestamp();
      END IF;
  END;
  $$;

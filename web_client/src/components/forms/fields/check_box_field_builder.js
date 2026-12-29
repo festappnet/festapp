@@ -23,7 +23,8 @@ export class CheckBoxFieldBuilder {
         const optionsContainer = document.createElement('div');
         optionsContainer.className = 'checkbox-options';
 
-        if (field.options) {
+        if (field.options?.length) {
+            optionsContainer.dataset.checkboxGroup = '';
             field.options.forEach(opt => {
                 const wrapper = OptionBuilderHelper.buildOptionWrapper(field, opt, formModel, 'checkbox', isCard);
                 optionsContainer.appendChild(wrapper);

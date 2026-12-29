@@ -9,14 +9,25 @@ void main() {
       calls++;
       return {
         'status': 'email_sent',
+        'deliveryEmail': 'account@example.test',
         'maskedEmail': 'a***@example.test',
         'expiresAt': '2026-08-04T12:00:00Z',
       };
     });
     final result = await service.request();
     expect(calls, 1);
-    expect(result.maskedEmail, 'a***@example.test');
+    expect(result.deliveryEmail, 'account@example.test');
     expect(result.expiresAt.isUtc, isTrue);
+  });
+
+  test('uses the masked address during a frontend-first rollout', () async {
+    final service = AccountDeletionService(invoke: () async => {
+          'status': 'email_sent',
+          'maskedEmail': 'a***@example.test',
+          'expiresAt': '2026-08-04T12:00:00Z',
+        });
+
+    expect((await service.request()).deliveryEmail, 'a***@example.test');
   });
 
   test('does not report an unsuccessful request as email sent', () async {

@@ -22,6 +22,7 @@ import 'package:fstapp/components/newsletter/newsletter_dialog.dart';
 import 'package:fstapp/components/newsletter/newsletter_layout_strings.dart';
 import 'package:fstapp/components/newsletter/newsletter_contacts_dialog.dart';
 import 'package:fstapp/components/organizer_email/sender_dns_guide.dart';
+import 'package:fstapp/components/unit/verification/db_unit_verification.dart';
 import 'package:fstapp/components/unit/verification/verification_strings.dart';
 import 'package:fstapp/components/single_data_grid/data_grid_strings.dart';
 import 'package:fstapp/components/single_data_grid/single_table_data_grid.dart';
@@ -449,13 +450,28 @@ void main() {
       },
     });
     rights.value = organizer;
+    var status = 'verified';
+    final verification = DbUnitVerification(
+      rpc: (name, params) async {
+        expect(name, 'get_unit_legal_profile');
+        expect(params, {'p_unit': 7});
+        return {
+          'code': 200,
+          'profile': {'unitId': 7, 'revision': 1, 'status': status},
+        };
+      },
+    );
     final router = RootStackRouter.build(
       routes: [
         AutoRoute(
           page: PageInfo(
             'Orders',
-            builder: (_) =>
-                const Scaffold(body: BuyerEmailAction(occasionId: 42)),
+            builder: (_) => Scaffold(
+              body: BuyerEmailAction(
+                occasionId: 42,
+                verification: verification,
+              ),
+            ),
           ),
           path: '/',
         ),
@@ -484,6 +500,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.lock_outline), findsOneWidget);
     await tap(tester, BuyerEmailStrings.open);
+    expect(find.text(BuyerEmailStrings.unavailable), findsOneWidget);
+    expect(find.text(BuyerEmailStrings.verificationRequired), findsNothing);
+    expect(find.text(VerificationStrings.text('title')), findsNothing);
+    await router.maybePop();
+    await tester.pumpAndSettle();
+
+    status = 'unverified';
+    await tap(tester, BuyerEmailStrings.open);
     expect(find.text(BuyerEmailStrings.verificationRequired), findsOneWidget);
     expect(find.byType(BuyerEmailDialog), findsNothing);
     expect(find.byType(RichHtmlEditor), findsNothing);
@@ -509,6 +533,10 @@ void main() {
       await tap(tester, BuyerEmailStrings.preview);
       expect(find.text(BuyerEmailStrings.send), findsOneWidget);
 
+      expect(find.byType(RichHtmlEditor), findsNothing);
+      expect(requests.last.containsKey('includeWaitlist'), isFalse);
+      await tap(tester, BuyerEmailStrings.editMessage);
+      await tap(tester, BuyerEmailStrings.includeWaitlist);
       final body = editor(tester, subject: false).controller;
       final greeting = body.authoring!.entry('greeting')!;
       await tester.tap(find.byIcon(Icons.alternate_email).last);
@@ -520,6 +548,7 @@ void main() {
       expect(find.text(BuyerEmailStrings.send), findsNothing);
       await tap(tester, BuyerEmailStrings.preview);
       expect(requests.last['draft']['body'], contains('{{greeting}}'));
+      expect(requests.last['includeWaitlist'], isTrue);
     },
   );
 
@@ -845,6 +874,7 @@ void main() {
       return _preview(0);
     }, allowed: allowed);
     await tap(tester, BuyerEmailStrings.preview);
+    expect(find.text(BuyerEmailStrings.noRecipients), findsOneWidget);
     expect(
       tester
           .widget<FilledButton>(
@@ -908,11 +938,32 @@ void main() {
             return _batch;
         }
       });
+      await tap(tester, BuyerEmailStrings.includeWaitlist);
       await authorizeSend(tester);
       expect(find.text(BuyerEmailStrings.unknown), findsOneWidget);
       await tap(tester, BuyerEmailStrings.recover);
       expect(find.text(BuyerEmailStrings.queued), findsOneWidget);
       expect(find.text(BuyerEmailStrings.result('waiting', 4)), findsOneWidget);
+      await tap(tester, BuyerEmailStrings.newMessage);
+      expect(
+        tester
+            .widget<CheckboxListTile>(
+              find.widgetWithText(
+                CheckboxListTile,
+                BuyerEmailStrings.includeWaitlist,
+              ),
+            )
+            .value,
+        isFalse,
+      );
+      expect(
+        editor(tester, subject: true).controller.plainText.trim(),
+        isEmpty,
+      );
+      expect(
+        editor(tester, subject: false).controller.plainText.trim(),
+        '{{buyerNoticeHeading}}',
+      );
     },
   );
 

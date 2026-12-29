@@ -3,13 +3,8 @@ import 'feature_constants.dart';
 
 /// Feature backing the "Pobyt (kapacitní skupiny)" / Inventory module.
 ///
-/// Lets an occasion decide which kinds of capacity groups are allowed. The two
-/// top-level modes are mutually exclusive:
-///   * [FeatureConstants.servicesModeStay] – accommodation and/or food pools.
-///   * [FeatureConstants.servicesModeCapacityGroups] – generic capacity groups
-///     only (the `other` pool type).
-///
-/// Within stay mode, accommodation and food are independently toggleable.
+/// Stay mode manages accommodation and food in a participant table. Capacity
+/// groups mode uses inventory for all pool types.
 class ServicesFeature extends Feature {
   String mode;
   bool allowAccommodation;
@@ -33,13 +28,13 @@ class ServicesFeature extends Feature {
       mode == FeatureConstants.servicesModeCapacityGroups;
   bool get isStayMode => !isCapacityGroupsMode;
 
-  /// Accommodation is offered only in stay mode when its sub-toggle is on.
+  /// Enables the accommodation column and editor in the stay table.
   bool get allowsAccommodation => isStayMode && allowAccommodation;
 
-  /// Food is offered only in stay mode when its sub-toggle is on.
+  /// Enables the food column and editor in the stay table.
   bool get allowsFood => isStayMode && allowFood;
 
-  /// Generic capacity groups are offered only in capacity-groups mode.
+  /// Enables inventory management for accommodation, food and other pools.
   bool get allowsCapacityGroups => isCapacityGroupsMode;
 
   bool get supportsRoomRules => allowsCapacityGroups || allowsAccommodation;

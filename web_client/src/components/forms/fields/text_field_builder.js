@@ -125,11 +125,13 @@ export class TextFieldBuilder {
                              result = prefix + ' ' + current.replace(/^\+\d+\s*/, '');
                          }
                     } else {
-                        result = prefix + ' ' + current;
+                        const digits = current.replace(/\D/g, '');
+                        const localNumber = /^(420|421)\d{9}$/.test(digits) ? digits.slice(3) : current;
+                        result = prefix + ' ' + localNumber;
                     }
                     
-                    input.value = PhoneFormatter.cleanPhoneNumber(result); 
-                    PhoneFormatter.formatInput(input);
+                    input.value = result;
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
                     input.focus({preventScroll: true});
                 };
                 return chip;

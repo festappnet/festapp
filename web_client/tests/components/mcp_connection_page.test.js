@@ -128,6 +128,41 @@ test('native callback is isolated and success waits for server acknowledgement',
     assert.equal(f.container.querySelector('button[data-primary]').textContent, 'Zavřít okno');
     assert.equal(f.container.querySelector('.mcp-connected').getAttribute('role'), 'status');
 });
+test('a consent page reopened after the native client connected shows success after details returns 403', async () => {
+    const f = fixture({ invoke: body => body.operation === 'details'
+        ? { error: { context: new Response('{"error":"connection_unavailable"}', { status: 403 }) } }
+        : { data: { status: 'connected' } } });
+    await f.page.init();
+    assert.deepEqual(f.calls.map(c => c.operation), ['details', 'status']);
+    assert.equal(f.page.state, 'connected');
+    assert.match(f.container.textContent, /Propojeno/);
+});
+test('a competing native approval that returns 403 observes the original approval through completion', async () => {
+    const statuses = ['pending', 'connected'];
+    const f = fixture({ native: true, invoke: body => {
+        if (body.operation === 'details') return { data: { applicationType: 'native', occasions: [{ id: 99, title: 'Ples' }] } };
+        if (body.operation === 'approve') return { error: { context: new Response('{"error":"connection_unavailable"}', { status: 403 }) } };
+        return { data: { status: statuses.shift() } };
+    } });
+    await f.page.init();
+    f.page.selected.add(99);
+    await f.page.finish('approve');
+    assert.deepEqual(f.calls.map(c => c.operation), ['details', 'approve', 'status', 'status']);
+    assert.equal(f.page.state, 'connected');
+    assert.equal(f.popup.closed, true);
+    assert.deepEqual(f.navigation, []);
+});
+test('a rejected approval with unavailable status still shows an error', async () => {
+    const f = fixture({ native: true, invoke: body => body.operation === 'details'
+        ? { data: { applicationType: 'native', occasions: [{ id: 99, title: 'Ples' }] } }
+        : { error: { context: new Response('{"error":"connection_unavailable"}', { status: 403 }) } } });
+    await f.page.init();
+    f.page.selected.add(99);
+    await f.page.finish('approve');
+    assert.deepEqual(f.calls.map(c => c.operation), ['details', 'approve', 'status']);
+    assert.equal(f.page.state, 'error');
+    assert.equal(f.popup.closed, true);
+});
 test('lost completion acknowledgement offers no second approval and leaves callback alive', async () => {
     const f = fixture({ native: true, invoke: async body => {
         if (body.operation === 'details') return { data: { client: 'Codex', applicationType: 'native', occasions: [{ id: 99, title: 'Ples' }] } };

@@ -1,13 +1,17 @@
 import type { MailLocation } from './mailLocation';
 import type { MessageFilterState } from './MessageFilters';
 
+export type MailboxSettingsSection = 'personal' | 'shared' | 'absence' | 'aliases' | 'export';
+
 export type MailRoute = MailLocation & {
   organization: number;
   view: 'mail' | 'settings' | 'admin';
+  settingsSection?: MailboxSettingsSection;
   page: number;
   filters: Omit<MessageFilterState, 'edition'>;
   message?: string;
   owner?: string;
+  conversation?: boolean;
   query: string;
   scope: 'all' | 'current';
 };
@@ -27,6 +31,9 @@ export function mailHash(route: MailRoute) {
   const params = new URLSearchParams();
   if (route.view !== 'mail') params.set('view', route.view);
   else if (route.message) params.set('message', route.message);
+  if (route.view === 'settings' && route.settingsSection && route.settingsSection !== 'personal') {
+    params.set('section', route.settingsSection);
+  }
   if (route.page && !route.query) params.set('page', String(route.page + 1));
   if (route.edition) params.set('edition', route.edition);
   if (route.filters.unread) params.set('unread', '1');
@@ -48,12 +55,14 @@ export function parseMailHash(hash: string, tenant?: number): MailRoute | null {
   if (folder.includes('\0')) return null;
   const params = new URLSearchParams(match[4]);
   const view = params.get('view');
+  const section = params.get('section');
   const message = params.get('message');
   const edition = params.get('edition');
   const page = Number(params.get('page'));
   return {
     organization, mailboxId: match[2], folder,
     view: view === 'admin' || view === 'settings' ? view : 'mail',
+    ...(view === 'settings' && (section === 'shared' || section === 'absence' || section === 'aliases' || section === 'export') ? { settingsSection: section } : {}),
     message: !view && message && uuid.test(message) ? message : undefined,
     edition: edition === 'current' || edition === 'previous' ? edition : undefined,
     page: Number.isInteger(page) && page > 0 && page <= 1_000_000 ? page - 1 : 0,
@@ -68,8 +77,9 @@ export function parseMailHash(hash: string, tenant?: number): MailRoute | null {
 export function readMailRoute(userId: string, tenant?: number): MailRoute | null {
   const route = parseMailHash(location.hash, tenant);
   const saved = history.state?.festappMail;
-  if (!route || saved?.userId !== userId || saved.hash !== location.hash || !saved.query ||
-      typeof saved.query !== 'string' || typeof saved.folder !== 'string' || !uuid.test(saved.mailboxId)) return route;
+  if (!route || saved?.userId !== userId || saved.hash !== location.hash) return route;
+  if (route.message && saved.conversation === true) route.conversation = true;
+  if (!saved.query || typeof saved.query !== 'string' || typeof saved.folder !== 'string' || !uuid.test(saved.mailboxId)) return route;
   return { ...route, query: saved.query, scope: saved.scope === 'current' ? 'current' : 'all',
     mailboxId: saved.mailboxId, folder: saved.folder,
     page: Number.isSafeInteger(saved.page) && saved.page >= 0 ? saved.page : 0,
@@ -84,31 +94,37 @@ export function writeMailRoute(route: MailRoute, userId: string, replace: boolea
   for (const key of ['mailbox', 'message', 'thread', 'view', 'action']) url.searchParams.delete(key);
   const entry = {
     userId, hash, query: route.query, scope: route.query ? route.scope : 'all',
-    mailboxId: route.mailboxId, folder: route.folder, page: route.page,
+    mailboxId: route.mailboxId, folder: route.folder, page: route.page, conversation: Boolean(route.message && route.conversation),
   };
   if (url.href === location.href && Object.entries(entry).every(([key, value]) => previous?.[key] === value)) return;
-  const fromList = !replace && route.message && previous?.userId === userId && previous.hash === location.hash &&
-    previous.hash === mailHash({ ...route, message: undefined, owner: undefined });
+  const fromList = route.message && previous?.userId === userId && previous.hash === location.hash &&
+    (replace ? previous.fromList : previous.hash === mailHash({ ...route, message: undefined, owner: undefined }));
   const state = { ...history.state, festappMail: { ...entry, fromList: !!fromList } };
   if (replace) history.replaceState(state, '', url);
   else history.pushState(state, '', url);
 }
 
 // Register in the root layout before Expo's popstate listener. Otherwise the
-// router remounts Desk, dropping search and scroll state during traversal.
-let desk: { path: string; restore: () => void } | undefined;
+// router remounts the workspace, dropping its state during traversal.
+let workspace: { matches: () => boolean; restore: () => void } | undefined;
 
 export function installMailHistory() {
   const restore = (event: PopStateEvent) => {
-    if (desk?.path !== location.pathname || !location.hash.startsWith('#mail/')) return;
+    if (!workspace?.matches()) return;
     event.stopImmediatePropagation();
-    desk.restore();
+    workspace.restore();
   };
   window.addEventListener('popstate', restore, true);
   return () => window.removeEventListener('popstate', restore, true);
 }
 
-export function listenToMailHistory(restore: () => void) {
-  desk = { path: location.pathname, restore };
-  return () => { if (desk?.restore === restore) desk = undefined; };
+export function listenToMailHistory(restore: () => void, namespace = 'mail') {
+  const path = location.pathname;
+  const search = location.search;
+  workspace = {
+    matches: () => location.pathname === path && location.hash.startsWith('#' + namespace + '/')
+      && (namespace === 'mail' || location.search === search),
+    restore,
+  };
+  return () => { if (workspace?.restore === restore) workspace = undefined; };
 }

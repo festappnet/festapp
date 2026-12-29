@@ -23,13 +23,15 @@ BEGIN
     'expired reset token cannot change the password'
   );
 
+  -- A fresh request replaces the account's existing reset token.
+  UPDATE auth.users SET encrypted_password=NULL WHERE id=v_user;
   v_token:=gen_random_uuid();
-  INSERT INTO public.user_reset_token(token,"user") VALUES(v_token,v_user);
+  UPDATE public.user_reset_token SET token=v_token,created_at=now() WHERE "user"=v_user;
   v_result:=public.set_user_password_token(v_token,'replacement-password');
-  PERFORM assert_eq((v_result->>'code')::int,200,'fresh reset token succeeds');
+  PERFORM assert_eq((v_result->>'code')::int,200,'fresh token can set a first password');
   PERFORM assert_true(
-    (SELECT encrypted_password FROM auth.users WHERE id=v_user)<>v_old_hash,
-    'fresh reset token changes the password'
+    (SELECT encrypted_password FROM auth.users WHERE id=v_user) IS NOT NULL,
+    'fresh reset token sets the password'
   );
   PERFORM assert_false(
     EXISTS(SELECT 1 FROM public.user_reset_token WHERE "user"=v_user),

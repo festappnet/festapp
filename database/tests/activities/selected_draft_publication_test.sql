@@ -17,6 +17,10 @@ BEGIN
  first:=public.save_activity_draft_client_sync_v1(oc,gen_random_uuid(),0,history,NULL);
  second:=public.save_activity_draft_client_sync_v1(oc,gen_random_uuid(),0,newer_history,NULL);
  ASSERT first#>>'{data,draftId}'<>second#>>'{data,draftId}';
+ result:=public.discard_activity_draft_client_sync_v1(oc,gen_random_uuid(),(first#>>'{data,draftId}')::bigint);
+ ASSERT result->>'status'='conflict','discard checks the exact selected draft';
+ ASSERT EXISTS(SELECT 1 FROM public.activity_history WHERE id=(second#>>'{data,draftId}')::bigint);
+
  history:=history||jsonb_build_object('_consume_autosave',jsonb_build_object('id',first#>'{data,draftId}'));
  result:=public.publish_activities_client_sync_v1(oc,command,0,'[]',history,NULL);
  ASSERT result->>'code'='200';ASSERT result#>>'{data,draftConsumed}'='false';

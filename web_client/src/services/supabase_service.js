@@ -127,8 +127,14 @@ export class SupabaseService {
         const client = SupabaseService.getClient();
         const activeOrigin = SupabaseService._backend.supabaseUrl;
         const previousOrigin = browserStorage.getItem(SupabaseService.originMarkerKey);
+        const storedSession = browserStorage.getItem(SupabaseService.tokenKey);
         const { data, error } = await client.auth.getSession();
-        if (error) throw error;
+        if (error) {
+            if (!SupabaseService._isTerminalRefreshError(error)) throw error;
+            await SupabaseService._clearTerminalSession(client, storedSession);
+            browserStorage.setItem(SupabaseService.originMarkerKey, activeOrigin);
+            return client;
+        }
         const session = data?.session;
         if (session && previousOrigin !== activeOrigin) {
             const refreshToken = session.refresh_token;
@@ -137,12 +143,7 @@ export class SupabaseService {
                 await client.auth.refreshSession({ refresh_token: refreshToken });
             if (refreshError || !refreshed?.session) {
                 if (SupabaseService._isTerminalRefreshError(refreshError)) {
-                    try {
-                        await client.auth.signOut({ scope: 'local' });
-                    } catch (signOutError) {
-                        console.warn('Local Supabase session cleanup failed', signOutError);
-                    }
-                    browserStorage.removeItem(SupabaseService.tokenKey);
+                    await SupabaseService._clearTerminalSession(client, storedSession);
                     browserStorage.setItem(SupabaseService.originMarkerKey, activeOrigin);
                     return client;
                 }
@@ -154,8 +155,19 @@ export class SupabaseService {
     }
 
     static _isTerminalRefreshError(error) {
-        return error?.code === 'refresh_token_not_found' ||
-            error?.code === 'refresh_token_already_used';
+        return ['refresh_token_not_found', 'refresh_token_already_used', 'session_not_found', 'user_not_found']
+            .includes(error?.code);
+    }
+
+    static async _clearTerminalSession(client, storedSession) {
+        const key = SupabaseService.tokenKey;
+        if (browserStorage.getItem(key) !== storedSession) return;
+        try {
+            await client.auth.signOut({ scope: 'local' });
+        } catch (error) {
+            console.warn('Local Supabase session cleanup failed', error);
+        }
+        if (browserStorage.getItem(key) === storedSession) browserStorage.removeItem(key);
     }
 
     // --- Data ---

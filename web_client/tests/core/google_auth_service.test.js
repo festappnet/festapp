@@ -92,7 +92,7 @@ test('consent return keeps only the exact first-party request query', async () =
  const {safeAuthReturnPath}=await import('../../src/services/google_auth_service.js');
  const valid='/settings/mcp-connect?request='+'R'.repeat(43);
  assert.equal(safeAuthReturnPath(valid),valid);
- for(const bad of [valid+'&next=https://evil.example',valid+'&request=x','//evil.example','/settings/mcp-connect?request=x','/form/test?token=private']) assert.equal(safeAuthReturnPath(bad),'/');
+ for(const bad of ['/google-auth',valid+'&next=https://evil.example',valid+'&request=x','//evil.example','/settings/mcp-connect?request=x','/form/test?token=private']) assert.equal(safeAuthReturnPath(bad),'/');
 });
 
 test('real Google start and callback preserve organizer creation through account proof', async t => {

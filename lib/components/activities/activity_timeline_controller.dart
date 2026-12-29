@@ -1,14 +1,14 @@
 // activity_timeline_controller.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/components/activities/activity_model.dart';
+import 'activity_projection.dart';
 
 class ActivityTimelineController {
   final List<ActivityUserInfoModel> allUsers;
   final List<ActivityPlaceModel> allPlaces;
   final List<ActivityEventModel> allEvents;
-  final List<ActivityModel> allActivities;
-  final Map<ActivityModel, List<ActivityAssignmentModel>> activityAssignments;
-  final Map<String, Duration> userAssignedHours;
+  final Listenable planChanges;
+  final ActivityProjection Function() readProjection;
   final String userFilter;
   final String placeFilter;
   final String eventFilter;
@@ -18,10 +18,10 @@ class ActivityTimelineController {
   final void Function(ActivityUserInfoModel) onUserDragStarted;
   final VoidCallback onUserDragEnd;
   final VoidCallback hideAssignmentDetailOverlay;
-  final void Function(ActivityUserInfoModel targetUser,
+  final bool Function(ActivityUserInfoModel targetUser,
       List<ActivityAssignmentModel> assignmentsToCopy) onCopyAssignments;
-  final void Function(List<ActivityAssignmentModel>) onDeleteAssignments;
-  final void Function(ActivityAssignmentModel, dynamic)
+  final bool Function(List<ActivityAssignmentModel>) onDeleteAssignments;
+  final bool Function(ActivityAssignmentModel, Object)
       onRemoveLinkFromAssignment;
 
   final bool isDark;
@@ -30,9 +30,8 @@ class ActivityTimelineController {
     required this.allUsers,
     required this.allPlaces,
     required this.allEvents,
-    required this.allActivities,
-    required this.activityAssignments,
-    required this.userAssignedHours,
+    required this.planChanges,
+    required this.readProjection,
     required this.userFilter,
     required this.placeFilter,
     required this.eventFilter,
@@ -48,6 +47,5 @@ class ActivityTimelineController {
     required this.isDark,
   });
 
-  Color get hintColor => isDark ? Colors.white54 : Colors.black54;
   Color get textColor => isDark ? Colors.white : Colors.black87;
 }

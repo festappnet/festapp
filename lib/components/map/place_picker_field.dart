@@ -18,6 +18,9 @@ class PlacePickerField extends StatelessWidget {
   /// Shown when nothing is selected. Defaults to an em dash.
   final String? placeholder;
 
+  /// Optional label for explicitly choosing no place.
+  final String? unassignLabel;
+
   const PlacePickerField({
     super.key,
     required this.places,
@@ -25,6 +28,7 @@ class PlacePickerField extends StatelessWidget {
     required this.onChanged,
     required this.labelText,
     this.placeholder,
+    this.unassignLabel,
   });
 
   @override
@@ -38,8 +42,10 @@ class PlacePickerField extends StatelessWidget {
           builder: (_) => PlaceSearchDialog(
             allPlaces: places,
             currentPlace: selected,
+            unassignLabel: unassignLabel,
           ),
         );
+        if (!context.mounted) return;
         if (result is PlaceModel) {
           onChanged(result.id);
         } else if (result is UnassignAction) {

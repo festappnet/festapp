@@ -7,6 +7,17 @@ import { FormHelper } from './form_helper.js';
 
 export class FormValidator {
 
+    static _isChoiceGroup(input) {
+        return input.type === 'radio' || (input.type === 'checkbox' &&
+            input.closest('[data-checkbox-group], [data-product-multiple]'));
+    }
+
+    static _hasCheckedChoice(form, input) {
+        const controls = form.elements.namedItem(input.name);
+        const choices = controls?.nodeType === 1 ? [controls] : Array.from(controls ?? []);
+        return choices.some(choice => choice.checked && !choice.matches(':disabled'));
+    }
+
     static handleInputValidation(e, form, session) {
          if (!session) return;
          
@@ -33,19 +44,10 @@ export class FormValidator {
          let failureReason = null;
          
          if (target.type === 'radio' || target.type === 'checkbox') {
-             // For Checkbox/Radio, we need to check group if required
-             // But usually required applies to the GROUP. 
-             // If individual checkbox is required (e.g. Terms), check checked.
-             const multiple = target.closest('[data-product-multiple]');
-             if (isRequired && multiple) {
-                 nowValid = !!multiple.querySelector('input:checked');
-                 if (!nowValid) failureReason = FormStrings.fieldCannotBeEmpty;
-             } else if (target.type === 'checkbox' && isRequired) {
-                 nowValid = target.checked;
-                 if (!nowValid) failureReason = FormStrings.fieldCannotBeEmpty;
-             } else if (target.type === 'radio' && isRequired) {
-                 const group = form.querySelectorAll(`input[name="${fieldName}"]`);
-                 nowValid = Array.from(group).some(i => i.checked);
+             if (isRequired) {
+                 nowValid = FormValidator._isChoiceGroup(target)
+                     ? FormValidator._hasCheckedChoice(form, target)
+                     : target.checked;
                  if (!nowValid) failureReason = FormStrings.fieldCannotBeEmpty;
              }
          } else if (!(target.type === 'email' && e.type !== 'blur')) {
@@ -181,10 +183,8 @@ export class FormValidator {
                 // --- Manual Required Check (replacing native input.required) ---
                 if (el.dataset.required === 'true') {
                     let valid = true;
-                    if (el.type === 'radio' || el.closest('[data-product-multiple]')) {
-                        // Check if ANY in group is checked (skip if already validated group via name)
-                         const group = form.querySelectorAll(`input[name="${el.name}"]`);
-                         valid = Array.from(group).some(i => i.checked);
+                    if (FormValidator._isChoiceGroup(el)) {
+                        valid = FormValidator._hasCheckedChoice(form, el);
                     } else if (el.type === 'checkbox') {
                         // Strict requirement (must be checked)
                         valid = el.checked;
@@ -423,7 +423,11 @@ export class FormValidator {
                          control.setAttribute('aria-invalid', 'true');
                          control.dataset.validationDescription = errorDiv.id;
                          control.setAttribute('aria-describedby', [control.getAttribute('aria-describedby'), errorDiv.id].filter(Boolean).join(' '));
-                         errorDiv.textContent = message;
+                         if (input.validationErrorHtml && control.validationMessage === message) {
+                             errorDiv.innerHTML = input.validationErrorHtml;
+                         } else {
+                             errorDiv.textContent = message;
+                         }
                          errorDiv.style.display = 'block';
                      } else {
                          console.error('[FormValidator] Error div not found in container', fieldContainer);

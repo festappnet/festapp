@@ -169,6 +169,20 @@ sequence and tenant separately before applying production changes.
 
 ## Newsletter delivery
 
+On the canonical self-hosted backend, use `install-organizer-sender-recovery.sh`
+from the reviewed release tree with the verified `FESTAPP_RUNTIME_DATABASE` and
+`FESTAPP_ORGANIZER_SENDER_INSTALL_ACK=install-canonical-organizer-sender-recovery`.
+Pause and drain email first. The script applies the three pinned sender and
+newsletter migrations together and registers the DNS check every five minutes
+in the `postgres` control database. The application database retains its cron
+stubs. Install and restart the matching Functions bundle before resuming mail.
+
+When SES marks a new Easy DKIM identity as failed, the verifier checks all three
+current CNAME targets before restarting the provider check with its existing key
+length. The provisioner needs `ses:PutEmailIdentityDkimSigningAttributes`
+restricted to tagged organizer identities. Identities already authorized for
+sending and non-Easy-DKIM identities are excluded from this restart.
+
 The default sending identity is `newsletter@news.vstupenky.online` in SES
 `eu-central-1`. The queue worker uses `EMAIL_SES_NEWSLETTER_SET=festapp-marketing`
 and `EMAIL_SES_NEWSLETTER_FROM=newsletter@news.vstupenky.online`.
@@ -177,7 +191,7 @@ in the canonical Functions environment. The public ingress strips the token
 before proxy access logs and the handler accepts a body-based one-click POST.
 
 1. With an authorized AWS CLI profile, run `python3 automation/email-delivery/newsletter-ses.py --feedback-topic <canonical-topic-arn> --apply`. The script checks the account and region and creates missing dedicated SES resources. Publish its DNS records as DNS-only in the zone. Confirm the parent DMARC policy applies to the sending subdomain. Use `--require-verified` for the final readback.
-2. Attach the checked-in `ses-organizer-provisioner-iam-policy.json` to a dedicated SES provisioning principal in the same AWS account. Project its credentials via `EMAIL_SES_PROVISIONER_ACCESS_KEY_ID` and `EMAIL_SES_PROVISIONER_SECRET_ACCESS_KEY`, with the optional `EMAIL_SES_PROVISIONER_SESSION_TOKEN`. Verify that only `organizer-email-sender` receives them. The queue principal uses the separate sender policy, which grants custom delivery only for identities tagged `FestappPurpose=organizer-email`.
+2. Attach the checked-in `ses-organizer-provisioner-iam-policy.json` to a dedicated SES provisioning principal in the same AWS account. Project its credentials via `EMAIL_SES_PROVISIONER_ACCESS_KEY_ID` and `EMAIL_SES_PROVISIONER_SECRET_ACCESS_KEY`, with the optional `EMAIL_SES_PROVISIONER_SESSION_TOKEN`. Verify that only `organizer-email-sender` receives them. The provisioner creates the SES sending authorization policy `FestappOrganizerGateway` on each tagged organizer domain after TXT and DKIM verification. It grants the queue principal permission to send from addresses on that domain. Keep `ses:CreateEmailIdentityPolicy` restricted to tagged organizer domain identities and preserve the platform identity exclusions. The provisioner confirms the policy before activating the sender. After rollout, verify previously active senders have completed this check.
    With verified source and canonical host access, use `configure-newsletter-email.py --credentials <root-owned-json>` to preflight the complete overlay. The private file uses `accessKeyId`, `secretAccessKey`, and an optional `sessionToken`. Apply with `--apply` after pausing and draining the queue. Generate the ingress candidate from the installed Caddyfile with `render-caddy.py --newsletter-on <installed-copy>`. Validate the exact candidate and its digest, then use `apply-security-config.sh` with `FESTAPP_SECURITY_CONFIG_ACK=reload-approved-newsletter-unsubscribe-redaction` to reload and compare the active configuration. Restore normal queue operation only after the worker and ingress verifications pass.
 3. With a verified organizer, add the full From address in **Email senders**. Publish the shown TXT challenge, then select **Verify DNS**. The worker checks TXT before creating the exact SES domain identity. Publish the three displayed CNAMEs and select **Verify DNS** again. The worker activates the sender after checking the exact identity, account and DKIM status. Repeat with the same address to resume a pending request. Existing SES identities without the managed tag are reserved for operator review. Keep the TXT proof published because the sender checks it at delivery time.
 4. Verify the signed SNS feedback route, the trust boundary for public unsubscribe and a controlled raw-message readback. The latter must show aligned DKIM and a signature covering both unsubscribe headers. Verify the controlled test mailbox and the one-click withdrawal behavior before allowing a real mailing.
@@ -263,13 +277,15 @@ at enqueue. The worker rechecks consent, priority, rate and quota before
 delivery. The original snapshot stays available while admission is pending.
 
 The initial batch admits at most 1000 recipients. The existing minute job
-`festapp_canonical_process_email_queue` calls `recover_email_delivery()` even
-when no messages are due. Before acquiring the global send gate it tries one
-due campaign in due-time order, at most 100 recipients per tick. The campaign
-row lock and nonblocking bulk lock serialize work until commit. A rollback
+`festapp_canonical_process_email_queue` calls `run_email_delivery_recovery()`
+even when no messages are due. Its producer transaction tries one due campaign
+in due-time order, at most 100 recipients per tick. The campaign row lock and
+nonblocking bulk lock serialize work until commit, before the next transaction
+runs `recover_email_delivery()`. A rollback
 leaves the waiting rows intact. A mailbox limit defers that recipient. An
 unexpected error rolls back the continuation, logs the campaign ID and SQLSTATE,
-and delays retry for five minutes while ordinary recovery continues.
+and delays retry for five minutes while ordinary recovery continues. See the
+[email maintenance rollout](../../docs/operations/email-queue-maintenance.md).
 
 Each admitted batch has its own 24-hour run and message expiry. The rolling
 organization budget counts only linked recipients in unexpired runs, including

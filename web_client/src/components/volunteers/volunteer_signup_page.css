@@ -1,0 +1,18 @@
+.volunteer-signup { max-width: 760px; margin: auto; padding: 1.5rem 1rem 3rem; }
+.volunteer-signup h1 { margin: 0 0 1rem; text-wrap: balance; }
+.volunteer-signup-summary, .volunteer-signup article { border: 1px solid currentColor; border-radius: .75rem; padding: 1rem; }
+.volunteer-signup-summary, .volunteer-signup-filters { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.volunteer-signup-filters { margin: 1.25rem 0; }
+.volunteer-signup-filters label { display: flex; align-items: center; gap: .375rem; }
+.volunteer-signup-list { display: grid; gap: .75rem; }
+.volunteer-signup-list h2 { margin: 1rem 0 0; font-size: 1.1rem; }
+.volunteer-signup article h3 { margin: 0; }
+.volunteer-signup article p { margin: .4rem 0; }
+.volunteer-signup-description { white-space: pre-wrap; overflow-wrap: anywhere; }
+.volunteer-signup-detail { font-weight: 600; }
+.volunteer-signup button, .volunteer-signup select { font: inherit; color: inherit; padding: .5rem .75rem; border: 1px solid currentColor; border-radius: .5rem; background: transparent; }
+.volunteer-signup button:not(:disabled) { cursor: pointer; }
+.volunteer-signup button[aria-pressed=true] { text-decoration: underline; font-weight: 650; }
+.volunteer-signup button:disabled { opacity: .6; }
+.volunteer-signup button:focus-visible, .volunteer-signup select:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.volunteer-signup + [role=status] { max-width: 760px; margin: auto; padding: 0 1rem; }

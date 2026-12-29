@@ -2,6 +2,7 @@ import { digest, MAX_MAIL_BYTES, UUID } from './mail';
 
 export type InboundBindings = {
   INBOUND_DB?: D1Database;
+  WEBMAIL_INBOUND_RAW_BUCKET?: string;
   INBOUND_RAW?: R2Bucket;
   INBOUND_SIGNAL?: Queue<string>;
 };
@@ -11,7 +12,9 @@ export type Envelope = {
   sender: string;
   recipient: string;
   mailboxId: string;
+  // The active snapshot observed at intake. A miss can be resolved by PostgreSQL.
   routeVersion: number;
+  routeSource?: 'canonical';
   acceptedAt: number;
   rawHash: string;
   rawSize: number;
@@ -26,17 +29,27 @@ type Row = {
   attempts: number;
   recovery_silent: number;
   item_id: string | null;
+  state: 'pending' | 'blocked' | 'delivered';
 };
 
 export type Receipt = { id: string; mailboxId: string; deliveryId: string; rawHash: string };
+export type InventoryReceipt = Receipt & {
+  itemState: 'missing' | 'present' | 'deleted' | 'purged';
+  rawKey: string | null;
+  bytes: number | null;
+  attachments: number;
+  duplicate: boolean;
+};
 export type ReceiveResult = { id?: string | null; mailboxId?: string; quotaExceeded?: boolean; blocked?: string };
 
 type Dependencies = {
+  resolveRecipient(recipient: string): Promise<{ mailboxId: string } | null | undefined>;
   receipts(ids: string[]): Promise<Receipt[]>;
   deliver(envelope: Envelope, raw: ArrayBuffer, silent: boolean): Promise<ReceiveResult>;
   now?: () => number;
 };
 
+export const recoveryQueue = 'festapp-webmail-inbound-recovery';
 const PREFIX = 'inbound/v1/';
 const HASH = /^[a-f0-9]{64}$/;
 const LEASE_MS = 180_000;
@@ -49,7 +62,7 @@ function recipientDomain(recipient: string) {
   return at > 0 ? recipient.slice(at + 1).toLowerCase() : '';
 }
 
-export function usesDurableInbound(recipient: string, domains = '') {
+export function matchesRecipientDomain(recipient: string, domains = '') {
   const domain = recipientDomain(recipient);
   return Boolean(domain) && domains.split(',').some(entry => entry.trim().toLowerCase() === domain);
 }
@@ -118,10 +131,11 @@ export function inbound(bindings: InboundBindings, deps: Dependencies) {
 
   async function record(envelope: Envelope) {
     const { id, mailboxId, rawHash, routeVersion, acceptedAt } = envelope;
-    const row = await db!.prepare(`INSERT INTO inbound_deliveries
+    const inserted = await db!.prepare(`INSERT INTO inbound_deliveries
       (id, mailbox_id, raw_hash, route_version, accepted_at, next_at) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET id=excluded.id RETURNING *`)
+      ON CONFLICT(id) DO NOTHING RETURNING *`)
       .bind(id, mailboxId, rawHash, routeVersion, acceptedAt, acceptedAt).first<Row>();
+    const row = inserted ?? await db!.prepare('SELECT * FROM inbound_deliveries WHERE id=?').bind(id).first<Row>();
     if (!row || !matches(row, envelope)) throw new Error('inbound_ledger_conflict');
   }
 
@@ -158,7 +172,13 @@ export function inbound(bindings: InboundBindings, deps: Dependencies) {
       if (!route?.complete || !Number.isSafeInteger(route.version) || route.version <= 0) {
         throw new Error('inbound_routes_unavailable');
       }
-      if (!route.mailbox_id || route.paused) {
+      // A reachable registry is authoritative, including when a snapshot route was removed.
+      // Undefined means the registry is unavailable. An outage can use a pinned snapshot
+      // route, while a miss is retryable so an unverified address is not accepted.
+      const current = route.paused ? null : await deps.resolveRecipient(recipient);
+      if (current === undefined && !route.mailbox_id) throw new Error('inbound_routes_unavailable');
+      const mailboxId = current === undefined ? route.mailbox_id : current?.mailboxId;
+      if (!mailboxId) {
         // Check for a concurrent first acceptance under the previous version.
         object = await bucket!.head(objectKey);
         if (!object) {
@@ -166,9 +186,10 @@ export function inbound(bindings: InboundBindings, deps: Dependencies) {
           return;
         }
       } else {
-        if (!UUID.test(route.mailbox_id)) throw new Error('inbound_routes_unavailable');
-        const envelope: Envelope = { id, sender, recipient, mailboxId: route.mailbox_id,
-          routeVersion: route.version, acceptedAt: now(), rawHash, rawSize: raw.byteLength };
+        if (!UUID.test(mailboxId)) throw new Error('inbound_routes_unavailable');
+        const envelope: Envelope = { id, sender, recipient, mailboxId,
+          routeVersion: route.version, ...(current && current.mailboxId !== route.mailbox_id ? { routeSource: 'canonical' } : {}),
+          acceptedAt: now(), rawHash, rawSize: raw.byteLength };
         object = await bucket!.put(objectKey, raw, {
           onlyIf: { etagDoesNotMatch: '*' }, sha256: rawHash,
           httpMetadata: { contentType: 'message/rfc822' },
@@ -219,7 +240,7 @@ export function inbound(bindings: InboundBindings, deps: Dependencies) {
         }
         result = await deps.deliver(envelope, raw, row.recovery_silent === 1);
       }
-      if (result.blocked && ['route_changed', 'receipt_conflict', 'invalid_mime', 'payload_too_large'].includes(result.blocked)) {
+      if (result.blocked && ['route_changed', 'receipt_conflict', 'invalid_mime', 'invalid_payload', 'payload_too_large'].includes(result.blocked)) {
         throw new Blocked(result.blocked);
       }
       if (result.quotaExceeded && result.mailboxId === row.mailbox_id) throw new Blocked('quota');
@@ -234,6 +255,30 @@ export function inbound(bindings: InboundBindings, deps: Dependencies) {
     }
     await write(`UPDATE inbound_deliveries SET state='delivered', item_id=?, delivered_at=?,
       last_error=NULL, lease_token=NULL, lease_until=0 WHERE id=? AND lease_token=?`, result.id, now(), id, lease);
+  }
+
+  // R2 notifications are hints only. Never route or hydrate from event fields.
+  async function objectCreated(value: unknown) {
+    const event = value as { bucket?: unknown; object?: { key?: unknown }; action?: unknown } | null;
+    if (!bindings.WEBMAIL_INBOUND_RAW_BUCKET) throw new Error('inbound_bucket_not_configured');
+    if (event?.bucket !== bindings.WEBMAIL_INBOUND_RAW_BUCKET ||
+      typeof event.action !== 'string' || !['PutObject', 'CopyObject', 'CompleteMultipartUpload'].includes(event.action)) return;
+    const path = event.object?.key;
+    if (typeof path !== 'string') return;
+    const id = path.slice(PREFIX.length, -4);
+    if (!HASH.test(id) || key(id) !== path) return;
+    const row = await db!.prepare('SELECT * FROM inbound_deliveries WHERE id=?').bind(id).first<Row>();
+    if (!row) {
+      const object = await bucket!.head(path);
+      if (!object) throw new Error('inbound_original_missing');
+      const envelope = await verifiedEnvelope(object);
+      if (envelope.id !== id) throw new Error('inbound_original_conflict');
+      await record(envelope);
+    }
+    await write('UPDATE inbound_deliveries SET event_seen_at=? WHERE id=? AND event_seen_at IS NULL', now(), id);
+    // consume checks the lease, pause flag, receipt and pinned envelope. This
+    // also wakes an existing pending row whose normal queue signal was lost.
+    if (!row || row.state === 'pending') await consume(id);
   }
 
   async function recover() {
@@ -254,8 +299,11 @@ export function inbound(bindings: InboundBindings, deps: Dependencies) {
       }
     }
     const last = page.objects.at(-1)?.key;
-    await write('UPDATE inbound_control SET scan_after=? WHERE singleton=1 AND scan_after=?',
-      page.truncated && last ? last : '', scan);
+    if (page.truncated && (!last || last <= scan)) throw new Error('inbound_scan_stalled');
+    const next = page.truncated ? last! : '';
+    await write(`UPDATE inbound_control SET scan_after=?, scan_progress_at=?,
+      scan_completed_at=CASE WHEN ?='' THEN ? ELSE scan_completed_at END WHERE singleton=1 AND scan_after=?`,
+      next, now(), next, now(), scan);
   }
 
   async function sweep() {
@@ -269,17 +317,25 @@ export function inbound(bindings: InboundBindings, deps: Dependencies) {
   }
 
   async function status() {
-    const [summary, reasons, blocked] = await db!.batch<Record<string, unknown>>([
+    const [summary, reasons, blocked, progress] = await db!.batch<Record<string, unknown>>([
       db!.prepare(`SELECT count(*) FILTER (WHERE state='pending') AS pending,
         min(accepted_at) FILTER (WHERE state='pending') AS oldest_pending_at,
+        max(event_seen_at) AS last_event_at,
+        max(event_seen_at-accepted_at) FILTER (WHERE event_seen_at>=?) AS max_event_lag_ms_24h,
         count(*) FILTER (WHERE state='blocked') AS blocked,
-        max(delivered_at) AS last_delivered_at FROM inbound_deliveries`),
+        max(delivered_at) AS last_delivered_at FROM inbound_deliveries`).bind(now() - 86_400_000),
       db!.prepare(`SELECT last_error AS reason, count(*) AS count FROM inbound_deliveries
         WHERE state<>'delivered' AND last_error IS NOT NULL GROUP BY last_error ORDER BY last_error`),
       db!.prepare(`SELECT id, mailbox_id, accepted_at, attempts, last_error FROM inbound_deliveries
         WHERE state='blocked' ORDER BY accepted_at, id LIMIT 50`),
+      db!.prepare(`SELECT scan_progress_at,scan_completed_at,delivery_paused,events_enabled_at,
+        (SELECT min(accepted_at) FROM inbound_deliveries WHERE event_seen_at IS NULL
+          AND accepted_at>=events_enabled_at) AS oldest_unseen_at FROM inbound_control WHERE singleton=1`),
     ]);
-    return { ...summary.results[0], reasons: reasons.results, blockedDeliveries: blocked.results };
+    const oldest = summary.results[0].oldest_pending_at;
+    return { ...summary.results[0], ...progress.results[0],
+      oldest_pending_age_ms: typeof oldest === 'number' ? Math.max(0, now() - oldest) : null,
+      reasons: reasons.results, blockedDeliveries: blocked.results };
   }
 
   async function retry(id: string) {
@@ -303,7 +359,52 @@ export function inbound(bindings: InboundBindings, deps: Dependencies) {
     };
   }
 
-  return { receive, consume, recover, sweep, status, retry, compare };
+  // One bounded, read-only page. Never return storage paths, headers or addresses.
+  async function inventory(from: number, to: number, after: string, mail: R2Bucket,
+    lookup: (ids: string[]) => Promise<InventoryReceipt[]>) {
+    const rows = (await db!.prepare(`SELECT * FROM inbound_deliveries
+      WHERE accepted_at>=? AND accepted_at<? AND id>? ORDER BY id LIMIT 10`)
+      .bind(from, to, after).all<Row>()).results;
+    const receipts = rows.length ? await lookup(rows.map(row => row.id)) : [];
+    const byId = new Map(receipts.map(receipt => [receipt.deliveryId, receipt]));
+    const results = [];
+    for (const row of rows) {
+      const original = await bucket!.head(key(row.id));
+      let raw = 'missing';
+      if (original) {
+        try { raw = matches(row, await verifiedEnvelope(original)) ? 'present' : 'conflict'; }
+        catch (error) {
+          if (!(error instanceof Blocked)) throw error;
+          raw = 'invalid';
+        }
+      }
+      const receipt = byId.get(row.id);
+      const status = !receipt ? 'missing' : matchesReceipt(row, receipt) ? 'present' : 'conflict';
+      let derived = 'unverified';
+      if (receipt && status === 'present' && receipt.rawKey) {
+        const root = 'mail/' + row.mailbox_id + '/incoming/';
+        if (receipt.rawKey.startsWith(root) &&
+          /^[a-f0-9]{64}\/[a-f0-9-]{36}\/original\.eml$/.test(receipt.rawKey.slice(root.length))) {
+          const prefix = receipt.rawKey.slice(0, -'original.eml'.length);
+          const page = await mail.list({ prefix, limit: 1000 });
+          const files = page.objects;
+          const source = files.find(item => item.key === receipt.rawKey);
+          if (page.truncated) derived = 'incomplete';
+          else if (!source) derived = 'missing';
+          else if (files.length !== receipt.attachments + 1 ||
+            files.reduce((total, item) => total + item.size, 0) !== receipt.bytes ||
+            (!receipt.duplicate && source.checksums.sha256 && hex(source.checksums.sha256) !== row.raw_hash)) {
+            derived = 'conflict';
+          } else derived = 'present';
+        } else derived = 'conflict';
+      }
+      results.push({ id: row.id, state: row.state, raw, receipt: status,
+        item: status === 'present' ? receipt?.itemState : undefined, derived });
+    }
+    return { rows: results, next: rows.length === 10 ? rows.at(-1)!.id : null };
+  }
+
+  return { receive, consume, objectCreated, recover, sweep, status, retry, compare, inventory };
 }
 
 // Older durable deliveries predate the recipient stamp on MAIL. The object UUID

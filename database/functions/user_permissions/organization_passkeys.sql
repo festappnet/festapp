@@ -21,13 +21,13 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,exte
 $$;
 REVOKE ALL ON FUNCTION public.managed_passkey_recovery_enabled_internal(bigint) FROM PUBLIC,anon,authenticated,service_role;
 
-CREATE OR REPLACE FUNCTION public.organization_passkey_reviewer_eligible_internal(p_organization bigint,p_user uuid)
+CREATE OR REPLACE FUNCTION public.organization_passkey_admin_eligible_internal(p_organization bigint,p_user uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
  SELECT EXISTS (
    SELECT FROM public.organization_users m
    JOIN public.user_info i ON i.id=m."user" AND i.organization=m.organization
    JOIN auth.users a ON a.id=i.id
-   WHERE m.organization=p_organization AND m."user"=p_user AND m.is_admin AND NOT m.is_hidden
+   WHERE m.organization=p_organization AND m."user"=p_user AND m.is_admin
      AND a.deleted_at IS NULL AND NOT a.is_anonymous
      AND (a.banned_until IS NULL OR a.banned_until<=statement_timestamp())
      AND a.email=public.format_auth_email(p_organization,i.email_readonly)
@@ -37,6 +37,14 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,exte
        WHERE membership."user"=p_user AND membership.is_manager AND NOT public.is_demo_unit(unit.id)
      )
  );
+$$;
+REVOKE ALL ON FUNCTION public.organization_passkey_admin_eligible_internal(bigint,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.organization_passkey_reviewer_eligible_internal(p_organization bigint,p_user uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,extensions AS $$
+ SELECT public.organization_passkey_admin_eligible_internal(p_organization,p_user)
+   AND EXISTS (SELECT FROM public.organization_users m
+     WHERE m.organization=p_organization AND m."user"=p_user AND NOT m.is_hidden);
 $$;
 REVOKE ALL ON FUNCTION public.organization_passkey_reviewer_eligible_internal(bigint,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
@@ -48,7 +56,7 @@ BEGIN
  IF public.can_manage_organization_settings(p_organization) IS NOT TRUE
     OR public.get_account_assurance_v1(p_organization) IS DISTINCT FROM 'allowed'
  THEN RAISE insufficient_privilege; END IF;
- IF public.organization_passkey_reviewer_eligible_internal(p_organization,v_actor) IS NOT TRUE THEN
+ IF public.organization_passkey_admin_eligible_internal(p_organization,v_actor) IS NOT TRUE THEN
    RETURN jsonb_build_object('visible',false,'enabled',false,'accounts','[]'::jsonb);
  END IF;
  IF public.organization_passkeys_enabled_internal(p_organization) IS NOT TRUE THEN
@@ -59,7 +67,9 @@ BEGIN
  WITH accounts AS (
    SELECT i.id, nullif(btrim(concat_ws(' ',i.name,i.surname)),'') AS name, i.email_readonly AS email,
      a.assigned_at IS NOT NULL AS required, g.reviewer IS NOT NULL AS granted,
-     i.id<>v_actor AND (g.reviewer IS NOT NULL
+     inherited.user_id IS NOT NULL AS "requiredByPolicy",
+     i.id<>v_actor AND public.organization_passkey_reviewer_eligible_internal(p_organization,v_actor)
+       AND (g.reviewer IS NOT NULL
        OR public.organization_passkey_reviewer_eligible_internal(p_organization,i.id)) AS can_grant,
      r.id IS NOT NULL AS can_review, r.id AS request_id, r.requested_at, r.approved_at,
      h.replacement_expires_at AS link_expires_at
@@ -67,6 +77,8 @@ BEGIN
    JOIN auth.users u ON u.id=i.id
    LEFT JOIN public.organization_users m ON m.organization=i.organization AND m."user"=i.id
    LEFT JOIN public.account_passkey_assignments a ON a.organization=i.organization AND a.user_id=i.id
+   LEFT JOIN (SELECT DISTINCT user_id FROM public.manager_passkey_assignments
+     WHERE organization=p_organization AND unit IS NULL) inherited ON inherited.user_id=i.id
    LEFT JOIN public.organization_passkey_recovery_reviewers g ON g.organization=i.organization AND g.reviewer=i.id
    LEFT JOIN LATERAL (
      SELECT q.id,q.requested_at,q.approved_at,q.case_id FROM public.passkey_recovery_requests q
@@ -82,11 +94,17 @@ BEGIN
      AND u.deleted_at IS NULL AND NOT u.is_anonymous
      AND (a.user_id IS NOT NULL OR u.email=public.format_auth_email(p_organization,i.email_readonly))
      AND (p_after IS NULL OR i.id>p_after)
-     AND (CASE WHEN v_query='' THEN a.user_id IS NOT NULL OR g.reviewer IS NOT NULL OR r.id IS NOT NULL
+     AND (CASE WHEN v_query='' THEN a.user_id IS NOT NULL OR inherited.user_id IS NOT NULL OR g.reviewer IS NOT NULL OR r.id IS NOT NULL
        ELSE position(v_query in lower(concat_ws(' ',i.name,i.surname,i.email_readonly)))>0 END)
    ORDER BY i.id LIMIT 51
  ), page AS (SELECT * FROM accounts ORDER BY id LIMIT 50)
- SELECT jsonb_build_object('enabled',true,'accounts',coalesce(
+ SELECT jsonb_build_object('enabled',true,
+   'managerPolicy',EXISTS (SELECT FROM public.manager_passkey_policies p
+     WHERE p.organization=p_organization AND p.unit IS NULL),
+   'managerPolicyRole',(SELECT CASE WHEN p.reader_assigned_at IS NOT NULL THEN 'reader'
+      WHEN p.editor_assigned_at IS NOT NULL THEN 'editor' ELSE 'manager' END
+      FROM public.manager_passkey_policies p WHERE p.organization=p_organization AND p.unit IS NULL),
+   'accounts',coalesce(
    (SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id) FROM page p),'[]'::jsonb),
    'nextCursor',CASE WHEN (SELECT count(*) FROM accounts)>50 THEN (SELECT id FROM page ORDER BY id DESC LIMIT 1) END)
  INTO v_result;

@@ -159,6 +159,18 @@ class HelpDependencyOwnershipTest(unittest.TestCase):
 
 
 class CmsDependencyOwnershipTest(unittest.TestCase):
+    def test_isolated_seat_demo_keeps_web_coverage_without_database_workspaces(self):
+        database_jobs = {'database-regressions', 'database-service-regressions'}
+        for path in ('seat_demo.js', 'seat_demo_entry.js', 'seat_demo_layout.en.json', 'seat_demo_layout.json'):
+            path = f'web_client/src/marketing/{path}'
+            with self.subTest(path=path):
+                owners = selection.owners(path, CONTRACT)
+                self.assertTrue(database_jobs.isdisjoint(owners))
+                self.assertIn('web-startup', selection.unit_owners(path, 'server-policy', CONTRACT))
+                self.assertIn('seat-browser', selection.unit_owners(path, 'seat-checkout', CONTRACT))
+        for path in ('web_client/src/components/forms/order_result.js', 'supabase/migrations/example.sql'):
+            self.assertTrue(database_jobs.issubset(selection.owners(path, CONTRACT)))
+
     def test_server_and_backend_jobs_retain_independent_input_groups(self):
         for lane in ('server-policy', 'backend-policy'):
             job = CONTRACT['jobs'][lane]
@@ -253,6 +265,21 @@ class CmsDependencyOwnershipTest(unittest.TestCase):
         result=self.fingerprints('supabase/functions/send-ticket-order/ticketOrderRpc.ts')
         self.assertEqual(*result['wix-cms'])
         self.assertNotEqual(*result['wix-quick'])
+
+    def test_wix_database_only_change_keeps_lightweight_proofs_and_explains_cms_setup(self):
+        path = 'supabase/migrations/20261220210000_webmail_reuse_clear_spam.sql'
+        entry = b'100644 blob ' + b'c'*40 + b'\t' + path.encode()
+        with patch.object(selection, 'tree', side_effect=lambda sha: [entry] if sha == SHA else []), \
+             patch.object(selection, 'definition', return_value='trusted'):
+            impact = selection.explain_impact(BASE, SHA, policy=CONTRACT)
+        self.assertEqual(impact['jobs']['wix-checkout-compatibility'], {
+            'changed': {'wix-cms': {'paths': [path], 'registryChanged': False, 'definitionChanged': False}},
+            'preparation': ['wix-install'],
+            'unchanged': ['wix-quick', 'wix-adapters'],
+        })
+        self.assertEqual(selection.unit_owners('supabase/functions/_shared/abuseLimit.ts',
+                                               'wix-checkout-compatibility', CONTRACT),
+                         {'wix-quick', 'wix-adapters', 'wix-cms'})
 
     def test_form_schema_browser_and_shared_runtime_changes_still_invalidate_cms(self):
         for path in ['web_client/src/components/forms/form_page.js',
@@ -548,7 +575,7 @@ class InputTreeTest(unittest.TestCase):
     def test_local_and_hosted_owners_agree_and_ui_has_no_sql_or_wix_consumer(self):
         import run as runner
         for path in ['lib/screen.dart', 'web_client/src/main.js', 'pubspec.lock',
-                     'database/functions/example.sql', 'docs/guide.md', 'unknown',
+                     'database/functions/example.sql', 'README.md', 'docs/guide.md', 'unknown',
                      'packages/festapp_contracts/payments.json']:
             self.assertEqual(set(runner.affected([path])), selection.owners(path, CONTRACT))
         self.assertNotIn('seat-checkout', selection.owners('lib/screen.dart', CONTRACT))
@@ -617,6 +644,10 @@ class ReusePolicyTest(unittest.TestCase):
             if endpoint.endswith('/artifacts?per_page=100'):
                 run_id = int(endpoint.split('/')[2])
                 return {'artifacts':(artifacts or {}).get(run_id, [] if self.missing else [self.artifact])}
+            if endpoint == f'actions/artifacts/{self.artifact["id"]}':
+                if self.missing:
+                    raise selection.EvidenceArtifactMissing('Deleted before revalidation')
+                return self.artifact
             if '/jobs?' in endpoint:
                 run_id = int(endpoint.split('/')[2])
                 return {'jobs': (jobs or {}).get(run_id, [self.job])}
@@ -647,7 +678,8 @@ class ReusePolicyTest(unittest.TestCase):
              patch.object(selection,'toolchain',return_value=self.tools), \
              patch.object(selection,'api',side_effect=api), \
              patch.object(selection,'command',return_value=payload+(b'changed' if self.corrupt else b'')):
-            result=selection.decide('backend-policy',event,None,'refs/heads/main',SHA,
+            ref = 'refs/pull/1/merge' if event == 'pull_request' else 'refs/heads/main'
+            result=selection.decide('backend-policy',event,ref,SHA,
                                     'fixture/repo',self.contract,self.contract,pr_head_sha=pr_head_sha)
             if consume:
                 if before_consume:
@@ -662,6 +694,14 @@ class ReusePolicyTest(unittest.TestCase):
         self.assertEqual(result['source'],BASE)
         self.assertEqual(result['jobId'],456)
         self.assertTrue(self.evaluate(fingerprint=lambda sha,*args:sha)['run'])
+
+    def test_first_internal_pr_check_requires_verified_evidence_for_identical_inputs(self):
+        result = self.evaluate(event='pull_request', consume=True)
+        self.assertFalse(result['run'])
+        self.assertEqual(result['runId'], self.run['id'])
+        result = self.evaluate(event='pull_request', fingerprint=lambda sha,*args:sha)
+        self.assertTrue(result['run'])
+        self.assertEqual(result['execute'], self.contract['jobs']['backend-policy']['steps'])
 
     def test_host_image_build_id_is_audit_only_but_os_and_pinned_tools_stay_exact(self):
         self.receipt['execution']['toolchain']={**self.tools,'ImageVersion':'other-host-image-build'}
@@ -759,7 +799,7 @@ class ReusePolicyTest(unittest.TestCase):
             self.assertEqual(result['runId'], self.run['id'])
 
     def test_pending_failure_skipped_and_newer_attempt_never_hide_behind_old_success(self):
-        for field,value in [('status','in_progress'),('conclusion','skipped'),('conclusion','cancelled')]:
+        for field,value in [('status','in_progress'),('conclusion','skipped')]:
             old=self.run[field];self.run[field]=value
             self.assertTrue(self.evaluate()['run']);self.run[field]=old
         older=dict(self.run)
@@ -774,6 +814,80 @@ class ReusePolicyTest(unittest.TestCase):
         self.assertEqual(set(result['reuse']), set(self.receipt['units']))
         self.job['conclusion'] = 'failure'
         self.assertTrue(self.evaluate(jobs={123: [self.job, sibling]})['run'])
+
+    def test_completed_successful_pr_lane_survives_cancellation_of_siblings(self):
+        self.run.update(event='pull_request', conclusion='cancelled')
+        self.receipt['execution']['event'] = 'pull_request'
+        self.assertFalse(self.evaluate(consume=True)['run'])
+        self.job['conclusion'] = 'cancelled'
+        self.assertTrue(self.evaluate()['run'])
+
+    def test_cancelled_pr_without_runner_keeps_older_evidence(self):
+        cancelled = dict(self.run, id=124, run_number=2, event='pull_request', conclusion='cancelled')
+        job = dict(self.job, id=457, run_id=124, conclusion='cancelled', steps=[], runner_id=0, runner_name='')
+        result = self.evaluate(runs=[cancelled, self.run], jobs={124: [job]}, consume=True)
+        self.assertFalse(result['run'])
+        self.assertEqual(result['runId'], self.run['id'])
+        self.assertEqual(result['ignoredCancellations'][0]['jobId'], 457)
+        for rows in ([{**job, 'name': 'other-lane'}], [{**job, 'runner_id': 99}], [{**job, 'run_attempt': 2}],
+                     [{**job, 'steps': [{'name': 'Run canonical regression DAG'}]}],
+                     [{**job, 'conclusion': 'failure'}]):
+            with self.subTest(rows=rows):
+                result = self.evaluate(runs=[cancelled, self.run], jobs={124: rows})
+                self.assertTrue(result['run'])
+                self.assertFalse(result['reuse'])
+
+        def rerun():
+            cancelled.update(status='queued', conclusion=None, run_attempt=2)
+
+        with self.assertRaisesRegex(ValueError, 'Ignored cancelled attempt changed'):
+            self.evaluate(runs=[cancelled, self.run], jobs={124: [job]}, consume=True, before_consume=rerun)
+
+    def test_cancelled_main_without_jobs_does_not_block_older_evidence(self):
+        cancelled = dict(self.run, id=124, run_number=2, conclusion='cancelled')
+        jobs = {124: []}
+        result = self.evaluate(runs=[cancelled, self.run], jobs=jobs, consume=True)
+        self.assertFalse(result['run'])
+        self.assertIsNone(result['ignoredCancellations'][0]['jobId'])
+
+        def late_runner():
+            jobs[124] = [dict(self.job, id=457, run_id=124, conclusion='cancelled')]
+
+        with self.assertRaisesRegex(ValueError, 'Ignored cancelled attempt now has runner activity'):
+            self.evaluate(runs=[cancelled, self.run], jobs=jobs, consume=True, before_consume=late_runner)
+        result = self.evaluate(runs=[cancelled, self.run], jobs=jobs)
+        self.assertTrue(result['run'])
+        self.assertEqual(result['evidenceBlockers'][0]['runId'], 124)
+        self.assertNotIn('ignoredCancellations', result)
+
+    def test_cancelled_setup_is_ignored_only_when_regressions_never_started(self):
+        cancelled = dict(self.run, id=124, run_number=2, event='pull_request',
+                         head_sha='d'*40, conclusion='cancelled')
+        setup = 'Materialize sources for selected tests'
+        regression = 'Run canonical regression DAG'
+        outcomes = {setup:'cancelled', regression:'skipped', 'All lane tests executed':'skipped',
+                    'Some lane tests executed':'skipped', 'Lane coverage verified':'skipped'}
+
+        def evaluate(outcomes, definition=None, consume=False):
+            job = dict(self.job, id=457, run_id=124, conclusion='cancelled', runner_id=9,
+                       steps=[dict(name=name, status='completed', conclusion=conclusion)
+                              for name, conclusion in outcomes.items()])
+            return self.evaluate(runs=[cancelled, self.run], jobs={124:[job]},
+                                 definition=definition, consume=consume)
+
+        result = evaluate(outcomes, consume=True)
+        self.assertFalse(result['run'])
+        self.assertEqual(result['ignoredCancellations'][0]['phase'], 'during preparation')
+        for mutation in ({regression:'cancelled'}, {regression:'success'},
+                         {'Require justification for large repository growth':'failure'},
+                         {'Lane coverage verified':'success'}, {setup:'success'}):
+            with self.subTest(mutation=mutation):
+                result = evaluate({**outcomes, **mutation})
+                self.assertTrue(result['run'])
+                self.assertEqual(result['evidenceBlockers'][0]['jobId'], 457)
+        self.assertTrue(evaluate({key:value for key,value in outcomes.items() if key != regression})['run'])
+        self.assertTrue(evaluate(outcomes, definition=lambda sha:
+                                 'untrusted' if sha == cancelled['head_sha'] else 'trusted')['run'])
 
     def test_pending_pr_on_another_ref_does_not_hide_verified_evidence(self):
         pending = dict(self.run, id=124, run_number=2, event='pull_request',
@@ -822,6 +936,18 @@ class ReusePolicyTest(unittest.TestCase):
             self.assertTrue(result['run'])
             self.assertFalse(result['reuse'])
 
+    def test_disjoint_push_skips_run_status_request(self):
+        changed = dict(self.run, id=124, run_number=2, head_sha='d'*40,
+                       conclusion='failure')
+
+        def digest(sha, lane, policy, unit=None):
+            return 'changed' if sha == changed['head_sha'] else 'same-inputs'
+
+        result = self.evaluate(fingerprint=digest, runs=[changed, self.run],
+                               expire_endpoint='actions/runs/124', consume=True)
+        self.assertFalse(result['run'])
+        self.assertEqual(result['runId'], self.run['id'])
+
     def test_failed_main_blocks_only_matching_units(self):
         for policy in (self.contract, self.original_contract):
             policy['steps']['image-storage']['after'] = []
@@ -833,6 +959,11 @@ class ReusePolicyTest(unittest.TestCase):
         result = self.evaluate(fingerprint=digest, runs=[self.run, failed], jobs={124: [failed_job]}, consume=True)
         self.assertEqual(result['execute'], ['image-storage'])
         self.assertEqual(set(result['reuse']), {'image-install','image-policy','image-preflight'})
+        self.assertEqual(result['evidenceBlockers'], [{
+            'runId':124, 'attempt':1, 'event':'push', 'headSha':'d'*40,
+            'runStatus':'completed', 'runConclusion':'failure', 'jobId':failed_job['id'],
+            'jobStatus':'completed', 'jobConclusion':'failure', 'units':['image-storage'],
+        }])
 
     def test_older_failed_pr_does_not_invalidate_newer_verified_coverage(self):
         for policy in (self.contract, self.original_contract):
@@ -880,7 +1011,7 @@ class ReusePolicyTest(unittest.TestCase):
         for error in [OSError('offline'),ValueError('bad JSON'),KeyError('missing'),
                       subprocess.CalledProcessError(1,['gh','api'])]:
             with patch.object(selection,'reusable',side_effect=error):
-                self.assertTrue(selection.decide('backend-policy','push',None,'refs/heads/main',SHA,
+                self.assertTrue(selection.decide('backend-policy','push','refs/heads/main',SHA,
                                                 'fixture/repo',CONTRACT,CONTRACT)['run'])
 
     def test_mixed_coverage_consumes_only_direct_unit_proofs(self):
@@ -904,6 +1035,7 @@ class ReusePolicyTest(unittest.TestCase):
             return 'changed' if sha==SHA and unit=='image-storage' else 'same-inputs'
         result=self.evaluate(fingerprint=digest,consume=True)
         self.assertEqual(set(result['execute']),{'image-storage','image-install'})
+        self.assertEqual(result['repeatSetup'], ['image-install'])
         self.assertIn('image-policy',result['reuse'])
         result['execute'].remove('image-install')
         result['reuse']['image-install']=baseline['reuse']['image-install']
@@ -915,7 +1047,7 @@ class ReusePolicyTest(unittest.TestCase):
         self.contract['steps']['image-storage']['after']=[]
         self.original_contract['steps']['image-storage']['after']=[]
         self.run['run_number']=2
-        older={**self.run,'id':122,'run_number':1}
+        older={**self.run,'id':122,'run_number':1,'event':'pull_request'}
         def digest(sha,lane,policy,unit=None):
             return 'changed' if sha==SHA and unit=='image-storage' else 'same-inputs'
         result=self.evaluate(fingerprint=digest,runs=[older,self.run],
@@ -960,6 +1092,17 @@ class ReusePolicyTest(unittest.TestCase):
             self.assertTrue(self.evaluate()['run'])
             read.assert_not_called()
 
+    def test_grouped_reuse_does_not_hide_older_direct_execution(self):
+        run = dict(self.run, id=124, run_number=2)
+        lane = dict(self.job, run_id=124, id=457, conclusion='skipped', steps=[])
+        group = dict(self.job, run_id=124, id=458,
+                     name=selection.grouped.check_name('image-upload-regressions.yml'),
+                     steps=[{'name':selection.grouped.MARKER, 'conclusion':'success'}])
+        result = self.evaluate(runs=[run, self.run], jobs={124:[group, lane]}, consume=True)
+        self.assertFalse(result['run'])
+        self.assertEqual(result['runId'], self.run['id'])
+        self.assertTrue(self.evaluate(runs=[run, self.run], jobs={124:[{**group,'steps':[]}, lane]})['run'])
+
     def test_one_candidate_does_not_repeat_api_or_archive_per_unit(self):
         result=self.evaluate(consume=True)
         self.assertFalse(result['run'])
@@ -967,18 +1110,58 @@ class ReusePolicyTest(unittest.TestCase):
         # All four units share one immutable origin archive.
         self.assertGreater(result['metrics']['downloadedBytes'],0)
 
-    def test_origin_recheck_reads_job_and_artifact_under_one_deadline(self):
-        requests_started = Barrier(2)
+    def test_candidate_refresh_overlaps_requests_and_discards_jobs_from_stale_attempt(self):
+        for attempt in (1, 2):
+            with self.subTest(attempt=attempt), selection.lookup() as lookup:
+                requests_started = Barrier(2)
+
+                def api(repository, endpoint):
+                    self.assertIs(selection.LOOKUP.get(), lookup)
+                    requests_started.wait(timeout=2)
+                    if endpoint == 'actions/runs/123':
+                        return dict(self.run, run_attempt=attempt)
+                    self.assertEqual(endpoint, 'actions/runs/123/attempts/1/jobs?per_page=100')
+                    if attempt != 1:
+                        raise ValueError('Old attempt disappeared')
+                    return {'jobs': [self.job]}
+
+                with patch.object(selection, 'api', side_effect=api):
+                    run, jobs = selection.refresh_candidate('fixture/repo', self.run, 7)
+                self.assertEqual(run['run_attempt'], attempt)
+                self.assertEqual(jobs, [self.job] if attempt == 1 else None)
+
+    def test_origin_recheck_reads_two_origins_under_one_deadline(self):
+        requests_started = Barrier(6)
+        second_run = dict(self.run, id=124)
+        second_job = dict(self.job, id=457, run_id=124)
+        second_artifact = dict(self.artifact, id=100)
+        responses = {
+            'actions/runs/123': self.run,
+            'actions/runs/124': second_run,
+            'actions/runs/123/attempts/1/jobs?per_page=100': {'jobs': [self.job]},
+            'actions/runs/124/attempts/1/jobs?per_page=100': {'jobs': [second_job]},
+            'actions/artifacts/99': self.artifact,
+            'actions/artifacts/100': second_artifact,
+        }
         with selection.lookup() as lookup:
-            def read(response):
+            def api(repository, endpoint):
                 self.assertIs(selection.LOOKUP.get(), lookup)
                 requests_started.wait(timeout=2)
-                return response
+                return responses[endpoint]
 
-            with patch.object(selection, 'job_for', side_effect=lambda *_: read(self.job)), \
-                 patch.object(selection, 'read_artifact', side_effect=lambda *_: read((self.receipt, 'artifact'))):
-                self.assertEqual(selection.read_latest_origin('fixture/repo', self.run, 'backend-policy'),
-                                 (self.job, self.receipt, 'artifact'))
+            with patch.object(selection, 'api', side_effect=api), \
+                 patch.object(selection, 'read_execution_archive', return_value=(self.receipt, 'proof')):
+                origins = selection.read_latest_origins(
+                    'fixture/repo', 'backend-policy', [(123, 1, 99), (124, 1, 100)], 7,
+                    'image-upload-regressions.yml', *selection.evidence_window(self.contract))
+        self.assertEqual(origins[(123, 1, 99)], (self.run, self.job, self.receipt, 'proof'))
+        self.assertEqual(origins[(124, 1, 100)], (second_run, second_job, self.receipt, 'proof'))
+
+    def test_origin_recheck_rejects_artifact_deleted_after_selection(self):
+        def delete_artifact():
+            self.missing = True
+        with self.assertRaises(selection.EvidenceArtifactMissing):
+            self.evaluate(consume=True, before_consume=delete_artifact)
 
     def test_plan_requires_complete_disjoint_coverage_and_dependency_closure(self):
         units=self.contract['jobs']['backend-policy']['steps']
@@ -990,14 +1173,13 @@ class ReusePolicyTest(unittest.TestCase):
                 changed=copy.deepcopy(plan);changed[field]=value
                 with self.assertRaises(ValueError):selection.verify_plan(changed,'backend-policy',SHA,'fixture/repo',self.contract)
 
-    def test_manual_review_transition_and_merge_queue_execute(self):
+    def test_manual_dispatch_merge_queue_and_rerun_execute(self):
         with patch.object(selection,'reusable') as reuse:
-            for event,action,ref in [('pull_request','ready_for_review','refs/pull/1/merge'),
-                                     ('workflow_dispatch',None,'refs/heads/main'),
-                                     ('merge_group',None,'refs/heads/queue')]:
-                self.assertTrue(selection.decide('backend-policy',event,action,ref,SHA,
+            for event,ref in [('workflow_dispatch','refs/heads/main'),
+                              ('merge_group','refs/heads/queue')]:
+                self.assertTrue(selection.decide('backend-policy',event,ref,SHA,
                                                 'fixture/repo',CONTRACT,CONTRACT)['run'])
-            self.assertTrue(selection.decide('backend-policy','push',None,'refs/heads/main',SHA,
+            self.assertTrue(selection.decide('backend-policy','push','refs/heads/main',SHA,
                                             'fixture/repo',CONTRACT,CONTRACT,attempt=2)['run'])
             reuse.assert_not_called()
 
@@ -1055,7 +1237,7 @@ class SelectorBudgetTest(unittest.TestCase):
             time.sleep(.5)
             self.assertFalse(marker.exists())
         with patch.object(selection,'reusable',side_effect=selection.BudgetExpired()):
-            result=selection.decide('server-policy','push',None,'refs/heads/main',SHA,'fixture/repo',CONTRACT,CONTRACT)
+            result=selection.decide('server-policy','push','refs/heads/main',SHA,'fixture/repo',CONTRACT,CONTRACT)
             self.assertTrue(result['run']);self.assertIn('budget',result['reason'])
 
     def test_tree_cache_is_scoped_to_one_lookup(self):

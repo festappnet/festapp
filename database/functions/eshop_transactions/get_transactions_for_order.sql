@@ -43,16 +43,7 @@ BEGIN
         'showBankAccess',bank_allowed AND NOT public.can_manage_unit_bank_accounts(oc.unit),
         'bankState', CASE WHEN NOT bank_allowed THEN 'disabled' WHEN NOT public.can_read_unit_bank_accounts(oc.unit) THEN 'restricted'
           WHEN bank_configured THEN 'configured' ELSE 'absent' END,
-        'pairingAccountId', CASE WHEN pi.payment_method='bank'
-          AND public.can_manage_bank_account(pi.bank_account) AND public.can_write_orders(o.occasion)
-          AND (
-            (bank_allowed AND o.state IN ('created','ordered','paid','sent','storno'))
-            OR (o.state IN ('created','ordered','paid','sent','expired')
-             AND public.bank_sync_recovery_account_internal(pi.bank_account,oc.unit)
-             AND EXISTS(SELECT FROM public.bank_sync_pairing_candidates_internal(pi.bank_account,true) c
-              WHERE upper(trim((c.movement).currency))=upper(trim(pi.currency_code)))
-            )
-          ) THEN pi.bank_account END,
+        'pairingAccountId', payment_context->'pairingAccountId',
         'unitId', oc.unit,
         'removableTransactionIds', (SELECT coalesce(jsonb_agg(t.id),'[]')
           FROM eshop.transactions t JOIN eshop.bank_accounts b ON b.id=t.bank_account_id

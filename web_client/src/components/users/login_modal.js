@@ -86,6 +86,10 @@ export class LoginModal extends HTMLElement {
         this._handleKeyDown = this._handleKeyDown.bind(this);
         window.addEventListener('keydown', this._handleKeyDown);
         this._previousFocus = document.activeElement;
+        if (this.currentView === 'login' && this.recoveryIntent?.action === 'recover-access') {
+            this.currentView = 'forgot';
+            this.recoveryIntent = null;
+        }
         this._render();
         GoogleAuthService.capability().then(enabled => {
             if (!this.isConnected) return;
@@ -95,9 +99,12 @@ export class LoginModal extends HTMLElement {
         void offersRecovery().then(enabled => {
             if (!this.isConnected || !enabled) return;
             this.recoveryEnabled = true;
-            if (this.currentView !== 'login') return;
-            if (this.recoveryIntent) this._setView('recover-key');
-            else this._updateContent(true);
+            const alternative = this.authContainer.querySelector('#recover-key[hidden]');
+            if (alternative) {
+                alternative.hidden = false;
+                this.authContainer.querySelector('#lost-key-support')?.remove();
+            }
+            if (this.currentView === 'login' && this.recoveryIntent) this._setView('recover-key');
         });
         this._passkeyCapability = PasskeyService.capability();
         this._passkeyCapability.then(enabled => {
@@ -288,7 +295,9 @@ export class LoginModal extends HTMLElement {
                     <p>${text('passkeyAccountRequired')}</p>
                     <p class="auth-subtitle" id="passkey-hint">${hint}</p>
                     <div class="passkey-feedback" aria-live="polite"></div>
-                    ${action}${password}${signOut}
+                    ${action}${password}
+                    ${stepUp && !enrollment ? this._lostKeyOption() : ''}
+                    ${signOut}
                 </div>`;
             }
             const googleKey = this.googleResult?.mfaMethod === 'webauthn';
@@ -307,7 +316,7 @@ export class LoginModal extends HTMLElement {
                 <button type="button" class="btn-secondary" id="webauthn-verify" ${this.isLoading ? 'disabled' : ''}>${CommonStrings.mfaVerifySecurityKey}</button>` : '';
             return `<h2>${CommonStrings.signIn}</h2>${feedback}${codeForm}${keyAction}`;
         }
-        if (this.currentView === 'google_proof') return `<h2>${this.googleResult?.intent === 'unlink' ? CommonStrings.googleUnlink : CommonStrings.googleLink}</h2><p class="auth-subtitle">${this.googleResult?.intent === "unlink" ? CommonStrings.googleUnlinkProof : CommonStrings.googleProof}</p>${feedback}<form id="google-proof-form" novalidate>${validatedField('email', CommonStrings.email, 'email', true, 0, '', 'username')}${validatedField('password', CommonStrings.password, 'password', true, 0, '', 'current-password')}<button type="submit" class="btn-primary" ${this.isLoading ? 'disabled' : ''}>${this.isLoading ? CommonStrings.loading : this.googleResult?.intent === 'unlink' ? CommonStrings.googleUnlink : CommonStrings.googleLink}</button><div class="auth-links"><button type="button" class="btn-link" id="link-forgot">${CommonStrings.forgotPassword}</button><button type="button" class="btn-link" id="google-restart">${CommonStrings.googleRetry}</button></div></form>`;
+        if (this.currentView === 'google_proof') return `<h2>${this.googleResult?.intent === 'unlink' ? CommonStrings.googleUnlink : CommonStrings.googleLink}</h2><p class="auth-subtitle">${this.googleResult?.intent === "unlink" ? CommonStrings.googleUnlinkProof : CommonStrings.googleProof}</p>${feedback}<form id="google-proof-form" novalidate>${validatedField('email', CommonStrings.email, 'email', true, 0, '', 'username')}${validatedField('password', CommonStrings.password, 'password', true, 0, '', 'current-password')}<button type="submit" class="btn-primary" ${this.isLoading ? 'disabled' : ''}>${this.isLoading ? CommonStrings.loading : this.googleResult?.intent === 'unlink' ? CommonStrings.googleUnlink : CommonStrings.googleLink}</button><div class="auth-links"><button type="button" class="btn-link" id="link-forgot">${LocalizationService.tr('AccountSecurity.recoverKey')}</button><button type="button" class="btn-link" id="google-restart">${CommonStrings.googleRetry}</button></div></form>`;
         if (this.currentView === 'google_profile') return `<h2>${CommonStrings.googleProfile}</h2>${feedback}<form id="google-profile-form" novalidate><div class="form-row">${validatedField('firstName', CommonStrings.firstName, 'text', true, 0, '', 'given-name')}${validatedField('lastName', CommonStrings.lastName, 'text', true, 0, '', 'family-name')}</div><p id="google-profile-email"></p>${this.googleResult?.mailboxRequired ? `<p>${CommonStrings.googleMailbox}</p><button type="button" class="btn-secondary" id="google-send-code">${CommonStrings.googleSendCode}</button>${validatedField('mailbox-code',CommonStrings.googleCode,'text',false)}<button type="button" class="btn-secondary" id="google-verify-code">${CommonStrings.googleVerifyCode}</button>` : ''}<label class="auth-consent"><input type="checkbox" id="google-consent" required><span>${CommonStrings.googleConsent} <a href="${AppConfig.termsUrl}" target="_blank" rel="noopener noreferrer">${CommonStrings.googleTerms}</a> <a href="${AppConfig.privacyUrl}" target="_blank" rel="noopener noreferrer">${CommonStrings.googlePrivacy}</a></span></label><div class="google-profile-actions"><button type="submit" class="btn-primary" ${this.isLoading || this.googleResult?.mailboxRequired ? 'disabled' : ''}>${this.isLoading ? CommonStrings.loading : CommonStrings.googleCreate}</button><button type="button" class="btn-link" id="google-link">${CommonStrings.googleLink}</button></div></form>`;
         const entryHeader = title => `
             <header class="auth-header"><h2>${title}</h2></header>
@@ -329,8 +338,7 @@ export class LoginModal extends HTMLElement {
                             ${this.isLoading ? CommonStrings.loading : CommonStrings.signIn}
                         </button>
                         <div class="auth-links">
-                            ${this.recoveryEnabled ? `<button type="button" class="btn-link" id="recover-key">${LocalizationService.tr('AccountSecurity.recoverKey')}</button>` : ''}
-                            <button type="button" class="btn-link" id="link-forgot">${CommonStrings.forgotPassword}</button>
+                            <button type="button" class="btn-link" id="link-forgot">${LocalizationService.tr('AccountSecurity.recoverKey')}</button>
                         </div>
                     </form>
                 </div>
@@ -390,8 +398,7 @@ export class LoginModal extends HTMLElement {
             `;
         } else if (this.currentView === 'forgot') {
             return `
-                <h2>${CommonStrings.resetPassword}</h2>
-                <p>${CommonStrings.existingAccountRecoveryHelp}</p>
+                <h2>${LocalizationService.tr('AccountSecurity.recoverKey')}</h2>
                 <form id="forgot-form" novalidate>
                     ${validatedField('email', CommonStrings.email, 'email', true)}
                     <button type="submit" class="btn-primary" ${this.isLoading ? 'disabled' : ''}>
@@ -402,6 +409,12 @@ export class LoginModal extends HTMLElement {
                 </form>
             `;
         }
+    }
+
+    _lostKeyOption() {
+        const text = key => LocalizationService.tr(`AccountSecurity.${key}`);
+        return `<button type="button" class="btn-link" id="recover-key" ${this.recoveryEnabled ? '' : 'hidden'}>${text('recoverLostPasskey')}</button>
+            ${this.recoveryEnabled ? '' : `<p id="lost-key-support">${text('lostPasskeySupport')}</p>`}`;
     }
 
     _attachListeners() {
@@ -418,7 +431,9 @@ export class LoginModal extends HTMLElement {
         };
 
         this.authContainer.querySelector('#recover-key')?.addEventListener('click', () => {
+            if (!this.recoveryEnabled || this.isLoading) return;
             this.recoveryIntent = null;
+            if (this._verification?.passkeyRequired) return this._leaveVerification('recover-key');
             this._setView('recover-key');
         });
         this.authContainer.querySelector('#recover-key-form')?.addEventListener('submit', event =>
@@ -427,7 +442,7 @@ export class LoginModal extends HTMLElement {
         this.authContainer.querySelector('#google-restart')?.addEventListener('click', () => this._startGoogle());
         this.authContainer.querySelector('#passkey-start')?.addEventListener('click', () => this._startPasskey());
         this.authContainer.querySelector('#passkey-sign-out')?.addEventListener('click', () => this.modal.close());
-        this.authContainer.querySelector('#passkey-password')?.addEventListener('click', () => this._restartWithPassword());
+        this.authContainer.querySelector('#passkey-password')?.addEventListener('click', () => this._leaveVerification('login'));
 
         if (this.currentView === 'mfa') {
             const addOptions = (selector, factors, name) => {
@@ -529,7 +544,7 @@ export class LoginModal extends HTMLElement {
             submitBtn.textContent = loading ? CommonStrings.loading : this._getSubmitButtonLabel();
         }
 
-        const inputs = this.authContainer.querySelectorAll('input, select, #passkey-start, #passkey-sign-out, #passkey-password, #webauthn-verify, #google-start, [data-auth-mode]');
+        const inputs = this.authContainer.querySelectorAll('input, select, #passkey-start, #passkey-sign-out, #passkey-password, #recover-key, #webauthn-verify, #google-start, [data-auth-mode]');
         inputs.forEach(input => input.disabled = loading);
     }
 
@@ -539,6 +554,7 @@ export class LoginModal extends HTMLElement {
             case 'mfa': return CommonStrings.googleVerifyCode;
             case 'register': return CommonStrings.createAccount;
             case 'forgot': return CommonStrings.sendResetEmail;
+            case 'recover-key': return LocalizationService.tr('AccountSecurity.requestKeyEmail');
             case 'reset_password': return CommonStrings.changePassword;
             default: return CommonStrings.signIn;
         }
@@ -694,24 +710,30 @@ export class LoginModal extends HTMLElement {
         const returnPath = this._passkeyReturnPath;
         this._passkeyPrompt = null;
         this.modal.close();
+        if (AppConfig.standalonePublicWeb && /^\/login\/?$/.test(window.location.pathname)) {
+            window.location.replace('/');
+            return;
+        }
         if (returnPath !== undefined) {
             return this._navigateAfterExternalLogin(returnPath, true);
         }
         // Generic organizer sign-in resumes administration; checkout stays in place.
-        if (window.location.pathname === '/' && RightsService.canSeeAdmin()) {
+        if (!AppConfig.standalonePublicWeb && window.location.pathname === '/' && RightsService.canSeeAdmin()) {
             await RouterService.navigateToAdmin();
         } else {
             window.location.reload();
         }
     }
 
-    async _restartWithPassword() {
+    async _leaveVerification(view) {
         if (this.isLoading) return;
         this._setLoading(true);
         try {
-            await AuthService.cancelVerification(this._verification);
+            const pending = this._verification;
+            await AuthService.cancelVerification(pending);
+            if (!this.isConnected || this._verification !== pending) return;
             this._verification = null;
-            this._setView('login');
+            this._setView(view);
         } catch {
             ToastHelper.showError(CommonStrings.error);
         } finally {
@@ -943,7 +965,7 @@ export class LoginModal extends HTMLElement {
         try {
             await AuthService.resetPasswordForEmail(email);
             if (form.isConnected) {
-                feedback.textContent = CommonStrings.passwordResetRequestAccepted;
+                feedback.textContent = LocalizationService.tr('AccountSecurity.requestSent');
                 feedback.hidden = false;
             }
         } catch {

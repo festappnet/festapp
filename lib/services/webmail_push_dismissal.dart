@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:fstapp/app_config.dart';
 import 'package:fstapp/services/connectivity_service.dart';
-import 'package:fstapp/services/webmail_push_navigation.dart';
+import 'package:fstapp/services/notification_navigation.dart';
 import 'package:fstapp/services/webmail_session.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 

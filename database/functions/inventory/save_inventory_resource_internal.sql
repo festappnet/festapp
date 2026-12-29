@@ -4,7 +4,7 @@ CREATE OR REPLACE FUNCTION public.save_inventory_resource_internal(p_occasion bi
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE v_actor uuid:=auth.uid(); v_id bigint:=(p_resource->>'id')::bigint;
  v_pool bigint:=(p_resource->>'inventory_pool')::bigint; v_version bigint; v_origin_pool bigint;
- v_current jsonb; v_entity jsonb;
+ v_current jsonb; v_entity jsonb; v_reset_room_mode boolean;
 BEGIN
   -- No booking rules and an empty rule document have the same domain meaning.
   IF p_resource->'booking_rules'='null'::jsonb THEN
@@ -19,6 +19,11 @@ BEGIN
     OR coalesce((p_resource->>'capacity')::integer,-1) NOT BETWEEN 0 AND 1000000
     OR jsonb_typeof(COALESCE(p_resource->'booking_rules','{}'))<>'object' THEN
     RAISE invalid_parameter_value USING MESSAGE='invalid resource aggregate'; END IF;
+  -- A null mode clears the override; omission retains it for existing clients.
+  v_reset_room_mode:=p_resource#>'{booking_rules,room_occupancy_mode}' IS NOT DISTINCT FROM 'null'::jsonb;
+  IF v_reset_room_mode THEN
+    p_resource:=p_resource #- '{booking_rules,room_occupancy_mode}';
+  END IF;
   IF p_resource#>'{booking_rules,room_occupancy_mode}' IS NOT NULL
     AND coalesce(p_resource#>>'{booking_rules,room_occupancy_mode}', '') NOT IN ('exclusive','mixed','men_only','women_only') THEN
     RAISE invalid_parameter_value USING MESSAGE='invalid room occupancy mode'; END IF;
@@ -43,7 +48,7 @@ BEGIN
     IF p_expected_version IS DISTINCT FROM v_version THEN
       RETURN jsonb_build_object('status','conflict','code',409,'data',jsonb_build_object('version',v_version,'resource',v_current||
           jsonb_build_object('aggregate_version',v_version))); END IF;
-    IF v_current#>'{booking_rules,room_occupancy_mode}' IS NOT NULL
+    IF NOT v_reset_room_mode AND v_current#>'{booking_rules,room_occupancy_mode}' IS NOT NULL
       AND p_resource#>'{booking_rules,room_occupancy_mode}' IS NULL THEN
       p_resource:=p_resource || jsonb_build_object('booking_rules',
         coalesce(p_resource->'booking_rules','{}') || jsonb_build_object('room_occupancy_mode',v_current#>'{booking_rules,room_occupancy_mode}'));

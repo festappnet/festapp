@@ -1,3 +1,4 @@
+import { MailSelect } from './MailSelect';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { m } from './paraglide/messages.js';
 import { mobileFestapp } from './mobileFestapp';
@@ -39,9 +40,7 @@ export function useDocumentLocale() {
 export function LanguagePicker() {
   const change = useContext(ChangeLocale);
   if (mobileFestapp()) return null;
-  return <select className="language-picker" aria-label={m.language()} value={getLocale()}
-    onChange={({ target }) => { if (isLocale(target.value)) change(target.value); }}>
-    <option value="cs" lang="cs">{m.czech()}</option>
-    <option value="en" lang="en">{m.english()}</option>
-  </select>;
+  return <MailSelect className="language-picker" label={m.language()} value={getLocale()}
+    onChange={(locale) => { if (isLocale(locale)) change(locale); }}
+    options={[{ value: 'cs', label: m.czech(), lang: 'cs' }, { value: 'en', label: m.english(), lang: 'en' }]} />;
 }

@@ -572,7 +572,7 @@ class _UserPageState extends State<UserPage> {
       await DialogHelper.showInformationDialog(
         context,
         UserStrings.deleteAccount,
-        UserStrings.accountDeletionEmailSent(result.maskedEmail),
+        UserStrings.accountDeletionEmailSent(result.deliveryEmail),
       );
     } catch (_) {
       if (!mounted) return;

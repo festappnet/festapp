@@ -337,7 +337,7 @@ BEGIN
       AND order_id IS NULL AND external_id=contact_id AND message_id IS NULL),1::bigint,'deferred recipient binds external proof');
     UPDATE public.email_capacity SET paused=false;
     UPDATE public.newsletter_campaigns SET next_batch_at='-infinity' WHERE id=external_campaign;
-    PERFORM public.recover_email_delivery();
+    PERFORM public.recover_scheduled_emails();
     SELECT id INTO STRICT recipient_id FROM public.newsletter_recipients WHERE campaign_id=external_campaign;
     SELECT * INTO STRICT queued FROM public.email_messages WHERE dedupe_key=recipient_id::text AND message_kind='newsletter';
     PERFORM assert_true(public.try_lock_newsletter_intent_internal(queued) AND public.email_intent_valid(queued),
@@ -385,13 +385,43 @@ BEGIN
      RAISE EXCEPTION 'unverified sender was selectable';
    EXCEPTION WHEN SQLSTATE 'PT400' THEN NULL;
    END;
+   PERFORM assert_false(EXISTS(SELECT 1 FROM public.claim_organizer_sender_dns_checks() due WHERE due.id=sender_id),
+     'automatic DNS checks require staged DKIM records');
    PERFORM assert_true(public.stage_organizer_email_sender_dkim(sender_id,challenge,
       (SELECT jsonb_agg(jsonb_build_object(
         'name',repeat(prefix,24)||'._domainkey.example.invalid',
         'value',repeat(prefix,24)||'.dkim.eu-central-1.amazonses.com'))
        FROM unnest(ARRAY['a','b','c']) AS prefix)),
       'regional Easy DKIM records can be staged');
-   PERFORM assert_true(public.verify_organizer_email_sender(sender_id,challenge),'trusted verification promotes the sender');
+   PERFORM assert_true(EXISTS(SELECT 1 FROM public.claim_organizer_sender_dns_checks() due WHERE due.id=sender_id),
+     'staged sender is claimed without another organizer action');
+   PERFORM assert_false(EXISTS(SELECT 1 FROM public.claim_organizer_sender_dns_checks() due WHERE due.id=sender_id),
+     'the lease prevents repeated automatic verification during the retry interval');
+   UPDATE public.organizer_email_senders SET created_at=now()-interval '4 days',
+    next_dns_check_at=now()-interval '1 second' WHERE id=sender_id;
+   PERFORM assert_true(EXISTS(SELECT 1 FROM public.claim_organizer_sender_dns_checks() due WHERE due.id=sender_id),
+     'the pending sender can still be retried after 72 hours');
+   PERFORM assert_false(public.verify_organizer_email_sender(sender_id,challenge,NULL),'verification requires SES sending authorization');
+   PERFORM assert_true(public.verify_organizer_email_sender(sender_id,challenge,'FestappOrganizerGateway'),'trusted verification promotes the sender');
+   PERFORM assert_true(public.verify_organizer_email_sender(sender_id,challenge,'FestappOrganizerGateway'),'a repeated verification is idempotent');
+   UPDATE public.organizer_email_senders SET sender_policy_synced_at=NULL,next_dns_check_at=now()-interval '1 second'
+    WHERE id=sender_id;
+   PERFORM assert_true(EXISTS(SELECT 1 FROM public.claim_organizer_sender_dns_checks() due WHERE due.id=sender_id),
+    'already verified legacy sender is claimed for authorization reconciliation');
+   PERFORM assert_true(public.verify_organizer_email_sender(sender_id,challenge,'FestappOrganizerGateway'),
+    'legacy sender authorization reconciles without re-verifying the address');
+   PERFORM assert_eq((SELECT count(*) FROM public.email_messages
+    WHERE code='ORGANIZER_SENDER_VERIFIED' AND data->>'senderId'=sender_id::text),1::bigint,
+    'verification queues only one confirmation email');
+   SELECT * INTO STRICT queued FROM public.email_messages
+    WHERE code='ORGANIZER_SENDER_VERIFIED' AND data->>'senderId'=sender_id::text;
+   PERFORM assert_eq(queued.recipient,
+    public.normalize_order_email_contact(public.get_verified_unit_identity_internal(un)->>'contactEmail'),
+    'confirmation targets the organizer contact, not the configured sender');
+   PERFORM assert_true(public.email_intent_valid(queued),'the organizer confirmation passes the send fence');
+   PERFORM assert_eq(queued.admission_class,'transactional'::text,'confirmation preserves the marketing allowance');
+   PERFORM assert_false(EXISTS(SELECT 1 FROM public.claim_organizer_sender_dns_checks() due WHERE due.id=sender_id),
+     'verification stops the automatic checks');
    PERFORM public.manage_organizer_email_senders(un,'order_default',jsonb_build_object('senderId',sender_id));
    INSERT INTO public.organizer_email_senders(unit_id,address,verified_at)
      VALUES(un,'aaa@example.invalid',clock_timestamp()) RETURNING id INTO alternate;
@@ -466,11 +496,34 @@ BEGIN
    PERFORM assert_eq(result->>'state','queued'::text,'approved preview queues campaign');
    PERFORM public.newsletter_unit_command(actor,un,'confirm',argument);
    UPDATE public.newsletter_campaigns SET next_batch_at='-infinity' WHERE id=campaign;
-   PERFORM public.recover_email_delivery();
+   PERFORM public.recover_scheduled_emails();
    SELECT id INTO STRICT recipient_id FROM public.newsletter_recipients WHERE campaign_id=campaign;
    SELECT * INTO STRICT queued FROM public.email_messages WHERE dedupe_key=recipient_id::text AND message_kind='newsletter';
    PERFORM assert_eq(queued.recipient,'buyer@example.invalid'::text,'shared queue binds original opted-in email');
    PERFORM assert_true(public.email_intent_valid(queued),'newsletter is sendable before withdrawal');
+   result:=public.newsletter_unit_command(actor,un,'contacts',jsonb_build_object('formId',f,'search','BUYER'));
+   PERFORM assert_eq(result#>>'{contacts,0,email}',queued.recipient,'form subscribers use the eligible address');
+   PERFORM assert_eq(result->>'total','1'::text,'form subscribers count distinct eligible addresses');
+   BEGIN
+    PERFORM public.newsletter_unit_command(actor,un,'contacts',jsonb_build_object('formId',-f));
+    RAISE EXCEPTION 'subscriber list allowed an unrelated form';
+   EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
+   END;
+   BEGIN
+    PERFORM public.newsletter_unit_command((x->>'editor')::uuid,un,'contacts',jsonb_build_object('formId',f));
+    RAISE EXCEPTION 'subscriber list allowed a regular member';
+   EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
+   END;
+   result:=public.newsletter_unit_command(actor,un,'history','{"search":"NEWSLETTER FIXTURE"}');
+   PERFORM assert_eq(result#>>'{campaigns,0,id}',campaign::text,'history includes the matching queued campaign');
+   PERFORM assert_eq(public.newsletter_unit_command(actor,un,'history',
+     jsonb_build_object('search','NEWSLETTER FIXTURE','afterId',campaign))->'campaigns',
+     '[]'::jsonb,'history cursor excludes the leading campaign');
+   BEGIN
+    PERFORM public.newsletter_unit_command((x->>'editor')::uuid,un,'history','{}');
+    RAISE EXCEPTION 'history allowed a regular member';
+   EXCEPTION WHEN SQLSTATE 'PT403' THEN NULL;
+   END;
    PERFORM assert_eq(public.newsletter_unit_command(actor,un,'list','{}')->>'maxRecipients','0'::text,
      'pending newsletter reserves the last bulk slot');
    PERFORM assert_eq((SELECT public.bulk_email_remaining_internal(cap,clock_timestamp()) FROM public.email_capacity cap),
@@ -500,6 +553,10 @@ BEGIN
      (gen_random_uuid()::text,'test-provider-history',queued.recipient,'bounce',clock_timestamp(),queued.message_id);
     report:=public.newsletter_unit_command(actor,un,'deliveryPage',args||'{"state":"open"}');
     PERFORM assert_eq(report#>>'{rows,0,state}','bounce'::text,'open filter preserves later delivery failure as latest state');
+    report:=public.newsletter_unit_command(actor,un,'deliveryPage',args||'{"state":"confirmed"}');
+    PERFORM assert_eq(report#>>'{rows,0,id}',recipient_id::text,'confirmed delivery includes earlier delivery before a bounce');
+    PERFORM assert_eq((public.newsletter_unit_command(actor,un,'status',args)->>'deliveredCount')::bigint,
+     1::bigint,'confirmed delivery is counted independently of latest activity');
     report:=public.newsletter_unit_command(actor,un,'deliveryDetail',args||jsonb_build_object('recipientId',recipient_id));
     PERFORM assert_eq(report#>>'{events,0,type}','delivery'::text,'shared detail keeps earlier delivery');
     PERFORM assert_eq(report#>>'{events,1,type}','bounce'::text,'shared detail retains later failure');
@@ -521,6 +578,47 @@ BEGIN
     DELETE FROM public.email_delivery_events WHERE message_id=queued.message_id;
     UPDATE public.email_messages SET opened_at=NULL,delivered_at=NULL,bounced_at=NULL WHERE message_id=queued.message_id;
     DELETE FROM public.newsletter_recipients WHERE id IN (test_recipient,waiting_recipient);
+   END;
+   DECLARE
+    slots uuid[]:=ARRAY[]::uuid[];
+    state jsonb; oldest timestamptz:=now()+interval '10 minutes'; idx integer; slot uuid;
+   BEGIN
+    PERFORM assert_false(has_function_privilege('anon',
+     'public.newsletter_test_availability_internal(uuid,boolean,integer)','EXECUTE'),
+     'anonymous callers cannot inspect another account''s test usage');
+    PERFORM assert_false(has_function_privilege('authenticated',
+     'public.newsletter_test_availability_internal(uuid,boolean,integer)','EXECUTE'),
+     'authenticated callers must use the authorized newsletter command');
+    PERFORM assert_false(has_function_privilege('service_role',
+     'public.newsletter_test_availability_internal(uuid,boolean,integer)','EXECUTE'),
+     'the test availability helper is private to the command owner');
+    PERFORM assert_eq(public.newsletter_test_availability_internal(actor,false,1)->>'status','unverified'::text,
+     'test availability identifies an unverified mailbox');
+    PERFORM assert_eq(public.newsletter_test_availability_internal(actor,true,0)->>'status','capacity'::text,
+     'shared capacity is distinct from the test window');
+    FOR idx IN 1..20 LOOP
+     slot:=gen_random_uuid();
+     slots:=array_append(slots,slot);
+     INSERT INTO public.newsletter_runs(id,campaign_id,actor,content,render_context,expires_at)
+      VALUES(slot,campaign,actor,'{}','{}',oldest+make_interval(mins=>idx-1));
+     INSERT INTO public.newsletter_recipients(campaign_id,run_id,email_digest,test,request_id)
+      VALUES(campaign,slot,extensions.digest('test@example.invalid','sha256'),true,gen_random_uuid());
+     IF idx=3 THEN
+      state:=public.newsletter_test_availability_internal(actor,true,1);
+      PERFORM assert_eq(state->>'status','ready'::text,'three tests leave the increased allowance available');
+      PERFORM assert_eq((state->>'remaining')::int,17,'three tests use three of twenty slots');
+     END IF;
+    END LOOP;
+    state:=public.newsletter_test_availability_internal(actor,true,1);
+    PERFORM assert_eq((state->>'limit')::int,20,'the actor allowance is twenty tests');
+    PERFORM assert_eq(state->>'status','daily_limit'::text,'twenty tests exhaust the actor allowance');
+    PERFORM assert_eq((state->>'retryAt')::timestamptz,oldest,'the oldest active test releases the next slot');
+    UPDATE public.newsletter_runs SET expires_at=now()-interval '1 second' WHERE id=slots[1];
+    state:=public.newsletter_test_availability_internal(actor,true,1);
+    PERFORM assert_eq(state->>'status','ready'::text,'expiry releases a slot without a calendar reset');
+    PERFORM assert_eq((state->>'remaining')::int,1,'only one test slot is released');
+    DELETE FROM public.newsletter_recipients WHERE run_id=ANY(slots);
+    DELETE FROM public.newsletter_runs WHERE id=ANY(slots);
    END;
    token_text:=public.newsletter_token_internal(recipient_id);
    PERFORM assert_true(public.newsletter_activity_allowed_internal(queued),'newsletter activity is enabled by default');
@@ -610,7 +708,7 @@ BEGIN
      'active ordinary backlog consumes the available queue slots');
    UPDATE public.email_messages SET workflow_state='cancelled' WHERE unit=un;
    UPDATE public.newsletter_campaigns SET next_batch_at='-infinity' WHERE id=campaign;
-   PERFORM public.recover_email_delivery();
+   PERFORM public.recover_scheduled_emails();
    PERFORM assert_eq(public.newsletter_command(actor,oc,'get',argument)#>>'{counts,waiting}','6'::text,
      'free queue space cannot bypass rolling tenant allowance');
    -- Simulate expiry of the first window without modifying the approved snapshot.
@@ -623,8 +721,8 @@ BEGIN
     SELECT order_id FROM public.newsletter_recipients WHERE campaign_id=campaign AND message_id IS NULL
       AND order_id<>newsletter_order ORDER BY id DESC LIMIT 1);
    UPDATE public.newsletter_campaigns SET next_batch_at='-infinity' WHERE id=campaign;
-   PERFORM public.recover_email_delivery();
-   PERFORM public.recover_email_delivery();
+   PERFORM public.recover_scheduled_emails();
+   PERFORM public.recover_scheduled_emails();
    result:=public.newsletter_command(actor,oc,'status',argument);
    PERFORM assert_false(result?'content','status does not return the draft payload');
    PERFORM assert_eq(result->>'testState',NULL::text,'no test status is invented');
@@ -647,6 +745,7 @@ BEGIN
    -- Simulate a damaged snapshot. Recovery still expires unrelated queue work.
    UPDATE public.newsletter_campaigns SET confirm_id=gen_random_uuid(),next_batch_at='-infinity' WHERE id=campaign;
    UPDATE public.email_messages SET workflow_state='pending',expires_at=now()-interval '1 minute' WHERE message_id=order_message;
+   PERFORM public.recover_scheduled_emails();
    PERFORM public.recover_email_delivery();
    PERFORM assert_eq((SELECT workflow_state FROM public.email_messages WHERE message_id=order_message),
      'expired'::text,'a faulty campaign cannot block ordinary recovery');
@@ -655,7 +754,7 @@ BEGIN
    UPDATE public.newsletter_campaigns SET confirm_id=(argument->>'requestId')::uuid,next_batch_at='-infinity' WHERE id=campaign;
    PERFORM public.newsletter_command(actor,oc,'stop',argument);
    UPDATE public.email_capacity SET paused=false;
-   PERFORM public.recover_email_delivery();
+   PERFORM public.recover_scheduled_emails();
    PERFORM assert_false(EXISTS(SELECT FROM public.newsletter_recipients WHERE campaign_id=campaign AND message_id IS NOT NULL),
       'stopped waiting subscribers never enqueue');
    -- A separately confirmed plan cannot follow a reactivated sender generation.
@@ -670,7 +769,7 @@ BEGIN
    UPDATE public.newsletter_delivery_activation SET generation=gen_random_uuid() WHERE organization=(x->>'organization')::bigint;
    UPDATE public.newsletter_campaigns SET next_batch_at='-infinity' WHERE id=campaign;
    UPDATE public.email_capacity SET paused=false;
-   PERFORM public.recover_email_delivery();
+   PERFORM public.recover_scheduled_emails();
    PERFORM assert_eq(public.newsletter_command(actor,oc,'get',argument)->>'state','stopped'::text,
      'a new sender generation cannot inherit prior approval');
    DELETE FROM public.form_newsletter_consents WHERE form_id=f AND order_id<>newsletter_order;

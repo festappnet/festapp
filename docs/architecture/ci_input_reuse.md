@@ -13,13 +13,27 @@ Dart package tests along with app, web, backend and integration tests.
 `run.py affected` and `selection.py fingerprint`
 use the same `owners()` function. Unknown paths and unregistered tests select
 all jobs. Shared contracts have all consumers. Known Flutter package paths include
-locks and manifests; unknown packages remain conservative. Git tree entries bind
-content, path, mode, additions, removals and renames. Unit inputs live alongside their scripts in the same contract. Units without explicit inputs retain the conservative lane or input-group inputs. Combined jobs retain the original groups. Unit fingerprints include the groups that cover the unit and its setup dependencies. Unknown paths/tests select every unit. `after` orders verification, while optional `requires` names preparation that must execute with a consumer; default preparation closure follows `after`. The selected DAG removes only already verified ordering checks and always keeps
+locks and manifests; unknown packages remain conservative. The root `README.md`
+uses the same independent-input policy as `docs/**`. The repository growth guard
+checks changes to both. Git tree entries bind
+content, path, mode, additions, removals and renames.
+The database regression and database service lanes exclude the standalone
+marketing seat demo and its example data from their broad web inputs. The
+web startup and browser checkout checks retain those inputs.
+Unit inputs live alongside their scripts in the same contract. Units without explicit inputs retain the conservative lane or input-group inputs. Combined jobs retain the original groups. Unit fingerprints include the groups that cover the unit and its setup dependencies. Unknown paths/tests select every unit. `after` orders verification, while optional `requires` names preparation that must execute with a consumer; default preparation closure follows `after`. The selected DAG removes only already verified ordering checks and always keeps
 runtime requirements as actual scheduler edges. SQL workspaces call canonical
 prepare before cloning, so a behavior test need not rerun independent full-replay
 checks whose exact-input execution evidence remains valid. Selected commands and
 resource claims control Flutter, SQL and browser provisioning; missing preparation
 flags default conservatively and invalid flags fail before execution.
+
+To review which tests a change invalidates, run
+`python3 automation/ci/run.py impact BASE HEAD`. It lists changed input
+paths per unit, registry and CI definition changes, requirements that run
+with a changed unit, and unchanged units. Use `impact --current-policy BASE HEAD`
+when reviewing a proposed dependency-map change against two existing source
+commits. This report answers what inputs changed. The hosted selector still
+checks for usable direct evidence for each unchanged unit.
 
 The registry JSON is hashed as a canonical projection of the lane/unit command,
 input map, resources, preparation dependencies and relevant registered test paths,
@@ -35,6 +49,9 @@ by the global trusted definition digest.
 
 The server-policy job covers web startup, measurement, Webmail and deploy contracts.
 Backend-policy covers image storage and MCP/auth on a separate hosted runner.
+The organizer-page unit in server-policy renders localized pages and owns
+their renderer, templates and tests. Shared site chrome still selects the
+help and startup checks that use it.
 Both jobs contribute independent required evidence to the exact-source release gate.
 `image-policy` owns the image worker typecheck and unit suite once. Chromium,
 Deno and PyYAML are provisioned only when their consumers execute. All source
@@ -103,6 +120,13 @@ pending lane on a different internal PR branch does not block earlier direct
 proofs. A newer PR lane failure or a pending lane on the current PR branch still
 blocks older proof for unresolved units when its checkout is unknown. A completed skipped workflow
 whose lane job is confirmed skipped with no steps does not block older evidence.
+A cancelled workflow can still supply direct evidence from a successful lane.
+An attempt with no jobs or a lane cancelled before runner assignment can leave
+older evidence eligible. With the trusted CI definition, an explicit cancellation
+during source materialization or pnpm setup is also neutral when GitHub recorded
+all regression steps as skipped and no step failed. A cancelled regression
+still blocks unresolved units. Before using an older result, revalidation
+rechecks the cancelled attempt and its lane.
 Units already verified against newer runs retain that evidence. Reuse never turns a reused row into direct execution and never changes the direct job's completion time. Mixed aggregates can supply their executed rows only. `All lane tests executed` marks a full execution; `Some lane tests executed` marks a mixed run; `Lane coverage verified` is emitted only after the canonical runner admits complete coverage. Reuse-only jobs have no execution marker and are ignored before ZIP downloads.
 
 Internal PR evidence can be consumed on subsequent PR updates or main even when
@@ -114,23 +138,48 @@ the producer/selector/workflow policy force execution. The protected definitions
 must equal current canonical main. The first rollout therefore runs all lanes
 and establishes a new baseline; old incomplete receipts are not grandfathered.
 
-Drafts remain deferred. Ready-for-review, reruns, manual dispatch and `merge_group` force
-execution. Merge queue support does not activate a queue or change protection.
+Drafts defer verification. Draft and ready events have separate concurrency
+groups so delivery order cannot let a draft event cancel the ready checks.
+Ready-for-review runs the same unit selection as other internal PR checks.
+Reruns, manual dispatch and `merge_group` force execution.
+Merge queue support does not activate a queue or change protection.
+
+A main push with the subject prefix `CI verified reuse: ` starts one proof job
+per workflow in a separate concurrency group. Each proof job saves the verified
+unit origins for all its lanes. The release gate accepts the ordinary lanes that
+GitHub marked skipped in that exact successful push attempt. Missing evidence
+or a failed proof job starts its ordinary lanes in parallel. Grouped receipts
+never become direct execution evidence.
 
 When the 20-second lookup budget expires, selection retains only unit proofs
 whose complete provenance verification already finished. All unresolved units
 and their preparation dependencies execute. A timeout during a unit's own
 verification never admits that unit. Selection still walks newest runs first;
 the retained proofs are rechecked with fresh GitHub status before the workflow
-chooses which tools to provision. After confirming the run's current attempt,
-the recheck reads job status and artifact provenance concurrently under the
-same deadline. If the recheck fails or times out, the lane
+chooses which tools to provision. The recheck fetches the latest run, the
+attempt's jobs and the exact artifact ID in a bounded pool shared across
+origins. It checks the current attempt, job, artifact bindings and archive
+before it accepts coverage. If the recheck fails or times out, the lane
 provisions and executes all its units.
 Selection logs keep lookup counters and elapsed time and report revalidation
-outcome, counters and elapsed time separately.
+outcome, counters and elapsed time separately. The job summary links each
+blocking run and attempt, reports its lane outcome and lists the unresolved
+units it affected. It also links cancellations ignored before regression execution.
+The hosted timing report separates workflow creation to job creation from job
+creation to runner setup, and excludes cancelled jobs that never got a runner
+from runner duration. GitHub's timestamps do not identify the scheduling cause.
 Timeout before any proof is verified still runs the full lane. This avoids
 discarding valid coverage while searching older history for newly changed units.
 Run discovery pages newest workflow history while the lookup budget permits.
+A pushed checkout with disjoint inputs needs no run-detail query. For a
+candidate whose workflow listing identifies a usable or active attempt, the
+selector reads run status and attempt jobs together. It discards the job list
+if the refreshed attempt changed. Canonical jobs initially materialize the CI
+scripts and their manifests. Blobless full history provides Git trees and
+ancestry for inventory, fingerprinting and the growth guard. A job that
+executes any tests restores the complete working tree before provisioning.
+A job with fully verified reuse keeps its sparse checkout and binds its
+coverage receipt to the clean Git tree and each original execution.
 Freshness is measured from the direct job's completion, including successful
 reruns of older workflows. Upload retention uses the same configured limit.
 An expired or missing artifact cannot supply evidence. The selector can still
@@ -184,7 +233,9 @@ archives may be retained within the hosted job under their GitHub SHA-256. Their
 digest is verified again on every read during provenance verification.
 
 Wix has quick contracts/build, PHP adapter smoke and an installed Joomla,
-Wix and generated HTML unit. The installed WordPress suite has its own required
+Wix and generated HTML unit. The quick contracts retain the Edge order RPC
+adapter and shared modules. Database schema, migration and SQL fixture changes
+invalidate the installed suite without invalidating the two lightweight units. The installed WordPress suite has its own required
 job. Each installed suite starts only its CMS platforms and browser engines,
 using a separate disposable Supabase PostgreSQL instance and the pinned
 PostgREST image. PostgreSQL starts through the canonical local runtime's pinned

@@ -12,11 +12,14 @@ function setup(t){const dom=new JSDOM('<main></main>',{url:'https://example.test
  t.after(()=>dom.window.close());return document.querySelector('main');}
 const find=(host,label)=>[...host.querySelectorAll('button')].find(b=>b.textContent===label);
 test('a cancellation request validates its required reason and never claims the order is cancelled',async t=>{
- const host=setup(t);const calls=[];const client={functions:{invoke:async(_,{body})=>{calls.push(body);return {data:{code:202}};}}};
+ const host=setup(t);const calls=[];const client={functions:{invoke:async(_,{body})=>{calls.push(body);return {data:body.action==='challenge_status'?{code:200,state:'queued'}:{code:202}};}}};
  renderCustomerOrderChanges(host,base(),scope,client,async()=>{});
  find(host,'Stornovat objednávku').click();const form=host.querySelector('form');form.dispatchEvent(new window.Event('submit',{cancelable:true}));await tick();assert.equal(calls.length,0);
  host.querySelector('textarea').value='Nemohu přijet';form.dispatchEvent(new window.Event('submit',{cancelable:true}));await tick();
- assert.equal(calls.length,1);assert.equal(calls[0].action,'challenge');assert.deepEqual(calls[0].payload,{reason:'Nemohu přijet'});assert.match(host.textContent,/Pokud lze pokračovat/);assert.doesNotMatch(host.textContent,/Výsledek byl uložen/);
+ assert.deepEqual(calls.map(call=>call.action),['challenge','challenge_status']);
+ assert.equal(calls[0].commandId,calls[1].commandId);
+ assert.deepEqual(calls[0].payload,{reason:'Nemohu přijet'});
+ assert.match(host.textContent,/Výzva čeká na odeslání/);assert.doesNotMatch(host.textContent,/Výsledek byl uložen/);
 });
 test('confirmation waits for explicit click; uncertain transport retries the identical command',async t=>{
  const host=setup(t);window.__festappCustomerChangeToken='b'.repeat(64);const commands=[];let fail=true;let refreshed=0;
@@ -77,4 +80,35 @@ test('partial preview names selected tickets and does not claim the entire order
  const host=setup(t),data=base();data.people=[{id:1,label:'Jana Nováková'},{id:2,label:'Petr Novák'}];window.__festappCustomerChangeToken='b'.repeat(64);
  renderCustomerOrderChanges(host,data,scope,{functions:{invoke:async(_,{body})=>({data:body.action==='resolve'?{code:200,orderId:1,operation:'cancel',payload:{ticketIds:[1]}}:{code:200,effect:'request_cancel',partial:true,ticketIds:[1],fingerprint:'c'.repeat(64)}})}},async()=>{});
  await tick();await tick();assert.match(host.textContent,/pouze vybraných vstupenek/);assert.match(host.textContent,/Jana Nováková/);assert.doesNotMatch(host.textContent,/Vaše objednávka bude stornována/);
+});
+
+test('202 waits for authorized delivery evidence and manual refresh distinguishes provider acceptance and delivery', async t => {
+  const host = setup(t);
+  const responses = ['not_queued', 'accepted', 'delivered', 'link_expired'];
+  const client = {
+    functions: {
+      invoke: async (_, { body }) => ({
+        data: body.action === 'challenge_status'
+          ? { code: 200, state: responses.shift() }
+          : { code: 202 },
+      }),
+    },
+  };
+  renderCustomerOrderChanges(host, base(), scope, client, async () => {});
+  find(host, 'Stornovat objednávku').click();
+  host.querySelector('textarea').value = 'Nemohu přijet';
+  host.querySelector('form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+  await tick();
+  const status = host.querySelector('[aria-live="polite"]');
+  assert.match(status.textContent, /Výzvu teď nelze vytvořit/);
+  const refresh = find(host, 'Obnovit stav doručení');
+  refresh.click();
+  await tick();
+  assert.match(status.textContent, /Doručení zatím nepotvrdil/);
+  refresh.click();
+  await tick();
+  assert.match(status.textContent, /Poskytovatel potvrdil doručení/);
+  refresh.click();
+  await tick();
+  assert.match(status.textContent, /Platnost odkazu skončila/);
 });

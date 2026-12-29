@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="cs">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doručená pošta | Festapp Pošta - ukázka</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f5f8fc,#131821);--paper:light-dark(white,#1d2430);--ink:light-dark(#192637,#edf4ff);--sub:light-dark(#526174,#b5c3d6);--line:light-dark(#dce3ec,#394455);--blue:light-dark(#115fac,#92c6ff);--active:light-dark(#dcecff,#243f60);--hover:light-dark(#eff6ff,#233246);font:14px/1.45 system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+*{box-sizing:border-box}
+body,h1,h2,p{margin:0}
+header,nav button,.bar,.title,.tools,.subject,.summary,.search,.brand,.meta,.row,.avatar,.modes,.link{display:flex;align-items:center;gap:10px}
+header{background:var(--paper);border-bottom:1px solid var(--line);padding:10px 18px;gap:20px}
+.brand{font-size:18px;letter-spacing:-.025em;font-weight:750;width:calc(clamp(200px,17vw,248px) - 25px)}
+.brand i,.avatar{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:8px;color:white;background:#1262b2}
+.avatar{border-radius:50%;background:var(--active);color:var(--ink);font-weight:650}
+.search{width:min(48vw,620px);border:1px solid var(--line);border-radius:24px;padding:0 16px;background:var(--bg);color:var(--sub)}
+input,button{color:inherit;font:inherit;background:none;border:0}
+input{width:100%;height:42px;outline:none;color:var(--ink)}
+input::placeholder{color:var(--sub)}
+button{cursor:pointer;min-height:44px;border-radius:8px;padding:6px 12px}
+button:hover{background:var(--hover)}
+button:focus-visible,.search:focus-within{outline:2px solid var(--blue);outline-offset:-2px}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:middle}
+small,time,.snippet,.preview,.labels,.note{font-size:13px;color:var(--sub)}
+.push{margin-left:auto}
+.layout{display:grid;grid-template-columns:clamp(200px,17vw,248px) minmax(0,1fr)}
+nav{padding:24px 12px;border-right:1px solid var(--line)}
+nav button{width:100%;margin-top:4px}
+nav button[aria-current]{background:var(--active);font-weight:650;color:var(--blue)}
+.account{padding:0 12px 20px;overflow-wrap:anywhere}
+main{margin:12px;border:1px solid var(--line);border-radius:12px;background:var(--paper);min-height:calc(100dvh - 90px);overflow:clip}
+.bar,.title,.tools{padding:16px 22px;gap:12px;flex-wrap:wrap}
+h1,h2{font-size:21px;letter-spacing:-.025em;line-height:1.25}
+.modes{border:1px solid var(--line);border-radius:9px;gap:0;overflow:hidden}
+.modes button{min-height:38px;border-radius:0;font-size:13px;font-weight:600}
+.modes [aria-pressed=true]{color:var(--blue);background:var(--active)}
+.modes button+button{border-left:1px solid var(--line)}
+.row,.labels{display:grid;grid-template-columns:48px minmax(0,1fr);gap:0;border-bottom:1px solid var(--line)}
+.labels{background:var(--bg);border-top:1px solid var(--line);padding-block:8px}
+.columns{display:grid;grid-template-columns:24% minmax(0,1fr) 100px;align-items:center;gap:8px;padding:0 18px 0 4px;min-width:0}
+.row .columns{min-height:66px;text-align:left;border-radius:0}
+.row:hover{background:var(--hover)}
+.row.selected{background:var(--active);box-shadow:inset 3px 0 var(--blue)}
+.star{color:var(--sub);padding:0;width:44px;justify-self:center}
+.star[aria-pressed=true] svg{fill:#f4bd38;stroke:#946400}
+.sender,.subject,.subject span,.snippet,.preview,.person,.name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.subject{display:flex;gap:8px}
+.count{font-size:12px;flex:none;min-width:23px;border-radius:6px;background:var(--bg);border:1px solid var(--line);text-align:center;padding:0 5px}
+.unread :is(.sender,.subject,time){font-weight:700;color:var(--ink)}
+.unread .sender:before{content:'';display:inline-block;width:8px;height:8px;background:var(--blue);border-radius:50%;margin-right:7px}
+time,.labels .columns :last-child{text-align:right}
+.tools{border-bottom:1px solid var(--line);padding:3px 10px}
+.link{color:var(--blue);font-weight:600}
+.title{padding-block:22px}
+article{border-top:1px solid var(--line);padding:8px 18px}
+article.target{box-shadow:inset 3px 0 var(--blue);background:color-mix(in srgb,var(--hover) 50%,var(--paper))}
+.summary{padding:6px;gap:12px}
+.summary>button:first-child{display:flex;gap:12px;align-items:center;min-width:0;flex:1;text-align:left;padding:4px}
+.summary .name{display:flex;align-items:center;gap:12px}
+.person{flex:none;max-width:100%;font-size:15px}
+.meta{white-space:nowrap;margin-left:auto}
+.body{padding:4px 8px 18px 80px;overflow-wrap:anywhere}
+.body p{margin-top:18px;white-space:pre-line;font-size:16px;line-height:1.6;max-width:68ch}
+.note{padding:30px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+[hidden]{display:none!important}
+@media(max-width:950px){
+.layout{display:block}nav{display:flex;padding:4px 12px;border:0;gap:6px}nav button{width:auto;margin:0}.account{display:none}
+main{margin-top:0;min-height:calc(100dvh - 135px)}.brand{width:auto}
+}
+@media(max-width:720px){
+header{gap:8px;flex-wrap:wrap;padding:10px 14px}.brand{font-size:17px}.brand i{width:30px;height:30px}.search{order:3;width:100%}input{height:38px}
+header>.avatar,.labels,.title .note,body.reading nav,body.reading .search{display:none}
+main{margin:0;border-radius:0;border-inline:none;min-height:calc(100dvh - 145px)}
+.bar,.title{padding:14px;gap:8px}.bar .push,.modes{width:100%;margin:0}.modes button{flex:auto;min-height:44px;padding-inline:5px}
+.row{grid-template-columns:44px minmax(0,1fr)}.row .columns{grid-template-columns:minmax(0,1fr) auto;padding:10px 12px 10px 0;gap:2px 6px}
+.row time{grid-area:1/2}.row .copy{grid-column:1/-1}.subject{justify-content:space-between}
+article{padding:6px}.summary,.summary>button:first-child{gap:6px;padding:0}.summary .avatar{display:none}
+.summary .name{display:block;flex:1}.meta{display:block;text-align:right;font-size:12px}.meta small{display:block;font-size:11px}
+.body{padding:6px 14px 18px}.tools{gap:0;padding:4px}.link{font-size:13px;padding:6px 8px;gap:5px}
+.title h2{width:100%}.person{font-size:14px}.summary time{font-size:12px}.title .push{margin-left:auto}
+}
+</style>
+<header>
+<div class="brand"><i data-icon="mail"></i>Festapp Pošta</div>
+<label class="search"><span data-icon="search"></span><input id="query" type="search" aria-label="Hledat v poště" placeholder="Hledat v poště"></label>
+<small class="push">Ukázková data</small><span class="avatar">LK</span>
+</header>
+<div class="layout">
+<nav aria-label="Složky">
+<div class="account"><strong>Produkce festivalu</strong><br><small>tym@louka.example</small></div>
+<button id="inbox"><span data-icon="inbox"></span>Doručená <span class="push" id="total"></span></button>
+<button id="stars"><span data-icon="star"></span>S hvězdičkou</button>
+</nav>
+<main>
+<section id="list">
+<div class="bar"><h1 id="heading">Doručená</h1><small id="status" role="status"></small>
+<div class="modes push" role="group" aria-label="Moje zobrazení Doručené pošty" title="Volba platí jen pro Vás">
+<button id="group">Konverzace</button><button id="single">Jednotlivé zprávy</button>
+</div></div>
+<div class="labels" aria-hidden="true"><div class="columns" style="grid-column:2"><span>Od</span><span>Předmět</span><span>Přijato</span></div></div>
+<div id="rows"></div>
+</section>
+<section hidden id="reader" aria-label="Čtení pošty"></section>
+</main>
+</div>
+<script>
+const $=id=>document.getElementById(id)
+const paths={
+ mail:'M2 5h20v14H2z M2 6l10 8L22 6',
+ search:'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0 M16 16l6 6',
+ inbox:'M2 14l4-10h12l4 10v6H2z M2 14h6l2 3h4l2-3h6',
+ star:'M12 2l3 6.5 7 1-5 5 1.2 7L12 18l-6.2 3.5 1.2-7-5-5 7-1z',
+ back:'M20 12H4 M11 5l-7 7 7 7',open:'M6 9l6 6 6-6',closed:'M9 6l6 6-6 6'
+}
+const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>'
+document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon))
+const topic='Příjezd kapely'
+const messages=[
+ [1,'Anna Veselá','09:12',topic,'V sobotu pojedeme dvěma dodávkami. Můžeme s nimi až k pódiu?','Dobrý den,\n\nv sobotu pojedeme dvěma dodávkami. Můžeme s nimi až k pódiu? Přivezeme vlastní bicí a aparaturu.\n\nDěkuji\nAnna'],
+ [1,'Tomáš Beran','09:36',topic,'U severní brány nechám dvě průjezdky.','Ahoj Anno,\n\nu severní brány nechám dvě průjezdky. Po vyložení prosím přeparkujte za halu. V kopii je i Klára ze zvuku.\n\nTomáš'],
+ [2,'Karel Šíma','09:51','Rozpis služeb u vstupu','Páteční večer si vezmu já, od soboty mě vystřídá Katka.'],
+ [3,'Marie Krátká','10:04','Program pro rodiny','Dílna začíná ve dvě. Na místě máme připraveno třicet sad.'],
+ [4,'David Holub','10:17','Tisk festivalových map','Prosím o potvrzení nákladu 600 kusů do zítřejšího rána.'],
+ [5,'Eva Černá','10:32','Ubytování pro dobrovolníky','Pokoje jsou rezervované od pátku do neděle pro dvanáct lidí.'],
+ [6,'Pavel Novotný','10:46',topic,'Dobrý den, v pátek dorazíme vlakem v 18.20. Mohl by nás někdo vyzvednout na nádraží?'],
+ [1,'Klára Dvořáková','11:08',topic,'Zvukovou zkoušku můžeme posunout na 15.30.','Ahoj všem,\n\nzvukovou zkoušku můžeme posunout na 15.30. Pokud přijedete ve tři, stihneme v klidu vyložit obě dodávky.\n\nAnno, dejte mi prosím vědět, jestli vám to takhle vyhovuje.\n\nDíky a v sobotu na viděnou!\nKlára']
+].map(([thread,name,time,subject,preview,body],id)=>({thread,name,time,subject,preview,body:body||preview,id,unread:[4,6,7].includes(id),star:[1,5].includes(id)}))
+const members=m=>messages.filter(x=>x.thread===m.thread)
+const plural=new Intl.PluralRules('cs')
+function counted(count,one,few,other){
+ const category=plural.select(count)
+ return count+' '+(category==='one'?one:category==='few'?few:other)
+}
+const messageCount=count=>counted(count,'zpráva','zprávy','zpráv')
+let grouped=true, starred=false, current=null, context=false, expanded=new Set()
+const key='festapp-thread-preview-mode-v1'
+try{grouped=localStorage.getItem(key)!=='single'}catch{}
+const star=m=>`<button class="star" data-star="${m.id}" aria-label="Hvězdička pro zprávu od ${m.name} v ${m.time}" aria-pressed="${m.star}">${icon('star')}</button>`
+const exact=()=>starred||!!$('query').value.trim()||!grouped
+function counts(){
+ const unread=messages.filter(m=>m.unread).length
+ $('total').textContent=unread||''
+ $('total').setAttribute('aria-label',counted(unread,'nepřečtená zpráva','nepřečtené zprávy','nepřečtených zpráv'))
+}
+function showList(restore=false){
+ document.body.classList.remove('reading')
+ $('reader').hidden=true
+ $('list').hidden=false
+ counts()
+ const q=$('query').value.trim().toLocaleLowerCase('cs')
+ $('heading').textContent=q?'Výsledky hledání':starred?'S hvězdičkou':'Doručená'
+ document.querySelector('.modes').hidden=starred||!!q
+ for(const [id,active] of [['group',grouped],['single',!grouped]]) $(id).setAttribute('aria-pressed',active)
+ for(const [id,active] of [['inbox',!starred],['stars',starred]]) active?$(id).setAttribute('aria-current','page'):$(id).removeAttribute('aria-current')
+ const seen=new Set()
+ const rows=messages.slice().reverse().filter(m=>{
+   if(starred&&!m.star)return false
+   if(q&&![m.name,m.subject,m.body].join(' ').toLocaleLowerCase('cs').includes(q))return false
+   if(!exact()&&seen.has(m.thread))return false
+   seen.add(m.thread)
+   return true
+ })
+ $('status').textContent=exact()?messageCount(rows.length):counted(rows.length,'konverzace','konverzace','konverzací')
+ $('rows').innerHTML=rows.map(m=>{
+   const all=exact()?[m]:members(m)
+   const selected=all.includes(current)
+   const unread=all.some(x=>x.unread)
+   return `<div class="row ${selected?'selected':''} ${unread?'unread':''}">${star(m)}
+   <button class="columns" data-open="${m.id}" ${selected?'aria-current="true"':''}>
+   <span class="sender">${unread?'<span class="sr-only">Nepřečteno, </span>':''}${m.name}</span>
+   <span class="copy"><span class="subject"><span>${m.subject}</span>${all.length>1?`<b class="count" aria-label="${messageCount(all.length)}">${all.length}</b>`:''}</span><span class="preview">${m.preview}</span></span>
+   <time>${m.time}</time></button></div>`
+ }).join('')||'<p class="note">Žádné zprávy k zobrazení.</p>'
+ if(restore)(document.querySelector('.selected [data-open]')||document.querySelector('[data-open]')||$('query')).focus()
+}
+function detail(focusId=current.id){
+ document.body.classList.add('reading')
+ $('list').hidden=true
+ $('reader').hidden=false
+ counts()
+ const all=members(current)
+ const visible=context?all:[current]
+ const people=new Set(all.map(m=>m.name)).size
+ $('reader').innerHTML=`<div class="tools"><button class="link" id="back">${icon('back')}Zpět</button>
+ ${exact()&&all.length>1?`<button class="push link" id="context">${context?'Jen vybraná zpráva':'Zobrazit konverzaci'}</button>`:''}</div>
+ <div class="title"><h2>${current.subject}</h2><small>${all.length===1?'Samostatná zpráva':context?messageCount(all.length)+' · '+counted(people,'účastník','účastníci','účastníků'):'Zpráva '+(all.indexOf(current)+1)+' z '+all.length}</small>
+ ${visible.length>1?`<button class="push link" id="expand">${expanded.size===all.length?'Sbalit ostatní':'Rozbalit vše'}</button>`:''}</div>
+ ${visible.map(m=>{
+ const open=expanded.has(m)
+ const address=m.name.split(' ')[0].normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()+(m.thread===1?'@kapela.example':'@hoste.example')
+ return `<article class="${current===m?'target':''}">
+ <div class="summary"><button id="message${m.id}" data-toggle="${m.id}" aria-expanded="${open}" aria-controls="body${m.id}">
+ ${icon(open?'open':'closed')}<span class="avatar">${m.name.split(' ').map(n=>n[0]).join('')}</span>
+ <span class="name"><strong class="person">${m.name}</strong>${open?'':`<span class="snippet">${m.preview}</span>`}</span>
+ <span class="meta"><small>${current===m?'Vybraná zpráva':m.unread?'Nepřečteno':'Přečteno'}</small><time>Dnes ${m.time}</time></span>
+ </button>${star(m)}</div>
+ <div class="body" id="body${m.id}" ${open?'':'hidden'}><small>${address} · Komu: Produkce festivalu</small><p>${m.body}</p></div></article>`
+ }).join('')}`
+ $('message'+focusId).focus({preventScroll:true})
+ $('message'+focusId).scrollIntoView({block:'nearest'})
+}
+$('query').oninput=()=>showList()
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!$('reader').hidden)showList(true)
+})
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button')
+ if(!b)return
+ const d=b.dataset
+ if('star' in d){
+   const m=messages[d.star]
+   m.star=!m.star
+   b.setAttribute('aria-pressed',m.star)
+   if(starred&&!$('list').hidden)showList(true)
+ }else if('open' in d){
+   const m=messages[d.open]
+   context=!exact()
+   current=context?members(m).filter(x=>x.unread).pop()||m:m
+   current.unread=false
+   expanded=new Set([current])
+   detail()
+ }else if('toggle' in d){
+   const m=messages[d.toggle]
+   if(expanded.has(m))expanded.delete(m)
+   else {expanded.add(m);m.unread=false}
+   detail(m.id)
+ }else if(b.id==='expand'){
+   expanded=new Set(expanded.size===members(current).length?[current]:members(current))
+   expanded.forEach(m=>m.unread=false)
+   detail()
+   $('expand').focus()
+ }else if(b.id==='context'){
+   context=!context
+   expanded=new Set([current])
+   detail()
+ }else if(b.id==='back')showList(true)
+ else if(b.id==='stars'||b.id==='inbox'){
+   starred=b.id==='stars'
+   $('query').value=''
+   showList()
+ }else if(b.id==='group'||b.id==='single'){
+   grouped=b.id==='group'
+   try{localStorage.setItem(key,grouped?'group':'single')}catch{}
+   showList()
+ }
+})
+showList()
+</script>
+</html>

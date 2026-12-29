@@ -793,7 +793,7 @@ try {
 
   // Online account documents can outlive the worker that controls the tab.
   // Their immutable imports must follow the network document, not the old shell.
-  for (const pathname of ['/login', '/login/', '/settings/connections', '/settings/mcp-connect', '/google-auth', '/wallet', '/resetPassword', '/reset-password/']) {
+  for (const pathname of ['/login', '/login/', '/settings/connections', '/settings/mcp-connect', '/google-auth', '/app/google-auth', '/app/web-google-auth', '/wallet', '/resetPassword', '/reset-password/']) {
     const client = {
       id: 'online-account-client', url: 'https://app.test' + pathname,
       postMessage: () => {},

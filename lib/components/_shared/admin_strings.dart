@@ -27,6 +27,20 @@ class AdministrationStrings {
   static String get analyticsPages => 'Administration.analyticsPages'.tr();
   static String get organizationSettings =>
       'Administration.organizationSettings'.tr();
+  static String get platformAdministrators =>
+      'Administration.platformAdministrators'.tr();
+  static String get platformAdministratorHidden =>
+      'Administration.platformAdministratorHidden'.tr();
+  static String get platformAdministratorsLoadError =>
+      'Administration.platformAdministratorsLoadError'.tr();
+  static String get platformAdministratorsEmpty =>
+      'Administration.platformAdministratorsEmpty'.tr();
+  static String get platformAdministratorSelect =>
+      'Administration.platformAdministratorSelect'.tr();
+  static String get platformAdministratorUnavailable =>
+      'Administration.platformAdministratorUnavailable'.tr();
+  static String get platformAdministratorUnnamed =>
+      'Administration.platformAdministratorUnnamed'.tr();
   static String get openCloudflareAnalytics =>
       'Administration.openCloudflareAnalytics'.tr();
 
@@ -34,6 +48,13 @@ class AdministrationStrings {
       'Administration.googleLoginEnabled'.tr();
   static String get googleLoginDescription =>
       'Administration.googleLoginDescription'.tr();
+
+  static String get buyerEmailTitle => 'Administration.buyerEmailTitle'.tr();
+  static String get buyerEmailActive => 'Administration.buyerEmailActive'.tr();
+  static String get buyerEmailInactive =>
+      'Administration.buyerEmailInactive'.tr();
+  static String get buyerEmailUnknown =>
+      'Administration.buyerEmailUnknown'.tr();
 
   // New Strings for Occasion Creation
   static String get myFestival =>

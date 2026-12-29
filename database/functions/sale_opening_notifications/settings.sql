@@ -17,16 +17,26 @@ BEGIN
  IF enabled AND c.id IS NULL THEN
   IF NOT f.is_open OR (a->>'startAt')::timestamptz IS NULL OR (a->>'startAt')::timestamptz<=clock_timestamp()
    OR public.is_demo_occasion(f.occasion) THEN RAISE invalid_parameter_value USING MESSAGE='sale_opening_requires_future_public_form'; END IF;
-  INSERT INTO public.sale_opening_campaigns(form_id) VALUES(p_form);
+  INSERT INTO public.sale_opening_campaigns(form_id,next_maintenance_at)
+   VALUES(p_form,least((a->>'startAt')::timestamptz,(a->>'endAt')::timestamptz+interval '1 microsecond'));
  ELSIF c.id IS NOT NULL AND c.phase<>'cancelled' THEN
   IF NOT enabled THEN
-   UPDATE public.sale_opening_campaigns SET phase='cancelled',revision=revision+1,closed_at=clock_timestamp() WHERE id=c.id;
+   UPDATE public.sale_opening_campaigns SET phase='cancelled',revision=revision+1,closed_at=clock_timestamp(),
+    next_maintenance_at=clock_timestamp() WHERE id=c.id;
    UPDATE public.sale_opening_subscriptions SET state='closed',closed_at=clock_timestamp(),version=version+1
     WHERE campaign_id=c.id AND state='active';
    UPDATE public.sale_opening_capabilities SET revoked_at=clock_timestamp() WHERE subscription_id IN
     (SELECT id FROM public.sale_opening_subscriptions WHERE campaign_id=c.id) AND revoked_at IS NULL;
   ELSIF (a->>'startAt')::timestamptz IS NULL THEN
    RAISE invalid_parameter_value USING MESSAGE='explicitly_end_sale_opening_notifications_before_removing_date';
+  ELSIF c.closed_at IS NULL THEN
+   -- Settings are saved under the form lock. Wake a possible reopening, or
+   -- move an armed campaign to the new start boundary.
+   UPDATE public.sale_opening_campaigns SET next_maintenance_at=least(next_maintenance_at,
+    CASE WHEN c.phase='armed' AND a->>'gate'='before_start' THEN
+     least((a->>'startAt')::timestamptz,(a->>'endAt')::timestamptz+interval '1 microsecond')
+    ELSE clock_timestamp() END)
+   WHERE id=c.id AND next_maintenance_at>clock_timestamp();
   END IF;
  ELSIF enabled AND c.phase='cancelled' THEN
   RAISE invalid_parameter_value USING MESSAGE='sale_opening_campaign_already_ended';

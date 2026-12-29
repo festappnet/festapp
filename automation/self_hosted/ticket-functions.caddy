@@ -1,0 +1,5 @@
+@ticketFunctions path /functions/v1/download-ticket /functions/v1/preview-ticket-layout
+handle @ticketFunctions {
+	uri strip_prefix /functions/v1
+	reverse_proxy functions:9000
+}

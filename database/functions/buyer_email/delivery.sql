@@ -13,7 +13,8 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=public,extensions AS $$
       WHERE s.message_id=m.message_id AND o.occasion=b.occasion
        AND lower(btrim(o.data->>'email'))=lower(m.recipient)
        AND public.email_address_is_valid(btrim(o.data->>'email'))
-       AND public.buyer_email_order_eligible_internal(o,p_at))
+       AND (public.buyer_email_order_eligible_internal(o,p_at)
+         OR (b.include_waitlist AND public.buyer_email_waitlist_eligible_internal(o))))
     END
    FROM public.buyer_email_batches b
    CROSS JOIN LATERAL (SELECT public.buyer_email_authority_internal(b.actor,b.occasion) value OFFSET 0) identity

@@ -96,20 +96,32 @@ BEGIN
    (SELECT jsonb_agg(to_jsonb(h) ORDER BY h.id) FROM eshop.orders_history h WHERE h."order"=oid),
    (SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id) FROM public.email_messages m WHERE m.order_id=oid)),previous,
    'rejection preserves placement, history and delivery intents');
+ UPDATE public.forms SET deadline_duration_seconds=172800 WHERE id=fid;
+ UPDATE eshop.payment_info SET deadline=now()-interval '1 minute' WHERE id=pid;
+ PERFORM public.assert_eq(public.payment_collection_action_internal(oid)->>'allowed','false','expired bank order has no payment action');
  result:=public.update_ticket_products_wsv2(tid,jsonb_build_array(
    jsonb_build_object('id',seat_product,'price',90),jsonb_build_object('id',addon,'price',15)));
  PERFORM public.assert_eq(result->>'code','200','existing admission repricing and add-ons still work');
+ PERFORM public.assert_eq((SELECT deadline FROM eshop.payment_info WHERE id=pid),now()+interval '2 days',
+   'Updating an overdue bank order gives its remaining balance a fresh payment deadline');
+ PERFORM public.assert_eq((public.customer_order_payment_internal(oid)#>>'{qrPayment,amount}')::numeric,105::numeric,
+   'The renewed QR uses the updated amount');
  PERFORM public.assert_eq((SELECT order_product_ticket FROM eshop.spots WHERE id=seat),link,'existing placement keeps its relation');
 
  result:=public.get_order_admission_options_v1(oid,NULL);
  PERFORM public.assert_true(EXISTS(SELECT 1 FROM jsonb_array_elements(result#>'{data,options}') opt
    WHERE opt->>'productId'=standing::text),'add options include the configured standing area');
+ -- Start the next save with an independently issued future deadline. The
+ -- SQL test runs several independent client commands in a single transaction.
+ UPDATE eshop.payment_info SET deadline=now()+interval '5 days',data=data-'deadline_renewed_xid' WHERE id=pid;
  payload:=jsonb_build_object('productId',standing);
  quote:=public.preview_order_admission_change_v1(oid,NULL,payload,'[]');
  PERFORM public.assert_eq(quote#>>'{data,ticketCount}','2','quote shows separate ticket: '||quote::text);
  PERFORM public.assert_eq((quote#>>'{data,total}')::numeric,185::numeric,'quote uses saved and catalog prices');
  result:=public.confirm_order_admission_change_v1(oid,NULL,payload,'[]',quote#>>'{data,fingerprint}',command_id);
  PERFORM public.assert_eq(result->>'status','applied','addition confirms: '||result::text);
+ PERFORM public.assert_eq((SELECT deadline FROM eshop.payment_info WHERE id=pid),now()+interval '7 days',
+   'A running deadline is extended by the full two-day form interval');
  replay:=public.confirm_order_admission_change_v1(oid,NULL,payload,'[]',quote#>>'{data,fingerprint}',command_id);
  PERFORM public.assert_eq(replay,result,'receipt returns the original ticket and effects');
  added:=(result#>>'{data,ticketIds,0}')::bigint;
@@ -121,6 +133,8 @@ BEGIN
  PERFORM public.assert_eq((quote#>>'{data,priceDelta}')::numeric,-10::numeric,'partial refund appears as a reduction');
  result:=public.confirm_order_admission_change_v1(oid,tid,payload,'[]',quote#>>'{data,fingerprint}',gen_random_uuid());
  PERFORM public.assert_eq(result->>'status','applied','seat to standing changes one admission: '||result::text);
+ PERFORM public.assert_eq((SELECT deadline FROM eshop.payment_info WHERE id=pid),now()+interval '7 days',
+   'More item edits in the same save do not add another payment window');
  PERFORM public.assert_eq((SELECT order_product_ticket FROM eshop.spots WHERE id=seat),NULL::bigint,'moving releases original seat');
  PERFORM public.assert_eq((SELECT count(*) FROM eshop.spots WHERE inventory_context=ctx AND order_product_ticket IS NOT NULL),2::bigint,
    'standing now contains two distinct allocations');

@@ -4,11 +4,11 @@ typedef AccountDeletionInvoker = Future<Map<String, dynamic>> Function();
 
 class AccountDeletionRequestResult {
   const AccountDeletionRequestResult({
-    required this.maskedEmail,
+    required this.deliveryEmail,
     required this.expiresAt,
   });
 
-  final String maskedEmail;
+  final String deliveryEmail;
   final DateTime expiresAt;
 }
 
@@ -38,11 +38,11 @@ class AccountDeletionService {
           data['error']?.toString() ?? 'request_failed');
     }
     final expiresAt = DateTime.tryParse(data['expiresAt']?.toString() ?? '');
-    final maskedEmail = data['maskedEmail']?.toString();
-    if (expiresAt == null || maskedEmail == null || maskedEmail.isEmpty) {
+    final deliveryEmail = data['deliveryEmail'] ?? data['maskedEmail'];
+    if (expiresAt == null || deliveryEmail is! String || deliveryEmail.isEmpty) {
       throw const AccountDeletionException('invalid_response');
     }
     return AccountDeletionRequestResult(
-        maskedEmail: maskedEmail, expiresAt: expiresAt);
+        deliveryEmail: deliveryEmail, expiresAt: expiresAt);
   }
 }

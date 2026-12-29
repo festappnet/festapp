@@ -20,6 +20,10 @@ class UnitPasskeys extends ChangeNotifier {
   Map<String, UnitRecovery> _recovery = {};
   int _revision = 0;
   bool enabled = false;
+  bool? managerPolicy;
+  String? managerPolicyRole;
+  bool get canOpenManagerPolicy =>
+      managerPolicy != null && _actor == _client.auth.currentUser?.id;
   bool _opening = false;
   bool _disposed = false;
 
@@ -55,6 +59,10 @@ class UnitPasskeys extends ChangeNotifier {
         result['enabled'] == true;
     _members = enabled ? Map<String, dynamic>.from(result['members']) : {};
     _recovery = enabled ? recovery : {};
+    managerPolicy = enabled ? result['managerPolicy'] as bool? : null;
+    managerPolicyRole = managerPolicy == true
+        ? (result['managerPolicyRole'] as String? ?? 'manager')
+        : null;
     notifyListeners();
     return enabled;
   }
@@ -70,7 +78,7 @@ class UnitPasskeys extends ChangeNotifier {
     ),
     titleTextAlign: TrinaColumnTextAlign.center,
     type: TrinaColumnType.text(),
-    width: 60,
+    width: 138,
     minWidth: 60,
     cellPadding: EdgeInsets.zero,
     readOnly: true,
@@ -86,16 +94,31 @@ class UnitPasskeys extends ChangeNotifier {
           return const SizedBox.shrink();
         }
         final recovery = _recovery[user];
-        final required = member['required'] == true;
+        final unitRequiresPasskey = member['required'] == true;
+        final requiredElsewhere = member['requiredElsewhere'] == true;
+        final requiredByOrganization = member['requiredByOrganization'] == true;
+        final requiredByUnitPolicy = member['requiredByUnitPolicy'] == true;
         final badge = recovery?.badge;
         final label = [
-          _text(required ? 'required' : 'optional'),
+          if (unitRequiresPasskey || !requiredElsewhere)
+            _text(unitRequiresPasskey ? 'required' : 'optional'),
+          if (requiredByOrganization) _text('requiredByOrganization'),
+          if (requiredByUnitPolicy) _text('requiredByUnitPolicy'),
+          if (requiredElsewhere &&
+              !requiredByOrganization &&
+              !requiredByUnitPolicy)
+            _text('requiredElsewhere'),
           if (badge != null) _text(badge),
         ].join('. ');
         final icon = Stack(
           clipBehavior: Clip.none,
           children: [
-            Icon(required ? Icons.vpn_key : Icons.vpn_key_outlined, size: 22),
+            Icon(
+              unitRequiresPasskey || requiredElsewhere
+                  ? Icons.vpn_key
+                  : Icons.vpn_key_outlined,
+              size: 22,
+            ),
             if (badge != null)
               Positioned(
                 right: -7,
@@ -111,17 +134,28 @@ class UnitPasskeys extends ChangeNotifier {
               ),
           ],
         );
-        if (member['canManage'] != true && recovery == null) {
-          return Center(
-            child: Tooltip(message: label, child: icon),
-          );
-        }
-        return Center(
-          child: IconButton(
-            tooltip: label,
-            icon: icon,
-            onPressed: () => _open(context, user as String),
-          ),
+        final control = member['canManage'] != true && recovery == null
+            ? Tooltip(message: label, child: icon)
+            : IconButton(
+                tooltip: label,
+                icon: icon,
+                onPressed: () => _open(context, user as String),
+              );
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            control,
+            if (requiredByOrganization)
+              Flexible(
+                child: Tooltip(
+                  message: _text('requiredByOrganization'),
+                  child: Text(
+                    _text('applicationPolicyShort'),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+          ],
         );
       },
     ),
@@ -173,6 +207,7 @@ class UnitPasskeys extends ChangeNotifier {
         alignment: alignment,
         scopeLabel: title,
         identity: member['identity'],
+        requiredElsewhere: member['requiredElsewhere'] == true,
         recovery: recovery == null
             ? null
             : (context) => recovery.panel(context, member['identity'], refresh),

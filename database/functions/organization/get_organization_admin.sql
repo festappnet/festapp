@@ -10,8 +10,12 @@ BEGIN
     -- Return the organization record without server-only delivery secrets.
     RETURN QUERY
     SELECT o.id, o.created_at, o.updated_at,
-      o.data - 'ONESIGNAL_REST_API_KEY', o.title, o.phone_prefixes
-    FROM organizations o
+      (coalesce(o.data, '{}'::jsonb) - 'ONESIGNAL_REST_API_KEY') || jsonb_build_object(
+        'BUYER_EMAIL_ACTIVATED', EXISTS (
+          SELECT 1 FROM public.buyer_email_activation a WHERE a.organization = o.id
+        )
+      ), o.title, o.phone_prefixes
+    FROM public.organizations o
     WHERE o.id = organization_id;
   ELSE
     -- Raise distinct exception or return nothing

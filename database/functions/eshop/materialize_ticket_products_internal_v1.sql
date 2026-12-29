@@ -5,7 +5,7 @@ CREATE OR REPLACE FUNCTION public.materialize_ticket_products_internal_v1(
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,extensions AS $$
 DECLARE
  is_editor boolean; occasion_id bigint; spot_data record; spot_product record; spot_id bigint;
- spot_product_id bigint;
+ spot_product_id bigint; registration_product_type bigint;
  missing_required_product_field bigint;
  ticket_note text; product_id bigint; ordered_count bigint; field_item jsonb;
  products_array bigint[] := '{}'; product_data record; ticket_products jsonb;
@@ -85,12 +85,17 @@ BEGIN
                 products_array := products_array || spot_product_id;
             END IF;
 
-            BEGIN
-                PERFORM public.assert_single_ticket_admission_internal(products_array);
-            EXCEPTION WHEN raise_exception THEN
-                IF SQLERRM<>'ADMISSION_MULTIPLE_PRODUCTS' THEN RAISE; END IF;
-                RAISE EXCEPTION '%',jsonb_build_object('code',409,'errorCode',SQLERRM)::text;
-            END;
+            IF spot_id IS NULL THEN
+                registration_product_type := public.combinable_registration_product_type_internal(form_id,products_array);
+            END IF;
+            IF registration_product_type IS NULL THEN
+                BEGIN
+                    PERFORM public.assert_single_ticket_admission_internal(products_array);
+                EXCEPTION WHEN raise_exception THEN
+                    IF SQLERRM<>'ADMISSION_MULTIPLE_PRODUCTS' THEN RAISE; END IF;
+                    RAISE EXCEPTION '%',jsonb_build_object('code',409,'errorCode',SQLERRM)::text;
+                END;
+            END IF;
 
             FOR unit_row IN
               SELECT * FROM public.product_selection_units_internal(ticket_data)
@@ -201,6 +206,7 @@ BEGIN
                         'base_price',product_data.price,'discount_amount',0,
                         'title', product_data.title,
                         'type', product_data.type,
+                        'registration_combination', CASE WHEN product_data.product_type=registration_product_type THEN true END,
                         'type_title', product_data.type_title,
                         'price', product_data.price,
                         'currency_code', product_data.currency_code,

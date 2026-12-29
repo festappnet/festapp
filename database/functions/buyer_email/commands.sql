@@ -31,12 +31,16 @@ DECLARE o public.occasions; identity jsonb; v_render_context jsonb; v_render_has
  excluded_ids text[]:='{}'; selected_hash text;
  request uuid:=(p_input->>'requestId')::uuid; preview_id uuid:=(p_input->>'previewId')::uuid;
  draft_hash text:=p_input->>'contentHash'; input_hash text; address text; total integer;
+ v_include_waitlist boolean:=false;
  scopes jsonb; batch_kind text; cap public.email_capacity;
 BEGIN
  PERFORM public.require_service_role();
  -- Denied actors must not take locks on another tenant's resources.
  IF public.buyer_email_authority_internal(p_actor,p_occasion) IS NULL THEN
   RAISE SQLSTATE 'PT403' USING MESSAGE='buyer_email_forbidden';
+ END IF;
+ IF p_input ? 'includeWaitlist' AND (p_action<>'preview' OR jsonb_typeof(p_input->'includeWaitlist')<>'boolean') THEN
+  RAISE SQLSTATE 'PT400' USING MESSAGE='buyer_email_invalid_input';
  END IF;
  IF p_action IN ('send','test') THEN
   -- Same ordering for all writers. Separate request and occasion identities
@@ -156,7 +160,9 @@ BEGIN
   selected_hash:=public.abuse_recipient_key_v1(address);
   batch_kind:='test';
  ELSE
-  audience:=public.buyer_email_audience_internal(o.id);
+  v_include_waitlist:=CASE WHEN p_action='send' THEN preview.include_waitlist
+    ELSE coalesce((p_input->>'includeWaitlist')::boolean,false) AND NOT public.uses_ticket_terminology_internal(o.features) END;
+  audience:=public.buyer_email_scoped_audience_internal(o.id,v_include_waitlist);
   total:=(audience->>'recipients')::integer;
   IF (audience->>'overflow')::boolean OR total>500 THEN
    IF p_action='preview' THEN
@@ -166,8 +172,8 @@ BEGIN
    RAISE SQLSTATE 'PT429' USING MESSAGE='buyer_email_audience_limit';
   END IF;
   IF p_action='preview' THEN
-   INSERT INTO public.buyer_email_previews(occasion,unit_id,organization,actor,revision,generation,content_hash,audience_hash,render_context_hash)
-   VALUES(o.id,o.unit,o.organization,p_actor,rev,activation_generation,draft_hash,audience->>'hash',v_render_hash) RETURNING * INTO preview;
+   INSERT INTO public.buyer_email_previews(occasion,unit_id,organization,actor,revision,generation,content_hash,audience_hash,render_context_hash,include_waitlist)
+   VALUES(o.id,o.unit,o.organization,p_actor,rev,activation_generation,draft_hash,audience->>'hash',v_render_hash,v_include_waitlist) RETURNING * INTO preview;
    RETURN (audience-'audience'-'hash'-'overflow')||jsonb_build_object('previewId',preview.id,'expiresAt',preview.expires_at,
     'testAvailable',public.buyer_email_test_address_internal(p_actor,o.organization) IS NOT NULL,
     'replyTo',identity->>'contactEmail',
@@ -218,8 +224,8 @@ BEGIN
  SELECT * INTO STRICT cap FROM public.email_capacity;
  IF total>public.bulk_email_remaining_internal(cap,clock_timestamp())
  THEN RAISE SQLSTATE 'PT429' USING MESSAGE='buyer_email_capacity'; END IF;
- INSERT INTO public.buyer_email_batches(occasion,unit_id,organization,actor,revision,generation,kind,content_hash,audience_hash,content,render_context,render_context_hash,total)
- VALUES(o.id,o.unit,o.organization,p_actor,rev,activation_generation,batch_kind,draft_hash,selected_hash,p_input->'content',v_render_context,v_render_hash,total)
+ INSERT INTO public.buyer_email_batches(occasion,unit_id,organization,actor,revision,generation,kind,content_hash,audience_hash,content,render_context,render_context_hash,total,include_waitlist)
+ VALUES(o.id,o.unit,o.organization,p_actor,rev,activation_generation,batch_kind,draft_hash,selected_hash,p_input->'content',v_render_context,v_render_hash,total,v_include_waitlist)
  RETURNING * INTO b;
  FOR item IN SELECT value FROM jsonb_array_elements(recipients) LOOP
   queued:=public.enqueue_email('buyer_notice',jsonb_build_object('organization',o.organization,'occasion',o.id,

@@ -1,3 +1,4 @@
+import { MailSelect } from './MailSelect';
 import { dialogBackdrop } from './dialogBackdrop';
 import { MailError, useNotice } from './notice';
 import { m } from './paraglide/messages.js';
@@ -7,28 +8,36 @@ import { namespacedEmail, type Connection } from './api';
 import { offersPasskey, passkeyAssertion, signInWithPasskey } from './passkey';
 import { GoogleSignIn, clearGoogleCallback, offersGoogle, startGoogle, type GoogleCallback, type GoogleStep } from './googleSignIn';
 import { MailBrandLabel } from './brand';
-import { exactAppOrigin } from './festappSession';
+import { exactAppOrigin, recoveryUrl } from './festappSession';
 
-function RecoverAccess({ connection, organization }: { connection: Connection; organization: number }) {
-  const [available, setAvailable] = useState<number>();
+function RecoverPasskey({ connection, organization, lostKey = false }: {
+  connection: Connection; organization: number; lostKey?: boolean;
+}) {
+  const [available, setAvailable] = useState<number | null>();
   const tenant = connection.organizations.find(({ id }) => id === organization);
   const origin = tenant?.appOrigin && exactAppOrigin(tenant.appOrigin);
   useEffect(() => {
     let live = true;
     setAvailable(undefined);
-    if (origin) void connection.client.rpc('passkey_recovery_origin_v1', { p_organization: organization })
-      .then(({ data, error }) => { if (live && !error && data === origin) setAvailable(organization); });
+    if (!origin) return;
+    void connection.client.rpc('passkey_recovery_origin_v1', { p_organization: organization })
+      .then(({ data, error }) => { if (live) setAvailable(!error && data === origin ? organization : null); },
+        () => { if (live) setAvailable(null); });
     return () => { live = false; };
   }, [connection, organization, origin]);
-  return origin && available === organization
-    ? <a href={new URL('/login#recover-key', origin).href} target="_blank" rel="noopener noreferrer">{m.recoverKey()}</a>
+  if (!origin || available === null) return lostKey ? <p>{m.passkeyRecoverySupport()}</p> : null;
+  return available === organization
+    ? <a href={new URL('/login#recover-key', origin).href} target="_blank" rel="noopener noreferrer">{lostKey ? m.recoverLostPasskey() : m.recoverKey()}</a>
     : null;
 }
 
-export function Login({ connection, callback }: { connection: Connection; callback: GoogleCallback | null }) {
+export function Login({ connection, callback, organizationId, setOrganizationId }: {
+  connection: Connection; callback: GoogleCallback | null; organizationId: number;
+  setOrganizationId: (id: number) => void;
+}) {
   const dedicatedOrganization = connection.tenant;
-  const [organizationId, setOrganizationId] = useState(dedicatedOrganization?.id ??
-    connection.organizations.find(({ id }) => id === callback?.organization)?.id ?? connection.organizations[0]?.id ?? 0);
+  const organization = dedicatedOrganization ?? connection.organizations.find(({ id }) => id === organizationId);
+  const recover = recoveryUrl(organization);
   const dialog = useRef<HTMLDialogElement>(null);
   const emailField = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState('');
@@ -67,6 +76,7 @@ export function Login({ connection, callback }: { connection: Connection; callba
       setBusy(false);
       return;
     }
+    setOrganizationId(organizationId);
     const flow = new GoogleSignIn(connection, callback.pending);
     const attempt = new AbortController();
     proofRequest.current = attempt;
@@ -120,6 +130,7 @@ export function Login({ connection, callback }: { connection: Connection; callba
   }
 
   async function passkey() {
+    setOrganizationId(organizationId);
     setBusy(true);
     setError();
     try { await signInWithPasskey(connection, organizationId); }
@@ -129,8 +140,8 @@ export function Login({ connection, callback }: { connection: Connection; callba
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const organization = dedicatedOrganization ?? connection.organizations.find(({ id }) => id === organizationId);
     if (!organization || busy) return;
+    setOrganizationId(organizationId);
     setError();
     setBusy(true);
     try {
@@ -146,14 +157,17 @@ export function Login({ connection, callback }: { connection: Connection; callba
       onCancel={(event) => event.preventDefault()}>
       <form className="login-form" onSubmit={googleStep ? completeGoogle : submit} aria-busy={busy}>
         <div className="login-header">
-          <MailBrandLabel />
+          <MailBrandLabel festappIcon />
         </div>
         <div className="login-title">
           <h1 id="webmail-login-title">{googleStep?.status === 'needs_mfa' ? m.verifySignIn() : m.signInTitle()}</h1>
           {dedicatedOrganization && <p>{dedicatedOrganization.name}</p>}
+          {!googleStep && !dedicatedOrganization && connection.organizations.length > 0 &&
+            <MailSelect className="login-platform" label={m.platform()} disabled={busy} value={organizationId}
+              onChange={(value) => { setError(); setPassword(''); setOrganizationId(Number(value)); }}
+              options={connection.organizations.map((item) => ({ value: item.id, label: item.name }))} />}
         </div>
         {connection.organizations.length ? <>
-          {!googleStep && !dedicatedOrganization && <label>{m.organization()}<select disabled={busy} value={organizationId} onChange={(event) => setOrganizationId(Number(event.target.value))}>{connection.organizations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
           {!googleStep && (canGoogle || canPasskey) && <div className="login-methods">
             {canGoogle && <button className="login-google" type="button" disabled={busy} onClick={() => void googleLogin()}>{m.googleSignIn()}</button>}
             {canPasskey && <button type="button" disabled={busy} onClick={() => void passkey()}>{m.passkey()}</button>}
@@ -167,8 +181,10 @@ export function Login({ connection, callback }: { connection: Connection; callba
               <label>{m.password()}<input name="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
             </>}
           {error && <p className="error" role="alert">{error}</p>}
-          <button className="primary" disabled={busy}>{googleStep ? m.verify() : m.signIn()}</button>
-          {!googleStep && <RecoverAccess connection={connection} organization={organizationId} />}
+          <button className="primary" disabled={busy || !organization}>{googleStep ? m.verify() : m.signIn()}</button>
+          {!googleStep && (recover
+            ? <a href={recover} target="_blank" rel="noopener noreferrer">{m.recoverKey()}</a>
+            : organization && <RecoverPasskey connection={connection} organization={organizationId} />)}
           {googleStep && <button className="quiet" type="button" onClick={stopGoogle}>{m.backToSignIn()}</button>}
         </> : <p>{m.setupRequired()}</p>}
         <div className="login-language"><LanguagePicker /></div>
@@ -218,7 +234,7 @@ export function PasskeyVerification({ connection, userId, email, signOut }: { co
     finally { setBusy(false); }
   }
   return <main className="login-wrap"><div className="panel login"><LanguagePicker /><MailBrandLabel /><h1>{m.verifyPasskey()}</h1><p>{m.passkeyAccountRequired()}</p>
-    {defaultOrganization && <RecoverAccess connection={connection} organization={defaultOrganization} />}
+    {defaultOrganization && <RecoverPasskey connection={connection} organization={defaultOrganization} lostKey />}
     <div className="actions"><button className="primary" disabled={busy || !defaultOrganization} onClick={() => void approve()}>{m.passkey()}</button><button onClick={signOut}>{m.signOut()}</button></div>
     {error && <p className="error" role="alert">{error}</p>}
   </div></main>;

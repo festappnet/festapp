@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -192,13 +193,14 @@ func main() {
 		if !*direct {
 			channel.providerAuth += publicAuthPrefix
 		}
-		if avUpstream := os.Getenv("FESTAPP_AV_PASSKEY_AUTH_UPSTREAM"); avUpstream != "" {
-			avTarget, err := loopbackOrigin(avUpstream)
-			if err != nil || avTarget.String() == target.String() {
-				log.Fatal("a separate loopback AV passkey Auth upstream is required")
+		if brokerToken := os.Getenv("FESTAPP_PASSKEY_BROKER_TOKEN"); brokerToken != "" {
+			raw, err := hex.DecodeString(brokerToken)
+			if err != nil || len(raw) != 32 || *qualification {
+				log.Fatal("invalid protected passkey broker token")
 			}
-			channel.avPasskeyAuth = avTarget.String()
+			channel.passkeyBrokerToken = brokerToken
 		}
+
 	}
 	host, _, err := net.SplitHostPort(*listen)
 	if err != nil || host != "127.0.0.1" {

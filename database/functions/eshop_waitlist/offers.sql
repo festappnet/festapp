@@ -30,7 +30,7 @@ BEGIN
 END $$;
 CREATE OR REPLACE FUNCTION public.get_waitlist_offer_proposal_internal(p_form_id bigint,p_after bigint DEFAULT NULL,p_limit integer DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE f public.forms; c jsonb; proposals jsonb; available integer;
+DECLARE f public.forms; c jsonb; proposals jsonb; queue_positions jsonb; available integer;
 BEGIN
  SELECT * INTO STRICT f FROM public.forms WHERE id=p_form_id;
  PERFORM public.check_is_editor_order_on_occasion(f.occasion);
@@ -46,17 +46,22 @@ BEGIN
   JOIN eshop.orders o ON o.id=x."order" WHERE o.form=f.id AND o.state='waitlisted'
    AND public.get_effective_waitlist_ticket_lifecycle_internal(p.id)='waiting'
  ), grouped AS (
-  SELECT order_id,min(waitlist_queue_at) first_queue,count(*) total,count(*) FILTER(WHERE position<=available) offered
+  SELECT order_id,min(waitlist_queue_at) first_queue,count(*) total,
+   count(*) FILTER(WHERE position<=available) offered,
+   jsonb_agg(position ORDER BY position) FILTER(WHERE p_limit IS NULL AND position<=available) positions
   FROM ranked GROUP BY order_id
  ), page AS (
   SELECT * FROM grouped WHERE p_after IS NULL OR order_id>p_after
   ORDER BY CASE WHEN p_limit IS NULL THEN first_queue END,order_id LIMIT p_limit
  )
  SELECT coalesce(jsonb_agg(jsonb_build_object('orderId',order_id,'count',offered,'waitingCount',total)
-  ORDER BY CASE WHEN p_limit IS NULL THEN first_queue END,order_id),'[]') INTO proposals FROM page;
+  ORDER BY CASE WHEN p_limit IS NULL THEN first_queue END,order_id),'[]'),
+  jsonb_object_agg(order_id,positions) FILTER(WHERE positions IS NOT NULL)
+ INTO proposals,queue_positions FROM page;
  RETURN jsonb_build_object('code',200,'formId',f.id,'revision',c->'revision','capacity',c,'recipients',proposals,
  'offerDurationSeconds',f.waitlist_offer_duration_seconds,'serverTime',clock_timestamp(),
- 'nextCursor',CASE WHEN p_limit IS NOT NULL AND jsonb_array_length(proposals)=p_limit THEN (SELECT max((r->>'orderId')::bigint) FROM jsonb_array_elements(proposals) r) END);
+ 'nextCursor',CASE WHEN p_limit IS NOT NULL AND jsonb_array_length(proposals)=p_limit THEN (SELECT max((r->>'orderId')::bigint) FROM jsonb_array_elements(proposals) r) END)
+ || CASE WHEN p_limit IS NULL THEN jsonb_build_object('queuePositions',coalesce(queue_positions,'{}'::jsonb)) ELSE '{}'::jsonb END;
 END $$;
 REVOKE ALL ON FUNCTION public.get_waitlist_offer_proposal_internal(bigint,bigint,integer) FROM PUBLIC,anon,authenticated,service_role;
 CREATE OR REPLACE FUNCTION public.get_waitlist_offer_proposal(p_form_id bigint)

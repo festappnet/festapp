@@ -1,17 +1,10 @@
 -- Immutable imported provenance, not a tenant supplied filename convention.
 -- Canonical/new organizations belong to default; imported organizations retain
--- their original R2 project. Never infer private ownership from the object key.
+-- their original R2 project through the persisted import records.
 CREATE TABLE public.image_project_imports(organization bigint PRIMARY KEY, project text NOT NULL CHECK(project IN ('a','slunovrat')));
 ALTER TABLE public.image_project_imports ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.image_project_imports FROM PUBLIC,anon,authenticated,service_role;
-DO $$ BEGIN
- IF to_regclass('festapp_merge.id_mappings') IS NOT NULL AND to_regclass('festapp_merge.import_runs') IS NOT NULL THEN
-  EXECUTE $adopt$INSERT INTO public.image_project_imports
-   SELECT DISTINCT m.target_id::bigint,r.source_alias FROM festapp_merge.id_mappings m
-   JOIN festapp_merge.import_runs r USING(run_id)
-   WHERE m.source_table='public.organizations' AND r.source_alias IN ('a','slunovrat')$adopt$;
- END IF;
-END $$;
+
 CREATE OR REPLACE FUNCTION public.get_image_project_access_v1(p_project text,p_occasion bigint DEFAULT NULL,p_unit bigint DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE org bigint;

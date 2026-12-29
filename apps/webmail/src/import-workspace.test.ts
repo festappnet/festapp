@@ -17,6 +17,7 @@ test('Workspace apply checks all archive counts and destinations before writing'
     await writeFile(join(tmp, 'first.eml'), original);
     await writeFile(join(tmp, 'second.eml'), original);
     const calls = join(tmp, 'requests.txt');
+    const objectKeys = join(tmp, 'object-keys.txt');
     const uploaded = join(tmp, 'uploaded.eml');
     const recorded = join(tmp, 'record.json');
     const mock = join(tmp, 'mock.mjs');
@@ -41,10 +42,13 @@ test('Workspace apply checks all archive counts and destinations before writing'
           return Response.json(sourceKeys.map((key) => receipts.get(key)).filter(Boolean));
         }
         if (action === 'file') {
-          writeFileSync(${JSON.stringify(uploaded)}, request.body);
+          const key = url.searchParams.get('key');
+          appendFileSync(${JSON.stringify(objectKeys)}, key + '\\n');
+          if (key.endsWith('/original.eml')) writeFileSync(${JSON.stringify(uploaded)}, request.body);
           return Response.json({});
         }
         if (action === 'record') {
+          if (process.env.TEST_REJECT_RECORD === 'yes') return Response.json({}, { status: 409 });
           writeFileSync(${JSON.stringify(recorded)}, request.body);
           const { sourceKey, rawSha256, mailboxId } = JSON.parse(request.body);
           const receipt = { sourceKey, rawSha256, mailboxId, id: 'stored' };
@@ -55,12 +59,13 @@ test('Workspace apply checks all archive counts and destinations before writing'
       };
     `);
     const manifest = join(tmp, 'manifest.json');
-    const apply = (hasSecondMailbox = false, wrongReceipt = false) => spawnSync(process.execPath, [
+    const apply = (hasSecondMailbox = false, wrongReceipt = false, rejectRecord = false) => spawnSync(process.execPath, [
       '--import', 'tsx', '--import', pathToFileURL(mock).href, importer, manifest, '--apply',
     ], {
       env: {
         ...process.env, WEBMAIL_IMPORT_URL: 'https://test.example.org', WEBMAIL_IMPORT_TOKEN: 'synthetic',
         TEST_SECOND_MAILBOX: hasSecondMailbox ? 'yes' : 'no', TEST_WRONG_RECEIPT: wrongReceipt ? 'yes' : 'no',
+        TEST_REJECT_RECORD: rejectRecord ? 'yes' : 'no',
       },
       encoding: 'utf8',
       timeout: 5000,
@@ -101,7 +106,9 @@ test('Workspace apply checks all archive counts and destinations before writing'
     }), [[1, 1], [1, 1]]);
     assert.deepEqual((await readFile(calls, 'utf8')).trim().split('\n'),
       ['target', 'receipts', 'target', 'receipts', 'file', 'record', 'receipts', 'file', 'record', 'receipts']);
-    assert.deepEqual(JSON.parse(await readFile(recorded, 'utf8')).gmailLabels, []);
+    const lastRecord = JSON.parse(await readFile(recorded, 'utf8'));
+    assert.deepEqual(lastRecord.gmailLabels, []);
+    assert.equal(lastRecord.sourceAccount, createHash('sha256').update('second@example.org').digest('hex'));
 
     const writeEmlDelta = (sha256: string) => writeFile(manifest, JSON.stringify({
       workspaceDomain: 'example.org',
@@ -148,6 +155,7 @@ test('Workspace apply checks all archive counts and destinations before writing'
     assert.equal(record.rawSha256, hash);
     assert.equal(record.sourceKey, createHash('sha256').update('first@example.org\n' + hash).digest('hex'));
     assert.equal(record.sourceThread, '81234567890');
+    assert.equal(record.sourceAccount, createHash('sha256').update('first@example.org').digest('hex'));
     assert.deepEqual(record.gmailLabels, [label]);
     assert.deepEqual([record.folder, record.read, record.starred], ['archive', true, false]);
     await writeFile(join(tmp, 'pending.mbox'), 'From archive@example.org Sun Dec 13 10:00:00 +0000 2026\n'
@@ -157,5 +165,50 @@ test('Workspace apply checks all archive counts and destinations before writing'
     const merged = JSON.parse(await readFile(recorded, 'utf8'));
     assert.deepEqual(merged.gmailLabels, ['Inbox', 'Unread', 'Starred', 'Program', label]);
     assert.deepEqual([merged.folder, merged.read, merged.starred], ['inbox', false, true]);
+
+    const larkOriginal = [
+      'From: canary@example.org', 'Subject: Archiv', 'X-Gmail-Labels: Sent,Spam', 'X-GM-THRID: 81234567890',
+      'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary=example', '',
+      '--example', 'Content-Type: text/plain', '', 'Puvodni zprava',
+      '--example', 'Content-Type: application/octet-stream', 'Content-Disposition: attachment; filename=proof.txt',
+      '', 'Synthetic attachment', '--example--', '',
+    ].join('\r\n');
+    const larkHash = createHash('sha256').update(larkOriginal).digest('hex');
+    await writeFile(join(tmp, 'lark.mbox'), 'From archive@example.org Sun, 13 Dec 2026 10:00:00 +0000 (UTC)\n' + larkOriginal);
+    const larkMetadata = { sourceId: 'original-123', folder: 'inbox', sentCopy: false, spam: false,
+      date: '2026-12-13T10:00:00Z', labels: ['Lark/Program'] };
+    const writeLark = (metadata: unknown) => writeFile(manifest, JSON.stringify({
+      workspaceDomain: 'example.org',
+      mailboxes: [{ source: 'first@example.org', recipient: 'first@example.org', mbox: ['lark.mbox'],
+        larkMessagesBySha256: { [larkHash]: metadata }, expectedCount: 1 }],
+    }));
+    await writeFile(calls, '');
+    for (const invalid of [{ ...larkMetadata, spam: true }, { ...larkMetadata, folder: 'spam' },
+      { ...larkMetadata, date: undefined }]) {
+      await writeLark(invalid);
+      const rejected = apply();
+      assert.equal(rejected.status, 1, rejected.stderr);
+    }
+    assert.equal(await readFile(calls, 'utf8'), '');
+    await writeLark(larkMetadata);
+    await writeFile(objectKeys, '');
+    const interrupted = apply(false, false, true);
+    assert.equal(interrupted.status, 1, interrupted.stderr);
+    assert.match(interrupted.stderr, /record, HTTP 409/);
+    const partialKeys = (await readFile(objectKeys, 'utf8')).trim().split('\n');
+    assert.equal(partialKeys.length, 2);
+    await writeFile(objectKeys, '');
+    const lark = apply();
+    assert.equal(lark.status, 0, lark.stderr);
+    assert.deepEqual((await readFile(objectKeys, 'utf8')).trim().split('\n'), partialKeys);
+    const larkRecord = JSON.parse(await readFile(recorded, 'utf8'));
+    assert.equal(larkRecord.archiveProvider, 'lark');
+    assert.equal(larkRecord.archiveSentCopy, false);
+    assert.deepEqual(larkRecord.archiveLabels, ['Lark/Program']);
+    assert.deepEqual(larkRecord.gmailLabels, []);
+    assert.deepEqual([larkRecord.folder, larkRecord.date, larkRecord.sourceThread],
+      ['inbox', '2026-12-13T10:00:00.000Z', undefined]);
+    assert.equal(larkRecord.rawSha256, larkHash);
+    assert.deepEqual(await readFile(uploaded), Buffer.from(larkOriginal));
   } finally { await rm(tmp, { recursive: true, force: true }); }
 });

@@ -35,6 +35,8 @@
 
 - News/Notifications
   - Receive news and push notifications relevant to the event.
+  - On Android and iOS, tapping an event notification opens its destination
+    in the app, such as News or Cleaning.
   - Push uses OneSignal with tenant/platform configuration. Browser delivery
     depends on browser support, permission and the configured web app identity.
 

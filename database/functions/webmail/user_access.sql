@@ -55,7 +55,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.webmail_set_user_mailboxes_internal(
  p_organization bigint,p_actor uuid,p_grants jsonb,p_expected_revision text)
 RETURNS jsonb LANGUAGE plpgsql SET search_path=public,extensions AS $$
-DECLARE prior jsonb; current_row jsonb; requested uuid[]; entry jsonb; box uuid; addresses text[];
+DECLARE prior jsonb; current_row jsonb; requested uuid[]; entry jsonb; box uuid; addresses text[]; manages_mailbox boolean;
 BEGIN
  IF p_actor IS NULL OR jsonb_typeof(p_grants) IS DISTINCT FROM 'array'
   THEN RAISE EXCEPTION 'webmail_invalid_member'; END IF;
@@ -75,13 +75,17 @@ BEGIN
   addresses:=ARRAY(SELECT DISTINCT lower(btrim(value)) FROM jsonb_array_elements_text(entry->'sendAs') ORDER BY 1);
   IF EXISTS(SELECT unnest(addresses) EXCEPT SELECT address FROM mail.webmail_addresses WHERE mailbox=box AND organization=p_organization)
    THEN RAISE EXCEPTION 'webmail_invalid_grants'; END IF;
-  INSERT INTO mail.webmail_members AS m(mailbox,actor,manage,send_as)
-   VALUES(box,p_actor,(entry->>'manage')::boolean,addresses)
-   ON CONFLICT(mailbox,actor) DO UPDATE SET manage=excluded.manage,send_as=excluded.send_as
+  manages_mailbox:=(entry->>'manage')::boolean;
+  INSERT INTO mail.webmail_members AS m(mailbox,actor,manage,send_as,export_grant)
+   VALUES(box,p_actor,manages_mailbox,addresses,CASE WHEN manages_mailbox THEN gen_random_uuid() END)
+   ON CONFLICT(mailbox,actor) DO UPDATE SET manage=excluded.manage,send_as=excluded.send_as,
+    export_grant=CASE WHEN excluded.manage AND m.manage THEN coalesce(m.export_grant,excluded.export_grant)
+      ELSE excluded.export_grant END
     WHERE (m.manage,m.send_as) IS DISTINCT FROM (excluded.manage,excluded.send_as);
  END LOOP;
  DELETE FROM mail.webmail_members m USING mail.webmail_boxes b
   WHERE m.actor=p_actor AND b.id=m.mailbox AND b.organization=p_organization AND NOT m.mailbox=ANY(requested);
+ PERFORM public.webmail_fence_revoked_senders_internal(p_organization,NULL,p_actor);
  current_row:=public.webmail_organization_users_internal(p_organization,NULL,1,0,p_actor)->0;
  IF current_row IS NULL THEN RAISE EXCEPTION 'webmail_invalid_member'; END IF;
  INSERT INTO mail.webmail_audit(organization,actor,action,target)

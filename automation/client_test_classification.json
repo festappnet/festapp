@@ -494,6 +494,13 @@
         "test/components/bank_accounts/order_bank_sync_warning_test.dart"
       ]
     },
+    "test/components/organization/organization_admin_sections_test.dart": {
+      "kind": "widget",
+      "reason": "Verifies administrator deep links and draft retention with a real AutoRoute router and Flutter widget state.",
+      "sources": [
+        "test/components/organization/organization_admin_sections_test.dart"
+      ]
+    },
     "test/components/organization/authorization_projection_test.dart": {
       "kind": "environment",
       "reason": "Root Supabase identity and scoped capability revocation require separate process isolation.",
@@ -918,6 +925,18 @@
       "sources": [
         "test/sessions/customer_self_service_settings_test.dart",
         "test/components/forms/customer_self_service_settings_cases.dart"
+      ]
+    },
+    "test/components/webhooks/webhooks_test.dart": {
+      "kind": "environment",
+      "reason": "Organizer webhook widgets use the full English catalog, scoped rights context and injected RPC transport without a root Supabase client.",
+      "environment": {
+        "binding": "standard",
+        "catalog": "en",
+        "rootSupabase": "forbidden"
+      },
+      "sources": [
+        "test/components/webhooks/webhooks_test.dart"
       ]
     }
   }

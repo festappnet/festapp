@@ -16,7 +16,42 @@ export function exactAppOrigin(value: string) {
   } catch { return null; }
 }
 
-function tokenIdentity(token: string) {
+export function initialLoginPlatform(
+  organizations: LoginOrganization[], requested: number | undefined, referrer: string, mailOrigin: string,
+) {
+  const linked = organizations.find(({ id }) => id === requested);
+  if (linked) return linked.id;
+  if (referrer) {
+    try {
+      const { origin } = new URL(referrer);
+      const matches = organizations.filter(({ appOrigin }) => appOrigin === origin);
+      if (matches.length === 1) return matches[0].id;
+    } catch { /* The requester can still select a platform. */ }
+  }
+  return organizations.find((entry) => entry.mailOrigin === mailOrigin)?.id ?? organizations[0]?.id;
+}
+
+// A signed-in Mail session uses the tenant of the authenticated account.
+export function mailAccountPlatform(
+  organizations: LoginOrganization[], dedicated: LoginOrganization | undefined, email: string | undefined,
+) {
+  if (dedicated) return dedicated;
+  if (!email) return undefined;
+  const prefix = /^([1-9]\d*)\+/.exec(email);
+  if (prefix) return organizations.find(({ id }) => String(id) === prefix[1]);
+  const unprefixed = organizations.filter(({ prefixEmail }) => prefixEmail === false);
+  return unprefixed.length === 1 ? unprefixed[0] : undefined;
+}
+
+// Password reset belongs to the selected application even when managed
+// passkey recovery is unavailable. Never put the mailbox address in the URL.
+export function recoveryUrl(tenant?: LoginOrganization) {
+  if (!tenant?.mailOrigin || tenant.newsletterOnly) return null;
+  const origin = tenant.appOrigin && exactAppOrigin(tenant.appOrigin);
+  return origin ? new URL('/login#recover-access', origin).href : null;
+}
+
+export function tokenIdentity(token: string) {
   const encoded = token.split('.')[1]?.replaceAll('-', '+').replaceAll('_', '/');
   if (!encoded) return null;
   try {

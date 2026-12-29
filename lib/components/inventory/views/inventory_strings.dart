@@ -36,18 +36,14 @@ class InventoryStrings {
   static String get featureTitle =>
       'Inventory.featureTitle'.tr(); // "Stay (Capacity groups)"
 
-  // --- Feature Settings (allowed pool types) ---
-  static String get featureModeTitle =>
-      'Inventory.featureModeTitle'.tr(); // "What can be managed"
-  static String get featureModeStay =>
-      'Inventory.featureModeStay'.tr(); // "Stay (accommodation & food)"
-  static String get featureModeStayHelp => 'Inventory.featureModeStayHelp'
-      .tr(); // "Manage accommodation and/or meal capacities."
+  // --- Feature settings ---
+  static String get featureModeTitle => 'Inventory.featureModeTitle'.tr();
+  static String get featureModeStay => 'Inventory.featureModeStay'.tr();
+  static String get featureModeStayHelp => 'Inventory.featureModeStayHelp'.tr();
   static String get featureModeCapacityGroups =>
-      'Inventory.featureModeCapacityGroups'.tr(); // "Capacity groups"
+      'Inventory.featureModeCapacityGroups'.tr();
   static String get featureModeCapacityGroupsHelp =>
-      'Inventory.featureModeCapacityGroupsHelp'
-          .tr(); // "Manage generic capacity groups (e.g. daily program slots)."
+      'Inventory.featureModeCapacityGroupsHelp'.tr();
   static String get featureAllowAccommodation =>
       'Inventory.featureAllowAccommodation'.tr(); // "Accommodation"
   static String get featureAllowFood =>

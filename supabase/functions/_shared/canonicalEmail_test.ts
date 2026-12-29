@@ -775,6 +775,55 @@ Deno.test("newsletter layout uses trusted uploaded images and an inert-preview a
   assert(authored.html.includes('<body style="margin:8px">'));
 });
 
+Deno.test("editorial newsletter presets preserve sections and unsubscribe in HTML and text", () => {
+  const input = {
+    subject: "Novinky souboru",
+    body: "Zveme vás do koncertního sálu.",
+    layout: "gallery",
+    images: ["Scéna", "Orchestr", "Zahrada"].map((alt, index) => ({
+      url: `https://img.festapp.net/images/concert-0${index + 1}.jpg`, alt,
+    })),
+    action: { label: "Vybrat místa", url: "https://example.invalid/tickets" },
+    edition: {
+      style: "digest",
+      heading: "Co nás čeká",
+      sections: [{ heading: "Koncert & setkání", body: "Přehled programu\nDalší termíny" }],
+    },
+  };
+  const draft = normalizeNewsletterDraft(input);
+  assert(draft);
+  assertEquals(draft.edition, input.edition);
+  assertEquals(normalizeNewsletterDraft({ ...input, edition: { ...input.edition, heading: "{{greeting}}" } }), null);
+  const context = {
+    title: "Koncert v zahradě", locale: "cs", tone: "formal",
+    organizer: "Komorní orchestr", from: prepared.from, replyTo: prepared.replyTo,
+    privacyUrls: [], wrapperHtml: "<main>{{content}}</main>",
+  };
+  const unsubscribe = "https://api.example.invalid/newsletter-unsubscribe";
+  const variants = ["digest", "feature", "bulletin"].map((style) => {
+    const variant = normalizeNewsletterDraft({ ...input, edition: { ...input.edition, style } });
+    assert(variant);
+    const preview = renderNewsletter(variant, context, "", null);
+    const delivery = renderNewsletter(variant, context, "reader@example.invalid", unsubscribe);
+    const test = renderNewsletter(variant, context, "editor@example.invalid", null, true);
+    assertEquals(preview.html, test.html);
+    assert(preview.html.includes("Koncert &amp; setkání") && preview.html.includes("Přehled programu<br>Další termíny"));
+    for (const { url } of [...input.images, input.action]) {
+      assertEquals(delivery.html.split(url).length, 2);
+    }
+    const lead = preview.html.indexOf(input.images[0].url);
+    const action = preview.html.indexOf(input.action.url);
+    assertEquals(lead < preview.html.indexOf(input.edition.heading), style === "feature");
+    assertEquals(action < preview.html.indexOf("Koncert &amp; setkání"), style === "feature");
+    assert(preview.html.includes(`class="festapp-newsletter-${style}Action"`));
+    assert(delivery.html.includes(unsubscribe));
+    assert(delivery.text?.includes("Koncert & setkání\nPřehled programu\nDalší termíny"));
+    assert(delivery.text?.includes(unsubscribe));
+    return preview.html;
+  });
+  assertEquals(new Set(variants).size, 3);
+});
+
 Deno.test("newsletter uses the verified custom From, its SES set and one-click headers", async () => {
   const challenge = "d".repeat(48);
   const newsletterConfig = {
@@ -894,9 +943,10 @@ Deno.test("verified order senders share the queue, with audited fallback only be
   assertEquals((await scenario({ kind: "reset_password" })).submissions, []);
 });
 
-Deno.test("webmail separates the SES envelope from visible To/Cc, preserves CID and rejects header injection", async () => {
+Deno.test("webmail keeps the alias From and separates the SES envelope from visible To/Cc", async () => {
+  const alias = "finance@example.invalid";
   const mail = await renderWebmail({
-    mailboxId: crypto.randomUUID(), from: "team@example.invalid",
+    mailboxId: crypto.randomUUID(), from: alias,
     to: ["visible@example.invalid"], cc: ["copy@example.invalid"],
     subject: "Příloha", text: "Hello", html: '<img src="cid:test@inline">',
     attachments: [], inReplyTo: "incoming@example.invalid", automatic: true,
@@ -909,7 +959,11 @@ Deno.test("webmail separates the SES envelope from visible To/Cc, preserves CID 
   const payload = sesTransportBody(mail, config, tags, true);
   assert("Raw" in payload.Content);
   assertEquals(payload.Destination.ToAddresses, ["private@example.invalid"]);
+  assertEquals(payload.FromEmailAddress, alias);
   const mime = atob(payload.Content.Raw.Data);
+  assert(mime.includes("From: " + alias + "\r\n"));
+  assertEquals(mail.replyTo, alias);
+  assert(!/^Reply-To:/m.test(mime));
   assert(!mime.includes("private@example.invalid") && !mime.includes("Bcc:"));
   assert(mime.includes("To: visible@example.invalid\r\nCc: copy@example.invalid"));
   assert(mime.includes("Content-ID: <test@inline>"));
@@ -996,6 +1050,23 @@ Deno.test("structured email keeps a single inherited wrapper, family-owned links
   assert(preview.html.includes(action.url) && preview.text?.includes(action.url));
   assert(delivered.text?.includes("Sál A & B") && delivered.text.includes("/unsubscribe"));
   assert(!preview.text?.includes("/unsubscribe"));
+
+  const edited = normalizeNewsletterDraft({
+    ...base,
+    composition: invitation,
+    action,
+    document: {
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "Nový text pozvánky" }] }],
+    },
+  });
+  assert(edited?.document && edited.composition);
+  assertEquals(edited.composition.occasionId, invitation.occasionId);
+  const editedMessage = renderNewsletter(edited, context, prepared.to, "https://example.invalid/unsubscribe");
+  assert(editedMessage.html.includes("Nový text pozvánky") && editedMessage.html.includes(action.url));
+  assert(!editedMessage.html.includes("Sál A &amp; B"));
+  assertEquals(normalizeNewsletterDraft({ ...edited, action: undefined }), null);
+
   const news = renderNewsletter(normalizeNewsletterDraft({ ...base, composition: information })!, context, "", null);
   assert(!news.html.includes(action.url) && !news.html.includes('class="festapp-composition-button"'));
   assert(news.html.includes("background-color:#e7eef0;color:#263953"));
@@ -1099,4 +1170,95 @@ Deno.test("webmail folds validated References in order and appends the parent on
   const noParent = headers();
   assert(!noParent.includes("In-Reply-To:"));
   assertEquals(noParent.match(/<\d+@example.invalid>/g)?.length, 100);
+});
+
+Deno.test("newsletter documents derive both alternatives and image authority from editor order", () => {
+  const src = "https://img.festapp.net/images/concert.jpg";
+  const second = "https://a.img.festapp.net/images/second.jpg";
+  const paragraph = { type: "paragraph", content: [
+    { type: "text", text: "Hello {{occasionTitle}}" },
+    { type: "hardBreak" },
+    { type: "text", text: "<Tickets>", marks: [
+      ...["bold", "italic", "underline", "strike"].map(type => ({ type })),
+      { type: "link", attrs: { href: "https://example.invalid/?a=1&b=2", target: "discard-me" } },
+    ] },
+  ] };
+  const draft = normalizeNewsletterDraft({
+    subject: "News", body: "discard-me", images: [{ url: "discard-me" }],
+    edition: { style: "digest", heading: "discard-me", sections: [] },
+    action: { label: "Reserve", url: "https://example.invalid/book" },
+    document: { type: "doc", content: [
+      { type: "heading", attrs: { level: 2, textAlign: "center", style: "discard-me" }, content: [{ type: "text", text: "Concert" }] },
+      { type: "image", attrs: { src, alt: 'Photo "1"', onerror: "discard-me" } },
+      { type: "blockquote", content: [paragraph] },
+      { type: "horizontalRule" },
+      { type: "orderedList", attrs: { start: 3 }, content: [
+        { type: "listItem", content: [
+          { type: "paragraph", content: [{ type: "text", text: "Stage" }] },
+          { type: "bulletList", content: [{ type: "listItem", content: [
+            { type: "paragraph", content: [{ type: "text", text: "Doors" }] },
+            { type: "image", attrs: { src: second, alt: null } },
+          ] }] },
+        ] },
+      ] },
+    ] },
+  });
+  assert(draft);
+  assertEquals(draft.images, [{ url: src, alt: 'Photo "1"' }, { url: second, alt: "" }]);
+  assertEquals(normalizeNewsletterDraft(draft), draft);
+  assert(!JSON.stringify(draft.document).includes("discard-me"));
+  const context = {
+    title: "Hall & Park", locale: "en", tone: "formal", trackAction: true,
+    organizer: "Organizer", from: prepared.from, replyTo: prepared.replyTo,
+    privacyUrls: [], wrapperHtml: "<main>{{content}}</main>",
+  };
+  const message = renderNewsletter(draft, context, prepared.to, "https://example.invalid/unsubscribe");
+  const invitation = renderNewsletter({ ...draft, edition: { ...draft.edition!, style: "feature" } }, context, "", null);
+  assert(invitation.html.includes('class="festapp-newsletter-invitation" style="padding:20px 4%;overflow-wrap:anywhere;border-top:5px solid #8a433b;'));
+  assert(invitation.html.includes("background-color:#fff8f1;color:#2d2421"));
+  assert(!message.html.includes("discard-me") && !message.text?.includes("discard-me"));
+  assertEquals(message.html.split(src).length, 2);
+  assert(message.html.indexOf(src) < message.html.indexOf("Hello") && message.html.indexOf(second) > message.html.indexOf("Hello"));
+  assert(message.html.includes('<h2 style="text-align:center;'));
+  assert(message.html.includes("Hello Hall &amp; Park<br>"));
+  assert(message.html.includes("<s><u><em><strong>&lt;Tickets&gt;</strong></em></u></s>"));
+  assert(message.html.includes('<a ses:no-track href="https://example.invalid/?a=1&amp;b=2"'));
+  assert(message.html.includes('<a ses:no-track href="https://example.invalid/unsubscribe"'));
+  assert(message.html.includes('<a href="https://example.invalid/book"'));
+  assert(message.html.includes('class="festapp-newsletter-programme"'));
+  assert(message.html.includes('background-color:#f8f8ef;color:#282d22'));
+  assert(message.text?.includes("Hello Hall & Park\n> <Tickets> (https://example.invalid/?a=1&b=2)"));
+  assert(message.text?.includes("3. Stage\n  - Doors"));
+  assert(message.text?.includes("Unsubscribe: https://example.invalid/unsubscribe"));
+});
+
+Deno.test("newsletter documents reject unsafe, oversized and structurally invalid input", () => {
+  const draft = (content: unknown[]) => ({ subject: "News", body: "Legacy", document: { type: "doc", content } });
+  const paragraph = (marks: unknown[] = [], text = "News") =>
+    ({ type: "paragraph", content: [{ type: "text", text, marks }] });
+  const image = (src: string) => ({ type: "image", attrs: { src } });
+  const empty = draft([{ type: "paragraph" }]);
+  assert(normalizeNewsletterDraft(empty, true));
+  assertEquals(normalizeNewsletterDraft(empty), null);
+  const photo = image("https://img.festapp.net/images/photo.jpg");
+  assertEquals(normalizeNewsletterDraft(draft([photo])), null);
+  const flyer = { ...photo, attrs: { ...photo.attrs, alt: "Concert on Friday at 19:00" } };
+  assertEquals(normalizeNewsletterDraft(draft([flyer]))?.body, flyer.attrs.alt);
+  assert(normalizeNewsletterDraft(draft([paragraph(), photo, photo, photo])));
+  assertEquals(normalizeNewsletterDraft(draft([paragraph(), photo, photo, photo, photo])), null);
+  assertEquals(normalizeNewsletterDraft({ ...empty, document: "<script>alert()</script>" }, true), null);
+  assertEquals(normalizeNewsletterDraft({ ...draft([paragraph()]), composition: {} }), null);
+  let nested: unknown = paragraph();
+  for (let i = 0; i < 13; i++) nested = { type: "blockquote", content: [nested] };
+  for (const bad of [
+    { ...paragraph(), attrs: { textAlign: "left;background:red" } },
+    nested, { type: "rawHtml" }, { type: "heading", attrs: { level: 4 } },
+    { type: "text", text: "orphan" }, { type: "bulletList", content: [paragraph()] },
+    image("https://img.festapp.net/images/../other"), image("https://example.invalid/images/test"),
+    paragraph([{ type: "script" }]), paragraph([{ type: "bold" }, { type: "bold" }]),
+    paragraph([], "{{paymentLink}}"), paragraph([], "a".repeat(24001)),
+    ...["javascript:alert(1)", "data:text/html,test", "https://user@host/", "http://host/", "https://host/{{greeting}}"]
+      .map(href => paragraph([{ type: "link", attrs: { href } }])),
+  ]) assertEquals(normalizeNewsletterDraft(draft([paragraph(), bad])), null);
+  assertEquals(normalizeNewsletterDraft(draft(Array(260).fill(paragraph()))), null);
 });

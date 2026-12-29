@@ -202,6 +202,25 @@ Deno.test("generated confirmation examples retain canonical zero text and deposi
   }
 });
 
+Deno.test("an update email shows the unavailable message when bank collection is blocked", () => {
+  const bank = {
+    account_number: "CZ6508000000192000145399",
+    account_number_human_readable: "19-2000145399/0800",
+  };
+  const payment = {
+    payment_method: "bank",
+    collectionAction: { method: "bank", purpose: "collect_payment", allowed: false },
+    variable_symbol: "123456789",
+  };
+  const html = presentation.updateBalanceReasoning(
+    750, 0, "CZK", bank, payment, "cs", "formal",
+  );
+  assertEquals(
+    html,
+    "<p>Platební instrukce nyní nejsou dostupné. Stav objednávky a případné vrácení platby ověřte u pořadatele.</p>",
+  );
+});
+
 Deno.test('cash confirmation, updates and paid notices share saved instructions without bank facts', () => {
   const info={payment_method:'cash',amount:800,currency_code:'CZK',data:{payment_policy:{mode:'none',cashInstructions:'Uhraďte u vstupu.'}}};
   for(const lang of ['cs','en']) {

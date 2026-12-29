@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:fstapp/app_config.dart';
 import 'package:fstapp/components/occasion/db_occasions.dart';
 import 'package:fstapp/components/occasion/occasion_model.dart';
+import 'package:fstapp/components/_shared/admin_strings.dart';
 import 'package:fstapp/components/_shared/common_strings.dart';
 import 'package:fstapp/data_services/rights_service.dart';
 import 'package:fstapp/services/last_administration_context.dart';
@@ -20,7 +21,7 @@ import 'package:fstapp/widgets/app_dialog.dart';
 
 /// Reuses permission-filtered organizer data. Neither local storage nor a help
 /// link grants access. The caller reloads the chosen context before routing.
-enum _HelpChoice { create }
+enum _HelpChoice { create, createUnit }
 
 Future<String?> chooseHelpOccasion(BuildContext context) async {
   final user = RightsService.currentUser();
@@ -180,18 +181,20 @@ Future<String?> createOrganizerOccasion(BuildContext context) async {
   final userId = RightsService.currentUser()?.id;
   if (userId == null) return null;
   final units = RightsService.currentUser()?.units ?? <UnitModel>[];
+  final canCreateUnit =
+      RightsService.occasionLinkModel?.organization?.isUnitCreationEnabled ==
+      true;
   UnitModel? unit;
   if (units.isEmpty) {
-    if (RightsService.occasionLinkModel?.organization?.isUnitCreationEnabled !=
-        true) {
+    if (!canCreateUnit) {
       await showHelpAccess(context);
       return null;
     }
     unit = await UnitCreationHelper.createNewUnit(context);
-  } else if (units.length == 1) {
+  } else if (units.length == 1 && !canCreateUnit) {
     unit = units.single;
   } else {
-    unit = await showDialog<UnitModel>(
+    final choice = await showDialog<Object>(
       context: context,
       builder: (dialogContext) => AppAlertDialog(
         title: Text('HelpNavigation.chooseOrganizer'.tr()),
@@ -199,15 +202,21 @@ Future<String?> createOrganizerOccasion(BuildContext context) async {
           width: 480,
           child: ListView(
             shrinkWrap: true,
-            children: units
-                .map(
-                  (unit) => ListTile(
-                    title: Text(unit.title ?? '${unit.id}'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(dialogContext).pop(unit),
-                  ),
-                )
-                .toList(),
+            children: [
+              for (final unit in units)
+                ListTile(
+                  title: Text(unit.title ?? '${unit.id}'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(dialogContext).pop(unit),
+                ),
+              if (canCreateUnit)
+                ListTile(
+                  leading: const Icon(Icons.add),
+                  title: Text(AdministrationStrings.newUnitButton),
+                  onTap: () =>
+                      Navigator.of(dialogContext).pop(_HelpChoice.createUnit),
+                ),
+            ],
           ),
         ),
         actions: [
@@ -218,6 +227,14 @@ Future<String?> createOrganizerOccasion(BuildContext context) async {
         ],
       ),
     );
+    if (!context.mounted || RightsService.currentUser()?.id != userId) {
+      return null;
+    }
+    if (choice == _HelpChoice.createUnit) {
+      unit = await UnitCreationHelper.createNewUnit(context);
+    } else if (choice is UnitModel) {
+      unit = choice;
+    }
   }
   if (unit?.id == null ||
       !context.mounted ||

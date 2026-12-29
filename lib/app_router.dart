@@ -58,6 +58,42 @@ class AppRouter extends RootStackRouter {
   @override
   RouteType get defaultRouteType => const RouteType.material();
 
+  AutoRoute _inventoryPoolsRoute() => AutoRoute(
+    page: InventoryPoolsNavigationRoute.page,
+    path: NavigationPaths.inventoryPools,
+    children: [
+      AutoRoute(page: InventoryPoolsListRoute.page, path: '', initial: true),
+      AutoRoute(
+        page: InventoryPoolDetailRoute.page,
+        path: ':poolId',
+        children: [
+          AutoRoute(
+            page: InventoryPoolTabsRoute.page,
+            path: '',
+            initial: true,
+            children: [
+              RedirectRoute(path: '', redirectTo: NavigationPaths.occupancy),
+              AutoRoute(
+                page: InventoryPoolOccupancyRoute.page,
+                path: NavigationPaths.occupancy,
+              ),
+              AutoRoute(
+                page: InventoryPoolRoomsRoute.page,
+                path: NavigationPaths.rooms,
+              ),
+              AutoRoute(
+                page: InventoryPoolSettingsRoute.page,
+                path: NavigationPaths.settings,
+              ),
+            ],
+          ),
+          AutoRoute(page: NavigationNotFoundRoute.page, path: '*'),
+        ],
+      ),
+      AutoRoute(page: NavigationNotFoundRoute.page, path: '*'),
+    ],
+  );
+
   @override
   List<AutoRoute> get routes => [
     if (AppConfig.isAppSupported)
@@ -76,6 +112,7 @@ class AppRouter extends RootStackRouter {
       path: sl(ForgotPasswordPage.ROUTE),
     ),
     RedirectRoute(path: '/app/google-auth', redirectTo: '/login'),
+    RedirectRoute(path: '/app/web-google-auth', redirectTo: '/login'),
     AutoRoute(page: LoginRoute.page, path: sl(LoginPage.ROUTE)),
     AutoRoute(
       page: OccasionTeamInvitationRoute.page,
@@ -349,48 +386,7 @@ class AppRouter extends RootStackRouter {
               page: ProductsSectionRoute.page,
               path: NavigationPaths.products,
             ),
-            AutoRoute(
-              page: InventoryPoolsNavigationRoute.page,
-              path: NavigationPaths.inventoryPools,
-              children: [
-                AutoRoute(
-                  page: InventoryPoolsListRoute.page,
-                  path: '',
-                  initial: true,
-                ),
-                AutoRoute(
-                  page: InventoryPoolDetailRoute.page,
-                  path: ':poolId',
-                  children: [
-                    AutoRoute(
-                      page: InventoryPoolTabsRoute.page,
-                      path: '',
-                      initial: true,
-                      children: [
-                        RedirectRoute(
-                          path: '',
-                          redirectTo: NavigationPaths.occupancy,
-                        ),
-                        AutoRoute(
-                          page: InventoryPoolOccupancyRoute.page,
-                          path: NavigationPaths.occupancy,
-                        ),
-                        AutoRoute(
-                          page: InventoryPoolRoomsRoute.page,
-                          path: NavigationPaths.rooms,
-                        ),
-                        AutoRoute(
-                          page: InventoryPoolSettingsRoute.page,
-                          path: NavigationPaths.settings,
-                        ),
-                      ],
-                    ),
-                    AutoRoute(page: NavigationNotFoundRoute.page, path: '*'),
-                  ],
-                ),
-                AutoRoute(page: NavigationNotFoundRoute.page, path: '*'),
-              ],
-            ),
+            _inventoryPoolsRoute(),
             AutoRoute(
               page: ReportSectionRoute.page,
               path: NavigationPaths.report,
@@ -568,6 +564,7 @@ class AppRouter extends RootStackRouter {
                 page: ServiceSectionRoute.page,
                 path: NavigationPaths.services,
               ),
+              _inventoryPoolsRoute(),
               AutoRoute(
                 page: VolunteersSectionRoute.page,
                 path: NavigationPaths.volunteers,
@@ -741,8 +738,11 @@ class AppRouter extends RootStackRouter {
     return unitId == null ? "/" : "/${UnitPage.ROUTE}/$unitId";
   }
 
-  static String getOccasionLandingPath(String occasionLink) =>
-      AppConfig.isAppSupported ? "/$occasionLink/${EventPage.ROUTE}" : "/";
+  static String getOccasionLandingPath(String occasionLink) {
+    if (!AppConfig.isAppSupported) return '/';
+    final tab = !kIsWeb && AppConfig.isAllUnit ? UnitPage.ROUTE : EventPage.ROUTE;
+    return '/$occasionLink/$tab';
+  }
 
   static void Function()? regenerateRoutes;
 
@@ -774,16 +774,19 @@ class AppRouter extends RootStackRouter {
   }
 }
 
-/// Observer to monitor routing events for debugging or analytics purposes.
-class RoutingObserver extends AutoRouteObserver {
-  @override
-  void didPush(Route route, Route? previousRoute) {}
+/// Runs after the first route has been mounted in the Navigator.
+class RoutingObserver extends NavigatorObserver {
+  RoutingObserver({required this.onFirstRoute});
+
+  final VoidCallback onFirstRoute;
+  bool _reported = false;
 
   @override
-  void didInitTabRoute(TabPageRoute route, TabPageRoute? previousRoute) {}
-
-  @override
-  void didChangeTabRoute(TabPageRoute route, TabPageRoute previousRoute) {}
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (_reported) return;
+    _reported = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => onFirstRoute());
+  }
 }
 
 /// Redirects app-specific landings and hands the web catalogue to webclient.

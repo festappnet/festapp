@@ -118,5 +118,10 @@ Deno.serve(async (request) => {
     return jsonResponse({ error: "delivery_failed" }, 503);
   }
 
-  return jsonResponse({ status: "email_sent", maskedEmail, expiresAt }, 202);
+  return jsonResponse({
+    status: "email_sent",
+    deliveryEmail,
+    maskedEmail,
+    expiresAt,
+  }, 202);
 });

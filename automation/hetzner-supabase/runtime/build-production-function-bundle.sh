@@ -2,8 +2,7 @@
 set -euo pipefail
 
 readonly PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-readonly POLICY="$PROJECT_ROOT/automation/hetzner-supabase/merge/runtime-writer-policy.json"
-readonly SOURCE_ROOT="$PROJECT_ROOT/supabase/functions"
+readonly POLICY_PATH="automation/hetzner-supabase/merge/runtime-writer-policy.json"
 readonly OUTPUT_ROOT="${FESTAPP_FUNCTION_BUNDLE_OUTPUT_DIR:-}"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
@@ -17,12 +16,34 @@ case "$OUTPUT_ROOT/" in "$PROJECT_ROOT/"*) fail "bundle output must be outside t
    -z "$(git -C "$PROJECT_ROOT" status --porcelain)" ]] ||
   fail "production Function bundle requires clean synchronized main"
 
-readonly SOURCE_SHA="$(git -C "$PROJECT_ROOT" rev-parse HEAD)"
+readonly BUILDER_SHA="$(git -C "$PROJECT_ROOT" rev-parse HEAD)"
+readonly SOURCE_SHA="${FESTAPP_FUNCTION_BUNDLE_SOURCE_SHA:-$BUILDER_SHA}"
+[[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "Function source must be a full Git SHA"
+if [[ "$SOURCE_SHA" != "$BUILDER_SHA" ]]; then
+  [[ -n "${FESTAPP_FUNCTION_BUNDLE_FUNCTIONS:-}" && -z "${FESTAPP_FUNCTION_BUNDLE_EXACT_SHARED_MODULES:-}" ]] ||
+    fail "a pinned historical source requires selected Functions"
+  git -C "$PROJECT_ROOT" rev-list --first-parent "$BUILDER_SHA" | grep -Fx "$SOURCE_SHA" >/dev/null ||
+    fail "pinned Function source must be on the synchronized main history"
+  python3 "$PROJECT_ROOT/automation/ci/release_gate.py" --source-sha "$SOURCE_SHA"
+fi
 readonly BUNDLE_ID="${SOURCE_SHA:0:12}-$(date -u +%Y%m%dT%H%M%SZ)"
 readonly RUN_DIR="$OUTPUT_ROOT/$BUNDLE_ID"
 readonly STAGE="$RUN_DIR/functions"
 [[ ! -e "$RUN_DIR" ]] || fail "bundle output already exists"
 install -d -m 0700 "$STAGE"
+
+if [[ "$SOURCE_SHA" != "$BUILDER_SHA" ]]; then
+  readonly SNAPSHOT="$RUN_DIR/source"
+  install -d -m 0700 "$SNAPSHOT"
+  trap 'rm -rf -- "$SNAPSHOT"' EXIT
+  git -C "$PROJECT_ROOT" archive "$SOURCE_SHA" -- supabase/functions "$POLICY_PATH" |
+    tar --no-xattrs -C "$SNAPSHOT" -xf -
+  readonly SOURCE_ROOT="$SNAPSHOT/supabase/functions"
+  readonly POLICY="$SNAPSHOT/$POLICY_PATH"
+else
+  readonly SOURCE_ROOT="$PROJECT_ROOT/supabase/functions"
+  readonly POLICY="$PROJECT_ROOT/$POLICY_PATH"
+fi
 
 mapfile_compat() {
   while IFS= read -r line; do FUNCTION_NAMES[${#FUNCTION_NAMES[@]}]="$line"; done

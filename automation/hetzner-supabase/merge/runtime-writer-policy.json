@@ -635,7 +635,7 @@
       "organizer-contact": "exact-first-party-origin-bounded-json-durable-idempotency-transactional-contact-admission-sealed-email",
       "newsletter": "user-jwt-current-organizer-authority-bounded-campaign-commands-sealed-email",
       "newsletter-unsubscribe": "opaque-256bit-capability-bounded-body-redacted-ingress-no-store",
-      "organizer-email-sender": "user-jwt-current-verified-organizer-exact-dns-proof-worker-scoped-ses-identity-provisioning",
+      "organizer-email-sender": "user-jwt-or-short-lived-cron-proof-current-verified-organizer-exact-dns-proof-worker-scoped-ses-identity-provisioning",
       "email-confirmation-status": "opaque-hashed-bounded-expiring-capability-only",
       "bank-sync-webhook": "bounded-raw-body-hmac-v2-pinned-package-atomic-inbox-receipt-transactional-payment-fact-with-asynchronous-delivery",
       "stripe-checkout": "scoped-expiring-order-pay-or-single-use-handoff-capability-immutable-recipient",

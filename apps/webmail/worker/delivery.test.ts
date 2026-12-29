@@ -26,6 +26,13 @@ test('only the first receiving result counts, preserving folded headers and sepa
   assert.deepEqual(authentication(raw(trace, '', result), recipient), {});
 });
 
+test('comments and quoted ARC properties preserve the other Cloudflare results', () => {
+  const withArc = result.replace('(p=reject)', '(DMARC policy (reject); checked)')
+    + '; arc=pass smtp.remote-ip="2001:db8::1"';
+  assert.deepEqual(authentication(raw(trace, withArc), recipient), expected);
+  assert.deepEqual(authentication(raw(trace, withArc.slice(0, -1)), recipient), {});
+});
+
 test('delivery uses exact original authorization, reads only a prefix and rejects an identical archive without provenance', async t => {
   let reads = 0;
   let stamped = false;

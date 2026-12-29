@@ -31,6 +31,7 @@ BEGIN
     'orders.read',order_reader,
     'orders.buyer_email.send',public.can_send_buyer_email(p_occasion),
     'orders.write',order_writer,
+    'orders.webhooks.write',public.can_manage_event_webhooks(p_occasion),
     'occasions.delete',p_occasion IS NOT NULL AND unit_manager,
     'bank_accounts.unit.manage',unit_manager,
     'schedule.feedback.delete',admin,

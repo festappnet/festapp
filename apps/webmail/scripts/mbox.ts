@@ -2,17 +2,22 @@ import { createReadStream } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
+const FROM = Buffer.from("From ");
 const MAX_RECORD = 100 * 1024 * 1024;
 const envelope = /^From \S+ (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[ \t]+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[ \t]+\d{1,2} \d\d:\d\d:\d\d[ \t]+(?:\S+[ \t]+)*\d{4}(?:[ \t][^\r\n]*)?\r?\n?$/;
 
-export async function* readMbox(file: string): AsyncGenerator<Buffer> {
+// Desktop Lark writes an RFC-style date in the envelope, retaining optional
+// weekday and timezone comments from the source.
+const larkEnvelopeDate = /^From \S+ (?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),[ \t]+)?\d{1,2}[ \t]+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[ \t]+\d{4}[ \t]+\d{1,2}:\d\d(?::\d\d)?[ \t]+(?:[+-]\d{4}|GMT|UTC)(?:[ \t]+\([^\r\n)]*\))?[ \t]*\r?\n?$/;
+
+export async function* readMbox(file: string, format: 'workspace' | 'lark' = 'workspace'): AsyncGenerator<Buffer> {
   let remainder = Buffer.alloc(0);
   let parts: Buffer[] = [];
   let length = 0;
   let started = false;
   function readLine(line: Buffer) {
     const prefix = line.subarray(0, 300).toString('latin1');
-    if (prefix.startsWith('From ') && envelope.test(prefix)) {
+    if (prefix.startsWith('From ') && (format === 'lark' ? larkEnvelopeDate : envelope).test(prefix)) {
       const message = started && length ? Buffer.concat(parts, length) : null;
       if (started && !message) throw new Error('Empty MBOX record');
       started = true;
@@ -22,7 +27,9 @@ export async function* readMbox(file: string): AsyncGenerator<Buffer> {
     }
     if (!started && /^\s*$/.test(prefix)) return null;
     if (!started) throw new Error('Missing MBOX envelope');
-    const unescaped = /^>+From /.test(prefix) ? line.subarray(1) : line;
+    let arrows = 0;
+    while (line[arrows] === 62) arrows++;
+    const unescaped = arrows && line.subarray(arrows, arrows + FROM.length).equals(FROM) ? line.subarray(1) : line;
     length += unescaped.length;
     if (length > MAX_RECORD) throw new Error('Message exceeds the import limit');
     parts.push(unescaped);
@@ -49,8 +56,8 @@ export async function* readMbox(file: string): AsyncGenerator<Buffer> {
 
 export type ArchiveFiles = { mbox?: string[]; eml?: string[] };
 
-export async function* readArchiveMessages(base: string, files: ArchiveFiles): AsyncGenerator<Buffer> {
-  for (const part of files.mbox ?? []) yield* readMbox(resolve(base, part));
+export async function* readArchiveMessages(base: string, files: ArchiveFiles, format: 'workspace' | 'lark' = 'workspace'): AsyncGenerator<Buffer> {
+  for (const part of files.mbox ?? []) yield* readMbox(resolve(base, part), format);
   for (const part of files.eml ?? []) {
     const file = await open(resolve(base, part), 'r');
     let raw: Buffer;

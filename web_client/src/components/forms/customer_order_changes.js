@@ -81,8 +81,13 @@ export function renderCustomerOrderChanges(
       commandId: randomUuid(),
     };
   }
+  let attempt = host._customerDeliveryAttempt;
+  if (attempt?.token !== scope.token || attempt?.orderId !== scope.orderId) {
+    attempt = null;
+    delete host._customerDeliveryAttempt;
+  }
   if (!actions.length && !requests.length && !session &&
-    !transferEnabled && !transfers.offers?.length) return;
+    !transferEnabled && !transfers.offers?.length && !attempt) return;
   const panel = node(host, "section", "", {
     class: "overview-customer-changes",
     "aria-labelledby": "customer-changes-title",
@@ -126,18 +131,80 @@ export function renderCustomerOrderChanges(
       b.removeAttribute("aria-busy");
     }
   };
+  const refresh = button(panel, "deliveryRefresh", () =>
+    busy(refresh, readDelivery));
+  refresh.hidden = !attempt;
+
+  async function readDelivery() {
+    const current = attempt;
+    if (!current) return;
+    let delivery;
+    try {
+      delivery = await customerChangeCall(client, {
+        action: "challenge_status",
+        token: current.token,
+        orderId: current.orderId,
+        commandId: current.commandId,
+      });
+    } catch { /* Leave the status unknown when the read fails. */ }
+    if (attempt !== current) return;
+    const inferred = {
+      processing: "deliveryChecking",
+      queued: "deliveryQueued",
+      deferred: "deliveryDeferred",
+      accepted: "deliveryAccepted",
+      delivered: "deliveryDelivered",
+      expired: "deliveryExpired",
+      link_expired: "deliveryLinkExpired",
+      unknown: "deliveryUnknown",
+      failed: "deliveryFailed",
+      not_queued: "deliveryNotQueued",
+    };
+    if (delivery?.state && !["processing", "unavailable"].includes(delivery.state)) {
+      current.uncertain = false;
+    }
+    status.setAttribute("role", "status");
+    status.textContent = text(inferred[delivery?.state] || "deliveryUnknown");
+    const retryAt = Date.parse(delivery?.retryAt);
+    if (Number.isFinite(retryAt) && retryAt > Date.now()) {
+      const time = new Intl.DateTimeFormat(locale || undefined, {
+        dateStyle: "medium", timeStyle: "short",
+      }).format(retryAt);
+      status.textContent += " " + text("deliveryRetryAt").replace("{time}", time);
+    }
+  }
+
   async function challenge(operation, payload, b) {
     await busy(b, async () => {
-      await customerChangeCall(client, {
-        action: "challenge",
-        token: scope.token,
-        orderId: scope.orderId,
-        operation,
-        payload,
-      });
+      const signature = JSON.stringify([operation, payload]);
+      if (attempt?.uncertain && attempt.signature !== signature) {
+        await readDelivery();
+        return;
+      }
+      if (!attempt?.uncertain) {
+        attempt = host._customerDeliveryAttempt = {
+          token: scope.token, orderId: scope.orderId, commandId: randomUuid(),
+          signature, uncertain: true,
+        };
+      }
+      refresh.hidden = false;
       status.setAttribute("role", "status");
-      status.textContent = text("linkSent");
-      end();
+      status.textContent = text("deliveryChecking");
+      try {
+        await customerChangeCall(client, {
+          action: "challenge",
+          token: scope.token,
+          orderId: scope.orderId,
+          operation,
+          payload,
+          commandId: attempt.commandId,
+        });
+        attempt.uncertain = false;
+        end();
+      } catch {
+        // The status read may recover a committed result after transport loss.
+      }
+      await readDelivery();
     });
   }
   function open(action) {

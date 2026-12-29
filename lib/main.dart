@@ -34,6 +34,7 @@ import 'package:fstapp/services/connectivity_service.dart';
 import 'package:fstapp/services/health_tracking_http_client.dart';
 import 'package:fstapp/services/platform_helper.dart';
 import 'package:fstapp/services/notification_helper.dart';
+import 'package:fstapp/services/notification_navigation.dart';
 import 'package:fstapp/services/webmail_push_dismissal.dart';
 import 'package:fstapp/services/webmail_push_navigation.dart';
 import 'package:fstapp/services/installation_cutover_service.dart';
@@ -124,7 +125,9 @@ String nativeInitialRoute(String value) {
 }
 
 String initialRouteForUri(Uri uri) {
-  if (uri.path == '/app/google-auth') return '/login';
+  if (GoogleAuthService.isCallbackPath(uri.path)) {
+    return '/login';
+  }
   final path = uri.path == '/' && AppConfig.forceOccasionLink != null
       ? '/${AppConfig.forceOccasionLink}'
       : uri.path;
@@ -276,7 +279,7 @@ class _FestappBootstrapState extends State<FestappBootstrap> {
   }
 }
 
-Future<void> initializeEverything() async {
+Future<void> initializeEverything({ResolvedBackend? backend}) async {
   WebBootstrapBridge.markStartupPhase('S04');
   AppLogger.debug('Initialization started');
 
@@ -285,13 +288,13 @@ Future<void> initializeEverything() async {
   final skipInitialOccasion =
       kIsWeb &&
       (isUnitAdminStartupRoute(RouterService.getCurrentBrowserUri()) ||
-          RouterService.getCurrentBrowserUri().path == '/app/google-auth');
+          GoogleAuthService.isCallbackPath(RouterService.getCurrentBrowserUri().path));
 
   WidgetsFlutterBinding.ensureInitialized();
   AppLogger.debug('Widgets binding initialized');
 
   WebBootstrapBridge.markStartupPhase('S05');
-  final resolvedBackend = await BackendActivationService().resolve();
+  final resolvedBackend = backend ?? await BackendActivationService().resolve();
   AppConfig.organization = resolvedBackend.organizationId;
   ConnectivityService.configureBackendOrigin(resolvedBackend.supabaseUrl);
   AppLogger.debug(
@@ -367,7 +370,9 @@ Future<void> initializeEverything() async {
       headers: requestHeaders,
       authOptions: FlutterAuthClientOptions(
         localStorage: AuthSessionStorage(
-          persistSessionKey: AppConfig.supabaseAuthStorageKey,
+          persistSessionKey: AppConfig.independentWeb
+              ? 'festapp-self-hosted-auth'
+              : AppConfig.supabaseAuthStorageKey,
         ),
       ),
       // Observe every backend request's outcome so ConnectivityService can tell
@@ -442,6 +447,17 @@ Future<void> initializeEverything() async {
     if (settings != null) {
       hasCachedOccasionSettings = true;
       SynchroService.globalSettingsModel = settings;
+      final cachedOccasion = cachedSyncModel?.occasion;
+      final storedIdentity = settings.offlineIdentity;
+      final legacyIdentity =
+          !kIsWeb &&
+              AppConfig.isAppSupported &&
+              storedIdentity?.organization == AppConfig.organization
+          ? storedIdentity
+          : null;
+      final cachedLink = cachedOccasion?.link ?? legacyIdentity?.link;
+      final link = AppConfig.forceOccasionLink ?? cachedLink;
+      final matchesCachedOccasion = link == cachedLink;
       final cachedUser = await OfflineDataService.getUserInfo();
       RightsService.occasionLinkModelNotifier.value = OccasionLinkModel(
         code: 200,
@@ -449,9 +465,12 @@ Future<void> initializeEverything() async {
         userInfo: cachedUser,
         occasionUser: cachedUser?.occasionUser,
         occasion: OccasionModel(
-          id: cachedSyncModel?.occasion?.id,
-          link: cachedSyncModel?.occasion?.link,
-          organization: cachedSyncModel?.occasion?.organization,
+          id: matchesCachedOccasion
+              ? cachedOccasion?.id ?? legacyIdentity?.id
+              : null,
+          link: link,
+          organization:
+              cachedOccasion?.organization ?? legacyIdentity?.organization,
           features: settings.features,
           isOpen: true,
           isHidden: false,
@@ -463,11 +482,9 @@ Future<void> initializeEverything() async {
       TimeHelper.setTimeZoneLocation(
         RightsService.currentOccasion()?.data?["timezone"],
       );
-      final cachedLink =
-          AppConfig.forceOccasionLink ?? cachedSyncModel?.occasion?.link;
-      if (cachedLink != null) {
-        RightsService.currentLink = cachedLink;
-        RouterService.currentOccasionLink = cachedLink;
+      if (link != null) {
+        RightsService.currentLink = link;
+        RouterService.currentOccasionLink = link;
       }
       AppLogger.debug('Global settings loaded');
     }
@@ -560,6 +577,35 @@ class MyApp extends StatefulWidget {
 
 class _MyAppState extends State<MyApp> {
   Offset _offset = Offset.zero;
+  bool _pushNavigationAttached = false;
+
+  void _attachPushNavigation() {
+    if (!mounted || _pushNavigationAttached || kIsWeb) return;
+    _pushNavigationAttached = true;
+    NotificationHelper.navigation.attach(_openNotification);
+    WebmailPushNavigation.attach();
+  }
+
+  Future<void> _openNotification(NotificationDestination destination) async {
+    switch (destination) {
+      case WebmailPushDestination():
+        WebmailPushNavigation.open(destination);
+      case OccasionPushDestination():
+        if (!AppConfig.isAppSupported) return;
+        await openOccasionNotification(
+          RouterService.router,
+          destination,
+          currentOccasion: RightsService.currentOccasion()?.link,
+          loadOccasion: (occasion) async {
+            final loaded = await RightsService.updateAppData(
+              link: occasion,
+              refreshOffline: false,
+            );
+            return loaded ? RightsService.currentOccasion()?.link : null;
+          },
+        );
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -576,7 +622,6 @@ class _MyAppState extends State<MyApp> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      WebmailPushNavigation.attach();
       WebmailPushDismissal.attach();
       PaymentLinkService.attachNavigator((path) async {
         if (!mounted || RouterService.router.currentPath == path) return;
@@ -593,6 +638,7 @@ class _MyAppState extends State<MyApp> {
   @override
   void dispose() {
     WebmailPushDismissal.detach();
+    NotificationHelper.navigation.detach();
     WebmailPushNavigation.detach();
     PaymentLinkService.detachNavigator();
     super.dispose();
@@ -669,7 +715,9 @@ class _MyAppState extends State<MyApp> {
       builder: (theme, darkTheme) => MaterialApp.router(
         routerConfig: RouterService.router.config(
           deepLinkBuilder: _resolveDeepLink,
-          navigatorObservers: () => [RoutingObserver()],
+          navigatorObservers: () => [
+            RoutingObserver(onFirstRoute: _attachPushNavigation),
+          ],
         ),
         debugShowCheckedModeBanner: false,
         builder: DependencyMaterialBridge.wrapBuilder((context, child) {

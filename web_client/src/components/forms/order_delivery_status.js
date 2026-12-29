@@ -16,7 +16,10 @@ export function observeOrderDelivery(capability, onState, {invoke, visible, aliv
             try {
                 const result = await invoke(capability);
                 if (stopped || !alive()) break;
-                if (result?.state === 'accepted' && lastState !== 'accepted') { onState('accepted'); lastState = 'accepted'; }
+                if (['accepted', 'deferred'].includes(result?.state) && lastState !== result.state) {
+                    onState(result.state);
+                    lastState = result.state;
+                }
                 if (['delivered', 'invalid_email', 'failed', 'unknown', 'dead', 'suppressed', 'expired', 'cancelled', 'retry_wait'].includes(result?.state)) {
                     onState(result.state);
                     break;

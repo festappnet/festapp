@@ -34,7 +34,7 @@ DECLARE
     bank_account_val     BIGINT;       -- Bank account from input_data
     bank_account_unit    BIGINT;       -- Unit of the bank account, must match occasion_unit
 
-    v_seconds_before_deadline BIGINT; -- For calling the reminder queue function
+    v_previous_reminder_interval bigint;
 
     ----------------------------------------------------------------------------
     -- Since product_type data is now inside form_fields, we no longer read from
@@ -127,6 +127,9 @@ BEGIN
           RAISE invalid_parameter_value USING MESSAGE='choose settings patch or released metadata, not both'; END IF;
         SELECT data INTO form_metadata FROM public.forms WHERE id=form_id;
         previous_form_metadata:=form_metadata;
+        IF NOT availability_new THEN
+          v_previous_reminder_interval:=public.form_payment_reminder_lead_internal(form_id);
+        END IF;
         -- Preserve explicit reset intent before legacy presale ingress turns a
         -- settings patch into a full metadata candidate with removed keys.
         analytics_write_requested:=CASE WHEN input_data ? 'settings' THEN
@@ -192,10 +195,7 @@ BEGIN
         FROM jsonb_array_elements_text(COALESCE(input_data->'deleted_product_ids', '[]'::jsonb));
 
         IF EXISTS (SELECT 1 FROM unnest(deleted_fields) AS removed(id) WHERE NOT EXISTS (
-            SELECT 1 FROM public.form_fields ff WHERE ff.id = removed.id AND ff.form = form_id))
-          OR EXISTS (SELECT 1 FROM unnest(deleted_products) AS removed(id) WHERE NOT EXISTS (
-            SELECT 1 FROM eshop.products p JOIN public.form_fields ff ON ff.product_type = p.product_type
-            WHERE p.id = removed.id AND ff.form = form_id)) THEN
+            SELECT 1 FROM public.form_fields ff WHERE ff.id = removed.id AND ff.form = form_id)) THEN
             RAISE EXCEPTION 'FORM_DELETE_changed';
         END IF;
 
@@ -207,10 +207,30 @@ BEGIN
 
         -- Serialize product-type references and product FK insertions before checking
         -- usage, including ON DELETE CASCADE inventory links.
-        PERFORM 1 FROM eshop.product_types pt WHERE pt.id IN (
+        PERFORM 1 FROM eshop.product_types pt WHERE pt.occasion = occasion_id AND pt.id IN (
             SELECT ff.product_type FROM public.form_fields ff WHERE ff.id = ANY(deleted_fields)
             UNION SELECT p.product_type FROM eshop.products p WHERE p.id = ANY(deleted_products)
         ) ORDER BY pt.id FOR UPDATE;
+        -- A draft can attach an unused catalog group and remove one of its
+        -- variants in the same save. The submitted group must be ours and
+        -- have no existing form references if it is not already on this form.
+        IF EXISTS (SELECT 1 FROM unnest(deleted_products) AS removed(id) WHERE NOT EXISTS (
+            SELECT 1 FROM eshop.products p
+            JOIN eshop.product_types pt ON pt.id = p.product_type AND pt.occasion = occasion_id
+            WHERE p.id = removed.id AND p.occasion = occasion_id AND (
+              EXISTS (SELECT 1 FROM public.form_fields ff WHERE ff.product_type = pt.id AND ff.form = form_id)
+              OR (
+                NOT EXISTS (SELECT 1 FROM public.form_fields ff WHERE ff.product_type = pt.id)
+                AND EXISTS (
+                  SELECT 1 FROM jsonb_array_elements(COALESCE(input_data->'form_fields', '[]'::jsonb)) field
+                  WHERE field->>'type' = 'product_type' AND NOT field ? 'product_type_id'
+                    AND (field#>>'{product_type,id}')::bigint = pt.id
+                )
+              )
+            )
+        )) THEN
+            RAISE EXCEPTION 'FORM_DELETE_changed';
+        END IF;
         SELECT deleted_products || COALESCE(array_agg(p.id), '{}'::bigint[]) INTO deleted_products
         FROM eshop.products p JOIN public.form_fields ff ON ff.product_type = p.product_type
         WHERE ff.id = ANY(deleted_fields);
@@ -719,20 +739,16 @@ BEGIN
         ORDER BY pool.id FOR UPDATE;
         PERFORM public.assert_room_form_internal(form_id);
 
-        ----------------------------------------------------------------------------
-        -- After updating the form, requeue payment reminders for the whole occasion
-        -- as the form's settings (e.g., is_reminder_enabled) might have changed.
-        ----------------------------------------------------------------------------
-        -- First, find the 'seconds_before_deadline' setting from the occasion's 'form' feature.
-        SELECT (elem->>'reminder_interval_seconds')::BIGINT
-          INTO v_seconds_before_deadline
-          FROM public.occasions, jsonb_array_elements(features) AS elem
-         WHERE id = occasion_id
-           AND elem->>'code' = 'form'
-         LIMIT 1;
-
-        -- If the setting is found, call the function to rebuild the reminder queue.
-        PERFORM public.queue_payment_reminders(occasion_id, COALESCE(v_seconds_before_deadline,86400));
+        -- Stored order deadlines and the event schedule stay fixed in a form save.
+        IF NOT availability_new AND public.form_payment_reminder_lead_internal(form_id)
+          IS DISTINCT FROM v_previous_reminder_interval THEN
+          PERFORM public.queue_payment_reminders_for_payments_internal(occasion_id, ARRAY(
+            SELECT DISTINCT o.payment_info FROM eshop.orders o
+            JOIN eshop.payment_info p ON p.id=o.payment_info
+            WHERE o.form=form_id AND o.occasion=occasion_id AND p.payment_method='bank'
+              AND p.data#>>'{payment_policy,mode}' IS DISTINCT FROM 'none'
+          ));
+        END IF;
 
         ----------------------------------------------------------------------------
         -- Prepare a success response

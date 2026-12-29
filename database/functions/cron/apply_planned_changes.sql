@@ -54,6 +54,9 @@ BEGIN
       ELSE RAISE EXCEPTION 'UNKNOWN_CHANGE_TYPE'; END IF;
       IF v_changed>0 THEN
         IF v_change.change_type='forms.is_open' THEN
+          UPDATE public.sale_opening_campaigns SET next_maintenance_at=clock_timestamp()
+          WHERE form_id=v_change.subject_id AND phase<>'cancelled' AND closed_at IS NULL
+            AND next_maintenance_at>clock_timestamp();
           INSERT INTO public.client_aggregate_versions(aggregate_type,scope_type,scope_id,aggregate_id,version)
           VALUES('form','occasion',v_occasion,v_change.subject_id::text,1)
           ON CONFLICT(aggregate_type,scope_type,scope_id,aggregate_id) DO UPDATE

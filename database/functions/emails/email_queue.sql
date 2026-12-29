@@ -116,6 +116,9 @@ CREATE OR REPLACE FUNCTION public.email_intent_valid(p_message public.email_mess
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE v_order eshop.orders; v_pi eshop.payment_info; v_occ public.occasions; v_form public.forms; v_feature jsonb; v_deposit jsonb; v_template_epoch bigint; template_audit jsonb; bank_enabled boolean;
 BEGIN
+ IF public.is_customer_change_email_internal(p_message) THEN
+  RETURN public.customer_change_email_valid_internal(p_message);
+ END IF;
  IF p_message.message_kind='webmail_unread_digest' THEN
   PERFORM public.require_service_role();
   RETURN public.webmail_digest_valid_internal(p_message);
@@ -187,6 +190,14 @@ BEGIN
     OR (p.submitted_by=p_message.recipient_user AND EXISTS(
      SELECT 1 FROM public.unit_users uu
      WHERE uu.unit=u.id AND uu."user"=p_message.recipient_user AND uu.is_manager))));
+ END IF;
+ IF p_message.message_kind='custom' AND p_message.code='ORGANIZER_SENDER_VERIFIED' THEN
+  RETURN EXISTS(SELECT 1 FROM public.organizer_email_senders s JOIN public.units u ON u.id=s.unit_id
+   WHERE s.id::text=p_message.data->>'senderId' AND s.unit_id=p_message.unit
+    AND u.organization=p_message.organization AND s.disabled_at IS NULL
+    AND s.verified_at=(p_message.data->>'verifiedAt')::timestamptz AND s.address=p_message.data->>'address'
+    AND public.normalize_order_email_contact(
+     public.get_verified_unit_identity_internal(s.unit_id)->>'contactEmail')=p_message.recipient);
  END IF;
  IF p_message.message_kind='custom' AND p_message.code='ORDER_OVERVIEW' THEN RETURN false; END IF;
  IF p_message.message_kind='sale_opening_confirmation' THEN RETURN false; END IF;
@@ -316,12 +327,13 @@ REVOKE ALL ON FUNCTION public.recover_email_leases() FROM PUBLIC,anon,authentica
 GRANT EXECUTE ON FUNCTION public.recover_email_leases() TO service_role;
 
 CREATE OR REPLACE FUNCTION public.claim_email() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
-DECLARE v_row public.email_messages; v_cap public.email_capacity; v_attempt uuid; v_token uuid:=extensions.gen_random_uuid(); v_wait integer;
+DECLARE v_row public.email_messages; v_cap public.email_capacity; v_attempt uuid; v_token uuid:=extensions.gen_random_uuid(); v_wait integer; v_retry_at timestamptz;
 BEGIN
  PERFORM public.require_service_role();
  SELECT * INTO v_cap FROM public.email_capacity FOR UPDATE;
  PERFORM public.recover_email_leases();
  UPDATE public.email_capacity SET heartbeat_at=now() WHERE singleton;
+ PERFORM public.expire_waiting_email_batch_internal(greatest(v_cap.next_send_at,v_cap.circuit_until,v_cap.probe_until),20);
  IF v_cap.paused OR v_cap.quota_at IS NULL OR v_cap.quota_at<now()-interval '15 minutes' OR v_cap.circuit_until>now()
   OR (SELECT count(*) FROM public.email_messages WHERE workflow_state='preparing' AND lease_until>now())>=v_cap.max_preparing THEN RETURN NULL; END IF;
  SELECT (x->>'base_limit')::integer INTO v_wait FROM jsonb_array_elements(public.abuse_effective_rules_v1('email.dispatch',NULL,NULL)->'rules') x;
@@ -334,22 +346,42 @@ BEGIN
  AND (m.message_kind NOT IN ('webmail','buyer_notice','newsletter') OR NOT EXISTS(
   SELECT 1 FROM public.email_messages bulk WHERE bulk.message_kind IN ('webmail','buyer_notice','newsletter')
    AND bulk.workflow_state='preparing' AND bulk.lease_until>now()))
- AND NOT EXISTS(SELECT 1 FROM public.email_messages prior WHERE prior.order_id=m.order_id AND prior.message_kind='order_confirmation'
-  AND m.message_kind<>'order_confirmation' AND prior.workflow_state NOT IN ('accepted','cancelled','expired'))
+ AND (public.is_customer_change_email_internal(m) OR NOT EXISTS(SELECT 1 FROM public.email_messages prior WHERE prior.order_id=m.order_id AND prior.message_kind='order_confirmation'
+  AND m.message_kind<>'order_confirmation' AND prior.workflow_state NOT IN ('accepted','cancelled','expired')))
  ORDER BY CASE WHEN m.message_kind='webmail' THEN 85 WHEN m.message_kind='newsletter' THEN 95 WHEN m.message_kind='buyer_notice' THEN 90 WHEN m.message_kind='admin_notification_digest' THEN 80 WHEN m.created_at<=now()-make_interval(secs=>v_wait) THEN 0 ELSE priority END,
  (SELECT max(served.last_claimed_at) FROM public.email_messages served WHERE served.organization=m.organization AND served.last_claimed_at IS NOT NULL) NULLS FIRST,
  CASE WHEN m.unit IS NULL THEN (SELECT max(served.last_claimed_at) FROM public.email_messages served WHERE served.organization=m.organization AND served.unit IS NULL AND served.last_claimed_at IS NOT NULL)
  ELSE (SELECT max(served.last_claimed_at) FROM public.email_messages served WHERE served.unit=m.unit AND served.last_claimed_at IS NOT NULL) END NULLS FIRST,target_time,id FOR UPDATE SKIP LOCKED LIMIT 1;
  IF v_row.id IS NULL THEN RETURN NULL; END IF;
+ IF public.expire_unsent_email_internal(v_row.id,v_row.target_time,v_row.last_error) THEN
+  RETURN jsonb_build_object('skipped',true);
+ END IF;
  IF NOT public.email_intent_valid(v_row) THEN
   UPDATE public.email_messages SET workflow_state=CASE WHEN expires_at<=now() THEN 'expired' ELSE 'cancelled' END,last_error=CASE WHEN v_row.message_kind='admin_notification_digest' AND v_row.recipient IS DISTINCT FROM public.get_user_delivery_email(v_row.recipient_user) THEN 'destination_changed' ELSE 'intent_invalid' END WHERE id=v_row.id;
   RETURN jsonb_build_object('skipped',true);
+ END IF;
+ IF v_row.admission_pending THEN
+  IF v_row.message_kind<>'order_reminder' OR public.email_admission_class_v1(v_row) IS DISTINCT FROM 'transactional' THEN
+   UPDATE public.email_messages SET workflow_state='cancelled',last_error='intent_invalid' WHERE id=v_row.id;
+   RETURN jsonb_build_object('skipped',true);
+  END IF;
+  BEGIN
+   v_retry_at:=public.admit_transactional_email_rate_internal(v_row,true);
+  EXCEPTION WHEN SQLSTATE 'PT429' THEN
+   UPDATE public.email_messages SET workflow_state='blocked',last_error='admission_policy_change_required' WHERE id=v_row.id;
+   RETURN jsonb_build_object('skipped',true);
+  END;
+  IF v_retry_at IS NOT NULL THEN
+   UPDATE public.email_messages SET target_time=least(expires_at,v_retry_at) WHERE id=v_row.id;
+   RETURN jsonb_build_object('skipped',true);
+  END IF;
  END IF;
  IF v_row.message_kind='admin_notification_digest' AND v_row.prepared IS NULL THEN
   PERFORM public.abuse_charge_v1(public.abuse_effective_rules_v1('email.notification.prepare',NULL,NULL),
    jsonb_build_object('global','all','recipient',v_row.recipient_user::text));
  END IF;
- UPDATE public.email_messages SET workflow_state='preparing',last_claimed_at=now(),lease_token=v_token,lease_until=now()+interval '90 seconds' WHERE id=v_row.id RETURNING * INTO v_row;
+ UPDATE public.email_messages SET workflow_state='preparing',admission_pending=false,
+  last_claimed_at=now(),lease_token=v_token,lease_until=now()+interval '90 seconds' WHERE id=v_row.id RETURNING * INTO v_row;
  INSERT INTO public.email_attempts(message_id,lease_token,state) VALUES(v_row.message_id,v_token,'preparing') RETURNING attempt_id INTO v_attempt;
  RETURN to_jsonb(v_row)||jsonb_build_object('attempt_id',v_attempt);
 END $$;
@@ -394,6 +426,10 @@ BEGIN
  PERFORM 1 FROM public.notification_center_email_profiles p JOIN public.email_messages m ON m.recipient_user=p.recipient
  JOIN public.email_attempts a ON a.message_id=m.message_id WHERE a.attempt_id=p_attempt AND m.message_kind='admin_notification_digest' FOR UPDATE OF p;
 
+ -- Order the Webmail send permit against address and access changes before taking queue locks.
+ PERFORM 1 FROM mail.webmail_settings s JOIN public.email_messages m ON m.organization=s.organization
+ JOIN public.email_attempts a ON a.message_id=m.message_id
+ WHERE a.attempt_id=p_attempt AND m.message_kind='webmail' FOR SHARE OF s;
  PERFORM public.payment_policy_fence_internal(m.organization) FROM public.email_messages m
  JOIN public.email_attempts a ON a.message_id=m.message_id WHERE a.attempt_id=p_attempt AND m.order_id IS NOT NULL;
  PERFORM 1 FROM public.forms f JOIN public.sale_opening_campaigns c ON c.form_id=f.id
@@ -406,6 +442,11 @@ BEGIN
   v_bulk_fenced:=CASE WHEN v_row.message_kind='newsletter' THEN public.try_lock_newsletter_intent_internal(v_row)
    ELSE public.try_lock_buyer_email_intent_internal(v_row) END;
  END IF;
+ -- Serialize policy changes before capacity, then use the existing capacity -> order lock order.
+ PERFORM public.lock_blueprint_scope_internal(ARRAY[m.occasion])
+ FROM public.email_messages m JOIN public.email_attempts a ON a.message_id=m.message_id
+ WHERE a.attempt_id=p_attempt AND a.lease_token=p_token AND a.state='preparing'
+  AND m.order_id IS NOT NULL AND public.is_customer_change_email_internal(m);
  SELECT * INTO v_cap FROM public.email_capacity FOR UPDATE;
  SELECT * INTO v_attempt FROM public.email_attempts WHERE attempt_id=p_attempt;
  SELECT * INTO v_row FROM public.email_messages WHERE message_id=v_attempt.message_id;
@@ -415,6 +456,9 @@ BEGIN
  IF v_attempt.lease_token IS DISTINCT FROM p_token OR v_row.lease_token IS DISTINCT FROM p_token THEN RAISE EXCEPTION 'stale_email_attempt'; END IF;
  IF v_attempt.state<>'preparing' THEN RETURN jsonb_build_object('disposition','replay','state',v_attempt.state); END IF;
  IF v_row.workflow_state<>'preparing' OR v_row.lease_until<=now() OR v_row.prepared IS NULL THEN RAISE EXCEPTION 'stale_email_attempt'; END IF;
+ IF public.expire_unsent_email_internal(v_row.id,v_row.target_time,v_row.last_error) THEN
+  RETURN jsonb_build_object('disposition','cancelled');
+ END IF;
  IF NOT v_bulk_fenced THEN
   UPDATE public.email_messages SET workflow_state='pending',target_time=now()+interval '1 second',
    lease_token=NULL,lease_until=NULL,last_error='source_lock_deferred' WHERE id=v_row.id;
@@ -474,7 +518,12 @@ BEGIN
  OR v_cap.next_send_at>now() OR v_cap.circuit_until>now()
  OR (v_cap.provider_outage_streak>0 AND v_cap.probe_until>now())
  OR (SELECT count(*) FROM public.email_messages WHERE workflow_state='sending' AND lease_until>now())>=v_cap.max_sending THEN
-  UPDATE public.email_messages SET workflow_state='pending',target_time=greatest(now()+interval '1 second',coalesce(v_cap.next_send_at,now()),coalesce(v_cap.circuit_until,now()),coalesce(v_cap.probe_until,now())),lease_token=NULL,lease_until=NULL,last_error='capacity_deferred' WHERE id=v_row.id;
+  v_row.target_time:=greatest(now()+interval '1 second',v_cap.next_send_at,v_cap.circuit_until,v_cap.probe_until);
+  IF public.expire_unsent_email_internal(v_row.id,v_row.target_time,'capacity_deferred') THEN
+   RETURN jsonb_build_object('disposition','cancelled');
+  END IF;
+  UPDATE public.email_messages SET workflow_state='pending',target_time=v_row.target_time,
+   lease_token=NULL,lease_until=NULL,last_error='capacity_deferred',delivery_state_at=clock_timestamp() WHERE id=v_row.id;
   UPDATE public.email_attempts SET state='cancelled',finished_at=now(),error_code='capacity_deferred' WHERE attempt_id=p_attempt;
   RETURN jsonb_build_object('disposition','deferred');
  END IF;
@@ -486,7 +535,12 @@ BEGIN
  EXCEPTION WHEN SQLSTATE 'PT429' THEN
   GET STACKED DIAGNOSTICS v_detail=PG_EXCEPTION_DETAIL;
   v_retry:=greatest(coalesce((v_detail::jsonb->>'retryAfterSeconds')::integer,60),1);
-  UPDATE public.email_messages SET workflow_state='pending',target_time=now()+make_interval(secs=>v_retry),lease_token=NULL,lease_until=NULL,last_error='recipient_deferred' WHERE id=v_row.id;
+  v_row.target_time:=statement_timestamp()+make_interval(secs=>v_retry);
+  IF public.expire_unsent_email_internal(v_row.id,v_row.target_time,'recipient_deferred') THEN
+   RETURN jsonb_build_object('disposition','cancelled');
+  END IF;
+  UPDATE public.email_messages SET workflow_state='pending',target_time=v_row.target_time,
+   lease_token=NULL,lease_until=NULL,last_error='recipient_deferred',delivery_state_at=clock_timestamp() WHERE id=v_row.id;
   UPDATE public.email_attempts SET state='cancelled',finished_at=now(),error_code='recipient_deferred' WHERE attempt_id=p_attempt;
   RETURN jsonb_build_object('disposition','deferred');
  END;
@@ -646,7 +700,8 @@ DECLARE v_result jsonb; v_m public.email_messages;
 BEGIN
  PERFORM public.require_service_role();
  -- Use stable digest as canonical data; nonce/ciphertext is not part of dedupe equality.
- v_result:=public.enqueue_email(p_kind,p_context,p_recipient,jsonb_build_object('content_hash',p_content_hash),p_dedupe,p_code,now(),p_expires);
+ v_result:=public.enqueue_email(p_kind,p_context,p_recipient,jsonb_build_object('content_hash',p_content_hash),p_dedupe,p_code,now(),p_expires,CASE WHEN p_kind='custom' AND p_code='CUSTOMER_ORDER_CHANGE'
+  AND p_dedupe LIKE 'customer-change:%' THEN (p_context->>'order_id')::bigint END);
  UPDATE public.email_messages SET prepared=coalesce(prepared,p_sealed),prepared_hash=coalesce(prepared_hash,encode(extensions.digest(p_sealed::text,'sha256'),'hex')),prepared_at=coalesce(prepared_at,now())
  WHERE message_id=(v_result->>'message_id')::uuid AND workflow_state IN ('pending','blocked','preparing','retry_wait');
  PERFORM public.admit_email_intent_v1((SELECT id FROM public.email_messages WHERE message_id=(v_result->>'message_id')::uuid),true);
@@ -699,46 +754,8 @@ GRANT EXECUTE ON FUNCTION public.reserve_email_quota_refresh() TO service_role;
 CREATE OR REPLACE FUNCTION public.recover_email_delivery() RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 BEGIN
  PERFORM public.require_service_role();
- -- Admit a bounded batch before taking the global worker gate.
- PERFORM public.continue_newsletters_internal();
- BEGIN
-  PERFORM public.enqueue_webmail_digests_internal(10);
- EXCEPTION WHEN OTHERS THEN
-  -- Keep unrelated recovery available even if a tenant configuration fails.
-  RAISE WARNING 'webmail_digest_recovery_failed %',SQLSTATE;
- END;
- PERFORM 1 FROM public.email_capacity FOR UPDATE;
  PERFORM public.recover_email_leases();
- UPDATE public.email_messages SET workflow_state='expired',lease_token=NULL,lease_until=NULL
- WHERE expires_at<now() AND workflow_state IN ('pending','retry_wait','blocked','preparing');
- -- Erase sensitive body after terminal state/expiry; retain correlation and dedupe tombstones.
- UPDATE public.email_messages SET prepared=NULL,data=CASE WHEN message_kind='webmail_unread_digest'
-  THEN jsonb_build_object('dispatch',data->'dispatch') ELSE data-'ciphertext' END
- WHERE message_kind IN ('webmail_unread_digest','registration','sign_in','reset_password','google_mailbox','gotrue','deletion_confirm','deletion_complete','sale_opening_opened','newsletter')
- AND (workflow_state IN ('accepted','dead','cancelled','suppressed','expired') OR expires_at<now()) AND prepared IS NOT NULL;
- UPDATE public.email_messages SET prepared=NULL,data=jsonb_build_object('command_id',data->'command_id')
-  || CASE WHEN data->>'systemOrderDelivery'='checkout' THEN
-      jsonb_build_object('systemOrderDelivery','checkout')
-      || CASE WHEN data ? 'fakturoid_pending' THEN jsonb_build_object('fakturoid_pending',data->'fakturoid_pending')
-              ELSE '{}'::jsonb END
-     ELSE '{}'::jsonb END
- WHERE created_at<now()-interval '30 days' AND workflow_state IN ('accepted','dead','cancelled','suppressed','expired') AND prepared IS NOT NULL;
- PERFORM public.notification_center_prepared_invalidate(e.id) FROM public.email_messages m JOIN public.notification_center_events e
-  ON e.organization=m.organization AND e.kind='email_problem' AND e.data->>'messageId'=m.message_id::text
-  WHERE m.message_kind='sale_opening_opened' AND m.expires_at<now()-interval '30 days' AND m.workflow_state NOT IN ('sending','unknown') AND m.recipient IS NOT NULL;
- UPDATE public.email_messages SET recipient=NULL,prepared=NULL,data='{}'
- WHERE message_kind IN ('sale_opening_opened','newsletter') AND expires_at<now()-interval '30 days'
- AND workflow_state NOT IN ('sending','unknown');
- UPDATE public.newsletter_runs run SET content='{}',render_context='{}'
- WHERE run.expires_at<now()-interval '30 days'
-   AND run.content<>'{}'::jsonb
-   AND NOT EXISTS(SELECT FROM public.newsletter_campaigns c WHERE c.id=run.campaign_id
-     AND c.confirm_id=run.id AND c.state='queued' AND c.next_batch_at IS NOT NULL)
-   AND NOT EXISTS(SELECT 1 FROM public.newsletter_recipients r JOIN public.email_messages m ON m.message_id=r.message_id
-     WHERE r.run_id=run.id AND m.workflow_state IN ('pending','retry_wait','blocked','preparing','sending','unknown'));
- PERFORM public.maintain_buyer_email_internal();
- DELETE FROM public.email_confirmation_receipts WHERE expires_at<now();
- DELETE FROM public.email_delivery_events WHERE received_at<now()-interval '90 days';
+ PERFORM public.expire_waiting_email_batch_internal(NULL,500);
  PERFORM public.apply_email_post_actions();
  PERFORM public.reconcile_email_events();
  PERFORM public.wake_email_worker();

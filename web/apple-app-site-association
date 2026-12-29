@@ -9,16 +9,26 @@
           "8WKBB6L8LT.festapp.festapp"
         ],
         "paths": [
-          "/payments/*",
-          "/app/payments/*",
+          "NOT /google-auth",
+          "NOT /app/web-google-auth",
+          "/app/google-auth",
           "/stripe/pay",
           "/stripe/return",
           "/app/stripe/pay",
           "/app/stripe/return",
-          "/app/google-auth",
+          "/payments/*",
+          "/app/payments/*",
           "*"
         ],
         "components": [
+          {
+            "/": "/google-auth",
+            "exclude": true
+          },
+          {
+            "/": "/app/web-google-auth",
+            "exclude": true
+          },
           {
             "/": "/payments/*"
           },

@@ -87,6 +87,7 @@ BEGIN
       org
     );
 
+    PERFORM public.note_first_login_candidate_internal(usr);
     RETURN usr;
 END;
 $$;

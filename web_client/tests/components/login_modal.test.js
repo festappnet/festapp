@@ -103,6 +103,73 @@ describe('LoginModal Conditional Registration', () => {
         }
     });
 
+    for (const managed of [false, true]) {
+        it(`opens one general webmail recovery form with managed recovery ${managed ? 'available' : 'offline'}`, async t => {
+            const { AppConfig } = await import('../../src/app_config.js');
+            const { SupabaseService } = await import('../../src/services/supabase_service.js');
+            const { takeRecoveryIntent } = await import('../../src/components/users/passkey_recovery.js');
+            const { GoogleAuthService } = await import('../../src/services/google_auth_service.js');
+            t.mock.method(GoogleAuthService, 'capability', async () => false);
+            const previous = AppConfig.organization;
+            AppConfig.organization = 8;
+            t.after(() => {
+                AppConfig.organization = previous;
+                window.history.replaceState(null, '', '/');
+            });
+            const calls = [];
+            t.mock.method(SupabaseService, 'getGuestClient', () => ({
+                rpc: async (name, args) => {
+                    calls.push([name, args]);
+                    if (!managed) throw new Error('managed recovery unavailable');
+                    return { data: window.location.origin };
+                },
+            }));
+            t.mock.method(SupabaseService, 'getClient', () => ({
+                functions: { invoke: async (name, args) => { calls.push([name, args]); return { data: {} }; } },
+            }));
+            window.history.replaceState(null, '', '/login#recover-access');
+            const modal = new LoginModal();
+            modal.recoveryIntent = takeRecoveryIntent();
+            assert.equal(window.location.hash, '');
+            document.body.append(modal);
+            const form = modal.authContainer.querySelector('#forgot-form');
+            form.querySelector('#email').value = 'member@example.test';
+            await new Promise(resolve => setImmediate(resolve));
+            assert.equal(form.querySelector('#recover-key'), null);
+            assert.equal(modal.authContainer.querySelector('h2').textContent, 'AccountSecurity.recoverKey');
+            assert.equal(calls.length, 1);
+            form.requestSubmit();
+            await new Promise(resolve => setImmediate(resolve));
+            assert.deepEqual(calls, [
+                ['passkey_recovery_origin_v1', { p_organization: 8 }],
+                ['send-reset-password-link', { body: { email: 'member@example.test', organization: 8 } }],
+            ]);
+            assert.equal(form.querySelector('[role=status]').textContent, 'AccountSecurity.requestSent');
+
+        });
+    }
+
+    it('handles a lost-key request reached from passkey verification without a public account lookup', async t => {
+        const { AppConfig } = await import('../../src/app_config.js');
+        const { SupabaseService } = await import('../../src/services/supabase_service.js');
+        const { recoveryForm, submitRecovery } = await import('../../src/components/users/passkey_recovery.js');
+        const previous = AppConfig.organization;
+        AppConfig.organization = 8;
+        t.after(() => { AppConfig.organization = previous; });
+        const invoke = t.mock.fn(async () => ({ data: { accepted: true } }));
+        t.mock.method(SupabaseService, 'getClient', () => ({ functions: { invoke } }));
+        t.mock.method(SupabaseService, 'getGuestClient', () => assert.fail('no public account lookup'));
+        document.body.innerHTML = recoveryForm('recover-key');
+        const form = document.querySelector('#recover-key-form');
+        form.elements.email.value = 'member@example.test';
+        await submitRecovery({ preventDefault() {}, currentTarget: form }, { action: 'recover-key' });
+        assert.deepEqual(invoke.mock.calls.map(call => call.arguments), [[
+            'send-reset-password-link',
+            { body: { email: 'member@example.test', organization: 8, recovery: 'lost_passkey' } },
+        ]]);
+        assert.equal(form.querySelector('[role=status]').textContent, 'AccountSecurity.requestSent');
+    });
+
     it('keeps recovery off by default and requires explicit email confirmation', async t => {
         const { SupabaseService } = await import('../../src/services/supabase_service.js');
         const { takeRecoveryIntent } = await import('../../src/components/users/passkey_recovery.js');
@@ -437,7 +504,7 @@ describe('LoginModal Conditional Registration', () => {
         email.value = 'first@example.test';
         form.dispatchEvent(new Event('submit', { cancelable: true }));
         await new Promise(resolve => setImmediate(resolve));
-        assert.equal(feedback.textContent, CommonStrings.passwordResetRequestAccepted);
+        assert.equal(feedback.textContent, 'AccountSecurity.requestSent');
         assert.equal(feedback.hidden, false);
         assert.equal(form.querySelector('button[type=submit]').disabled, false);
         email.value = 'corrected@example.test';
@@ -477,6 +544,79 @@ describe('LoginModal Conditional Registration', () => {
         assert.deepEqual(change.mock.calls.map(call => call.arguments), [[token, 'Synthetic-password-123!']]);
         assert.deepEqual(navigate.mock.calls.map(call => call.arguments), [['/', { inCurrentWindow: true }]]);
     });
+
+    for (const decision of ['passkey_enrollment_required', 'passkey_required', 'mfa_required']) {
+        it(`keeps ${decision} enforced after consuming a password reset`, async t => {
+            const { AppConfig } = await import('../../src/app_config.js');
+            const { SupabaseService } = await import('../../src/services/supabase_service.js');
+            const { PasskeyService } = await import('../../src/services/passkey_service.js');
+            const { GoogleAuthService } = await import('../../src/services/google_auth_service.js');
+            const { RouterService } = await import('../../src/services/router_service.js');
+            const previous = AppConfig.organization;
+            AppConfig.organization = 8;
+            t.after(() => { AppConfig.organization = previous; });
+            t.mock.method(GoogleAuthService, 'capability', async () => false);
+            t.mock.method(PasskeyService, 'capability', async () => true);
+            t.mock.method(PasskeyService, 'credentialSupport', () => true);
+            t.mock.method(PasskeyService, 'supportsRegistration', () => true);
+            const navigate = t.mock.method(RouterService, 'openExternalUrl', () => {});
+            const token = '00000000-0000-4000-8000-000000000003';
+            const password = 'Synthetic-password-123!';
+            const session = { user: { id: 'member' }, access_token: 'restricted' };
+            const rpc = t.mock.fn(async name => ({ data: {
+                check_password_reset_token_v1: true,
+                set_user_password_token: { code: 200, email: 'member@example.test' },
+                get_account_assurance_v1: decision,
+            }[name] }));
+            const auth = {
+                signInWithPassword: t.mock.fn(async () => ({ data: { session } })),
+                getSession: async () => ({ data: { session } }),
+                signOut: t.mock.fn(async () => ({})),
+                mfa: { listFactors: async () => ({ data: { totp: [{ id: 'existing' }] } }) },
+            };
+            t.mock.method(SupabaseService, 'getClient', () => ({ auth, rpc }));
+            const guest = t.mock.fn(async () => ({ data: window.location.origin }));
+            t.mock.method(SupabaseService, 'getGuestClient', () => ({ rpc: guest }));
+            const modal = new LoginModal();
+            modal.resetToken = token;
+            document.body.append(modal);
+            await new Promise(resolve => setImmediate(resolve));
+            const dialog = modal.authContainer;
+            dialog.querySelector('#newPassword').value = password;
+            dialog.querySelector('#reset-password-form').requestSubmit();
+            await new Promise(resolve => setImmediate(resolve));
+            assert.deepEqual(rpc.mock.calls.map(call => call.arguments), [
+                ['check_password_reset_token_v1', { p_token: token, p_organization: 8 }],
+                ['set_user_password_token', { token, password, p_organization: 8 }],
+                ['get_account_assurance_v1', { p_organization: 8 }],
+            ]);
+            assert.deepEqual(auth.signInWithPassword.mock.calls[0].arguments,
+                [{ email: '8+member@example.test', password }]);
+            assert.equal(modal._resetToken, null);
+            assert.equal(dialog.querySelector('#newPassword'), null);
+            assert.equal(navigate.mock.callCount(), 0);
+            assert.equal(modal._verification.session, session);
+            if (decision === 'passkey_required') {
+                assert.equal(dialog.querySelector('#passkey-start').textContent, 'AccountSecurity.verifyWithPasskey');
+                assert.equal(dialog.querySelector('#passkey-password'), null);
+                dialog.querySelector('#recover-key').click();
+                await new Promise(resolve => setImmediate(resolve));
+                assert.deepEqual(auth.signOut.mock.calls[0].arguments, [{ scope: 'local' }]);
+                assert.equal(modal._verification, null);
+                assert.equal(dialog.querySelector('#recover-key-form button').textContent, 'AccountSecurity.requestKeyEmail');
+                assert.equal(guest.mock.callCount(), 1, 'opening recovery must not send an email');
+            } else {
+                assert.equal(dialog.querySelector('#recover-key'), null);
+                if (decision === 'mfa_required') {
+                    assert.ok(dialog.querySelector('#mfa-code'));
+                    assert.equal(dialog.querySelector('#passkey-start'), null);
+                } else {
+                    assert.equal(dialog.querySelector('#passkey-start').textContent, 'AccountSecurity.passkeyEnrollmentAction');
+                    assert.ok(dialog.querySelector('#passkey-password'));
+                }
+            }
+        });
+    }
 
     it('checks a recovery link before showing a password field and offers a fresh link', async t => {
         const { AuthService } = await import('../../src/services/auth_service.js');

@@ -63,7 +63,7 @@ export class FormFieldModel {
         this.productTypeId = data.product_type;
         this.data = data.data || {};
         this.productTypeData = data.product_type_data || this.data.product_type_data || null;
-        
+
         if (this.data && this.data[FormFieldModel.metaFields]) {
              // Recursively create models for subfields (important for product logic)
              // Store back in data or a new property?

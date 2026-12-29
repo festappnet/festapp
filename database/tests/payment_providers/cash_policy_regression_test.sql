@@ -48,9 +48,11 @@ BEGIN
  PERFORM assert_eq(pi.payment_method,'cash','free-to-paid repricing retains cash identity');
  PERFORM assert_true(pi.bank_account IS NULL AND pi.variable_symbol IS NULL AND pi.deadline IS NULL,'free-to-paid cash never creates bank instructions');
  PERFORM assert_eq(public.customer_order_payment_internal(oid)->>'status','unpaid','positive repricing does not invent received money');
- -- Historical orders without the snapshot alone retain the documented bounded legacy calculation.
- UPDATE eshop.payment_info SET data=data-'payment_policy' WHERE id=(x->>'payment')::bigint;
+ -- A historical bank order still receives the event duration when its form
+ -- has moved to cash payments without a deadline.
+ UPDATE eshop.payment_info SET data=data-'payment_policy',deadline=now()+interval '1 day'
+ WHERE id=(x->>'payment')::bigint;
  UPDATE public.occasions SET features='[{"code":"form","is_enabled":true,"deadline_duration_seconds":120}]' WHERE id=oc;
  PERFORM pg_temp.payment_edit(x,1200);
- PERFORM assert_eq((SELECT deadline FROM eshop.payment_info WHERE id=(x->>'payment')::bigint),now()+interval '120 seconds','legacy repricing alone reads current event policy');
+ PERFORM assert_eq((SELECT deadline FROM eshop.payment_info WHERE id=(x->>'payment')::bigint),now()+interval '1 day 120 seconds','a timed historical order is extended by the event duration');
 END $$;

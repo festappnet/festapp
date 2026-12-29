@@ -95,19 +95,29 @@ Before publishing shared changes, run targeted local tests of the affected
 behavior. GitHub performs authoritative complete lane verification; a duplicate
 full local mirror is not required. `automation/test_ci.sh` remains an explicit
 full mirror for diagnosis, offline work and requested full verification. Before a
-web release, all jobs in `automation/ci/checks.json` must finish successfully
-in GitHub on the exact canonical `baseMainSha`. Each job covers every declared unit by execution or identical-input direct evidence from successful main or internal-PR artifacts within the evidence window in `automation/ci/checks.json` (90 days from direct job completion). Mixed coverage is recorded explicitly in schema-2 receipts. Reused
+web release, all lanes in `automation/ci/checks.json` need successful coverage
+in GitHub on the exact canonical `baseMainSha`. Each lane covers every declared unit by execution or identical-input direct evidence from successful main or internal-PR artifacts within the evidence window in `automation/ci/checks.json` (90 days from direct job completion). Mixed coverage is recorded explicitly in schema-2 receipts. Reused
 evidence is recorded in the job summary;
 it cannot refresh its own age. Missing evidence or an uncertain impact runs tests.
 A failed baseline is still a blocked release. A build or local receipt does not
 replace this gate. See [CI input reuse](docs/architecture/ci_input_reuse.md).
 
-Draft pull requests do not start these expensive regression jobs. Switching to
-Ready for review runs every lane. Subsequent ready-PR updates and main pushes
-reuse only directly executed, artifact-verified identical units from main or internal PRs; changed units execute with their preparation dependencies. Unknown inputs select the full scope. Manual workflow
+Draft pull requests defer the regression jobs until Ready for review. The first
+ready check, later PR updates and pushes to main can reuse directly executed,
+artifact-verified identical units from main or internal PRs. Changed units
+execute with their preparation dependencies. Unknown inputs select the full scope. Manual workflow
 dispatch, reruns and merge-queue checks always run full lanes.
-New PR updates cancel superseded runs of that PR, without cancelling main runs.
+Ready PR updates cancel superseded ready runs of that PR. Draft events have a
+separate concurrency group. Pushes to main keep their own group.
 The local mirror still executes explicitly selected lanes without GitHub reuse.
+
+A main commit whose subject begins with `CI verified reuse: ` opts into one
+proof job per workflow. Use this for a push expected to have complete verified
+coverage, such as a documentation-only follow-up after green CI. Each group
+verifies all its lanes on the exact checkout. A group with missing evidence
+starts its ordinary parallel jobs. Ordinary pushes, PRs and reruns skip the
+group job before it acquires a runner. Grouped main pushes use a separate
+concurrency group so ordinary pushes can start independently.
 
 After publishing main, inspect it before creating/pushing a tenant overlay:
 

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+
 import 'email_delivery_strings.dart';
 
 /// The server chooses current issues; all order surfaces share this classifier.
@@ -11,18 +12,19 @@ class OrderEmailIssue {
           .map((e) => OrderEmailIssue(Map<String, dynamic>.from(e as Map)))
           .toList();
   static bool needsAttention(String state) => const {
-        'retry_wait',
-        'unknown',
-        'dead',
-        'bounce',
-        'complaint',
-        'suppressed',
-        'reject',
-        'rendering_failure',
-        'delay',
-        'post_action_failed',
-        'blocked',
-      }.contains(state);
+    'expired',
+    'retry_wait',
+    'unknown',
+    'dead',
+    'bounce',
+    'complaint',
+    'suppressed',
+    'reject',
+    'rendering_failure',
+    'delay',
+    'post_action_failed',
+    'blocked',
+  }.contains(state);
   String get sourceId => data['source_message_id'].toString();
   String get messageId => data['message_id'].toString();
   String get kind => data['kind'].toString();
@@ -32,6 +34,7 @@ class OrderEmailIssue {
     final current = data['recipient']?.toString().trim() ?? '';
     return current.isNotEmpty ? current : originalRecipient.trim();
   }
+
   /// Queue and provider acceptance are progress, not delivery failures.
   /// Keep the server's entries intact for resend/repair guards.
   bool get awaitingDelivery =>
@@ -49,7 +52,7 @@ class OrderEmailIssue {
         'rendering_failure',
         'dead',
         'suppressed',
-        'post_action_failed'
+        'post_action_failed',
       }.contains(state) &&
       data['resolution'] != 'waiting_repair' &&
       data['resolution'] != 'cancelled';
@@ -61,23 +64,25 @@ class OrderEmailIssue {
           (data['recipient'] ?? originalRecipient).toString().toLowerCase();
   String? get reasonDescription =>
       switch (data['suppression_reason'] ?? data['reason']) {
-        'preparation_failed' => retryingPreparation
-            ? EmailDeliveryStrings.recovery('preparationRetry')
-            : EmailDeliveryStrings.state('preparation_failed'),
+        'recipient_expired' || 'capacity_expired' || 'link_expired' =>
+          EmailDeliveryStrings.deliveryReason(data['reason'] as String?),
+        'preparation_failed' =>
+          retryingPreparation
+              ? EmailDeliveryStrings.recovery('preparationRetry')
+              : EmailDeliveryStrings.state('preparation_failed'),
         'complaint' => EmailDeliveryStrings.recovery('spam'),
         'hard_bounce' => EmailDeliveryStrings.recovery('hardBounce'),
         'queue_paused' => EmailDeliveryStrings.recovery('paused'),
         'queue_limit' ||
         'capacity_deferred' ||
         'recipient_deferred' ||
-        'throttled' =>
-          EmailDeliveryStrings.recovery('limited'),
+        'throttled' => EmailDeliveryStrings.recovery('limited'),
         'lease_expired' ||
-        'sender_ambiguous' =>
-          EmailDeliveryStrings.recovery('uncertain'),
+        'sender_ambiguous' => EmailDeliveryStrings.recovery('uncertain'),
         _ => null,
       };
   bool get canResend =>
+      kind != 'customer_order_change' &&
       !uncertain &&
       !retryingPreparation &&
       !const {'pending', 'preparing', 'blocked'}.contains(state) &&

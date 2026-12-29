@@ -92,14 +92,14 @@ BEGIN
     PERFORM 1 FROM public.unit_users membership JOIN public.units unit ON unit.id=membership.unit
     WHERE unit.organization=p_organization AND membership."user"=auth.uid()
     ORDER BY membership.unit FOR SHARE OF membership,unit;
-    IF public.organization_passkey_reviewer_eligible_internal(p_organization,auth.uid()) IS NOT TRUE THEN
+    IF public.organization_passkey_admin_eligible_internal(p_organization,auth.uid()) IS NOT TRUE THEN
       RAISE insufficient_privilege USING MESSAGE = 'passkey_assignment_forbidden';
     END IF;
   END IF;
   IF p_organization IS NULL OR p_assign IS NULL OR p_preview IS NULL
     OR coalesce(cardinality(p_users), 0) NOT BETWEEN 1 AND 100
     OR array_position(p_users, NULL) IS NOT NULL
-    OR coalesce(length(btrim(p_reason)), 0) NOT BETWEEN 1 AND 1000 THEN
+    OR length(coalesce(btrim(p_reason),'')) > 1000 THEN
     RAISE invalid_parameter_value USING MESSAGE = 'invalid_passkey_assignment';
   END IF;
 
@@ -143,7 +143,7 @@ BEGIN
         outcome := 'removed';
       END IF;
       INSERT INTO public.account_passkey_assignment_audit (user_id, organization, actor_id, assigned, reason, changed_at)
-      VALUES (v_user, p_organization, auth.uid(), p_assign, btrim(p_reason), v_changed_at);
+      VALUES (v_user, p_organization, auth.uid(), p_assign, coalesce(btrim(p_reason),''), v_changed_at);
     END IF;
     RETURN NEXT;
   END LOOP;

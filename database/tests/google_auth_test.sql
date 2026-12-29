@@ -104,13 +104,29 @@ BEGIN
   r:=public.google_auth_transition_v1('register',a,cont,jsonb_build_object('challenge',challenge,'continuationHash',fresh,'profile',jsonb_build_object('name','New','surname','Person','email','attacker@example.com'),'consent',true,'password','random-unshared-password'));
   usr:=(r->>'target_user')::uuid;
   PERFORM assert_true(EXISTS(SELECT 1 FROM public.user_info WHERE id=usr AND email_readonly='new@example.com'),'profile cannot override verified email');
-  PERFORM assert_true((SELECT count(*)=1 FROM public.unit_users WHERE "user"=usr AND is_manager),'exactly one own unit');
+  PERFORM assert_true(NOT EXISTS(SELECT 1 FROM public.unit_users WHERE "user"=usr),'Google registration grants no organizer access');
+  PERFORM assert_true(NOT EXISTS(SELECT 1 FROM public.units WHERE organization=org),'Google registration creates no organizer Unit');
   PERFORM assert_true(NOT EXISTS(SELECT 1 FROM public.occasion_users WHERE "user"=usr),'no event membership created');
-  DELETE FROM public.unit_users WHERE "user"=usr;
   DELETE FROM public.user_info WHERE id=usr;
   PERFORM assert_true(NOT EXISTS(SELECT 1 FROM public.external_login_identities WHERE user_id=usr),'public deletion removes identity before auth deletion');
   PERFORM assert_true(NOT EXISTS(SELECT 1 FROM public.external_login_attempts WHERE id=a),'public deletion removes targeted attempts');
   PERFORM assert_true(public.resolve_existing_user_session_v1(usr) IS NULL,'orphan auth user cannot mint');
+
+  -- A second verified registration uses the same organizer opt-in as password registration.
+  UPDATE public.organizations SET data=data || '{"IS_UNIT_CREATION_ENABLED":true,"IS_REGISTRATION_UNIT_CREATION_ENABLED":true}' WHERE id=org;
+  a:=gen_random_uuid(); state:=repeat('w',43); handoff:=repeat('x',43);
+  r:=public.google_auth_transition_v1('start',a,bootstrap,jsonb_build_object('clientId','google-sql-proof','organization',org,'origin','https://proof.invalid','challenge',challenge,'stateHash',state,'nonceHash',nonce));
+  r:=public.google_auth_transition_v1('bootstrap',a,bootstrap,jsonb_build_object('browserHash','cookie-proof'));
+  r:=public.google_auth_transition_v1('provider',a,state,jsonb_build_object('browserHash','cookie-proof','issuer','https://accounts.google.com','subject','organizer-sub','email','organizer@example.com','mailboxVerified',true,'handoffHash',handoff));
+  r:=public.google_auth_transition_v1('claim',a,handoff,jsonb_build_object('challenge',challenge,'continuationHash',cont));
+  r:=public.google_auth_transition_v1('register',a,cont,jsonb_build_object('challenge',challenge,'continuationHash',fresh,'profile',jsonb_build_object('name','New','surname','Organizer'),'consent',true,'password','random-unshared-password','unitTitle','My events'));
+  PERFORM assert_true(EXISTS(
+    SELECT FROM public.unit_users m JOIN public.units u ON u.id=m.unit
+    WHERE m."user"=(r->>'target_user')::uuid AND m.is_manager AND m.is_editor AND m.is_editor_view
+      AND u.organization=org AND u.title='My events' AND u.data->>'reply_to'='organizer@example.com'
+  ),'opted-in Google registration creates a localized organizer Unit');
+  PERFORM assert_eq((SELECT count(*) FROM public.units WHERE organization=org),1::bigint,'only the opted-in registration creates a Unit');
+  UPDATE public.organizations SET data=data-'IS_REGISTRATION_UNIT_CREATION_ENABLED' WHERE id=org;
   -- External Google mailboxes cannot register until a fresh mailbox proof.
   a:=gen_random_uuid(); state:=repeat('W',43); handoff:=repeat('Z',43);
   r:=public.google_auth_transition_v1('start',a,bootstrap,jsonb_build_object('clientId','google-sql-proof','organization',org,'origin','https://proof.invalid','challenge',challenge,'stateHash',state,'nonceHash',nonce));

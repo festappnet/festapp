@@ -18,6 +18,13 @@ test('outgoing event contract preserves typed answers and rejects additional dis
  ])assert.throws(()=>validateWebhookEvent(changed,8));
  assert.throws(()=>validateWebhookEvent(event(),99));
 });
+test('event-owned order creation accepts only the three order identifiers',()=>{
+ const organizerEvent={...event(),data:{orderId:7,occasionId:8,formId:9}};
+ assert.deepEqual(validateWebhookEvent(organizerEvent,8,{strict:true}),organizerEvent);
+ assert.throws(()=>validateWebhookEvent(event(),8,{strict:true}));
+ assert.throws(()=>validateWebhookEvent(organizerEvent,8));
+ assert.throws(()=>validateWebhookEvent({...organizerEvent,data:{...organizerEvent.data,responses:[]}},8,{strict:true}));
+});
 test('synthetic event contract cannot be used to transport real customer data',()=>{
  const test=createWebhookEvent({eventId,organizationId:3,type:WEBHOOK_TYPES.test,occurredAt:'2026-11-14T12:00:00Z',data:{test:true,occasionId:8}});
  assert.equal(validateWebhookEvent(test,8).data.test,true);

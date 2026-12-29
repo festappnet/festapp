@@ -55,7 +55,8 @@ BEGIN
   ) provider_event ON true
   WHERE r.campaign_id=c.id AND NOT r.test AND (v_after IS NULL OR r.id>v_after)
    AND (v_state IS NULL OR delivery.state=v_state OR (v_state='open' AND m.opened_at IS NOT NULL)
-    OR (v_state='click' AND m.clicked_at IS NOT NULL))
+    OR (v_state='click' AND m.clicked_at IS NOT NULL)
+    OR (v_state='confirmed' AND m.delivered_at IS NOT NULL))
    AND (v_search='' OR position(v_search in lower(recipient.address))>0)
   ORDER BY r.id LIMIT (v_limit+1)
  ), page AS (SELECT * FROM matching ORDER BY id LIMIT v_limit)

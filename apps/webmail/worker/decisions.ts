@@ -11,7 +11,7 @@ type Receipt = {
   requestId: string; requestSource: 'client' | 'provider'; latencyMs: number;
   model?: string; tokens?: number; outputTokens?: number;
 };
-type Decision = { choice: string; probability: number; error?: never } | { error: Failure };
+type Decision = { choice: string; error?: never } | { error: Failure };
 type Raw = {
   id?: string; model?: string; success?: boolean;
   usage?: { input_tokens?: number; output_tokens?: number };
@@ -56,7 +56,7 @@ function validate(raw: Raw, question: Choice): Decision {
     || Object.keys(probabilities).length !== keys.length
     || keys.some(k => !unit(probabilities[k]) || probabilities[k] > probabilities[answer.choice])
     || Math.abs(keys.reduce((sum, k) => sum + probabilities[k], 0) - 1) > 0.001) return { error: 'invalid' };
-  return { choice: answer.choice, probability: probabilities[answer.choice] };
+  return { choice: answer.choice };
 }
 
 export async function decideText(ai: DecisionsAi, state: Request['state'], question: Choice, timeout: number) {

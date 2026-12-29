@@ -20,6 +20,8 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar, copy_context
 from contextlib import contextmanager
 
+import grouped
+
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = 'automation/ci/checks.json'
 ACTIVE_RUN_STATUSES = {'queued', 'in_progress', 'requested', 'waiting', 'pending'}
@@ -120,6 +122,16 @@ def api(repository, endpoint, paginate=False):
                               f'repos/{repository}' + (f'/{endpoint}' if endpoint else '')]))
 
 
+def repository_identity(repository):
+    # The current GitHub workflow already provides the numeric repository ID.
+    # Run, head repository and artifact bindings are checked against it.
+    if os.environ.get('GITHUB_ACTIONS') == 'true' and repository == os.environ.get('GITHUB_REPOSITORY'):
+        repository_id = os.environ.get('GITHUB_REPOSITORY_ID', '')
+        if re.fullmatch(r'[1-9][0-9]*', repository_id):
+            return int(repository_id)
+    return api(repository, '')['id']
+
+
 def owners(path, contract):
     return cached(('owners',id(contract),path),lambda:_owners(path,contract))
 
@@ -143,7 +155,8 @@ def _glob_matcher(patterns):
 
 
 def _lane_matchers(contract):
-    return {name: _glob_matcher(tuple(lane_inputs(lane)))
+    return {name: (_glob_matcher(tuple(lane_inputs(lane))),
+                   _glob_matcher(tuple(lane.get('excludeInputs', ()))))
             for name, lane in contract['jobs'].items()}
 
 
@@ -155,7 +168,8 @@ def _owners(path, contract):
         return set(contract['jobs'])
     path = os.path.normcase(path)
     matchers = cached(('lane-matchers', id(contract)), lambda: _lane_matchers(contract))
-    matches = {name for name, match in matchers.items() if match(path)}
+    matches = {name for name, (match, exclude) in matchers.items()
+               if match(path) and not exclude(path)}
     if matches:
         return matches
     if _glob_matcher(tuple(contract.get('independentInputs', ())))(path):
@@ -265,18 +279,39 @@ def projected_entry(entry, projections):
     return mode+b' '+kind+b' '+hashlib.sha256(content).hexdigest().encode()+b'\t'+path
 
 
+def fingerprint_entries(sha, lane, policy):
+    """Classify a Git tree once for the lane and all its units."""
+    def compute():
+        entries = {unit: [] for unit in policy['jobs'][lane]['steps']}
+        entries[None] = []
+        for entry in tree(sha):
+            if not entry:
+                continue
+            path = entry.split(b'\t', 1)[1].decode('utf-8')
+            if path == POLICY or lane not in owners(path, policy):
+                continue
+            entries[None].append((path, entry))
+            for unit in unit_owners(path, lane, policy):
+                entries[unit].append((path, entry))
+        return entries
+    return cached(('fingerprint-entries', str(ROOT), sha, lane, id(policy)), compute)
+
+
+def unit_entries(sha, lane, policy, unit):
+    projections = policy['steps'][unit].get('inputProjections', {}) if unit else {}
+    for path, entry in fingerprint_entries(sha, lane, policy)[unit]:
+        yield path, projected_entry(entry, projections) if path in projections else entry
+
+
 def fingerprint(sha, lane, policy, unit=None):
     def compute():
-        digest=hashlib.sha256(policy_inputs(lane,policy,unit)+b'\0')
-        for entry in tree(sha):
-            if not entry: continue
-            path=entry.split(b'\t',1)[1].decode('utf-8')
-            if path==POLICY: continue
-            if (lane in owners(path,policy) if unit is None else unit in unit_owners(path,lane,policy)):
-                projected=projected_entry(entry,policy['steps'][unit].get('inputProjections',{})) if unit else entry
-                digest.update(projected+b'\0')
+        digest = hashlib.sha256(policy_inputs(lane, policy, unit) + b'\0')
+        for _, entry in unit_entries(sha, lane, policy, unit):
+            digest.update(entry + b'\0')
         return digest.hexdigest()
-    key=('fingerprint',str(ROOT),sha,lane,unit,hashlib.sha256(json.dumps(policy,sort_keys=True).encode()).hexdigest())
+    # Registry objects are stable for this lookup, as in policy_inputs and
+    # fingerprint_entries. A cache key need not reserialize the registry.
+    key=('fingerprint',str(ROOT),sha,lane,unit,id(policy))
     return cached(key,compute)
 
 
@@ -327,7 +362,12 @@ def read_artifact(repository, run, lane):
         raise EvidenceArtifactMissing('Execution artifact no longer available')
     if len(matches) != 1:
         raise ValueError('Ambiguous execution artifact')
-    artifact = matches[0]
+    return read_execution_archive(repository, run, lane, matches[0])
+
+
+def read_execution_archive(repository, run, lane, artifact):
+    if artifact['name'] != f'ci-{lane}-{run["run_attempt"]}':
+        raise ValueError('Artifact name does not bind the lane and attempt')
     binding = artifact['workflow_run']
     if (artifact.get('size_in_bytes', 0) > 100_000_000 or binding['id'] != run['id'] or
             binding['repository_id'] != run['repository']['id'] or
@@ -423,8 +463,13 @@ def validate_checkout(source, run):
         git('merge-base', '--is-ancestor', source, 'origin/main')
 
 
-def lane_job(repository, run, lane, *, allow_missing=False):
-    jobs=api(repository,f'actions/runs/{run["id"]}/attempts/{run["run_attempt"]}/jobs?per_page=100')['jobs']
+def attempt_jobs(repository, run):
+    return api(repository, f'actions/runs/{run["id"]}/attempts/{run["run_attempt"]}/jobs?per_page=100')['jobs']
+
+
+def lane_job(repository, run, lane, *, allow_missing=False, jobs=None):
+    if jobs is None:
+        jobs = attempt_jobs(repository, run)
     matches=[job for job in jobs if job['name']==lane]
     if not matches and allow_missing:
         return None
@@ -435,25 +480,81 @@ def lane_job(repository, run, lane, *, allow_missing=False):
     return job
 
 
-def job_for(repository, run, lane):
-    job = lane_job(repository, run, lane)
-    if job['status'] != 'completed' or job['conclusion'] != 'success':
-        raise ValueError('Latest lane attempt did not pass')
-    return job
+def cancelled_run(run):
+    return run['status'] == 'completed' and run['conclusion'] == 'cancelled'
+
+
+def run_has_jobs(run):
+    return (run['status'] in ACTIVE_RUN_STATUSES and run['conclusion'] is None or
+            run['status'] == 'completed' and run['conclusion'] in ('success', 'failure', 'skipped', 'cancelled'))
+
+
+def cancelled_before_runner(job, jobs):
+    if job is None:
+        # A workflow replaced while waiting for concurrency has no attempt jobs.
+        return jobs == []
+    return (job['status'] == 'completed' and
+            job['conclusion'] in ('cancelled', 'skipped') and job['steps'] == [] and
+            job.get('runner_id', -1) in (None, 0) and job.get('runner_name', '-') in (None, ''))
+
+
+def ignored_cancellation_phase(run, job, jobs, trusted):
+    if cancelled_before_runner(job, jobs):
+        return 'before runner assignment'
+    if job is None or job['status'] != 'completed' or job['conclusion'] != 'cancelled':
+        return None
+    steps = job['steps']
+    outcomes = {step.get('name'): step.get('conclusion') for step in steps}
+    if len(outcomes) != len(steps) or any(
+            not step.get('name') or step.get('status') != 'completed' or
+            step.get('conclusion') not in ('success', 'skipped', 'cancelled')
+            for step in steps):
+        return None
+    cancelled = {name for name, result in outcomes.items() if result == 'cancelled'}
+    if len(cancelled) != 1 or not cancelled <= {'Materialize sources for selected tests', 'Run pnpm/action-setup@v6'}:
+        return None
+    if any(outcomes.get(name) != 'skipped' for name in (
+            'Run canonical regression DAG', 'All lane tests executed',
+            'Some lane tests executed', 'Lane coverage verified')):
+        return None
+    # Only the trusted definition gives the named setup and regression steps
+    # their meaning. A PR head is never treated as a tested checkout.
+    ensure_commit(run['head_sha'])
+    if definition(run['head_sha']) == trusted:
+        return 'during preparation'
+    return None
+
+
+def candidate_details(run, job, units):
+    return {'runId':run['id'], 'attempt':run['run_attempt'], 'event':run['event'],
+            'headSha':run['head_sha'], 'runStatus':run['status'], 'runConclusion':run['conclusion'],
+            'jobId':job['id'] if job else None, 'jobStatus':job['status'] if job else None,
+            'jobConclusion':job['conclusion'] if job else None, 'units':sorted(units)}
+
+
+def refresh_candidate(repository, listed, repository_id):
+    """Read candidate status and jobs together, keyed by the current attempt."""
+    def refreshed_run():
+        run = api(repository, f'actions/runs/{listed["id"]}')
+        if (run['id'] != listed['id'] or run['repository']['id'] != repository_id or
+                run['head_repository']['id'] != repository_id or run['event'] != listed['event'] or
+                run['head_sha'] != listed['head_sha'] or run['path'] != listed['path']):
+            raise ValueError('Fresh run binding changed')
+        return run
+
+    if not run_has_jobs(listed):
+        return refreshed_run(), None
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        jobs = executor.submit(copy_context().run, attempt_jobs, repository, listed)
+        run = refreshed_run()
+        if run_has_jobs(run) and run['run_attempt'] == listed['run_attempt']:
+            return run, jobs.result()
+    return run, None
 
 
 def direct_marker(job):
     return any(step['name'] in ('All lane tests executed','Some lane tests executed') and step['conclusion']=='success'
                for step in job['steps']) and any(step['name']=='Lane coverage verified' and step['conclusion']=='success' for step in job['steps'])
-
-
-def read_latest_origin(repository, run, lane):
-    # These requests are independent once the run's attempt is known. Carry
-    # the current lookup deadline into the background job request.
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        job = executor.submit(copy_context().run, job_for, repository, run, lane)
-        receipt, artifact = read_artifact(repository, run, lane)
-        return job.result(), receipt, artifact
 
 
 def reusable(lane, sha, repository, contract, policy, *, main_push=False, pr_head_sha=None):
@@ -463,10 +564,12 @@ def reusable(lane, sha, repository, contract, policy, *, main_push=False, pr_hea
     lane_input=fingerprint(sha,lane,policy)
     current={unit:fingerprint(sha,lane,policy,unit) for unit in units}
     remaining=set(units);proofs={}
-    repository_id=api(repository,'')['id']
+    repository_id=repository_identity(repository)
     workflow=contract['jobs'][lane]['workflow']
     cutoff, now = evidence_window(policy)
     stop_reason = None
+    blockers = []
+    ignored_cancellations = []
     current_pr = os.environ.get('GITHUB_HEAD_REF')
     try:
         for run in candidate_runs(repository, workflow):
@@ -477,32 +580,42 @@ def reusable(lane, sha, repository, contract, policy, *, main_push=False, pr_hea
                     timestamp(run.get('updated_at') or run['created_at'])<cutoff): continue
             state=LOOKUP.get()
             if state is not None: state['candidates']+=1
-            # A list entry may become stale during a rerun. Refresh status/attempt
-            # before admitting an immutable artifact from that execution.
-            expected_id=run['id']
-            run=api(repository,f'actions/runs/{expected_id}')
-            if (run['id']!=expected_id or run['repository']['id']!=repository_id or run['head_repository']['id']!=repository_id or run['event'] not in ('push','workflow_dispatch','pull_request') or run['path']!=f'.github/workflows/{workflow}'):
-                raise ValueError('Fresh run binding changed')
+            # A rerun keeps the original pushed commit. Disjoint inputs cannot
+            # supply proof or block older evidence regardless of attempt status.
+            # A PR's head SHA is not the tested merge, so refresh it as before.
+            candidates = remaining
+            if run['event'] != 'pull_request':
+                ensure_commit(run['head_sha'])
+                candidates = {u for u in remaining if fingerprint(run['head_sha'],lane,policy,u)==current[u]}
+                if not candidates:
+                    continue
+            run, jobs = refresh_candidate(repository, run, repository_id)
             if timestamp(run.get('updated_at') or run['created_at'])<cutoff: continue
             active = run['status'] in ACTIVE_RUN_STATUSES and run['conclusion'] is None
             pr_branch = run.get('head_branch') if run['event'] == 'pull_request' else None
             other_active_pr = (active and pr_branch and run['head_sha'] != (pr_head_sha or sha) and
                                (main_push or (current_pr and pr_branch != current_pr)))
+            cancelled = cancelled_run(run)
+            if cancelled and jobs is None:
+                jobs = attempt_jobs(repository, run)
+            job = (lane_job(repository, run, lane, allow_missing=active or cancelled, jobs=jobs)
+                   if run_has_jobs(run) else None)
+            if cancelled:
+                phase = ignored_cancellation_phase(run, job, jobs, trusted)
+                if phase:
+                    ignored_cancellations.append({**candidate_details(run, job, candidates), 'phase':phase})
+                    continue
             if run['status'] == 'completed' and run['conclusion'] == 'skipped':
-                job = lane_job(repository, run, lane)
-                if job['status'] == 'completed' and job['conclusion'] == 'skipped' and job['steps'] == []:
+                if grouped.skipped_lane(job):
                     # Draft workflows never entered the regression job.
                     continue
-            # For main the API SHA is the checkout. PRs must use the receipt's
-            # validated synthetic merge tree. An active PR may have no receipt.
-            candidates = remaining
-            if run['event'] != 'pull_request':
-                ensure_commit(run['head_sha'])
-                candidates = {u for u in remaining if fingerprint(run['head_sha'],lane,policy,u)==current[u]}
-            if not candidates: continue
-            job = None
-            if active or (run['status'] == 'completed' and run['conclusion'] in ('success','failure')):
-                job = lane_job(repository, run, lane, allow_missing=active)
+                job = None
+            if (grouped.skipped_lane(job) and run['event'] == 'push' and run['head_branch'] == 'main' and
+                    definition(run['head_sha']) == trusted):
+                group = lane_job(repository, run, grouped.check_name(workflow), allow_missing=True, jobs=jobs)
+                if grouped.complete_job(group):
+                    # The group reused earlier proofs. The skipped lane has no execution verdict.
+                    continue
             if other_active_pr and (job is None or (job['status'] in ACTIVE_RUN_STATUSES and job['conclusion'] is None)):
                 # A pending lane on a separate ref gives no result about these
                 # inputs. Still check a terminal lane, including any failure.
@@ -510,6 +623,7 @@ def reusable(lane, sha, repository, contract, policy, *, main_push=False, pr_hea
             if job is None or job['status'] != 'completed' or job['conclusion'] != 'success':
                 # Block older evidence only for unresolved inputs this run may
                 # have tested. Evidence from newer runs is already verified.
+                blockers.append(candidate_details(run, job, candidates))
                 remaining.difference_update(candidates)
                 stop_reason = 'Newer matching or unresolved workflow did not pass'
                 if not remaining: break
@@ -542,14 +656,14 @@ def reusable(lane, sha, repository, contract, policy, *, main_push=False, pr_hea
         stop_reason = 'Reuse evidence unavailable'
     # Environment preparation cannot be reused as installed state. Any selected
     # consumer reruns its dependency closure even if a dependency has a PASS.
-    selected=set(units)-proofs.keys()
-    while True:
-        expanded=selected|{dep for u in selected for dep in contract['steps'][u].get('requires',contract['steps'][u].get('after',[])) if dep in units}
-        if expanded==selected: break
-        selected=expanded
+    selected = execution_closure(set(units) - proofs.keys(), lane, contract)
+    repeat_setup = [unit for unit in units if unit in selected and unit in proofs]
     proofs={u:p for u,p in proofs.items() if u not in selected}
     result={'run':bool(selected),'reason':'Verified unit coverage' if proofs else 'No verified direct unit evidence',
             'execute':[u for u in units if u in selected],'reuse':proofs}
+    if repeat_setup: result['repeatSetup'] = repeat_setup
+    if blockers: result['evidenceBlockers'] = blockers
+    if ignored_cancellations: result['ignoredCancellations'] = ignored_cancellations
     if stop_reason and selected:
         outcome = 'retained verified coverage' if proofs else 'running tests'
         result['reason'] = f'{stop_reason}; {outcome}'
@@ -560,6 +674,58 @@ def reusable(lane, sha, repository, contract, policy, *, main_push=False, pr_hea
         result.update(source=first['source'],fingerprint=lane_input,url=first['url'],
                       runId=first['runId'],attempt=first['attempt'],jobId=first['jobId'])
     return result
+
+
+def execution_closure(selected, lane, contract):
+    units = set(contract['jobs'][lane]['steps'])
+    while True:
+        expanded = selected | {
+            dep for unit in selected
+            for dep in contract['steps'][unit].get('requires', contract['steps'][unit].get('after', []))
+            if dep in units
+        }
+        if expanded == selected:
+            return expanded
+        selected = expanded
+
+
+def explain_impact(base, head, *, policy=None):
+    """Report input changes independently of evidence availability."""
+    with lookup():
+        before = policy or source_policy(base)
+        after = policy or source_policy(head)
+        definition_changed = definition(base) != definition(head)
+        jobs = {}
+        for lane, job in after['jobs'].items():
+            old_units = set(before['jobs'].get(lane, {}).get('steps', []))
+            changed = {}
+            for unit in job['steps']:
+                if unit not in old_units:
+                    changed[unit] = {'reason': 'unit-added'}
+                    continue
+                old_entries = dict(unit_entries(base, lane, before, unit))
+                new_entries = dict(unit_entries(head, lane, after, unit))
+                paths = sorted(path for path in old_entries.keys() | new_entries.keys()
+                               if old_entries.get(path) != new_entries.get(path))
+                registry_changed = policy_inputs(lane, before, unit) != policy_inputs(lane, after, unit)
+                if paths or registry_changed or definition_changed:
+                    changed[unit] = {
+                        'paths': paths,
+                        'registryChanged': registry_changed,
+                        'definitionChanged': definition_changed,
+                    }
+            execute = execution_closure(set(changed), lane, after)
+            jobs[lane] = {
+                'changed': changed,
+                'preparation': [unit for unit in job['steps'] if unit in execute - changed.keys()],
+                'unchanged': [unit for unit in job['steps'] if unit not in execute],
+            }
+        return {
+            'base': base, 'head': head,
+            'policy': 'worktree' if policy is not None else 'revisions',
+            'removedJobs': sorted(before['jobs'].keys() - after['jobs'].keys()),
+            'jobs': jobs,
+        }
 
 
 def verify_plan_binding(plan, lane, sha, contract):
@@ -574,28 +740,75 @@ def verify_plan_binding(plan, lane, sha, contract):
             raise ValueError('Missing execution dependency')
 
 
+def read_latest_origins(repository, lane, origins, repository_id, workflow, cutoff, now):
+    """Refresh each known producer concurrently under one bounded lookup."""
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        requests = {}
+        for run_id, attempt, artifact_id in origins:
+            run = {'id': run_id, 'run_attempt': attempt}
+            requests[run_id, attempt, artifact_id] = (
+                executor.submit(copy_context().run, api, repository, f'actions/runs/{run_id}'),
+                executor.submit(copy_context().run, attempt_jobs, repository, run),
+                executor.submit(copy_context().run, api, repository, f'actions/artifacts/{artifact_id}'),
+            )
+        refreshed = {}
+        for origin, (run_request, jobs_request, artifact_request) in requests.items():
+            run_id, attempt, artifact_id = origin
+            run = run_request.result()
+            if (run['id'] != run_id or run['repository']['id'] != repository_id or
+                    run['head_repository']['id'] != repository_id or
+                    run['event'] not in ('push', 'workflow_dispatch', 'pull_request') or
+                    not run_has_jobs(run) or run['conclusion'] == 'skipped' or
+                    run['run_attempt'] != attempt or run['path'] != f'.github/workflows/{workflow}'):
+                raise ValueError('Unit source run is stale or foreign')
+            job = lane_job(repository, run, lane, jobs=jobs_request.result())
+            if (job['status'] != 'completed' or job['conclusion'] != 'success' or
+                    not recent_execution(job, cutoff, now) or not direct_marker(job)):
+                raise ValueError('Latest lane attempt did not provide direct execution')
+            metadata = artifact_request.result()
+            if metadata['id'] != artifact_id:
+                raise ValueError('Execution artifact identity changed')
+            receipt, artifact = read_execution_archive(repository, run, lane, metadata)
+            refreshed[origin] = run, job, receipt, artifact
+    return refreshed
+
+
 def verify_plan(plan, lane, sha, repository, contract):
     """Recheck current GitHub provenance before preparing the selected tools."""
     verify_plan_binding(plan, lane, sha, contract)
-    reuse=plan['reuse']
-    if not reuse: return plan
-    repository_id=api(repository,'')['id']
+    reuse = plan['reuse']
+    if not reuse:
+        return plan
+
+    def origin_key(proof):
+        return proof['runId'], proof['attempt'], proof['artifact']['id']
+
+    repository_id = repository_identity(repository)
     cutoff, now = evidence_window(contract)
-    for unit,proof in reuse.items():
-        run=cached(('run',proof['runId']),lambda:api(repository,f'actions/runs/{proof["runId"]}'))
-        if (run['repository']['id']!=repository_id or run['head_repository']['id']!=repository_id or
-                run['event'] not in ('push','workflow_dispatch','pull_request') or
-                not ((run['status'] in ACTIVE_RUN_STATUSES and run['conclusion'] is None) or
-                     (run['status'] == 'completed' and run['conclusion'] in ('success','failure'))) or
-                run['run_attempt']!=proof['attempt'] or
-                run['path']!='.github/workflows/'+contract['jobs'][lane]['workflow']):
-            raise ValueError('Unit source run is stale or foreign')
-        job,receipt,artifact=cached(('origin',proof['runId'],proof['attempt'],lane),
-                                    lambda:read_latest_origin(repository,run,lane))
-        if not recent_execution(job, cutoff, now) or not direct_marker(job) or job['id']!=proof['jobId'] or artifact!=proof['artifact']:
+    origins = dict.fromkeys(origin_key(proof) for proof in reuse.values())
+    trusted = definition(sha)
+    # A rerun of an ignored cancellation could now have a verdict.
+    for cancellation in plan.get('ignoredCancellations', []):
+        if reuse.keys().isdisjoint(cancellation['units']):
+            continue
+        run = api(repository, f'actions/runs/{cancellation["runId"]}')
+        if (run['id'] != cancellation['runId'] or run['run_attempt'] != cancellation['attempt'] or
+                run['head_sha'] != cancellation['headSha'] or not cancelled_run(run)):
+            raise ValueError('Ignored cancelled attempt changed')
+        jobs = attempt_jobs(repository, run)
+        job = lane_job(repository, run, lane, allow_missing=True, jobs=jobs)
+        if ((job['id'] if job else None) != cancellation['jobId'] or
+                ignored_cancellation_phase(run, job, jobs, trusted) != cancellation['phase']):
+            raise ValueError('Ignored cancelled attempt now has runner activity')
+    refreshed = read_latest_origins(repository, lane, origins, repository_id,
+                                    contract['jobs'][lane]['workflow'], cutoff, now)
+    for unit, proof in reuse.items():
+        run, job, receipt, artifact = refreshed[origin_key(proof)]
+        if job['id'] != proof['jobId'] or artifact != proof['artifact']:
             raise ValueError('Unit origin changed')
-        source=verify_execution(receipt,run,job,lane,fingerprint(sha,lane,contract,unit),repository_id,contract,contract,definition(sha),unit)
-        if source!=proof['source'] or proof['inputSha256']!=fingerprint(sha,lane,contract,unit):
+        current = fingerprint(sha, lane, contract, unit)
+        source = verify_execution(receipt, run, job, lane, current, repository_id, contract, contract, trusted, unit)
+        if source != proof['source'] or proof['inputSha256'] != current:
             raise ValueError('Unit fingerprint/source changed')
     return plan
 
@@ -623,7 +836,8 @@ def prepare_plan(result, lane, sha, repository, contract):
                       'revalidation':{**lookup_metrics(metrics), 'outcome':verification}}
     if verification=='verified':
         return {**plan, 'metrics':combined_metrics}
-    return {**binding,'run':True,'reason':reason,'execute':units,'reuse':{},'metrics':combined_metrics}
+    audit = {key:plan[key] for key in ('evidenceBlockers', 'ignoredCancellations') if key in plan}
+    return {**binding,**audit,'run':True,'reason':reason,'execute':units,'reuse':{},'metrics':combined_metrics}
 
 
 def read_verified_plan(path, digest, lane, sha, contract):
@@ -635,11 +849,9 @@ def read_verified_plan(path, digest, lane, sha, contract):
     return plan
 
 
-def decide(lane, event, action, ref, sha, repository, contract, policy, attempt=1, budget=20, pr_head_sha=None):
+def decide(lane, event, ref, sha, repository, contract, policy, attempt=1, budget=20, pr_head_sha=None):
     if attempt > 1:
         return {'run': True, 'reason': 'Reruns require a fresh execution'}
-    if event == 'pull_request' and action == 'ready_for_review':
-        return {'run': True, 'reason': 'Full verification when leaving draft'}
     if event not in ('push', 'pull_request') or (event == 'push' and ref != 'refs/heads/main'):
         return {'run': True, 'reason': 'Explicit, merge-queue or non-main verification'}
     try:
@@ -691,7 +903,7 @@ def main():
             != os.environ.get('GITHUB_REPOSITORY_ID')):
         result = {'run': True, 'reason': 'Fork or unknown PR origin requires execution'}
     else:
-        result = decide(args.lane, os.environ.get('GITHUB_EVENT_NAME'), event.get('action'),
+        result = decide(args.lane, os.environ.get('GITHUB_EVENT_NAME'),
                         os.environ.get('GITHUB_REF'), git('rev-parse', 'HEAD').decode().strip(),
                         os.environ.get('GITHUB_REPOSITORY'), contract, policy,
                         attempt=int(os.environ.get('GITHUB_RUN_ATTEMPT', '1')),
@@ -720,6 +932,12 @@ def main():
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as output:
             output.write(f'Units: {len(result["execute"])} execute, {len(result["reuse"])} verified reuse.\n\n')
+            if result['execute']:
+                output.write('Selected to execute: '+', '.join(result['execute'])+'.\n\n')
+            if result.get('repeatSetup'):
+                output.write('Verified preparation required by selected tests: '+
+                             ', '.join(result['repeatSetup'])+'.\n\n')
+            write_candidate_summary(output, result, os.environ.get('GITHUB_REPOSITORY'))
             for unit,proof in result['reuse'].items():
                 output.write(f'- {unit}: [direct execution]({proof["url"]}), `{proof["inputSha256"]}`\n')
             if result['run']:
@@ -731,9 +949,33 @@ def main():
                              f'Input SHA-256: `{result["fingerprint"]}`\n')
 
 
+def write_candidate_summary(output, plan, repository):
+    for key, title in (('evidenceBlockers', 'Runs that blocked older evidence'),
+                       ('ignoredCancellations', 'Attempts cancelled before regression execution')):
+        if not plan.get(key):
+            continue
+        output.write(f'### {title}\n\n')
+        for row in plan[key]:
+            run_id, attempt, job_id = row['runId'], row['attempt'], row['jobId']
+            path = f'job/{job_id}' if job_id else f'attempts/{attempt}'
+            url = f'https://github.com/{repository}/actions/runs/{run_id}/{path}'
+            run_result = row['runConclusion'] or row['runStatus']
+            job_result = row['jobConclusion'] or row['jobStatus'] or 'job unavailable'
+            phase = f', {row["phase"]}' if 'phase' in row else ''
+            units = ', '.join(row['units'])
+            output.write(f'- [Run {run_id}, attempt {attempt}]({url}) ({row["event"]}, '
+                         f'workflow {run_result}, lane {job_result}{phase}): {units}\n')
+        output.write('\n')
+
+
 def preflight_inventory():
-    subprocess.run([sys.executable,str(ROOT/'automation/ci/run.py'),'inventory'],
-                   cwd=ROOT,check=True,stdout=subprocess.DEVNULL)
+    from telemetry import sparse_checkout
+    command = [sys.executable, str(ROOT/'automation/ci/run.py'), 'inventory']
+    if sparse_checkout(ROOT):
+        if git('status', '--porcelain', '-z', '--untracked-files=all'):
+            raise ValueError('CI inventory requires a clean sparse checkout')
+        command.append('--committed')
+    subprocess.run(command, cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
 
 
 if __name__ == '__main__':

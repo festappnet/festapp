@@ -1,11 +1,13 @@
+import { MailSelect } from './MailSelect';
 import { useNotice } from './notice';
 import { m } from './paraglide/messages.js';
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useId, useState, useRef } from 'react';
 import { addresses, type AdminData, type MailApi, type Mailbox, type LoginOrganization, type Organization } from './api';
 import { UserMailboxes } from './UserMailboxes';
 import { MailboxTransportInfo } from './MailboxTransportInfo';
 import { SettingsNav } from './SettingsNav';
 import { AppVersion } from './AppVersion';
+import { AddMailboxAlias, RemoveMailboxAlias } from './MailboxAliases';
 
 export function Admin({ api, organization, userId, change, noticeTenant, noticeSender }: {
   api: MailApi; organization: Organization; userId: string; change: () => Promise<void>;
@@ -29,7 +31,10 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
   const [peopleOpened, setPeopleOpened] = useState(false);
   const [directoryRequest, setDirectoryRequest] = useState(0);
   const editor = useRef<HTMLHeadingElement>(null);
-  const [editing, setEditing] = useState<AdminData['mailboxes'][number] | null>(null);
+  const [editingId, setEditing] = useState<string>();
+  const editing = data?.mailboxes.find(({ id }) => id === editingId);
+  const editorTrigger = useRef<HTMLButtonElement | null>(null);
+  const editorHeading = useId();
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
   const [aliases, setAliases] = useState('');
@@ -63,16 +68,22 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
     setSaved(false);
     if (data) setError();
   }
-  function openBox(row?: AdminData['mailboxes'][number]) {
+  function openBox(trigger: HTMLButtonElement, row?: AdminData['mailboxes'][number]) {
     setSaved(false);
     setError();
     setCreating(!row);
-    setEditing(row ?? null);
+    editorTrigger.current = trigger;
+    setEditing(row?.id);
     setName(row?.name ?? '');
     setAddress(row?.address ?? '');
     setAliases(row?.aliases.join(', ') ?? '');
   }
-  useEffect(() => { editor.current?.focus(); }, [active, editing, creating]);
+  useEffect(() => { editor.current?.focus(); }, [active, editingId, creating]);
+  function closeBox() {
+    setEditing(undefined);
+    setCreating(false);
+    requestAnimationFrame(() => editorTrigger.current?.focus());
+  }
   const sender = noticeTenant?.mailboxNoticeSender ?? noticeSender?.sendAs[0];
 
   return <section className="panel settings admin-settings" aria-label={m.organizationAdmin()}>
@@ -93,13 +104,13 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
     </fieldset>
     <fieldset disabled={busy}><legend>{m.signatureOrganization()}</legend>
       <label>{m.signatureTemplate()}
-        <select value={organization.signatureTemplate ?? 'off'} onChange={(event) => {
-          void apply('configure', { signatureTemplate: event.currentTarget.value });
-        }}>
-          <option value="off">{m.signatureTemplateOff()}</option>
-          <option value="classic">{m.signatureTemplateClassic()}</option>
-          <option value="portrait">{m.signatureTemplatePortrait()}</option>
-        </select>
+        <MailSelect label={m.signatureTemplate()} value={organization.signatureTemplate ?? 'off'}
+          onChange={(signatureTemplate) => void apply('configure', { signatureTemplate })}
+          options={[
+            { value: 'off', label: m.signatureTemplateOff() },
+            { value: 'classic', label: m.signatureTemplateClassic() },
+            { value: 'portrait', label: m.signatureTemplatePortrait() },
+          ]} />
       </label>
       <p className="help">{m.signatureTemplateHelp()}</p>
     </fieldset>
@@ -139,7 +150,7 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
     {!editing && !creating ? <>
       <div className="settings-tools">
         <label>{m.searchMailboxes()}<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
-        <button className="primary" type="button" onClick={() => openBox()}>{m.createMailbox()}</button>
+        <button className="primary" type="button" onClick={(event) => openBox(event.currentTarget)}>{m.createMailbox()}</button>
       </div>
       <p className="help">{m.mailboxSetupHelp()}</p>
       {saved && organization.enabled && <button className="next-action" type="button" onClick={() => {
@@ -153,26 +164,63 @@ export function Admin({ api, organization, userId, change, noticeTenant, noticeS
       </div>
       <span>{row.address}</span>{row.aliases.length > 0 && <p className="help">{m.aliases()} · {row.aliases.join(', ')}</p>}
       <p className="help">{m.mailboxAccessCount({ count: row.members.length })}</p>
-    </div><button type="button" aria-label={m.editMailboxNamed({ name: row.name })} onClick={() => openBox(row)}>{m.edit()}</button></li>)}</ul>
-    </> : <form onSubmit={async (event) => {
-      event.preventDefault();
-      if (await apply('mailbox', { id: editing?.id, name, address, aliases: addresses(aliases) })) {
-        setEditing(null); setCreating(false); setSearch('');
-      }
-    }}>
-      <h2 ref={editor} tabIndex={-1}>{editing ? m.editMailbox() : m.createMailbox()}</h2>
-      {editing && <p className="help">{m.mailboxAddressHelp()}</p>}
-      <label>{m.mailboxName()}<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
-      <label>{m.address()}<input type="email" value={address} onChange={(event) => setAddress(event.target.value)} required /></label>
-      <label>{m.aliases()}<input value={aliases} onChange={(event) => setAliases(event.target.value)} /><span className="help">{m.aliasesHelp()}</span></label>
-      <div className="actions"><button className="primary" disabled={busy}>{editing ? m.saveMailbox() : m.createMailbox()}</button>
-        <button type="button" disabled={busy} onClick={() => { setEditing(null); setCreating(false); setError(); }}>{m.cancel()}</button></div>
-    </form>}
+    </div><button type="button" aria-label={m.editMailboxNamed({ name: row.name })} onClick={(event) => openBox(event.currentTarget, row)}>{m.edit()}</button></li>)}</ul>
+    </> : <section aria-labelledby={editorHeading}>
+      <h2 id={editorHeading} ref={editor} tabIndex={-1}>{editing ? m.editMailbox() : m.createMailbox()}</h2>
+      <form onSubmit={async (event) => {
+        event.preventDefault();
+        const fields = editing ? { id: editing.id, address: editing.address, aliases: editing.aliases }
+          : { address, aliases: addresses(aliases) };
+        if (await apply('mailbox', { name, ...fields })) { closeBox(); setSearch(''); }
+        else if (editing) await refresh().catch(reportError);
+      }}>
+        <label>{m.mailboxName()}<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
+        {!editing && <>
+          <label>{m.address()}<input type="email" value={address} onChange={(event) => setAddress(event.target.value)} required /></label>
+          <label>{m.aliases()}<input value={aliases} onChange={(event) => setAliases(event.target.value)} /><span className="help">{m.aliasesHelp()}</span></label>
+        </>}
+        <div className="actions"><button className="primary" disabled={busy}>{editing ? m.saveMailbox() : m.createMailbox()}</button>
+          <button type="button" disabled={busy} onClick={() => { closeBox(); setError(); }}>{m.cancel()}</button></div>
+      </form>
+      {editing && <MailboxAddresses key={editing.id} mailbox={editing} domains={data.domains} aliasLimit={data.aliasLimit} busy={busy} apply={apply}
+        refresh={() => { void refresh().catch(reportError); }} />}
+    </section>}
     </section>}
     {peopleOpened && organization.enabled && data && <div hidden={active !== 'people'}>
       <UserMailboxes api={api} organization={organization.id} userId={userId} mailboxes={data.mailboxes} directoryRequest={directoryRequest}
         noticeTenant={noticeTenant} noticeSender={noticeSender} onSaved={async () => { await Promise.all([change(), refresh()]); }} />
     </div>}
     <AppVersion organization={organization.id} />
+  </section>;
+}
+
+function MailboxAddresses({ mailbox, domains, aliasLimit, busy, apply, refresh }: {
+  mailbox: AdminData['mailboxes'][number]; domains: AdminData['domains']; aliasLimit?: number; busy: boolean;
+  apply: (action: string, values: object) => Promise<boolean>; refresh: () => void;
+}) {
+  const title = useId();
+  const sectionHeading = useRef<HTMLHeadingElement>(null);
+  const rows = mailbox.addresses ?? [mailbox.address, ...mailbox.aliases].map((address, index) => {
+    const settings = domains.find((row) => row.domain === address.split('@')[1]);
+    return { address, primary: index === 0, receive: Boolean(settings?.receive), send: Boolean(settings?.send) };
+  });
+  return <section className="mailbox-addresses" aria-labelledby={title} aria-busy={busy}>
+    <h3 id={title} tabIndex={-1} ref={sectionHeading}>{m.mailboxesAndAliases()}</h3>
+    <p className="help">{m.aliasAccessHelp()}</p>
+    <ul className="settings-list">{rows.map((row) => <li key={row.address}>
+      <div className="mail-address">
+        <strong>{row.address}</strong>
+        <span>{row.primary ? m.primaryMailboxAddress() : m.mailboxAlias()}</span>
+        <span>{row.receive ? m.addressReceiveOn() : m.addressReceiveOff()} · {row.send ? m.addressSendOn() : m.addressSendOff()}</span>
+      </div>
+      {!row.primary && <RemoveMailboxAlias address={row.address} busy={busy} remove={async (address) => {
+        const removed = await apply('alias_remove', { mailboxId: mailbox.id, address });
+        if (!removed) refresh();
+        return removed;
+      }} onRemoved={() => sectionHeading.current?.focus()} />}
+    </li>)}</ul>
+    <AddMailboxAlias domains={domains.filter((row) => row.receive).map((row) => row.domain)}
+      count={mailbox.aliases.length} limit={aliasLimit} busy={busy}
+      add={(address) => apply('alias_add', { mailboxId: mailbox.id, address })} />
   </section>;
 }

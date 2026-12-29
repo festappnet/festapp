@@ -388,7 +388,6 @@ BEGIN
        UPDATE eshop.tickets SET state='paid' WHERE id=ANY(ids);
      END IF;
      PERFORM public.reconcile_order_payment_internal_v1(o.id,'product_edit');
-     PERFORM public.refresh_order_payment_deadline_internal(o.id);
      IF p_ticket_id IS NULL AND o.state='sent' THEN
        PERFORM public.enqueue_eligible_order_tickets_internal(o.id,true);
      END IF;

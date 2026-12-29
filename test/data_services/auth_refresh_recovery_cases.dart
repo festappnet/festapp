@@ -16,6 +16,9 @@ void main() {
       ),
       isTrue,
     );
+    for (final code in ['session_not_found', 'user_not_found']) {
+      expect(isTerminalAuthRefreshError(AuthException('', code: code)), isTrue);
+    }
     expect(
       isTerminalAuthRefreshError(
         const AuthException('', code: 'unexpected_failure'),

@@ -220,6 +220,7 @@ class DbOrders {
     bool includeOrderDetails = false,
     bool includeSpots = false,
     bool includeOrdersHistory = false,
+    bool ticketGrid = false,
   }) async {
     assert(
       occasionLink != null || formLink != null,
@@ -230,6 +231,7 @@ class DbOrders {
     if (includeOrderDetails) options['include_full_order_data'] = true;
     if (includeSpots) options['include_spots'] = true;
     if (includeOrdersHistory) options['include_orders_history'] = true;
+    if (ticketGrid) options['ticket_grid'] = true;
 
     final params = <String, dynamic>{
       'p_occasion_link': occasionLink,

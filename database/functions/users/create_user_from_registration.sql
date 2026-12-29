@@ -13,7 +13,6 @@ AS $$
 DECLARE
     is_registration_enabled BOOLEAN;
     new_user_id uuid;
-    v_new_unit_id bigint;
 BEGIN
     -- Retrieve IS_REGISTRATION_ENABLED value from organizations.data JSON
     SELECT (organizations.data->>'IS_REGISTRATION_ENABLED')::boolean
@@ -34,8 +33,7 @@ BEGIN
         RETURN jsonb_build_object('code', 409, 'email', lower(btrim(email)));
     END;
 
-    PERFORM public.initialize_registration_unit_v1(new_user_id, org, email, unit_title);
-
+    PERFORM public.provision_registration_organizer_unit_v1(new_user_id, org, email, unit_title);
     RETURN jsonb_build_object('code', 200, 'id', new_user_id);
 END;
 $$;

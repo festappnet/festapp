@@ -1,19 +1,28 @@
 # Festapp
 
-Festapp is an event platform for festivals, conferences and community
-events. Attendees browse programs, explore venue maps and save their personal
-schedule on iOS, Android and the web. Organizers manage registration, tickets,
-reserved seating, payments and admission.
+Festapp is an [MIT-licensed](LICENCE) platform for event ticketing, reserved
+seating and branded event apps. Organizers design seating plans and sell
+tickets. Attendees explore venue maps and build personal schedules on iOS,
+Android and the web.
 
-The same platform powers branded festival apps such as **Festival Slunovrat**,
-the international **Festapp Tickets** service and the Czech **vstupenky.online**
-portal.
+[**Try the seat picker**][seat-picker]. Pick two
+seats side by side and see the total. No sign-in required.
 
+[Developer setup](docs/setup/howto.md) ·
+[Contributing](CONTRIBUTING.md) ·
 [Festapp](https://festapp.net/) ·
 [Festapp Tickets](https://tickets.festapp.net/) ·
-[vstupenky.online](https://vstupenky.online/) ·
-[Developer setup](docs/setup/howto.md) ·
-[Contributing](CONTRIBUTING.md)
+[vstupenky.online](https://vstupenky.online/)
+
+[![Lucerna seating plan with ground-floor seating, boxes and two balconies](docs/images/readme/tickets-seating-desktop.png)][seat-picker]
+
+*Lucerna's Grand Hall in Festapp. The interactive demo uses a sample ballroom.*
+
+The platform also powers the
+[Festival Slunovrat app](https://www.festivalslunovrat.cz/en/programme-festival-slunovrat/),
+where visitors can browse the programme and plan their festival.
+
+[seat-picker]: https://tickets.festapp.net/#seat-picker
 
 ## One platform, connected products
 
@@ -39,10 +48,8 @@ plus personal and shared mailboxes in [Festapp Mail](apps/webmail/README.md).
 
 ### Design your venue
 
-![Lucerna seating plan with ground-floor seating, boxes and two balconies](docs/images/readme/tickets-seating-desktop.png)
-
 Create venue plans with tables, seating sections and balconies. Buyers choose
-their seats directly from your plan, as shown here in Lucerna's Grand Hall.
+their seats directly from your plan.
 
 ### Design your tickets
 
@@ -69,6 +76,7 @@ client. The global Festapp connection includes Festapp Tickets.
 
 - **Festapp:** `https://mcp.festapp.net/mcp`
 - **vstupenky.online:** `https://mcp.vstupenky.online/mcp`
+  [![vstupenky.online on the TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/vstupenky-online-napoveda-ai-agenti-cbae8da2/badge.svg)](https://www.tensorblock.co/mcp/servers/vstupenky-online-napoveda-ai-agenti-cbae8da2)
 
 Sign in to the selected environment and approve the events and functions the
 connection may use. Available actions depend on your current account rights,
@@ -114,6 +122,7 @@ venue maps. See the [feature reference](docs/overview/features.md) for more.
 |---|---|
 | Develop the app locally | [Developer and tenant setup](docs/setup/howto.md) |
 | Run an isolated test database | [Local database development](docs/setup/local_development.md) |
+| Install Festapp in Docker or run a public pilot | [Self-hosting guide](docs/setup/self_hosted_preview.md) |
 | Prepare a backend server | [Server deployment](docs/setup/server_deployment.md) |
 | Publish a tenant web release | [Cloudflare deployment](automation/cloudflare/README.md) |
 | Configure Cloudflare services | [Cloudflare infrastructure](docs/setup/cloudflare.md) |

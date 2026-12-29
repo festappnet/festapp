@@ -528,6 +528,15 @@ async function routeRequest(request, env) {
       return Response.redirect(new URL("/", url).toString(), 301);
     }
 
+    if (/^\/shifts\/[a-z0-9][a-z0-9_-]*\/?$/i.test(path)) {
+      const res = await serveAsset(env, request, WEB_CLIENT_INDEX);
+      const response = htmlResponse(res.body, res.headers, res.status, "webclient");
+      response.headers.set("cache-control", "no-store");
+      response.headers.set("referrer-policy", "no-referrer");
+      response.headers.set("x-robots-tag", "noindex, nofollow");
+      return response;
+    }
+
     if (path === "/order") {
       const res = await serveAsset(env, request, WEB_CLIENT_INDEX);
       const response = htmlResponse(res.body, res.headers);
@@ -558,12 +567,14 @@ async function routeRequest(request, env) {
     const paymentPrivateRoute = /^\/(?:app\/)?(?:stripe\/(?:connect\/callback|pay|return)|payments\/[a-z][a-z0-9_-]{0,31}\/(?:pay|return))$/.test(path);
     const walletPrivateRoute = path === "/wallet" || path === "/wallet/";
     const passwordResetRoute = /^\/(?:resetPassword|reset-password)\/?$/.test(path);
-    if (path === "/login" || path === "/login/" || walletPrivateRoute || passwordResetRoute || paymentPrivateRoute || path === "/google-auth" || path === "/app/google-auth" || path === "/settings/mcp-connect" || path === "/settings/connections") {
-      const entry = paymentPrivateRoute || path === "/app/google-auth" ? FLUTTER_ENTRY : WEB_CLIENT_INDEX;
+    const flutterGoogleCallback = path === "/app/google-auth" || path === "/app/web-google-auth";
+    const googleCallback = flutterGoogleCallback || path === "/google-auth";
+    if (path === "/login" || path === "/login/" || walletPrivateRoute || passwordResetRoute || paymentPrivateRoute || googleCallback || path === "/settings/mcp-connect" || path === "/settings/connections") {
+      const entry = paymentPrivateRoute || flutterGoogleCallback ? FLUTTER_ENTRY : WEB_CLIENT_INDEX;
       // The browser retains callback parameters; the static asset fetch needs none.
       const assetUrl = new URL(request.url);
       assetUrl.search = "";
-      const res = await serveAsset(env, paymentPrivateRoute || walletPrivateRoute || passwordResetRoute ? new Request(assetUrl) : request, entry);
+      const res = await serveAsset(env, paymentPrivateRoute || walletPrivateRoute || passwordResetRoute || googleCallback ? new Request(assetUrl) : request, entry);
       const response = htmlResponse(res.body, res.headers, 200, entry === FLUTTER_ENTRY ? "flutter" : "webclient");
       response.headers.set("cache-control", "no-store");
       response.headers.set("referrer-policy", /^(?:\/app)?\/payments\/gopay\/pay$/.test(path) ? "origin" : "no-referrer");

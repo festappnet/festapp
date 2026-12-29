@@ -28,7 +28,7 @@ BEGIN
  END LOOP;
  IF html IS NOT NULL THEN resolved:=jsonb_set(resolved,'{template,html}',to_jsonb(html)); END IF;
  IF subject IS NOT NULL THEN resolved:=jsonb_set(resolved,'{template,subject}',to_jsonb(subject)); END IF;
- RETURN resolved||jsonb_build_object('code',200,'occasionTitle',occ.title,'formLink',f.link,
+ RETURN resolved||jsonb_build_object('code',200,'occasionId',occ.id,'occasionTitle',occ.title,'formLink',f.link,
  'timeZone',v_timezone,'instructionsTemplateHtml',instructions_html,
  'communicationTone',public.get_effective_form_data(f.id)->>'communication_tone',
  'toneSubstitutions',tone);

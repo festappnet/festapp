@@ -1947,6 +1947,21 @@ test('real HTTP quotas reject N+1, preserve Make JSON and health, reset without 
 
 test('canonical HTTP rejects missing/multiple client IP and isolates normalized identities', async t => {
     const f = await setup(t, { canonical: true });
+    const issuerHost = new URL(f.issuer).host;
+    const discovery = forwardedHost => f.browser('/.well-known/openid-configuration', undefined, {
+        'x-forwarded-proto': 'https', 'x-festapp-client-ip': '192.0.2.3',
+        ...(forwardedHost === undefined ? {} : { 'x-forwarded-host': forwardedHost }),
+    });
+    for (const host of [undefined, issuerHost]) {
+        const response = await discovery(host);
+        assert.equal(response.status, 200);
+        assert.equal((await response.json()).issuer, f.issuer);
+    }
+    for (const host of ['other.example.test', `${issuerHost}, ${issuerHost}`]) {
+        const response = await discovery(host);
+        assert.equal(response.status, 400);
+        await response.text();
+    }
     const get = headers => fetch(f.issuer + '/.well-known/oauth-protected-resource', { headers: { 'x-forwarded-proto': 'https', ...headers } });
     assert.equal((await get({})).status, 400);
     assert.equal((await get({ 'x-festapp-client-ip': '192.0.2.1, 192.0.2.2' })).status, 400);

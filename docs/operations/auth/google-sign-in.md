@@ -60,9 +60,13 @@ or proof of a live end-to-end login.
    template below. Keep rows disabled until runtime, current clients and callback
    URLs have been verified. Preview/rehearsal origins need separate exact registry
    entries and a separate Google callback/client; do not reuse production redirects.
-5. Build the selected tenant normally. `/google-auth` serves webclient;
-   `/app/google-auth` serves Flutter. Both are no-store/no-referrer and bypass PWA
-   caches. Native returns use HTTPS App/Universal Links, not custom schemes.
+5. Build the selected tenant normally. `/google-auth` serves the web client.
+   Flutter in a browser opts in to `/app/web-google-auth`. Installed apps use
+   `/app/google-auth` through verified HTTPS App Links and Universal Links.
+   All three paths use no-store/no-referrer and bypass PWA caches. Keep
+   `/app/google-auth` in the existing client registry. The Google broker derives
+   the browser-only path for opted-in Flutter web attempts while the registered
+   URI continues to scope passkey operations.
 6. Android: set public `ANDROID_APP_LINK_SHA256_FINGERPRINTS` in the selected
    tenant's project.conf to its **Play App Signing** SHA-256 certificate(s),
    comma-separated. Run normal configuration generation. Empty input intentionally
@@ -86,6 +90,41 @@ VALUES
   ('1:android:https://live.festapp.net',1,'android','https://live.festapp.net','https://live.festapp.net/app/google-auth',false),
   ('1:ios:https://live.festapp.net',1,'ios','https://live.festapp.net','https://live.festapp.net/app/google-auth',false);
 ```
+
+## Absolventský Velehrad Android rollout
+
+The canonical app origin is `https://app.absolventskyvelehrad.cz`. Its activation
+document selects organization 8 through the canonical backend configuration.
+The public Google capability check returned enabled for Web and Flutter Web and
+`provider_unavailable` for Android and iOS. The Android association serves the
+`fstapp.AV25` package and its Play signing fingerprint. Before the browser route
+split, an installed app could receive the Flutter web handoff and could not read
+the verifier saved in that browser tab.
+
+1. Publish the compatible broker and the Velehrad web build. Verify the served
+   association, no-store/no-referrer on the callback routes, and both Web and
+   Flutter Web Google sign-in in Chrome and Brave with the app installed.
+   Cancel and retry in the same tab. Check that the browser stays in its own flow.
+2. Build the Velehrad Android app through its canonical release workflow.
+   Verify the installed Play-signed package resolves `/app/google-auth`.
+   In a Velehrad rehearsal environment with matching associations, run the
+   Google flow from inside the installed app using a test account. Cover the
+   return with the app running and after process termination, cancellation and
+   retry, first account proof, repeat sign-in, and existing MFA/passkey policy.
+3. After the rehearsal, activate only the reviewed Android client on the
+   canonical Velehrad database with the approved backend change workflow.
+   Verify the organization Google setting, exact client ID
+   `8:android:https://app.absolventskyvelehrad.cz`, platform, origin and registered
+   native redirect before enabling Google on the existing provisioned row. Use
+   [the scoped activation transaction](velehrad-android-google.sql).
+   Confirm the public Android capability returns enabled, then repeat the
+   installed-app check with the authorized test account. To withdraw Android
+   Google sign-in, clear `enabled` on that exact client and recheck capability.
+   Keep the shared row provisioned for passkey policy. The organization Google
+   switch recalculates Google availability for provisioned rows, so check the
+   Android capability after any later change to that switch.
+4. Qualify iOS separately using a signed build, the served AASA and both warm and
+   cold returns. Review App Store login requirements before enabling iOS.
 
 ## Security and lifecycle
 

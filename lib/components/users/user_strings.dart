@@ -113,6 +113,7 @@ class UserStrings {
       'UserColumns.unitAdministratorHelp'.tr();
   static String get unitEditorHelp => 'UserColumns.unitEditorHelp'.tr();
   static String get unitReadOnlyHelp => 'UserColumns.unitReadOnlyHelp'.tr();
+  static String get unitPasskeyHelp => 'UnitPasskey.columnHelp'.tr();
   static String get approverHelp => 'UserColumns.approverHelp'.tr();
   static String get approvedHelp => 'UserColumns.approvedHelp'.tr();
   static String get receptionistHelp => 'UserColumns.receptionistHelp'.tr();

@@ -111,6 +111,8 @@ BEGIN
     PERFORM assert_eq((v_result->>'code')::int,429,
       'Email admission during checkout must return capacity error, not generic 1013: '||v_result::text);
     PERFORM assert_eq(v_result->>'errorCode','ABUSE_LIMIT_EXCEEDED','Stable client error code');
+    PERFORM assert_eq(v_result->>'limitReason','email_recipient','Same recipient reason as waitlist');
+    PERFORM assert_eq(v_result->>'needsPolicyChange','false','Preserve the checkout retry policy flag');
     PERFORM assert_true((v_result->>'retryAfterSeconds')::int>0,'Rolling limit carries a useful retry delay');
     PERFORM assert_true(NOT v_result ?| ARRAY['ruleKey','policyRevision'],'Internal rule metadata is not public');
     PERFORM assert_eq(v_receipt->>'status','rejected','Capacity rejection is a definitive command outcome');
@@ -132,7 +134,7 @@ BEGIN
     SET LOCAL ROLE service_role;
     BEGIN
       PERFORM public.enqueue_order_email('TICKET_ORDER_REMINDER',jsonb_build_object(
-        'order_id',v_order_id,'systemOrderDelivery','payment_reminder','is_deposit_reminder',true),
+        'order_id',v_order_id,'systemOrderDelivery','payment_reminder','is_deposit_reminder',true,'deferReminderAdmission',true),
         (SELECT organization FROM public.occasions WHERE id=v_occasion_id),v_occasion_id,v_unit_id);
       RAISE EXCEPTION 'A direct enqueue cannot assign system origin';
     EXCEPTION WHEN SQLSTATE 'PT429' THEN

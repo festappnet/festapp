@@ -1,8 +1,9 @@
 import 'package:fstapp/widgets/app_dialog.dart';
 import 'dart:async';
 
-import 'package:collection/collection.dart';
-import 'package:fstapp/data_services/rights_service.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:fstapp/components/_shared/common_strings.dart';
+import 'package:fstapp/services/toast_helper.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,27 +14,40 @@ import 'package:fstapp/widgets/detail_dialog.dart';
 import 'package:fstapp/components/html/rich_html_editor_dialog.dart';
 import 'package:fstapp/components/html/rich_html_editor_controller.dart';
 import 'package:fstapp/services/time_helper.dart';
-import 'package:fstapp/services/app_logger.dart';
-import 'package:fstapp/services/utilities_all.dart';
 import 'package:multi_split_view/multi_split_view.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 import 'activities_component_strings.dart';
-import 'activity_data_helper.dart';
-import 'activity_history_helper.dart';
+import 'activity_editor_session.dart';
+import 'activity_projection.dart';
+import 'activity_table.dart';
+import 'volunteer_signup.dart';
+import 'volunteer_signup_editor.dart';
+import 'volunteer_signup_admin.dart';
+import 'activity_visible_rows.dart';
 import 'activity_timeline_controller.dart';
 import 'constants.dart';
 import 'events_panel.dart';
 import 'places_panel.dart';
-import 'time_clamping_service.dart';
+import 'activity_timeline_geometry.dart';
 import 'timeline_painter.dart';
 import 'timeline_row.dart';
 import 'users_panel.dart';
 import 'vertical_grid_lines_painter.dart';
 
+typedef VolunteerSessionFactory = VolunteerEditorSession Function(
+  int occasionId,
+  ActivityConflictPrompt chooseConflict,
+  VoidCallback onPublished,
+  VoidCallback onWriteFailed,
+);
+
 class ActivitiesContent extends StatefulWidget {
   final int occasionId;
 
-  const ActivitiesContent({super.key, required this.occasionId});
+  final VolunteerSessionFactory? createSession;
+
+  const ActivitiesContent({super.key, required this.occasionId, this.createSession});
 
   @override
   _ActivitiesContentState createState() => _ActivitiesContentState();
@@ -41,65 +55,73 @@ class ActivitiesContent extends StatefulWidget {
 
 class _ActivitiesContentState extends State<ActivitiesContent>
     with SingleTickerProviderStateMixin {
-  final _htmlSave = HtmlSaveCoordinator();
+  var _htmlSave = HtmlSaveCoordinator();
   @override
   Widget build(BuildContext context) => HtmlEditingScope(
       coordinator: _htmlSave,
       child: AbsorbPointer(
           absorbing: _isPublishing, child: _buildHtmlParent(context)));
 
-  EditDataBundle? _bundle;
-  DateTime? _timelineStart, _timelineEnd;
-  late final ActivityHistoryHelper _historyHelper;
-  Timer? _autosaveDebounce;
-  int _editorGeneration = 0;
-  bool _autosaveQueued = false;
-  bool _isPublishing = false;
-  double _scale = ActivityConstants.kInitialScale;
-  double _panOffset = ActivityConstants.kInitialPanOffset;
-  final ValueNotifier<double> _currentPanOffsetNotifier =
-      ValueNotifier<double>(ActivityConstants.kInitialPanOffset);
+  late VolunteerEditorSession _session;
+  StreamSubscription<AuthState>? _authSubscription;
+  int? _visiblePlanGeneration;
+  DateTime? _timelineStart, _timelineEnd, _initialTimelineFocus;
+  bool get _isPublishing => _session.phase == ActivityEditorPhase.publishing;
+  bool get _canEdit => _session.canEdit;
+  final _viewport = ActivityTimelineViewport();
+  ActivityTimelineGeometry? _cachedGeometry;
+  ActivityTimelineGeometry get _geometry {
+    final current = _cachedGeometry;
+    if (current != null && current.start == _timelineStart &&
+        current.end == _timelineEnd && current.scale == _viewport.scale) {
+      return current;
+    }
+    return _cachedGeometry =
+        ActivityTimelineGeometry(_timelineStart!, _timelineEnd!, _viewport.scale);
+  }
   double _gesturePanOffsetStart = 0.0;
   double _gestureDragStartX = 0.0;
+  double _copyStartX = 0;
+  int _gestureEpoch = 0;
+  final _activeGestureRow = ValueNotifier<ActivityGestureRow?>(null);
+  final _activityScroll = ScrollController();
+  final _timelineFocus = FocusNode();
   double _scrollbarGestureDragStartX = 0.0;
   double _scrollbarGesturePanOffsetStartValue = 0.0;
-  final double _basePps = ActivityConstants.kBasePixelsPerSecond;
   late List<ActivityUserInfoModel> _allUsers;
   late List<ActivityPlaceModel> _allPlaces;
   late List<ActivityEventModel> _allEvents;
   String _userFilter = '';
   String _placeFilter = '';
   String _eventFilter = '';
-  final Map<ActivityModel, List<ActivityAssignmentModel>> _activityAssignments =
-      {};
-  final Map<String, Duration> _userAssignedHours = {};
-  final Set<ActivityModel> _selectedActivities = {};
+  final Set<String> _selectedActivities = {};
   late MultiSplitViewController _mainController;
   late MultiSplitViewController _topController;
   ActivityUserInfoModel? _currentlyDraggedUser;
   ActivityModel? _hoveredActivityForPreview;
-  DateTime? _previewStartTime;
+  ActivityInterval? _dropPreview;
   ActivityAssignmentModel? _copyDragSource;
-  ActivityAssignmentModel? _copyDragPreview;
+  ActivityInterval? _copyDragPreview;
   OverlayEntry? _detailOverlayEntry;
   ActivityAssignmentModel? _selectedAssignmentForDetail;
   String _globalTimelineFilter = '';
   final TextEditingController _globalFilterController = TextEditingController();
-  List<ActivityModel> _filteredActivities = [];
+  ActivityProjection _projection = ActivityProjection(const [], '');
+  List<ActivityModel> get _filteredActivities => _projection.visibleActivities;
+  int _projectionRevision = -1;
   bool _isTimelineFullscreen = false;
+  bool _showActivityTable = false;
+  String? _blockedShiftId;
   double _currentViewportWidth = 0;
   static const int kTimelinePaddingDaysBefore = 1;
   static const int kTimelinePaddingDaysAfter = 1;
   bool _isModifierKeyPressedForScroll = false;
   late AnimationController _animationController;
   late Animation<double> _animationX;
-  bool _justAutosaved = false;
-  bool _isAutosaveLoaded = false;
 
   @override
   void initState() {
     super.initState();
-    _historyHelper = ActivityHistoryHelper();
     _mainController = MultiSplitViewController(areas: [
       Area(data: 'top', size: 160, min: 100),
       Area(data: 'bottom', flex: 1)
@@ -112,7 +134,6 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     _allUsers = [];
     _allPlaces = [];
     _allEvents = [];
-    _loadData();
     _globalFilterController.addListener(() {
       if (_globalFilterController.text != _globalTimelineFilter) {
         setState(() {
@@ -130,20 +151,144 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       duration: const Duration(milliseconds: 300),
     );
     _animationController.addListener(() {
-      _currentPanOffsetNotifier.value = _animationX.value;
+      _viewport.offset.value = _animationX.value;
     });
+    _startSession();
+    if (widget.createSession == null) {
+      _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen((_) {
+        if (mounted && !_session.isCurrent) setState(_replaceSession);
+      });
+    }
+  }
+
+  void _startSession() {
+    final occasion = widget.occasionId;
+    final htmlSave = _htmlSave;
+    void published() {
+      if (!mounted) return;
+      if (_blockedShiftId != null) setState(() => _blockedShiftId = null);
+      htmlSave.markSaved();
+      ToastHelper.Show(context, ActivitiesComponentStrings.publishedSuccessfully);
+    }
+    void writeFailed() {
+      if (mounted) {
+        ToastHelper.Show(context, ActivitiesComponentStrings.toastWriteFailed,
+            severity: ToastSeverity.NotOk);
+      }
+    }
+    _session = widget.createSession?.call(
+          occasion, _showConflictDialog, published, writeFailed,
+        ) ?? VolunteerEditorSession(
+          occasionId: occasion,
+          currentActor: () => Supabase.instance.client.auth.currentUser?.id,
+          read: DbActivities.getEditorSession,
+          commands: DbActivities.commands,
+          pending: DbActivities.commands.pending,
+          resume: DbActivities.commands.resume,
+          prepareHtml: (html) =>
+              htmlSave.prepare(html, HtmlMediaOwner.occasion(occasion)),
+          chooseConflict: _showConflictDialog,
+          readyToAutosave: () => !htmlSave.media.hasUnknownUploads,
+          onPublished: published,
+          onWriteFailed: writeFailed,
+          onPublishRejected: (reason, shiftId) {
+            if (!mounted) return;
+            if (shiftId != null) {
+              setState(() {
+                _blockedShiftId = shiftId;
+                _showActivityTable = true;
+              });
+            }
+            final message = switch (reason) {
+              'occupied_volunteer_offer' => 'VolunteerSignup.occupiedEdit'.tr(),
+              'volunteer_shift_overlap' => 'VolunteerSignup.overlap'.tr(),
+              'invalid_volunteer_offer' => 'VolunteerSignup.invalidOffer'.tr(),
+              _ => ActivitiesComponentStrings.toastWriteFailed,
+            };
+            ToastHelper.Show(context, message, severity: ToastSeverity.NotOk);
+          },
+        );
+    _session.addListener(_sessionChanged);
+    final session = _session;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && identical(session, _session)) unawaited(session.open());
+    });
+  }
+
+  void _replaceSession() {
+    _blockedShiftId = null;
+    _hideAssignmentDetailOverlay();
+    _session.dispose();
+    _htmlSave.dispose();
+    _htmlSave = HtmlSaveCoordinator();
+    _visiblePlanGeneration = null;
+    _projectionRevision = -1;
+    _clearTimelineGesture();
+    _animationController.stop();
+    _viewport.offset.value = ActivityConstants.kInitialPanOffset;
+    _viewport.scale = ActivityConstants.kInitialScale;
+    _startSession();
+  }
+
+  @override
+  void didUpdateWidget(covariant ActivitiesContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.occasionId != oldWidget.occasionId) _replaceSession();
+  }
+
+  void _sessionChanged() {
+    if (!mounted) return;
+    if (_session.hasPlan) {
+      final firstRead = _visiblePlanGeneration == null;
+      final planGeneration = _session.planGeneration;
+      final replacedPlan = _visiblePlanGeneration != planGeneration;
+      if (replacedPlan || !_canEdit) {
+        _hideAssignmentDetailOverlay();
+        _clearTimelineGesture();
+      }
+      if (replacedPlan) {
+        _selectedActivities.clear();
+        _visiblePlanGeneration = planGeneration;
+      }
+      if (replacedPlan || _timelineStart == null) {
+        _allUsers = _session.users;
+        _allPlaces = _session.places;
+        _allEvents = _session.events;
+        _computeTimelineBounds();
+      }
+      if (_projectionRevision != _session.revision) {
+        _updateFilteredActivities();
+      }
+      if (firstRead || replacedPlan) {
+        final session = _session;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !identical(session, _session) ||
+              session.planGeneration != planGeneration) return;
+          if (firstRead) {
+            _performInitialTimelineScroll();
+          } else {
+            _viewport.offset.value = ActivityTimelineViewport.clampOffset(
+                _viewport.offset.value, _currentViewportWidth, _geometry.width);
+          }
+        });
+      }
+    }
+    setState(() {});
   }
 
   @override
   void dispose() {
-    _editorGeneration++;
+    _authSubscription?.cancel();
+    _session.dispose();
     _htmlSave.dispose();
     _hideAssignmentDetailOverlay();
-    _autosaveDebounce?.cancel();
     _mainController.dispose();
     _topController.dispose();
     _globalFilterController.dispose();
-    _currentPanOffsetNotifier.dispose();
+    _timelineFocus.dispose();
+    _activityScroll.dispose();
+    _activeGestureRow.dispose();
+    _viewport.dispose();
     _animationController.dispose();
     HardwareKeyboard.instance.removeHandler(_handleGlobalModifierKey);
     super.dispose();
@@ -156,6 +301,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     if (_isModifierKeyPressedForScroll != newModifierState) {
       if (mounted) {
         setState(() {
+          if (_activeGestureRow.value != null) _clearTimelineGesture();
           _isModifierKeyPressedForScroll = newModifierState;
         });
       }
@@ -163,513 +309,99 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     return false;
   }
 
-  void _triggerAutosaveDebounce() {
-    // This block handles hiding the "Autosaved" text on a new edit.
-    if (_justAutosaved) {
-      setState(() {
-        _justAutosaved = false;
-      });
+  void _undo() => _session.undo();
+
+  void _redo() => _session.redo();
+
+  bool _copyAssignmentsToNewUser(ActivityUserInfoModel targetUser,
+      List<ActivityAssignmentModel> assignmentsToCopy) =>
+      _session.edit((plan) => plan.copyToUser(targetUser, assignmentsToCopy));
+
+  bool _deleteAssignments(List<ActivityAssignmentModel> items) =>
+      _session.edit((plan) => plan.removeAssignments(items));
+
+  bool _changeAssignmentLink(
+      ActivityAssignmentModel item, Object target, {required bool add}) {
+    final activityId = item.activityId;
+    if (activityId == null) return false;
+    final changed = _session.edit((plan) =>
+        plan.changeLink(activityId, item.id, target, add: add));
+    if (changed && _selectedAssignmentForDetail?.id == item.id) {
+      _detailOverlayEntry?.markNeedsBuild();
     }
-
-    _autosaveDebounce?.cancel();
-    _autosaveDebounce = Timer(ActivityConstants.autosaveInterval, _autosave);
+    return changed;
   }
 
-  void _recordStateChange() {
-    if (_bundle == null || _isPublishing) return;
-    _editorGeneration++;
-
-    _bundle!.activities?.forEach((activity) {
-      activity.assignments = _activityAssignments[activity]
-              ?.where((a) => a.data?['isDragPreview'] != true)
-              .toList() ??
-          [];
-    });
-    _historyHelper.record(_bundle!);
-    _triggerAutosaveDebounce();
-    setState(() {});
-  }
-
-  void _undo() {
-    if (_historyHelper.canUndo) {
-      final stateToRestore = _historyHelper.undo();
-      if (stateToRestore != null) {
-        stateToRestore.retainSessionFrom(_bundle!);
-        _processBundle(stateToRestore, preservePanAndScale: true);
-        _triggerAutosaveDebounce();
-      }
-    }
-  }
-
-  void _redo() {
-    if (_historyHelper.canRedo) {
-      final stateToRestore = _historyHelper.redo();
-      if (stateToRestore != null) {
-        stateToRestore.retainSessionFrom(_bundle!);
-        _processBundle(stateToRestore, preservePanAndScale: true);
-        _triggerAutosaveDebounce(); // Trigger autosave, but don't record history
-      }
-    }
-  }
-
-  bool _isShowingConflictDialog = false;
-
-  Future<EditDataBundle> _prepareActivityHtml() async {
-    final bundle = _bundle!;
-    final snapshot = EditDataBundle(
-        id: bundle.id,
-        parentHistoryId: bundle.parentHistoryId,
-        aggregateVersion: bundle.aggregateVersion,
-        events: bundle.events,
-        places: bundle.places,
-        users: bundle.users,
-        assignmentPlaceLinks: bundle.assignmentPlaceLinks,
-        assignmentEventLinks: bundle.assignmentEventLinks,
-        activityAssignments: bundle.activityAssignments,
-        activities: bundle.activities
-            ?.map((activity) => ActivityModel.fromJson(activity.toJson()))
-            .toList());
-    for (final activity in snapshot.activities ?? <ActivityModel>[]) {
-      activity.description = await _htmlSave.prepare(activity.description ?? '',
-          HtmlMediaOwner.occasion(widget.occasionId));
-    }
-    return snapshot;
-  }
-
-  Future<void>? _autosaving;
-  Future<void> _autosave() {
-    if (_autosaving != null) {
-      _autosaveQueued = true;
-      return _autosaving!;
-    }
-    if (_isPublishing || _htmlSave.media.hasUnknownUploads) {
-      return Future.value();
-    }
-    final operation = _performAutosave();
-    _autosaving = operation;
-    return operation.whenComplete(() {
-      _autosaving = null;
-      if (_autosaveQueued && mounted && !_isPublishing) {
-        _autosaveQueued = false;
-        _triggerAutosaveDebounce();
-      }
-    });
-  }
-
-  Future<void> _performAutosave() async {
-    if (!mounted || _bundle == null || _isShowingConflictDialog) return;
-    final generation = _editorGeneration;
-    final actor = RightsService.currentUser()?.id;
-
-    setState(() {
-      _justAutosaved = false;
-    });
-
-    bool didSaveSuccessfully = false;
-    try {
-      final snapshot = await _prepareActivityHtml();
-      if (!mounted ||
-          generation != _editorGeneration ||
-          actor != RightsService.currentUser()?.id) {
-        _autosaveQueued = true;
-        return;
-      }
-      final response =
-          await DbActivities.autosaveActivities(widget.occasionId, snapshot);
-      if (!mounted ||
-          generation != _editorGeneration ||
-          actor != RightsService.currentUser()?.id) {
-        return;
-      }
-
-      if (response != null && response['code'] == 409) {
-        final conflictData = response['data'] as Map<String, dynamic>?;
-        final publishedAtStr = conflictData?['published_at'] as String?;
-
-        String conflictMessage =
-            ActivitiesComponentStrings.conflictMessageDefault;
-        if (publishedAtStr != null) {
-          final publishedAt = DateTime.parse(publishedAtStr).toLocal();
-          final formattedTime =
-              DateFormat.jm(context.locale.toString()).format(publishedAt);
-          final formattedDate =
-              DateFormat.yMMMd(context.locale.toString()).format(publishedAt);
-          conflictMessage = ActivitiesComponentStrings.conflictMessageWithTime(
-              formattedTime, formattedDate);
-        }
-
-        final choice = await _showConflictDialog(conflictMessage);
-
-        if (mounted) {
-          if (choice == 'reload') {
-            await _loadData(forcePublished: true);
-            return;
-          } else if (choice == 'continue') {
-            final currentSession =
-                await DbActivities.getEditorSession(widget.occasionId);
-            if (!mounted ||
-                generation != _editorGeneration ||
-                actor != RightsService.currentUser()?.id) {
-              return;
-            }
-            setState(() {
-              _bundle!.retainSessionFrom(currentSession.bundle);
-            });
-            _autosaveQueued = true;
-            return;
-          }
-        }
-      } else if (response != null && response['code'] == 200) {
-        _bundle!.id = (response['data']['draft_id'] as num?)?.toInt();
-        didSaveSuccessfully = true;
-      } else {}
-    } catch (e) {
-      // Autosave failed
-    }
-
-    if (!mounted) return;
-
-    setState(() {
-      _justAutosaved = didSaveSuccessfully;
-    });
-  }
-
-  void _copyAssignmentsToNewUser(ActivityUserInfoModel targetUser,
-      List<ActivityAssignmentModel> assignmentsToCopy) {
-    if (assignmentsToCopy.isEmpty) return;
-
-    setState(() {
-      for (final originalAssignment in assignmentsToCopy) {
-        // Find the original activity for this assignment
-        final activity = _bundle!.activities!
-            .firstWhereOrNull((act) => act.id == originalAssignment.activityId);
-
-        if (activity != null) {
-          // Create a new assignment with the same details but for the target user
-          final newAssignment = ActivityAssignmentModel(
-            activityId: originalAssignment.activityId,
-            userInfo: targetUser.id,
-            user: targetUser,
-            startTime: originalAssignment.startTime,
-            endTime: originalAssignment.endTime,
-            places: List.from(originalAssignment.places), // Deep copy lists
-            events: List.from(originalAssignment.events),
-            data: null, // Ensure data is clean for the new assignment
-          );
-
-          _activityAssignments
-              .putIfAbsent(activity, () => [])
-              .add(newAssignment);
-        }
-      }
-      _recalculateUserAssignedHours();
-      _recordStateChange();
-    });
-  }
-
-  void _deleteAssignments(List<ActivityAssignmentModel> assignmentsToDelete) {
-    if (assignmentsToDelete.isEmpty) return;
-    setState(() {
-      for (final assignment in assignmentsToDelete) {
-        // Find the activity this assignment belongs to
-        final activity = _bundle?.activities
-            ?.firstWhereOrNull((act) => act.id == assignment.activityId);
-        if (activity != null) {
-          _activityAssignments[activity]
-              ?.removeWhere((a) => a.id == assignment.id);
-        }
-      }
-      _recalculateUserAssignedHours();
-      _recordStateChange();
-    });
-  }
-
-  void _removeLinkFromAssignment(
-      ActivityAssignmentModel assignment, dynamic itemToRemove) {
-    setState(() {
-      if (itemToRemove is ActivityPlaceModel) {
-        assignment.places.removeWhere((p) => p.id == itemToRemove.id);
-      } else if (itemToRemove is ActivityEventModel) {
-        assignment.events.removeWhere((e) => e.id == itemToRemove.id);
-      }
-      _recordStateChange();
-    });
-  }
-
-  Future<String?> _showConflictDialog(String message) async {
-    if (_isShowingConflictDialog) return null;
-    setState(() => _isShowingConflictDialog = true);
-
-    final String? choice = await showDialog<String>(
+  Future<ActivityConflictChoice?> _showConflictDialog(ActivityConflictReason reason) {
+    return showDialog<ActivityConflictChoice>(
       context: context,
-      barrierDismissible: true, // Allow dismissing by tapping the background
       builder: (ctx) => AppAlertDialog(
         title: Text(ActivitiesComponentStrings.dialogTitleUpdateConflict),
-        content: Text(message),
-        actions: <Widget>[
-          // Both buttons are now TextButton for a neutral choice
+        content: Text(switch (reason) {
+          ActivityConflictReason.staleDraft => ActivitiesComponentStrings.staleAutosaveConflictMessage,
+          ActivityConflictReason.remainingDraft => ActivitiesComponentStrings.remainingDraftMessage,
+          ActivityConflictReason.expiredWrite => ActivitiesComponentStrings.expiredWriteMessage,
+          ActivityConflictReason.publishedChanged => ActivitiesComponentStrings.conflictMessageDefault,
+        }),
+        actions: [
           TextButton(
+            onPressed: () => Navigator.of(ctx).pop(ActivityConflictChoice.useDraft),
             child: Text(ActivitiesComponentStrings.buttonContinueWithDraft),
-            onPressed: () {
-              Navigator.of(ctx).pop('continue');
-            },
           ),
           TextButton(
-            child: Text(ActivitiesComponentStrings.buttonLoadNewestVersion),
-            onPressed: () {
-              Navigator.of(ctx).pop('reload');
-            },
+            onPressed: () => Navigator.of(ctx).pop(ActivityConflictChoice.usePublished),
+            child: Text(
+              reason == ActivityConflictReason.staleDraft ||
+                      reason == ActivityConflictReason.remainingDraft
+                  ? ActivitiesComponentStrings.buttonDiscardDraft
+                  : ActivitiesComponentStrings.buttonLoadNewestVersion,
+            ),
           ),
         ],
       ),
     );
-
-    if (mounted) {
-      setState(() => _isShowingConflictDialog = false);
-    }
-
-    return choice;
-  }
-
-  void _processBundle(EditDataBundle bundle,
-      {bool preservePanAndScale = false}) {
-    if (!mounted) return;
-    _editorGeneration++;
-    // Create a new, complete bundle for the new state.
-    // If the incoming bundle from history is missing static data (users, places, events),
-    // this merge operation populates it from the current state's master lists (_bundle).
-    // If the incoming bundle is from the initial _loadData, it will be complete already.
-    final newCompleteBundle = EditDataBundle(
-      users: bundle.users ?? _bundle?.users,
-      places: bundle.places ?? _bundle?.places,
-      events: bundle.events ?? _bundle?.events,
-
-      // Copy the dynamic, historical data from the incoming bundle
-      activities: bundle.activities,
-      activityAssignments: bundle.activityAssignments,
-      assignmentPlaceLinks: bundle.assignmentPlaceLinks,
-      assignmentEventLinks: bundle.assignmentEventLinks,
-
-      // Copy the metadata
-      id: bundle.id,
-      parentHistoryId: bundle.parentHistoryId,
-      aggregateVersion: bundle.aggregateVersion,
-    );
-
-    // The new bundle is now logically complete, but object references might be
-    // broken if they came from a deserialized object. Re-link everything.
-    ActivityDataHelper.linkAssignmentsToActivities(newCompleteBundle);
-
-    // Sort activities by their specified order.
-    newCompleteBundle.activities
-        ?.sort((a, b) => (a.order ?? 0).compareTo(b.order ?? 0));
-
-    setState(() {
-      // Set the main state bundle to our newly constructed complete bundle.
-      _bundle = newCompleteBundle;
-
-      // Ensure the top-level master lists are also updated.
-      _allUsers = _bundle!.users ?? [];
-      _allPlaces = _bundle!.places ?? [];
-      _allEvents = _bundle!.events ?? [];
-
-      // Re-calculate all derived data and update UI.
-      _computeTimelineBounds();
-      _activityAssignments.clear();
-      if (_bundle!.activities != null) {
-        for (final activity in _bundle!.activities!) {
-          _activityAssignments[activity] =
-              List.from(activity.assignments ?? []);
-        }
-      }
-      _recalculateUserAssignedHours();
-      if (!preservePanAndScale) {
-        _panOffset = ActivityConstants.kInitialPanOffset;
-        _scale = ActivityConstants.kInitialScale;
-      }
-      _currentPanOffsetNotifier.value = _panOffset;
-      _updateFilteredActivities();
-    });
-  }
-
-  Future<void> _loadData(
-      {bool forcePublished = false,
-      double? initialPanOffset,
-      double? initialScale}) async {
-    // Prevent multiple load operations from running concurrently
-    if (_isShowingConflictDialog) return;
-
-    // Step 1: Always fetch the complete data bundle first. This provides the master lists
-    // of all users, places, and events for the entire session.
-    final generation = ++_editorGeneration;
-    final actor = RightsService.currentUser()?.id;
-    final session = await DbActivities.getEditorSession(widget.occasionId);
-    if (!mounted ||
-        generation != _editorGeneration ||
-        actor != RightsService.currentUser()?.id) {
-      return;
-    }
-    final baseBundle = session.bundle;
-    // Step 2: Now, check for autosaves and the latest published version ID.
-    final autosaveInfo = session.autosave;
-    final latestPublishId = autosaveInfo.latestPublishId;
-    // If forcePublished is true, we ignore the returned autosave bundle.
-    final autosavedBundle =
-        forcePublished ? null : autosaveInfo.autosavedBundle;
-
-    EditDataBundle? dataToLoad;
-    bool loadedFromAutosave = false;
-
-    if (autosavedBundle != null) {
-      // An autosave exists. It only contains activity-specific data.
-      final isStale = latestPublishId != null &&
-          autosavedBundle.parentHistoryId != latestPublishId;
-      if (isStale) {
-        // The user's autosave is based on an older published version.
-        final choice = await _showConflictDialog(
-            ActivitiesComponentStrings.staleAutosaveConflictMessage);
-
-        if (!mounted ||
-            generation != _editorGeneration ||
-            actor != RightsService.currentUser()?.id) {
-          return;
-        }
-        if (choice == 'reload') {
-          await DbActivities.deleteAutosave(widget.occasionId,
-              expectedDraftId: autosavedBundle.id);
-          baseBundle.id = null;
-          // Use the fresh baseBundle we already fetched.
-          dataToLoad = baseBundle;
-        } else if (choice == 'continue') {
-          // User wants to keep their draft. MERGE it with the base data.
-          baseBundle.activities = autosavedBundle.activities;
-          baseBundle.activityAssignments = autosavedBundle.activityAssignments;
-          baseBundle.assignmentEventLinks =
-              autosavedBundle.assignmentEventLinks;
-          baseBundle.assignmentPlaceLinks =
-              autosavedBundle.assignmentPlaceLinks;
-          // Re-base the merged bundle on the new published version.
-          baseBundle.parentHistoryId = latestPublishId;
-          dataToLoad = baseBundle;
-          loadedFromAutosave = true;
-        } else {
-          // User dismissed the dialog. Default to loading the fresh data without the autosave.
-          dataToLoad = baseBundle;
-        }
-      } else {
-        // Autosave is not stale. MERGE its data into the base bundle.
-        baseBundle.activities = autosavedBundle.activities;
-        baseBundle.activityAssignments = autosavedBundle.activityAssignments;
-        baseBundle.assignmentEventLinks = autosavedBundle.assignmentEventLinks;
-        baseBundle.assignmentPlaceLinks = autosavedBundle.assignmentPlaceLinks;
-        baseBundle.parentHistoryId = autosavedBundle.parentHistoryId;
-        dataToLoad = baseBundle;
-        loadedFromAutosave = true;
-      }
-    }
-
-    // If dataToLoad is still null, it means no autosave existed. Use the base bundle.
-    if (dataToLoad == null) {
-      dataToLoad = baseBundle;
-      dataToLoad.parentHistoryId =
-          latestPublishId; // Base this session on the latest publish
-      loadedFromAutosave = false;
-    }
-
-    if (!mounted ||
-        generation != _editorGeneration ||
-        actor != RightsService.currentUser()?.id) {
-      return;
-    }
-    setState(() {
-      _isAutosaveLoaded = loadedFromAutosave;
-      _justAutosaved = loadedFromAutosave;
-    });
-
-    // _processBundle will now always receive a complete bundle for initial processing.
-    _processBundle(dataToLoad, preservePanAndScale: initialPanOffset != null);
-    _historyHelper.clear(dataToLoad);
-
-    if (initialPanOffset != null && initialScale != null) {
-      setState(() {
-        _panOffset = initialPanOffset;
-        _scale = initialScale;
-        _currentPanOffsetNotifier.value = _panOffset;
-      });
-    }
-
-    final loadedGeneration = _editorGeneration;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted &&
-          loadedGeneration == _editorGeneration &&
-          actor == RightsService.currentUser()?.id) {
-        if (initialPanOffset == null) {
-          _performInitialTimelineScroll();
-        }
-      }
-    });
   }
 
   void _performInitialTimelineScroll() {
-    if (_currentViewportWidth <= 0 && mounted) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _performInitialTimelineScroll();
-      });
-      return;
-    }
-    DateTime? earliestTimeToShow;
-    List<DateTime> allPossibleStartTimes = [];
-    if (_bundle?.events?.isNotEmpty ?? false) {
-      allPossibleStartTimes.addAll(_bundle!.events!.map((e) => e.startTime));
-    }
-    _activityAssignments.values.expand((list) => list).forEach((assignment) {
-      if (assignment.startTime != null &&
-          assignment.data?['isDragPreview'] != true) {
-        allPossibleStartTimes.add(assignment.startTime!);
-      }
-    });
-    if (allPossibleStartTimes.isNotEmpty) {
-      allPossibleStartTimes.sort((a, b) => a.compareTo(b));
-      earliestTimeToShow = allPossibleStartTimes.first;
-    }
-    if (earliestTimeToShow != null &&
-        _timelineStart != null &&
-        _timelineEnd != null) {
-      _shiftTimelineToDateTime(earliestTimeToShow);
-    }
+    final focus = _initialTimelineFocus;
+    if (focus != null) _shiftTimelineToDateTime(focus);
   }
 
   void _computeTimelineBounds() {
-    final allStarts = <DateTime>[], allEnds = <DateTime>[];
-    if (_bundle!.events != null) {
-      for (var e in _bundle!.events!) {
-        allStarts.add(e.startTime);
-        allEnds.add(e.endTime);
+    DateTime? earliest, latest;
+    _initialTimelineFocus = null;
+
+    void include(DateTime? start, DateTime? end) {
+      if (start == null) return;
+      final focus = _initialTimelineFocus;
+      if (focus == null || start.isBefore(focus)) {
+        _initialTimelineFocus = start;
+      }
+      if (end == null) return;
+      final lower = earliest;
+      if (lower == null || start.isBefore(lower)) earliest = start;
+      final upper = latest;
+      if (upper == null || end.isAfter(upper)) latest = end;
+    }
+
+    for (final event in _allEvents) {
+      include(event.startTime, event.endTime);
+    }
+    for (final activity in _session.activities) {
+      for (final shift in activity.assignments ?? const <ActivityAssignmentModel>[]) {
+        include(shift.startTime, shift.endTime);
       }
     }
-    if (_bundle!.activities != null) {
-      for (var activity in _bundle!.activities!) {
-        for (var au in activity.assignments ?? []) {
-          if (au.startTime != null && au.endTime != null) {
-            allStarts.add(au.startTime!);
-            allEnds.add(au.endTime!);
-          }
-        }
-      }
-    }
-    if (allStarts.isNotEmpty && allEnds.isNotEmpty) {
-      allStarts.sort();
-      allEnds.sort();
-      DateTime earliestActivityDate = allStarts.first;
-      DateTime latestActivityDate = allEnds.last;
-      _timelineStart = DateTime(earliestActivityDate.year,
-              earliestActivityDate.month, earliestActivityDate.day)
-          .toOccasionTime()
-          .subtract(const Duration(days: kTimelinePaddingDaysBefore));
-      _timelineEnd = DateTime(latestActivityDate.year, latestActivityDate.month,
-              latestActivityDate.day, 23, 59, 59, 999)
-          .toOccasionTime()
-          .add(const Duration(days: kTimelinePaddingDaysAfter));
+
+    final start = earliest;
+    final end = latest;
+    if (start != null && end != null) {
+      final zone = TimeHelper.eventTime.location;
+      _timelineStart = tz.TZDateTime(
+          zone, start.year, start.month, start.day - kTimelinePaddingDaysBefore);
+      _timelineEnd = tz.TZDateTime(
+          zone, end.year, end.month, end.day + kTimelinePaddingDaysAfter + 1)
+          .subtract(const Duration(microseconds: 1));
     } else {
       final now = TimeHelper.now();
       _timelineStart = now.subtract(const Duration(hours: 1));
@@ -684,36 +416,14 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         !mounted) {
       return;
     }
-    final pps = _basePps * _scale;
-    final timelineWidth =
-        _timelineEnd!.difference(_timelineStart!).inSeconds.toDouble() * pps;
-    final visibleTimelineAreaWidth =
-        _currentViewportWidth - ActivityConstants.kTimelineLabelWidth;
-    DateTime effectiveTargetTime = targetTime;
-    if (effectiveTargetTime.isBefore(_timelineStart!)) {
-      effectiveTargetTime = _timelineStart!;
-    }
-    final Duration durationFromStart =
-        effectiveTargetTime.difference(_timelineStart!);
-    final double pixelOffsetFromTimelineStart =
-        durationFromStart.inSeconds * pps;
-    double newPanOffset = -pixelOffsetFromTimelineStart;
-    newPanOffset = newPanOffset.clamp(
-        (visibleTimelineAreaWidth - timelineWidth)
-            .clamp(double.negativeInfinity, 0.0),
-        0.0);
-    if ((_panOffset - newPanOffset).abs() > 0.01 ||
-        (_currentPanOffsetNotifier.value - newPanOffset).abs() > 0.01) {
-      setState(() {
-        _panOffset = newPanOffset;
-        _currentPanOffsetNotifier.value = _panOffset;
-      });
-    }
+    _viewport.offset.value = ActivityTimelineViewport.clampOffset(
+        -_geometry.xAt(targetTime), _currentViewportWidth, _geometry.width);
   }
 
   void _onAddNewActivity() {
+    if (!_canEdit) return;
     _hideAssignmentDetailOverlay();
-    final newOrder = _bundle?.activities?.length ?? 0;
+    final newOrder = _session.activities.length;
 
     // The ActivityModel constructor now automatically generates a client-side UUID.
     final newAct = ActivityModel(
@@ -731,107 +441,135 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       assignments: [],
     );
 
-    setState(() {
-      _bundle?.activities?.add(newAct);
-      _activityAssignments[newAct] = [];
-      _updateFilteredActivities();
-      _recordStateChange();
-    });
+    _session.edit((plan) => plan.add(newAct));
   }
 
-  void _zoomIn(double vpWidth, double totalSec) {
+  void _zoom(double factor, double viewportWidth) {
     _hideAssignmentDetailOverlay();
-    if (_timelineStart == null) return;
-    final double oldScale = _scale;
-    final double newScale = (_scale * ActivityConstants.kScaleFactor)
-        .clamp(ActivityConstants.kMinScale, ActivityConstants.kMaxScale);
-
-    if (newScale == oldScale) return;
-
-    final double oldPps = _basePps * oldScale;
-    final double newPps = _basePps * newScale;
-    final double visibleTimelineAreaWidth =
-        vpWidth - ActivityConstants.kTimelineLabelWidth;
-
-    // Center the zoom on the middle of the viewport
-    final double timelinePointAtViewportCenterPx =
-        -_panOffset + (visibleTimelineAreaWidth / 2);
-    final Duration durationOffsetFromStart =
-        Duration(seconds: (timelinePointAtViewportCenterPx / oldPps).round());
-    final double newTimelinePointAtViewportCenterPx =
-        durationOffsetFromStart.inSeconds * newPps;
-
-    double newPanOffset =
-        (visibleTimelineAreaWidth / 2) - newTimelinePointAtViewportCenterPx;
-    final double newTimelineWidth = totalSec * newPps;
-
-    // Clamp the new pan offset to the valid range
-    newPanOffset = newPanOffset.clamp(
-        (vpWidth - (ActivityConstants.kTimelineLabelWidth + newTimelineWidth))
-            .clamp(double.negativeInfinity, 0.0),
-        0.0);
-
+    _animationController.stop();
     setState(() {
-      _scale = newScale;
-      _panOffset = newPanOffset;
-      _currentPanOffsetNotifier.value = _panOffset;
-    });
-  }
-
-  void _zoomOut(double vpWidth, double totalSec) {
-    _hideAssignmentDetailOverlay();
-    if (_timelineStart == null) return;
-    final double oldScale = _scale;
-    final double newScale = (_scale / ActivityConstants.kScaleFactor)
-        .clamp(ActivityConstants.kMinScale, ActivityConstants.kMaxScale);
-
-    if (newScale == oldScale) return;
-
-    final double oldPps = _basePps * oldScale;
-    final double newPps = _basePps * newScale;
-    final double visibleTimelineAreaWidth =
-        vpWidth - ActivityConstants.kTimelineLabelWidth;
-
-    // Center the zoom on the middle of the viewport
-    final double timelinePointAtViewportCenterPx =
-        -_panOffset + (visibleTimelineAreaWidth / 2);
-    final Duration durationOffsetFromStart =
-        Duration(seconds: (timelinePointAtViewportCenterPx / oldPps).round());
-    final double newTimelinePointAtViewportCenterPx =
-        durationOffsetFromStart.inSeconds * newPps;
-
-    double newPanOffset =
-        (visibleTimelineAreaWidth / 2) - newTimelinePointAtViewportCenterPx;
-    final double newTimelineWidth = totalSec * newPps;
-
-    // Clamp the new pan offset to the valid range
-    newPanOffset = newPanOffset.clamp(
-        (vpWidth - (ActivityConstants.kTimelineLabelWidth + newTimelineWidth))
-            .clamp(double.negativeInfinity, 0.0),
-        0.0);
-
-    setState(() {
-      _scale = newScale;
-      _panOffset = newPanOffset;
-      _currentPanOffsetNotifier.value = _panOffset;
+      if (_activeGestureRow.value != null) _clearTimelineGesture();
+      _viewport.zoom(factor, viewportWidth, _geometry);
     });
   }
 
   void _deleteSelectedActivities() {
+    if (!_canEdit) return;
     _hideAssignmentDetailOverlay();
     if (_selectedActivities.isEmpty) return;
 
-    _bundle!.activities!
-        .removeWhere((act) => _selectedActivities.contains(act));
-    _selectedActivities.forEach(_activityAssignments.remove);
-    _selectedActivities.clear();
-    _updateFilteredActivities();
-    _recalculateUserAssignedHours();
-    _recordStateChange(); // This will handle the rebuild
+    if (_session.edit((plan) => plan.removeActivities(_selectedActivities))) {
+      _selectedActivities.clear();
+    }
+  }
+
+  void _removeRosterAssignments(List<ActivityAssignmentModel> assignments) {
+    if (_deleteAssignments(assignments)) _timelineFocus.requestFocus();
+  }
+
+  Future<void> _addVolunteerToTerm(
+    ActivityModel activity,
+    VolunteerParticipantTime time,
+  ) async {
+    if (!_canEdit || activity.isHidden == true) return;
+    final session = _session;
+    final revision = session.revision;
+    final generation = session.planGeneration;
+    final assigned = {
+      for (final item
+          in activity.assignments ?? const <ActivityAssignmentModel>[])
+        if (item.startTime?.isAtSameMomentAs(time.start) == true &&
+            item.endTime?.isAtSameMomentAs(time.end) == true)
+          item.userInfo ?? item.user?.id,
+    };
+    final user = await showActivityUserPicker(
+      context,
+      [
+        for (final user in _allUsers)
+          if (user.id != null && !assigned.contains(user.id)) user,
+      ],
+      title: 'VolunteerSignup.addParticipant'.tr(),
+      emptyMessage: 'VolunteerSignup.noMatchingParticipants'.tr(),
+      searchDelay: const Duration(milliseconds: 180),
+    );
+    if (!mounted ||
+        user == null ||
+        !identical(session, _session) ||
+        !_canEdit ||
+        session.revision != revision ||
+        session.planGeneration != generation)
+      return;
+    if (session.edit(
+      (plan) => plan.assign(activity.id, user, time.start, time.end),
+    )) {
+      _timelineFocus.requestFocus();
+    }
+  }
+
+  Future<void> _editRosterTime(
+    ActivityModel activity,
+    List<ActivityAssignmentModel> assignments,
+    VolunteerParticipantTime time,
+  ) async {
+    if (!_canEdit || activity.isHidden == true || assignments.isEmpty) return;
+    final session = _session;
+    final revision = session.revision;
+    final generation = session.planGeneration;
+    bool isCurrent() => mounted && identical(session, _session) &&
+        session.canEdit && session.revision == revision &&
+        session.planGeneration == generation;
+
+    final updated = await showVolunteerAssignmentTime(context, time);
+    if (!isCurrent() || updated == null) return;
+    if (session.edit((plan) {
+      var changed = false;
+      for (final assignment in assignments) {
+        if (plan.retime(activity.id, assignment.id, updated.start, updated.end)) {
+          changed = true;
+        }
+      }
+      return changed;
+    })) {
+      _timelineFocus.requestFocus();
+    }
+  }
+
+  Future<void> _addSignupOffer(ActivityModel activity) async {
+    if (!_canEdit || activity.isHidden == true) return;
+    final session = _session;
+    final revision = session.revision;
+    final generation = session.planGeneration;
+    final signup = await showAddVolunteerOffer(context, activity, _allPlaces);
+    if (!mounted || signup == null || !identical(session, _session) ||
+        session.revision != revision || session.planGeneration != generation) return;
+    if (session.edit((plan) => plan.configureSignup(
+        activity.id, activity.title ?? '', activity.type ?? '', signup))) {
+      _timelineFocus.requestFocus();
+    }
+  }
+
+  Future<void> _showSignupEditor(ActivityModel activity, {String? shiftId}) async {
+    final session = _session;
+    final generation = session.planGeneration;
+    final revision = session.revision;
+    final result = await showDialog<ActivitySignupEdit>(
+      context: context,
+      builder: (_) => VolunteerSignupEditor(
+        activity: activity, places: _allPlaces, initialShiftId: shiftId,
+      ),
+    );
+    if (!mounted || result == null || !identical(session, _session) ||
+        session.planGeneration != generation || session.revision != revision) return;
+    if (session.edit((plan) => plan.configureSignup(
+        activity.id, result.title, result.type, result.signup))) {
+      _timelineFocus.requestFocus();
+    }
   }
 
   Future<void> _showRenameDialog(ActivityModel a) async {
     _hideAssignmentDetailOverlay();
+    final session = _session;
+    final planGeneration = session.planGeneration;
     final controller = TextEditingController(text: a.title);
     final isDark = ActivityConstants.isDarkMode(context);
     final result = await showDialog<String>(
@@ -862,14 +600,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         ],
       ),
     );
-    if (result != null &&
-        result.trim().isNotEmpty &&
-        result.trim() != a.title) {
-      setState(() {
-        a.title = result.trim();
-        _updateFilteredActivities();
-        _recordStateChange();
-      });
+    if (result != null && session.planGeneration == planGeneration) {
+      session.edit((plan) => plan.rename(a.id, result.trim()));
     }
   }
 
@@ -877,14 +609,12 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     const double baseDurationHours = 4.0;
     const double minDurationHours = 0.25;
     final double constant = baseDurationHours * ActivityConstants.kInitialScale;
-    double calculatedHours = constant / _scale;
+    double calculatedHours = constant / _viewport.scale;
     calculatedHours =
         calculatedHours.clamp(minDurationHours, baseDurationHours);
     Duration calculatedDuration =
         Duration(minutes: (calculatedHours * 60).round());
-    final Duration snapInterval = _scale < 0.5
-        ? ActivityConstants.kSnapStepCoarse
-        : ActivityConstants.kSnapStepFine;
+    final Duration snapInterval = _geometry.snapStep;
     if (snapInterval.inSeconds > 0) {
       final int numSnapIntervals =
           (calculatedDuration.inSeconds / snapInterval.inSeconds).round();
@@ -897,84 +627,11 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     return calculatedDuration;
   }
 
-  DateTime _calculateSnappedTimeFromOffset(
-      Offset globalOffset, double timelineRenderWidth) {
-    if (_timelineStart == null || _timelineEnd == null || !mounted) {
-      return _timelineStart ?? TimeHelper.now();
-    }
-    final RenderBox? timelineAreaRenderBox =
-        context.findRenderObject() as RenderBox?;
-    if (timelineAreaRenderBox == null || !timelineAreaRenderBox.hasSize) {
-      return _timelineStart!;
-    }
-    final Offset localOffset =
-        timelineAreaRenderBox.globalToLocal(globalOffset);
-    final double dxOnTimelineCanvas = (localOffset.dx -
-            ActivityConstants.kTimelineLabelWidth -
-            _currentPanOffsetNotifier.value)
-        .clamp(0.0, timelineRenderWidth);
-    final double pct = timelineRenderWidth > 0
-        ? dxOnTimelineCanvas / timelineRenderWidth
-        : 0.0;
-    final int totalTimelineSeconds =
-        _timelineEnd!.difference(_timelineStart!).inSeconds;
-    DateTime calculatedTime = _timelineStart!
-        .add(Duration(seconds: (totalTimelineSeconds * pct).round()));
-    final Duration snapStep = _scale < 0.5
-        ? ActivityConstants.kSnapStepCoarse
-        : ActivityConstants.kSnapStepFine;
-    if (snapStep.inSeconds > 0) {
-      final int numSnapSteps =
-          (calculatedTime.difference(_timelineStart!).inSeconds /
-                  snapStep.inSeconds)
-              .round();
-      calculatedTime = _timelineStart!
-          .add(Duration(seconds: numSnapSteps * snapStep.inSeconds));
-    }
-    return calculatedTime;
-  }
-
-  void _handlePlaceOrEventDropOnAssignment(
-      ActivityAssignmentModel assignment, dynamic droppedItemData) {
-    bool changed = false;
-    if (droppedItemData is ActivityPlaceModel) {
-      if (!assignment.places.any((p) => p.id == droppedItemData.id)) {
-        assignment.places.add(droppedItemData);
-        changed = true;
-      }
-    } else if (droppedItemData is ActivityEventModel) {
-      if (!assignment.events.any((e) => e.id == droppedItemData.id)) {
-        assignment.events.add(droppedItemData);
-        changed = true;
-      }
-    }
-    if (changed) {
-      if (_detailOverlayEntry != null &&
-          _selectedAssignmentForDetail == assignment) {
-        _detailOverlayEntry!.markNeedsBuild();
-      }
-      _recordStateChange();
-    }
-  }
-
-  void _removePlaceFromAssignment(
-      ActivityAssignmentModel assignment, ActivityPlaceModel place) {
-    assignment.places.removeWhere((p) => p.id == place.id);
-    if (_detailOverlayEntry != null &&
-        _selectedAssignmentForDetail == assignment) {
-      _detailOverlayEntry!.markNeedsBuild();
-    }
-    _recordStateChange();
-  }
-
-  void _removeEventFromAssignment(
-      ActivityAssignmentModel assignment, ActivityEventModel event) {
-    assignment.events.removeWhere((e) => e.id == event.id);
-    if (_detailOverlayEntry != null &&
-        _selectedAssignmentForDetail == assignment) {
-      _detailOverlayEntry!.markNeedsBuild();
-    }
-    _recordStateChange();
+  ActivityInterval _projectDrop(Offset globalOffset) {
+    final renderBox = context.findRenderObject()! as RenderBox;
+    final local = renderBox.globalToLocal(globalOffset);
+    final x = local.dx - ActivityConstants.kTimelineLabelWidth - _viewport.offset.value;
+    return _geometry.place(_geometry.timeAt(x), _getSnappedDragDuration());
   }
 
   void _hideAssignmentDetailOverlay() {
@@ -986,43 +643,15 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
 
   void _deleteAssignment(ActivityAssignmentModel assignmentToDelete) {
-    ActivityModel? targetActivity;
-    for (var entry in _activityAssignments.entries) {
-      if (entry.value.any((a) => a.id == assignmentToDelete.id)) {
-        targetActivity = entry.key;
-        break;
-      }
-    }
-    if (targetActivity != null) {
-      // Mutate state directly, without wrapping in setState
-      _activityAssignments[targetActivity]
-          ?.removeWhere((a) => a.id == assignmentToDelete.id);
-      _recalculateUserAssignedHours();
-      // Now call the method that triggers the rebuild
-      _recordStateChange();
-    }
+    if (!_canEdit) return;
+    _deleteAssignments([assignmentToDelete]);
     _hideAssignmentDetailOverlay();
   }
 
-  void _recalculateUserAssignedHours() {
-    _userAssignedHours.clear();
-    _activityAssignments.values.expand((list) => list).forEach((assignment) {
-      if (assignment.userInfo != null &&
-          assignment.startTime != null &&
-          assignment.endTime != null &&
-          assignment.data?['isDragPreview'] != true) {
-        final duration = assignment.endTime!.difference(assignment.startTime!);
-        _userAssignedHours.update(
-            assignment.userInfo!, (value) => value + duration,
-            ifAbsent: () => duration);
-      }
-    });
-  }
-
   Future<void> _showHistoryDialog() async {
-    final historyItems =
-        await DbActivities.listActivityHistory(widget.occasionId);
-    if (!mounted) return;
+    final session = _session;
+    final historyItems = await DbActivities.listActivityHistory(session.occasionId);
+    if (!mounted || !session.isCurrent) return;
 
     showDialog(
       context: context,
@@ -1084,35 +713,10 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                   trailing: TextButton(
                     child: Text(ActivitiesComponentStrings.buttonRestore),
                     onPressed: () async {
-                      Navigator.of(ctx).pop(); // Close dialog
-                      final generation = _editorGeneration;
-                      final actor = RightsService.currentUser()?.id;
-                      final bundleToRestore =
-                          await DbActivities.getActivityHistoryVersion(
-                              widget.occasionId, item.id);
-
-                      if (!mounted ||
-                          generation != _editorGeneration ||
-                          actor != RightsService.currentUser()?.id) {
-                        return;
-                      }
-                      final currentSession =
-                          await DbActivities.getEditorSession(
-                              widget.occasionId);
-                      if (!mounted ||
-                          generation != _editorGeneration ||
-                          actor != RightsService.currentUser()?.id) {
-                        return;
-                      }
-                      if (bundleToRestore != null) {
-                        // Re-base the restored version on the CURRENT latest publish ID.
-                        bundleToRestore
-                            .retainSessionFrom(currentSession.bundle);
-
-                        _processBundle(bundleToRestore,
-                            preservePanAndScale: true);
-                        _recordStateChange();
-                      }
+                      if (!session.canEdit) return;
+                      Navigator.of(ctx).pop();
+                      await session.restoreHistory(() =>
+                          DbActivities.getActivityHistoryVersion(item.id));
                     },
                   ),
                 );
@@ -1164,23 +768,33 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     ),
                   ),
                 ),
-                SizedBox(
-                  height: 24,
-                  child: TextButton(
-                    onPressed: () => _deleteAssignment(assignment),
-                    style: TextButton.styleFrom(
-                        foregroundColor: Colors.redAccent,
-                        padding: EdgeInsets.zero,
-                        minimumSize: Size(30, 20),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.delete_outline, size: 14),
-                        SizedBox(width: 2),
-                        Text(ActivitiesComponentStrings.menuDelete,
-                            style: TextStyle(fontSize: 10)),
-                      ],
+                Tooltip(
+                  message: ActivitiesComponentStrings.tooltipDeleteAssignment,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 120),
+                    child: SizedBox(
+                      height: 24,
+                      child: TextButton(
+                        onPressed: () => _deleteAssignment(assignment),
+                        style: TextButton.styleFrom(
+                            foregroundColor: Colors.redAccent,
+                            padding: EdgeInsets.zero,
+                            minimumSize: const Size(30, 20),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.delete_outline, size: 14),
+                            const SizedBox(width: 2),
+                            Flexible(
+                              child: Text(ActivitiesComponentStrings.menuDelete,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 10)),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1220,7 +834,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                               EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                           backgroundColor: chipBackgroundColor,
                           onDeleted: () {
-                            _removePlaceFromAssignment(assignment, place);
+                            _changeAssignmentLink(assignment, place, add: false);
                             setStateInPopup(() {});
                           },
                           deleteIconColor: chipDeleteIconColor,
@@ -1260,7 +874,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                           backgroundColor:
                               isDark ? Colors.grey[600] : Colors.orange[200],
                           onDeleted: () {
-                            _removeEventFromAssignment(assignment, event);
+                            _changeAssignmentLink(assignment, event, add: false);
                             setStateInPopup(() {});
                           },
                           deleteIconColor: chipDeleteIconColor,
@@ -1362,52 +976,25 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
 
   void _updateFilteredActivities() {
-    if (_bundle == null || _bundle!.activities == null) {
-      _filteredActivities = [];
-      return;
+    _projection = ActivityProjection(_session.activities, _globalTimelineFilter);
+    _projectionRevision = _session.revision;
+    _selectedActivities.retainAll(_filteredActivities.map((a) => a.id));
+    final detail = _selectedAssignmentForDetail;
+    if (detail != null &&
+        !(_projection.rows[detail.activityId]?.any(
+              (row) => row.any((item) => item.id == detail.id)) ?? false)) {
+      _hideAssignmentDetailOverlay();
     }
-    if (_globalTimelineFilter.isEmpty) {
-      _filteredActivities = List.from(_bundle!.activities!);
-    } else {
-      final normalizedFilter =
-          Utilities.removeDiacritics(_globalTimelineFilter.toLowerCase());
-      if (normalizedFilter.isEmpty) {
-        _filteredActivities = List.from(_bundle!.activities!);
-      } else {
-        _filteredActivities = _bundle!.activities!.where((activity) {
-          if (Utilities.removeDiacritics(activity.title?.toLowerCase() ?? "")
-              .contains(normalizedFilter)) {
-            return true;
-          }
-          final assignmentsForActivity = _activityAssignments[activity] ?? [];
-          for (var assignment in assignmentsForActivity) {
-            if (assignment.data?['isDragPreview'] == true) continue;
-            if (Utilities.removeDiacritics(
-                    assignment.user?.toFullNameString().toLowerCase() ?? "")
-                .contains(normalizedFilter)) {
-              return true;
-            }
-            for (var place in assignment.places) {
-              if (Utilities.removeDiacritics(place.title?.toLowerCase() ?? "")
-                  .contains(normalizedFilter)) {
-                return true;
-              }
-            }
-            for (var event in assignment.events) {
-              if (Utilities.removeDiacritics(event.title?.toLowerCase() ?? "")
-                  .contains(normalizedFilter)) {
-                return true;
-              }
-            }
-          }
-          return false;
-        }).toList();
-      }
-    }
+
   }
 
   KeyEventResult _handleKeyEvent(KeyEvent event) {
     if (event is KeyDownEvent) {
+      if (FocusManager.instance.primaryFocus?.context
+              ?.findAncestorWidgetOfExactType<EditableText>() != null &&
+          event.logicalKey != LogicalKeyboardKey.escape) {
+        return KeyEventResult.ignored;
+      }
       final isControl = HardwareKeyboard.instance.isControlPressed;
       final isMeta = HardwareKeyboard.instance.isMetaPressed;
       final isShift = HardwareKeyboard.instance.isShiftPressed;
@@ -1430,18 +1017,34 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         _deleteSelectedActivities();
         return KeyEventResult.handled;
       } else if (event.logicalKey == LogicalKeyboardKey.escape) {
+        if (_activeGestureRow.value != null || _copyDragSource != null ||
+            _currentlyDraggedUser != null) {
+          setState(_clearTimelineGesture);
+          return KeyEventResult.handled;
+        }
         if (_detailOverlayEntry != null) {
           _hideAssignmentDetailOverlay();
           return KeyEventResult.handled;
         } else if (_isTimelineFullscreen) {
-          setState(() {
-            _isTimelineFullscreen = false;
-          });
+          setState(() => _isTimelineFullscreen = false);
+          return KeyEventResult.handled;
+        } else if (_selectedActivities.isNotEmpty) {
+          setState(_selectedActivities.clear);
           return KeyEventResult.handled;
         }
       }
     }
     return KeyEventResult.ignored;
+  }
+
+  void _clearTimelineGesture() {
+    _gestureEpoch++;
+    _activeGestureRow.value = null;
+    _copyDragSource = null;
+    _copyDragPreview = null;
+    _currentlyDraggedUser = null;
+    _hoveredActivityForPreview = null;
+    _dropPreview = null;
   }
 
   void _handleUserDragStarted(ActivityUserInfoModel user) {
@@ -1453,38 +1056,50 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     setState(() {
       _currentlyDraggedUser = null;
       _hoveredActivityForPreview = null;
-      _previewStartTime = null;
+      _dropPreview = null;
     });
   }
 
   void _showActivityDescriptionEditor(ActivityModel activity) {
+    final session = _session;
+    final planGeneration = session.planGeneration;
     RichHtmlEditorDialog.show(context,
             initialHtml: activity.description,
             loadHtml: () async => activity.description,
             owner: HtmlMediaOwner.occasion(widget.occasionId),
             coordinator: _htmlSave)
         .then((value) {
-      if (value != null && value != activity.description) {
-        setState(() {
-          activity.description = value;
-        });
-        _recordStateChange();
+      if (value != null && session.planGeneration == planGeneration) {
+        session.edit((plan) => plan.describe(activity.id, value));
       }
     });
   }
 
   Widget _buildHtmlParent(BuildContext context) {
-    if (_bundle == null || _timelineStart == null || _timelineEnd == null) {
+    if (!_session.hasPlan || _timelineStart == null || _timelineEnd == null) {
+      if (_session.needsRead) {
+        return Center(
+          child: TextButton(
+            onPressed: _session.phase == ActivityEditorPhase.editing
+                ? _session.retryRead
+                : null,
+            child: Text(CommonStrings.refresh),
+          ),
+        );
+      }
       return const Center(child: CircularProgressIndicator());
     }
     final isDarkTheme = ActivityConstants.isDarkMode(context);
+    final session = _session;
+    final planGeneration = session.planGeneration;
+    final projection = _projection;
+    bool samePlan() => session.canEdit && session.planGeneration == planGeneration;
     final timelineController = ActivityTimelineController(
       allUsers: _allUsers,
       allPlaces: _allPlaces,
       allEvents: _allEvents,
-      activityAssignments: _activityAssignments,
-      allActivities: _bundle?.activities ?? [],
-      userAssignedHours: _userAssignedHours,
+      planChanges: session,
+      readProjection: () => identical(session, _session) ? _projection : projection,
       userFilter: _userFilter,
       placeFilter: _placeFilter,
       eventFilter: _eventFilter,
@@ -1493,14 +1108,15 @@ class _ActivitiesContentState extends State<ActivitiesContent>
       onEventFilterChanged: (v) => setState(() => _eventFilter = v),
       onUserDragStarted: _handleUserDragStarted,
       onUserDragEnd: _handleUserDragEnd,
-      onCopyAssignments: _copyAssignmentsToNewUser,
-      onDeleteAssignments: _deleteAssignments,
-      onRemoveLinkFromAssignment: _removeLinkFromAssignment,
+      onCopyAssignments: (user, items) => samePlan() && _copyAssignmentsToNewUser(user, items),
+      onDeleteAssignments: (items) => samePlan() && _deleteAssignments(items),
+      onRemoveLinkFromAssignment: (item, target) =>
+          samePlan() && _changeAssignmentLink(item, target, add: false),
       hideAssignmentDetailOverlay: _hideAssignmentDetailOverlay,
       isDark: isDarkTheme,
     );
     Widget mainContent;
-    if (_isTimelineFullscreen) {
+    if (_isTimelineFullscreen || _showActivityTable) {
       mainContent = Column(
         children: [
           Expanded(child: _buildTimelineArea()),
@@ -1537,6 +1153,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
     }
     return SafeArea(
       child: Focus(
+        focusNode: _timelineFocus,
         autofocus: true,
         onKeyEvent: (_, KeyEvent event) => _handleKeyEvent(event),
         child: MultiSplitViewTheme(
@@ -1557,33 +1174,24 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   Widget _buildTimelineArea() {
     final isDark = ActivityConstants.isDarkMode(context);
     return LayoutBuilder(builder: (ctx, constraints) {
-      if (_currentViewportWidth != constraints.maxWidth &&
-          constraints.maxWidth > 0) {
-        Future.microtask(() {
-          if (mounted) {
-            final oldWidth = _currentViewportWidth;
-            _currentViewportWidth = constraints.maxWidth;
-            if (oldWidth == 0 &&
-                _panOffset == ActivityConstants.kInitialPanOffset) {
-              _performInitialTimelineScroll();
-            }
-          }
+      final vpWidth = constraints.maxWidth;
+      if (vpWidth <= 0) return const SizedBox.shrink();
+      if (_currentViewportWidth != vpWidth) {
+        _currentViewportWidth = vpWidth;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _timelineStart == null) return;
+          _animationController.stop();
+          _viewport.offset.value = ActivityTimelineViewport.clampOffset(
+              _viewport.offset.value, _currentViewportWidth, _geometry.width);
         });
       }
-      final vpWidth = _currentViewportWidth;
-      if (vpWidth <= 0) return const SizedBox.shrink();
-      final totalSec = _timelineStart != null && _timelineEnd != null
-          ? _timelineEnd!.difference(_timelineStart!).inSeconds.toDouble()
-          : 0.0;
-      final pps = _basePps * _scale;
-      final timelineWidth = totalSec * pps;
-      final bool isScrollable =
-          timelineWidth > (vpWidth - ActivityConstants.kTimelineLabelWidth);
+      final geometry = _geometry;
+      final timelineWidth = geometry.width;
+      final visibleWidth = ActivityTimelineViewport.contentWidth(vpWidth);
+      final isScrollable = timelineWidth > visibleWidth;
 
       // Logic to determine button state and tooltip message
-      final bool canPublish =
-          (_historyHelper.changesCount > 0 || _isAutosaveLoaded) &&
-              !_isPublishing;
+      final canPublish = _session.canPublish;
       String publishTooltip;
       if (_isPublishing) {
         publishTooltip = ActivitiesComponentStrings.textPublishing;
@@ -1593,39 +1201,66 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         publishTooltip = ActivitiesComponentStrings.textEverythingIsPublished;
       }
 
+      final textScale = MediaQuery.textScalerOf(context);
+      final compactTable =
+          _showActivityTable && vpWidth < textScale.scale(540);
+      Widget tableWidth(Widget child) =>
+          _showActivityTable ? VolunteerTableContent(child: child) : child;
+      Widget header(List<Widget> children) => compactTable
+          ? Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 4,
+              runSpacing: 4,
+              children: children,
+            )
+          : Row(children: children);
+      Widget searchBar(Widget search, List<Widget> actions) {
+        final controls = Wrap(children: actions);
+        return compactTable
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  search,
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: controls,
+                  ),
+                ],
+              )
+            : Row(
+                children: [
+                  Expanded(child: search),
+                  const SizedBox(width: 10),
+                  controls,
+                ],
+              );
+      }
+
       return GestureDetector(
         onTap: _hideAssignmentDetailOverlay,
         behavior: HitTestBehavior.opaque,
         onHorizontalDragStart: (d) {
           _gestureDragStartX = d.globalPosition.dx;
-          _gesturePanOffsetStart = _currentPanOffsetNotifier.value;
+          _gesturePanOffsetStart = _viewport.offset.value;
           _hideAssignmentDetailOverlay();
           _animationController.stop();
         },
         onHorizontalDragUpdate: (d) {
           final dx = d.globalPosition.dx - _gestureDragStartX;
-          double newPanOffsetValue = (_gesturePanOffsetStart + dx).clamp(
-              (vpWidth -
-                      (ActivityConstants.kTimelineLabelWidth + timelineWidth))
-                  .clamp(double.negativeInfinity, 0.0),
-              0.0);
-          _currentPanOffsetNotifier.value = newPanOffsetValue;
+          _viewport.offset.value = ActivityTimelineViewport.clampOffset(
+              _gesturePanOffsetStart + dx, vpWidth, timelineWidth);
         },
         onHorizontalDragEnd: (d) {
           if (d.primaryVelocity != null && d.primaryVelocity!.abs() > 100) {
-            final double start = _currentPanOffsetNotifier.value;
-            final double end = (start + d.primaryVelocity! * 0.1).clamp(
-                (vpWidth -
-                        (ActivityConstants.kTimelineLabelWidth + timelineWidth))
-                    .clamp(double.negativeInfinity, 0.0),
-                0.0);
+            final double start = _viewport.offset.value;
+            final end = ActivityTimelineViewport.clampOffset(
+                start + d.primaryVelocity! * 0.1, vpWidth, timelineWidth);
             _animationX = Tween<double>(begin: start, end: end).animate(
                 CurvedAnimation(
                     parent: _animationController, curve: Curves.easeOutQuad));
             _animationController.reset();
             _animationController.forward();
           }
-          _panOffset = _currentPanOffsetNotifier.value;
         },
         child: Listener(
           onPointerSignal: (pointerSignal) {
@@ -1635,346 +1270,369 @@ class _ActivitiesContentState extends State<ActivitiesContent>
               if (canZoom) {
                 _hideAssignmentDetailOverlay();
                 if (pointerSignal.scrollDelta.dy < 0) {
-                  _zoomIn(vpWidth, totalSec);
+                  _zoom(ActivityConstants.kScaleFactor, vpWidth);
                 } else if (pointerSignal.scrollDelta.dy > 0) {
-                  _zoomOut(vpWidth, totalSec);
+                  _zoom(1 / ActivityConstants.kScaleFactor, vpWidth);
                 }
               } else {
                 _animationController.stop();
-                double newPanOffsetValue = (_currentPanOffsetNotifier.value -
-                        pointerSignal.scrollDelta.dx)
-                    .clamp(
-                        (vpWidth -
-                                (ActivityConstants.kTimelineLabelWidth +
-                                    timelineWidth))
-                            .clamp(double.negativeInfinity, 0.0),
-                        0.0);
-                _currentPanOffsetNotifier.value = newPanOffsetValue;
-                _panOffset = newPanOffsetValue;
+                _viewport.offset.value = ActivityTimelineViewport.clampOffset(
+                    _viewport.offset.value - pointerSignal.scrollDelta.dx, vpWidth, timelineWidth);
               }
             }
           },
           child: Column(children: [
-            Padding(
+            tableWidth(Padding(
               padding: const EdgeInsets.only(
                   left: 16.0, right: 16.0, top: 8.0, bottom: 4.0),
-              child: Row(
-                children: [
-                  if (!_isTimelineFullscreen)
-                    IconButton(
-                      icon: const Icon(Icons.add_circle_outline),
-                      color: isDark ? Colors.white70 : Colors.black54,
-                      iconSize: 20,
-                      padding: EdgeInsets.zero,
-                      constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                      tooltip: ActivitiesComponentStrings.tooltipAddNewActivity,
-                      onPressed: _onAddNewActivity,
+              child: header([
+                if (!_isTimelineFullscreen)
+                  IconButton(
+                    icon: const Icon(Icons.add_circle_outline),
+                    color: isDark ? Colors.white70 : Colors.black54,
+                    iconSize: 20,
+                    padding: EdgeInsets.zero,
+                    constraints: BoxConstraints(minWidth: 36, minHeight: 36),
+                    tooltip: ActivitiesComponentStrings.tooltipAddNewActivity,
+                    onPressed: _onAddNewActivity,
+                  ),
+                if (!_isTimelineFullscreen) ...[
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.textScalerOf(context).scale(205),
                     ),
-                  if (!_isTimelineFullscreen) const SizedBox(width: 10),
+                    child: SegmentedButton<bool>(
+                      style: const ButtonStyle(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity(horizontal: -2, vertical: -3),
+                        padding: WidgetStatePropertyAll(
+                          EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        ),
+                        textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12)),
+                      ),
+                      showSelectedIcon: false,
+                      segments: [
+                        for (final (isTable, icon, key) in const [
+                          (false, Icons.timeline, 'VolunteerSignup.timeline'),
+                          (true, Icons.table_rows_outlined, 'VolunteerSignup.table'),
+                        ])
+                          ButtonSegment(
+                            value: isTable,
+                            tooltip: key.tr(),
+                            label: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(icon, size: 14),
+                                if (vpWidth >= 540 && !compactTable) ...[
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      key.tr(),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                      ],
+                      selected: {_showActivityTable},
+                      onSelectionChanged: (value) {
+                        _hideAssignmentDetailOverlay();
+                        _animationController.stop();
+                        setState(() {
+                          _clearTimelineGesture();
+                          _showActivityTable = value.single;
+                        });
+                      },
+                    ),
+                  ),
+                  if (!compactTable) const Spacer(),
+                ] else if (compactTable)
+                  Text('VolunteerSignup.table'.tr())
+                else
                   Expanded(
                     child: Text(
-                        ActivitiesComponentStrings.titleActivitiesTimeline,
-                        style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w500,
-                            color: isDark ? Colors.white : Colors.black87)),
+                      _showActivityTable
+                          ? 'VolunteerSignup.table'.tr()
+                          : ActivitiesComponentStrings.titleActivitiesTimeline,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w500,
+                        color: isDark ? Colors.white : Colors.black87,
+                      ),
+                    ),
                   ),
-                  AnimatedOpacity(
-                    opacity: _justAutosaved ? 1.0 : 0.0,
-                    duration: const Duration(milliseconds: 500),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8.0),
-                      child: Row(
-                        children: [
-                          Icon(Icons.check_circle_outline,
+                AnimatedOpacity(
+                  opacity: _session.isSaved ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 500),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Tooltip(
+                          message: _session.isSaved && vpWidth < 540
+                              ? ActivitiesComponentStrings.textAutosaved
+                              : '',
+                          child: const Icon(Icons.check_circle_outline,
                               size: 12, color: Colors.green),
-                          SizedBox(width: 6),
-                          Text(ActivitiesComponentStrings.textAutosaved,
-                              style: TextStyle(
-                                  fontSize: 11,
-                                  fontStyle: FontStyle.italic,
-                                  color:
-                                      isDark ? Colors.white54 : Colors.black54))
+                        ),
+                        if (vpWidth >= 540 && !compactTable) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            ActivitiesComponentStrings.textAutosaved,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontStyle: FontStyle.italic,
+                              color: isDark ? Colors.white54 : Colors.black54,
+                            ),
+                          ),
                         ],
-                      ),
+                      ],
                     ),
                   ),
-                  if (!_isTimelineFullscreen)
-                    Tooltip(
-                      message: publishTooltip,
-                      child: ElevatedButton.icon(
-                        icon: _isPublishing
-                            ? SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color:
-                                        isDark ? Colors.black : Colors.white))
-                            : Icon(Icons.publish_outlined, size: 14),
-                        label: Text(ActivitiesComponentStrings.buttonPublish,
-                            style: TextStyle(fontSize: 11)),
-                        style: ElevatedButton.styleFrom(
-                            backgroundColor: Theme.of(context).primaryColor,
-                            foregroundColor:
-                                ActivityConstants.isDarkMode(context)
-                                    ? Colors.black
-                                    : Colors.white,
-                            padding: EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 6),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            minimumSize: Size(60, 30)),
-                        onPressed: canPublish
-                            ? () async {
-                                if (_isPublishing) return;
-                                setState(() => _isPublishing = true);
-                                // Cancel any pending autosave operation to prevent race conditions.
-                                _autosaveDebounce?.cancel();
-
-                                if (!await confirmHtmlUploadRetry(
-                                        context, _htmlSave.media,
-                                        html: _bundle?.activities
-                                                ?.map((activity) =>
-                                                    activity.description ?? '')
-                                                .join() ??
-                                            '') ||
-                                    !mounted) {
-                                  if (mounted)
-                                    setState(() => _isPublishing = false);
-                                  return;
-                                }
-                                setState(() => _isPublishing = true);
-                                await _autosaving;
-                                if (!mounted) {
-                                  return;
-                                }
-                                _bundle!.activities ??= [];
-                                for (var activityInBundle
-                                    in _bundle!.activities!) {
-                                  List<ActivityAssignmentModel>?
-                                      assignmentsForThisActivity =
-                                      _activityAssignments[activityInBundle];
-                                  if (assignmentsForThisActivity != null) {
-                                    activityInBundle.assignments =
-                                        assignmentsForThisActivity
-                                            .where((assign) =>
-                                                assign.data?['isDragPreview'] !=
-                                                true)
-                                            .toList();
-                                  } else {
-                                    activityInBundle.assignments = [];
-                                  }
-                                }
-                                try {
-                                  final generation = _editorGeneration;
-                                  final actor = RightsService.currentUser()?.id;
-                                  final snapshot = await _prepareActivityHtml();
-                                  if (!mounted ||
-                                      generation != _editorGeneration ||
-                                      actor !=
-                                          RightsService.currentUser()?.id) {
-                                    return;
-                                  }
-                                  final result =
-                                      await DbActivities.saveActivitiesForEdit(
-                                          context, widget.occasionId, snapshot);
-                                  if (!mounted ||
-                                      generation != _editorGeneration ||
-                                      actor !=
-                                          RightsService.currentUser()?.id) {
-                                    return;
-                                  }
-                                  _bundle!.aggregateVersion = result.version;
-                                  _bundle!.parentHistoryId = result.historyId;
-                                  _bundle!.id = null;
-                                  _htmlSave.markSaved();
-                                  _isAutosaveLoaded = false;
-                                  await _loadData(
-                                      initialPanOffset: _panOffset,
-                                      initialScale: _scale);
-                                } catch (e) {
-                                  AppLogger.error(
-                                      "Error publishing activities from UI: $e");
-                                } finally {
-                                  if (mounted) {
-                                    setState(() => _isPublishing = false);
-                                  }
-                                }
-                              }
-                            : null,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Row(children: [
-                Expanded(
-                  child: TextField(
-                    controller: _globalFilterController,
-                    style: TextStyle(
-                        fontSize: 12,
-                        color: isDark ? Colors.white : Colors.black),
-                    decoration: InputDecoration(
-                      hintText: ActivitiesComponentStrings.hintGlobalFilter,
-                      hintStyle: TextStyle(
-                          fontSize: 12,
-                          color: isDark ? Colors.white54 : Colors.black54),
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                          vertical: 6.0, horizontal: 8.0),
-                      prefixIcon: Icon(Icons.search,
-                          size: 14,
-                          color: isDark ? Colors.white54 : Colors.black54),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(
-                            color: isDark
-                                ? Colors.grey.shade700
-                                : Colors.grey.shade400,
-                            width: 0.5),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(
-                            color: isDark
-                                ? Colors.grey.shade700
-                                : Colors.grey.shade400,
-                            width: 0.5),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(
-                            color: Theme.of(context).primaryColor, width: 1),
-                      ),
-                      suffixIcon: _globalTimelineFilter.isNotEmpty
-                          ? IconButton(
-                              icon: Icon(Icons.clear,
-                                  size: 14,
+                ),
+                if (_session.needsRead)
+                  TextButton(
+                    onPressed: _session.phase == ActivityEditorPhase.editing
+                        ? _session.retryRead
+                        : null,
+                    child: Text(CommonStrings.refresh),
+                  ),
+                if (_session.hasPendingWrite ||
+                    (_session.draftSaveFailed && !_session.needsRead))
+                  TextButton(
+                    onPressed: _session.phase == ActivityEditorPhase.editing
+                        ? _session.retry
+                        : null,
+                    child: Text(_session.hasPendingPublish
+                        ? ActivitiesComponentStrings.buttonRetryPublish
+                        : CommonStrings.retry),
+                  ),
+                if (!_isTimelineFullscreen)
+                  Tooltip(
+                    message: publishTooltip,
+                    child: ElevatedButton.icon(
+                      icon: _isPublishing
+                          ? SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2,
                                   color:
-                                      isDark ? Colors.white54 : Colors.black54),
-                              padding: EdgeInsets.zero,
-                              constraints: BoxConstraints(),
-                              onPressed: () {
-                                _globalFilterController.clear();
-                              },
-                            )
+                                      isDark ? Colors.black : Colors.white))
+                          : Icon(Icons.publish_outlined, size: 14),
+                      label: Text(ActivitiesComponentStrings.buttonPublish,
+                          style: TextStyle(fontSize: 11)),
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: Theme.of(context).primaryColor,
+                          foregroundColor:
+                              ActivityConstants.isDarkMode(context)
+                                  ? Colors.black
+                                  : Colors.white,
+                          padding: EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 6),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          minimumSize: Size(60, 30)),
+                      onPressed: canPublish
+                          ? () => _session.publish(() => confirmHtmlUploadRetry(
+                                context,
+                                _htmlSave.media,
+                              ))
                           : null,
                     ),
                   ),
+              ]),
+            )),
+            tableWidth(Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: searchBar(
+                TextField(
+                  controller: _globalFilterController,
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: isDark ? Colors.white : Colors.black),
+                  decoration: InputDecoration(
+                    hintText: ActivitiesComponentStrings.hintGlobalFilter,
+                    hintStyle: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.white54 : Colors.black54),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                        vertical: 6.0, horizontal: 8.0),
+                    prefixIcon: Icon(Icons.search,
+                        size: 14,
+                        color: isDark ? Colors.white54 : Colors.black54),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(
+                          color: isDark
+                              ? Colors.grey.shade700
+                              : Colors.grey.shade400,
+                          width: 0.5),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(
+                          color: isDark
+                              ? Colors.grey.shade700
+                              : Colors.grey.shade400,
+                          width: 0.5),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(
+                          color: Theme.of(context).primaryColor, width: 1),
+                    ),
+                    suffixIcon: _globalTimelineFilter.isNotEmpty
+                        ? IconButton(
+                            icon: Icon(Icons.clear,
+                                size: 14,
+                                color:
+                                    isDark ? Colors.white54 : Colors.black54),
+                            padding: EdgeInsets.zero,
+                            constraints: BoxConstraints(),
+                            onPressed: () {
+                              _globalFilterController.clear();
+                            },
+                          )
+                        : null,
+                  ),
                 ),
-                const SizedBox(width: 10),
-                IconButton(
-                  icon: Icon(_isTimelineFullscreen
-                      ? Icons.fullscreen_exit
-                      : Icons.fullscreen),
-                  iconSize: 20,
-                  splashRadius: 20,
-                  padding: EdgeInsets.zero,
-                  constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                  tooltip: _isTimelineFullscreen
-                      ? ActivitiesComponentStrings.tooltipExitFullscreen
-                      : ActivitiesComponentStrings.tooltipEnterFullscreen,
-                  color: isDark ? Colors.white70 : Colors.black54,
-                  onPressed: () {
-                    setState(() {
-                      _isTimelineFullscreen = !_isTimelineFullscreen;
-                      if (!_isTimelineFullscreen &&
-                          _mainController.areas.first.size != 160) {
-                        _mainController.areas.first.size = 160;
-                      }
-                    });
-                  },
+                [
+                  IconButton(
+                    icon: Icon(_isTimelineFullscreen
+                        ? Icons.fullscreen_exit
+                        : Icons.fullscreen),
+                    iconSize: 20,
+                    splashRadius: 20,
+                    padding: EdgeInsets.zero,
+                    constraints: BoxConstraints(minWidth: 36, minHeight: 36),
+                    tooltip: _isTimelineFullscreen
+                        ? ActivitiesComponentStrings.tooltipExitFullscreen
+                        : ActivitiesComponentStrings.tooltipEnterFullscreen,
+                    color: isDark ? Colors.white70 : Colors.black54,
+                    onPressed: () {
+                      setState(() {
+                        _isTimelineFullscreen = !_isTimelineFullscreen;
+                        if (!_isTimelineFullscreen &&
+                            _mainController.areas.first.size != 160) {
+                          _mainController.areas.first.size = 160;
+                        }
+                      });
+                    },
+                  ),
+                  IconButton(
+                      icon: const Icon(Icons.history),
+                      tooltip: ActivitiesComponentStrings.tooltipVersionHistory,
+                      splashRadius: 20,
+                      iconSize: 20,
+                      padding: EdgeInsets.zero,
+                      constraints: BoxConstraints(minWidth: 36, minHeight: 36),
+                      onPressed: _showHistoryDialog,
+                      color: isDark ? Colors.white70 : Colors.black54),
+                  IconButton(
+                      icon: const Icon(Icons.undo),
+                      tooltip: ActivitiesComponentStrings.tooltipUndo,
+                      splashRadius: 20,
+                      iconSize: 20,
+                      padding: EdgeInsets.zero,
+                      constraints: BoxConstraints(minWidth: 36, minHeight: 36),
+                      onPressed: _session.canUndo ? _undo : null,
+                      color: isDark ? Colors.white70 : Colors.black54),
+                  IconButton(
+                      icon: const Icon(Icons.redo),
+                      tooltip: ActivitiesComponentStrings.tooltipRedo,
+                      splashRadius: 20,
+                      iconSize: 20,
+                      padding: EdgeInsets.zero,
+                      constraints: BoxConstraints(minWidth: 36, minHeight: 36),
+                      onPressed: _session.canRedo ? _redo : null,
+                      color: isDark ? Colors.white70 : Colors.black54),
+                  if (!_showActivityTable)
+                    IconButton(
+                      icon: const Icon(Icons.zoom_in),
+                      tooltip: ActivitiesComponentStrings.tooltipZoomIn,
+                      splashRadius: 20,
+                      iconSize: 20,
+                      padding: EdgeInsets.zero,
+                      constraints: BoxConstraints(minWidth: 36, minHeight: 36),
+                      onPressed: () => _zoom(ActivityConstants.kScaleFactor, vpWidth),
+                      color: isDark ? Colors.white70 : Colors.black54),
+                  if (!_showActivityTable)
+                    IconButton(
+                      icon: const Icon(Icons.zoom_out),
+                      tooltip: ActivitiesComponentStrings.tooltipZoomOut,
+                      splashRadius: 20,
+                      iconSize: 20,
+                      padding: EdgeInsets.zero,
+                      constraints: BoxConstraints(minWidth: 36, minHeight: 36),
+                      onPressed: () => _zoom(1 / ActivityConstants.kScaleFactor, vpWidth),
+                      color: isDark ? Colors.white70 : Colors.black54),
+                ],
+              ),
+            )),
+            if (_showActivityTable)
+              Expanded(
+                child: widget.createSession != null
+                    ? ActivityTable(
+                        activities: _session.activities, places: _allPlaces,
+                        query: _globalTimelineFilter,
+                        onEdit: _canEdit ? _showSignupEditor : null,
+                        onAddOffer: _canEdit ? _addSignupOffer : null,
+                        onAddParticipant: _canEdit ? _addVolunteerToTerm : null,
+                        onRemoveAssignments: _canEdit ? _removeRosterAssignments : null,
+                        onEditTime: _canEdit ? _editRosterTime : null,
+                        onEditOffer: _canEdit
+                            ? (activity, shiftId) => _showSignupEditor(activity, shiftId: shiftId)
+                            : null,
+                      )
+                    : VolunteerSignupAdmin(
+                        key: ValueKey(widget.occasionId),
+                        occasionId: widget.occasionId,
+                        publicationId: _session.latestPublishId,
+                        blockedShiftId: _blockedShiftId,
+                        dismissBlockedShift: () => setState(() => _blockedShiftId = null),
+                        activities: _session.activities,
+                        query: _globalTimelineFilter,
+                        places: _allPlaces,
+                        onEdit: _canEdit ? _showSignupEditor : null,
+                        onAddOffer: _canEdit ? _addSignupOffer : null,
+                        onAddParticipant: _canEdit ? _addVolunteerToTerm : null,
+                        onRemoveAssignments: _canEdit ? _removeRosterAssignments : null,
+                        onEditTime: _canEdit ? _editRosterTime : null,
+                        onEditOffer: _canEdit
+                            ? (activity, shiftId) => _showSignupEditor(activity, shiftId: shiftId)
+                            : null,
+                      ),
+              )
+            else ...[
+            SizedBox(
+              height: ActivityConstants.kTotalTimelineRulerHeightConstant,
+              child: Row(children: [
+                const SizedBox(width: ActivityConstants.kTimelineLabelWidth),
+                Expanded(
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: TimelinePainter(
+                        geometry: geometry,
+                        time: TimeHelper.eventTime,
+                        pan: _viewport.offset,
+                        isDarkMode: isDark,
+                        weekdays: ActivitiesComponentStrings.getWeekdayAbbreviations(
+                            context.locale.languageCode),
+                        dateHeaderHeight: ActivityConstants.kDateHeaderHeightConstant,
+                        timeTickAreaHeight: ActivityConstants.kTimeTickAreaHeightConstant,
+                      ),
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
                 ),
-                IconButton(
-                    icon: const Icon(Icons.history),
-                    tooltip: ActivitiesComponentStrings.tooltipVersionHistory,
-                    splashRadius: 20,
-                    iconSize: 20,
-                    padding: EdgeInsets.zero,
-                    constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                    onPressed: _showHistoryDialog,
-                    color: isDark ? Colors.white70 : Colors.black54),
-                IconButton(
-                    icon: const Icon(Icons.undo),
-                    tooltip: ActivitiesComponentStrings.tooltipUndo,
-                    splashRadius: 20,
-                    iconSize: 20,
-                    padding: EdgeInsets.zero,
-                    constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                    onPressed: _historyHelper.canUndo ? _undo : null,
-                    color: isDark ? Colors.white70 : Colors.black54),
-                IconButton(
-                    icon: const Icon(Icons.redo),
-                    tooltip: ActivitiesComponentStrings.tooltipRedo,
-                    splashRadius: 20,
-                    iconSize: 20,
-                    padding: EdgeInsets.zero,
-                    constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                    onPressed: _historyHelper.canRedo ? _redo : null,
-                    color: isDark ? Colors.white70 : Colors.black54),
-                IconButton(
-                    icon: const Icon(Icons.zoom_in),
-                    tooltip: ActivitiesComponentStrings.tooltipZoomIn,
-                    splashRadius: 20,
-                    iconSize: 20,
-                    padding: EdgeInsets.zero,
-                    constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                    onPressed: () => _zoomIn(vpWidth, totalSec),
-                    color: isDark ? Colors.white70 : Colors.black54),
-                IconButton(
-                    icon: const Icon(Icons.zoom_out),
-                    tooltip: ActivitiesComponentStrings.tooltipZoomOut,
-                    splashRadius: 20,
-                    iconSize: 20,
-                    padding: EdgeInsets.zero,
-                    constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                    onPressed: () => _zoomOut(vpWidth, totalSec),
-                    color: isDark ? Colors.white70 : Colors.black54),
               ]),
             ),
-            ValueListenableBuilder<double>(
-                valueListenable: _currentPanOffsetNotifier,
-                builder: (context, currentPanOffsetValue, child) {
-                  return SizedBox(
-                    height: ActivityConstants.kTotalTimelineRulerHeightConstant,
-                    child: Row(children: [
-                      SizedBox(width: ActivityConstants.kTimelineLabelWidth),
-                      Expanded(
-                        child: ClipRect(
-                          child: Transform.translate(
-                            offset: Offset(currentPanOffsetValue, 0),
-                            child: RepaintBoundary(
-                              child: CustomPaint(
-                                size: Size(
-                                    timelineWidth,
-                                    ActivityConstants
-                                        .kTotalTimelineRulerHeightConstant),
-                                painter: TimelinePainter(
-                                  start: _timelineStart!,
-                                  end: _timelineEnd!,
-                                  pps: pps,
-                                  isDarkMode: isDark,
-                                  weekdays: ActivitiesComponentStrings
-                                      .getWeekdayAbbreviations(
-                                          context.locale.languageCode),
-                                  monthAbbreviations: ActivitiesComponentStrings
-                                      .getMonthAbbreviations(
-                                          context.locale.languageCode),
-                                  dateHeaderHeight: ActivityConstants
-                                      .kDateHeaderHeightConstant,
-                                  timeTickAreaHeight: ActivityConstants
-                                      .kTimeTickAreaHeightConstant,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ]),
-                  );
-                }),
             Expanded(
               child: Container(
                 color: isDark ? Colors.grey[900] : Colors.white,
@@ -1994,7 +1652,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                           ),
                         ),
                       )
-                    : (_bundle!.activities?.isEmpty ?? true)
+                    : _session.activities.isEmpty
                         ? Center(
                             child: Padding(
                               padding: const EdgeInsets.all(16.0),
@@ -2014,6 +1672,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                             ),
                           )
                         : ReorderableListView.builder(
+                            scrollController: _activityScroll,
+                            proxyDecorator: _decorateReorderProxy,
                             physics: _isModifierKeyPressedForScroll
                                 ? NeverScrollableScrollPhysics()
                                 : null,
@@ -2022,48 +1682,15 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                             onReorderStart: (_) =>
                                 _hideAssignmentDetailOverlay(),
                             onReorder: (oldI, newI) {
+                              if (!_canEdit) return;
                               _hideAssignmentDetailOverlay();
-                              setState(() {
-                                final itemToMove = _filteredActivities[oldI];
-                                final originalList = _bundle!.activities!;
-                                int originalIndexOld =
-                                    originalList.indexOf(itemToMove);
-                                if (originalIndexOld == -1) return;
-                                int targetOriginalIndexInAllActivities;
-                                if (newI >= _filteredActivities.length) {
-                                  if (_filteredActivities.isNotEmpty) {
-                                    final lastFilteredItem =
-                                        _filteredActivities.last;
-                                    targetOriginalIndexInAllActivities =
-                                        originalList.indexOf(lastFilteredItem) +
-                                            1;
-                                  } else {
-                                    targetOriginalIndexInAllActivities =
-                                        originalList.length;
-                                  }
-                                } else {
-                                  if (newI > oldI) newI--;
-                                  final itemAtNewFilteredPosition =
-                                      _filteredActivities[newI];
-                                  targetOriginalIndexInAllActivities =
-                                      originalList
-                                          .indexOf(itemAtNewFilteredPosition);
-                                }
-                                final item =
-                                    originalList.removeAt(originalIndexOld);
-                                if (targetOriginalIndexInAllActivities >
-                                    originalList.length) {
-                                  targetOriginalIndexInAllActivities =
-                                      originalList.length;
-                                }
-                                originalList.insert(
-                                    targetOriginalIndexInAllActivities, item);
-                                for (var i = 0; i < originalList.length; i++) {
-                                  originalList[i].order = i;
-                                }
-                                _updateFilteredActivities();
-                                _recordStateChange();
-                              });
+                              final target = newI > oldI ? newI - 1 : newI;
+                              if (oldI >= _filteredActivities.length ||
+                                  target < 0 || target >= _filteredActivities.length) return;
+                              final item = _filteredActivities[oldI];
+                              final anchor = _filteredActivities[target];
+                              _session.edit((plan) =>
+                                  plan.reorder(item.id, anchor.id, after: target > oldI));
                             },
                             itemBuilder: (context, index) =>
                                 _buildActivityWithAssignments(
@@ -2097,7 +1724,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                     final double maxTimelineScrollOffset =
                         timelineWidth - visibleContentWidth;
                     return ValueListenableBuilder<double>(
-                      valueListenable: _currentPanOffsetNotifier,
+                      valueListenable: _viewport.offset,
                       builder: (context, currentPanOffsetValue,
                           gestureDetectorChild) {
                         final double currentTimelineScrollOffset =
@@ -2141,10 +1768,11 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                       },
                       child: GestureDetector(
                         onHorizontalDragStart: (details) {
+                          _animationController.stop();
                           _scrollbarGestureDragStartX =
                               details.globalPosition.dx;
                           _scrollbarGesturePanOffsetStartValue =
-                              _currentPanOffsetNotifier.value;
+                              _viewport.offset.value;
                         },
                         onHorizontalDragUpdate: (details) {
                           if (maxScrollableTrackWidth <= 0 ||
@@ -2156,24 +1784,9 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                           double contentPanDelta =
                               (dragDeltaX / maxScrollableTrackWidth) *
                                   maxTimelineScrollOffset;
-                          double newPanOffsetValue =
-                              (_scrollbarGesturePanOffsetStartValue -
-                                      contentPanDelta)
-                                  .clamp(
-                                      (vpWidth -
-                                              (ActivityConstants
-                                                      .kTimelineLabelWidth +
-                                                  timelineWidth))
-                                          .clamp(double.negativeInfinity, 0.0),
-                                      0.0);
-                          _currentPanOffsetNotifier.value = newPanOffsetValue;
-                        },
-                        onHorizontalDragEnd: (details) {
-                          if (_panOffset != _currentPanOffsetNotifier.value) {
-                            setState(() {
-                              _panOffset = _currentPanOffsetNotifier.value;
-                            });
-                          }
+                          _viewport.offset.value = ActivityTimelineViewport.clampOffset(
+                              _scrollbarGesturePanOffsetStartValue - contentPanDelta,
+                              vpWidth, timelineWidth);
                         },
                         child: Container(
                           decoration: BoxDecoration(
@@ -2188,301 +1801,158 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                   },
                 ),
               ),
+            ],
           ]),
         ),
       );
     });
   }
 
+  Widget _decorateReorderProxy(Widget child, int index, Animation<double> animation) {
+    if (index >= _filteredActivities.length) return child;
+    final activity = _filteredActivities[index];
+    final rowCount = _projection.rows[activity.id]?.length ?? 0;
+    final largeGroup = activity.isHidden != true && rowCount > 32;
+    final proxy = largeGroup
+        ? Align(
+            alignment: Alignment.topLeft,
+            child: Material(
+              elevation: 4,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: Text(activity.title ?? ActivitiesComponentStrings.textUntitledActivity),
+              ),
+            ),
+          )
+        : child;
+    return AnimatedBuilder(
+      animation: animation,
+      child: proxy,
+      builder: (context, child) => largeGroup
+          ? child!
+          : Material(elevation: 6 * Curves.easeInOut.transform(animation.value), child: child),
+    );
+  }
+
   Widget _buildActivityWithAssignments(ActivityModel a, double timelineWidth,
       double viewportWidth, int itemIndexInFilteredList) {
-    final allAssignmentsForActivity = _activityAssignments[a] ?? [];
-    final validAssignments = allAssignmentsForActivity
-        .where((assign) =>
-            assign.userInfo != null &&
-            assign.user != null &&
-            assign.data?['isDragPreview'] != true)
-        .toList();
+    final isHidden = a.isHidden == true;
     final isDark = ActivityConstants.isDarkMode(context);
-    final String normalizedFilter =
-        Utilities.removeDiacritics(_globalTimelineFilter.toLowerCase());
-    bool activityTitleMatchesFilter = _globalTimelineFilter.isEmpty ||
-        Utilities.removeDiacritics(a.title?.toLowerCase() ?? "")
-            .contains(normalizedFilter);
-    Map<String?, List<ActivityAssignmentModel>> assignmentsByUser =
-        groupBy<ActivityAssignmentModel, String?>(
-            validAssignments, (assignment) => assignment.userInfo);
-    List<String?> sortedUserInfos = assignmentsByUser.keys.toList();
-    sortedUserInfos.sort((userInfoA, userInfoB) {
-      if (userInfoA == null || userInfoB == null) return 0;
-      final assignmentsA = assignmentsByUser[userInfoA] ?? [];
-      final assignmentsB = assignmentsByUser[userInfoB] ?? [];
-      bool hasPlaceA = assignmentsA.any((assign) => (assign.places).isNotEmpty);
-      bool hasPlaceB = assignmentsB.any((assign) => (assign.places).isNotEmpty);
-      if (hasPlaceA && !hasPlaceB) return -1;
-      if (!hasPlaceA && hasPlaceB) return 1;
-      bool hasEventA = assignmentsA.any((assign) => (assign.events).isNotEmpty);
-      bool hasEventB = assignmentsB.any((assign) => (assign.events).isNotEmpty);
-      if (hasEventA && !hasEventB) return -1;
-      if (!hasEventA && hasEventB) return 1;
-      final userA =
-          assignmentsA.firstOrNull?.user?.toFullNameString().toLowerCase() ??
-              userInfoA.toLowerCase();
-      final userB =
-          assignmentsB.firstOrNull?.user?.toFullNameString().toLowerCase() ??
-              userInfoB.toLowerCase();
-      return userA.compareTo(userB);
-    });
-    List<Widget> userRowsAndPreviews = [];
-    Set<String?> usersWithRenderedRows = {};
-    for (var userInfoId in sortedUserInfos) {
-      if (userInfoId == null) continue;
-      final userAssignmentsList = assignmentsByUser[userInfoId]!;
-      List<ActivityAssignmentModel>? assignmentsToConsiderForRendering;
-      if (_globalTimelineFilter.isEmpty) {
-        assignmentsToConsiderForRendering = List.from(userAssignmentsList);
-      } else {
-        if (activityTitleMatchesFilter) {
-          assignmentsToConsiderForRendering = List.from(userAssignmentsList);
-        } else {
-          List<ActivityAssignmentModel> filteredUserAssignmentsByName =
-              userAssignmentsList.where((assign) {
-            if (Utilities.removeDiacritics(
-                    assign.user!.toFullNameString().toLowerCase())
-                .contains(normalizedFilter)) {
-              return true;
-            }
-            for (var place in assign.places) {
-              if (Utilities.removeDiacritics(place.title?.toLowerCase() ?? "")
-                  .contains(normalizedFilter)) {
-                return true;
-              }
-            }
-            for (var event in assign.events) {
-              if (Utilities.removeDiacritics(event.title?.toLowerCase() ?? "")
-                  .contains(normalizedFilter)) {
-                return true;
-              }
-            }
-            return false;
-          }).toList();
-          if (filteredUserAssignmentsByName.isNotEmpty) {
-            assignmentsToConsiderForRendering = filteredUserAssignmentsByName;
-          }
-        }
-      }
-      if (assignmentsToConsiderForRendering != null &&
-          assignmentsToConsiderForRendering.isNotEmpty) {
-        List<ActivityAssignmentModel> assignmentsToRender =
-            List.from(assignmentsToConsiderForRendering);
-        final userForThisRow = assignmentsToRender[0].user;
-        if (userForThisRow == null) continue;
-        if (_hoveredActivityForPreview == a &&
-            _currentlyDraggedUser?.id == userInfoId &&
-            _previewStartTime != null) {
-          final draggedDuration = _getSnappedDragDuration();
-          final DateTimeRange pr = TimeClampingService.clampDateTimeRange(
-              initialStartTime: _previewStartTime!,
-              itemDuration: draggedDuration,
-              timelineStart: _timelineStart!,
-              timelineEnd: _timelineEnd!,
-              minAllowedDuration: ActivityConstants.kMinTimeLength);
-          assignmentsToRender.add(ActivityAssignmentModel(
-              activityId: a.id,
-              user: _currentlyDraggedUser,
-              userInfo: _currentlyDraggedUser!.id,
-              startTime: pr.start,
-              endTime: pr.end,
-              data: {'isDragPreview': true},
-              places: [],
-              events: []));
-          assignmentsToRender
-              .sort((a1, b1) => a1.startTime!.compareTo(b1.startTime!));
-        }
-        userRowsAndPreviews.add(_buildUserRow(
-            a, userForThisRow, assignmentsToRender, timelineWidth));
-        usersWithRenderedRows.add(userInfoId);
+    final rows = _projection.rows[a.id] ?? const [];
+    final previewUser = _hoveredActivityForPreview == a ? _currentlyDraggedUser : null;
+    final previewRange = _hoveredActivityForPreview == a ? _dropPreview : null;
+    final preview = previewUser != null && previewRange != null
+        ? ActivityAssignmentModel(
+            id: 'preview-${a.id}-${previewUser.id}',
+            activityId: a.id,
+            user: previewUser,
+            userInfo: previewUser.id,
+            startTime: previewRange.start,
+            endTime: previewRange.end,
+          )
+        : null;
+    var renderedRows = rows;
+    if (preview != null && previewUser != null) {
+      renderedRows = [...rows];
+      final index = rows.indexWhere((row) => row.first.userInfo == previewUser.id);
+      if (index >= 0) {
+        renderedRows[index] = [...rows[index], preview]
+          ..sort((left, right) => left.startTime!.compareTo(right.startTime!));
+      } else if (_projection.matchesTitle(a) ||
+          _projection.matchesUser(previewUser)) {
+        renderedRows.add([preview]);
       }
     }
-    if (_hoveredActivityForPreview == a &&
-        _currentlyDraggedUser != null &&
-        _previewStartTime != null &&
-        !usersWithRenderedRows.contains(_currentlyDraggedUser!.id)) {
-      bool showDraggedUserPreviewForThisActivity = false;
-      if (_globalTimelineFilter.isEmpty) {
-        showDraggedUserPreviewForThisActivity = true;
-      } else {
-        if (activityTitleMatchesFilter) {
-          showDraggedUserPreviewForThisActivity = true;
-        } else {
-          if (Utilities.removeDiacritics(
-                  _currentlyDraggedUser!.toFullNameString().toLowerCase())
-              .contains(normalizedFilter)) {
-            showDraggedUserPreviewForThisActivity = true;
-          }
-        }
-      }
-      if (showDraggedUserPreviewForThisActivity) {
-        final draggedDuration = _getSnappedDragDuration();
-        final DateTimeRange pr = TimeClampingService.clampDateTimeRange(
-            initialStartTime: _previewStartTime!,
-            itemDuration: draggedDuration,
-            timelineStart: _timelineStart!,
-            timelineEnd: _timelineEnd!,
-            minAllowedDuration: ActivityConstants.kMinTimeLength);
-        userRowsAndPreviews.add(_buildUserRow(
-            a,
-            _currentlyDraggedUser!,
-            [
-              ActivityAssignmentModel(
-                  activityId: a.id,
-                  user: _currentlyDraggedUser,
-                  userInfo: _currentlyDraggedUser!.id!,
-                  startTime: pr.start,
-                  endTime: pr.end,
-                  data: {'isDragPreview': true},
-                  places: [],
-                  events: [])
-            ],
-            timelineWidth));
-      }
+
+    Widget buildRow(BuildContext context, int index) {
+      final row = renderedRows[index];
+      return _buildUserRow(a, row.first.user!, row, timelineWidth,
+          dropPreview: row.first.userInfo == previewUser?.id ? preview : null);
     }
-    if (_globalTimelineFilter.isNotEmpty &&
-        !activityTitleMatchesFilter &&
-        userRowsAndPreviews.isEmpty) {
-      return SizedBox.shrink(key: ObjectKey(a));
-    }
-    final int displayIndex = _filteredActivities.indexOf(a);
+
+    final usesVirtualRows = !isHidden && renderedRows.length > 32;
+    final smallGroupRows = isHidden || usesVirtualRows
+        ? const <Widget>[]
+        : [
+            for (var index = 0; index < renderedRows.length; index++)
+              buildRow(context, index),
+          ];
+    final displayIndex = itemIndexInFilteredList;
     return Padding(
-      key: ObjectKey(a),
+      key: ValueKey(a.id),
       padding: const EdgeInsets.symmetric(vertical: 0),
       child: DragTarget<ActivityUserInfoModel>(
         onWillAcceptWithDetails: (details) {
+          if (!_canEdit || isHidden || _currentlyDraggedUser == null) return false;
+          _animationController.stop();
           _hideAssignmentDetailOverlay();
-          if (a.isHidden!) return false;
-          if (_timelineStart != null && _timelineEnd != null) {
-            bool needsStateUpdate = false;
-            DateTime snappedStartTime =
-                _calculateSnappedTimeFromOffset(details.offset, timelineWidth);
-            final Duration dynamicDuration = _getSnappedDragDuration();
-            final DateTimeRange clampedRange =
-                TimeClampingService.clampDateTimeRange(
-                    initialStartTime: snappedStartTime,
-                    itemDuration: dynamicDuration,
-                    timelineStart: _timelineStart!,
-                    timelineEnd: _timelineEnd!,
-                    minAllowedDuration: ActivityConstants.kMinTimeLength);
-            if (_hoveredActivityForPreview != a) {
-              _hoveredActivityForPreview = a;
-              needsStateUpdate = true;
-            }
-            if (_previewStartTime != clampedRange.start) {
-              _previewStartTime = clampedRange.start;
-              needsStateUpdate = true;
-            }
-            if (needsStateUpdate) setState(() {});
-            return true;
-          }
-          if (_hoveredActivityForPreview == a) {
-            setState(() {
-              _hoveredActivityForPreview = null;
-              _previewStartTime = null;
-            });
-          }
-          return false;
+          setState(() {
+            _hoveredActivityForPreview = a;
+            _dropPreview = _projectDrop(details.offset);
+          });
+          return true;
         },
         onMove: (details) {
-          if (a.isHidden!) return;
-          if (_hoveredActivityForPreview == a &&
-              _timelineStart != null &&
-              _timelineEnd != null) {
-            DateTime snappedStartTime =
-                _calculateSnappedTimeFromOffset(details.offset, timelineWidth);
-            final Duration dynamicDuration = _getSnappedDragDuration();
-            final DateTimeRange clampedRange =
-                TimeClampingService.clampDateTimeRange(
-                    initialStartTime: snappedStartTime,
-                    itemDuration: dynamicDuration,
-                    timelineStart: _timelineStart!,
-                    timelineEnd: _timelineEnd!,
-                    minAllowedDuration: ActivityConstants.kMinTimeLength);
-            if (_previewStartTime != clampedRange.start) {
-              setState(() => _previewStartTime = clampedRange.start);
-            }
-          }
+          if (!_canEdit || isHidden || _hoveredActivityForPreview != a) return;
+          final interval = _projectDrop(details.offset);
+          if (_dropPreview != interval) setState(() => _dropPreview = interval);
         },
-        onLeave: (data) {
-          if (_hoveredActivityForPreview == a) {
-            setState(() {
-              _hoveredActivityForPreview = null;
-              _previewStartTime = null;
-            });
-          }
+        onLeave: (_) {
+          if (_hoveredActivityForPreview != a) return;
+          setState(() {
+            _hoveredActivityForPreview = null;
+            _dropPreview = null;
+          });
         },
         onAcceptWithDetails: (details) {
-          if (_timelineStart == null || _timelineEnd == null || a.isHidden!) {
-            return;
+          if (!_canEdit || isHidden || _hoveredActivityForPreview != a) return;
+          final interval = _dropPreview;
+          _hoveredActivityForPreview = null;
+          _dropPreview = null;
+          if (interval != null) {
+            _session.edit((plan) => plan.assign(a.id, details.data,
+                interval.start, interval.end));
           }
-          final draggedDataOnDrop = details.data;
-          DateTime finalSnappedStartTime =
-              _calculateSnappedTimeFromOffset(details.offset, timelineWidth);
-          final Duration dynamicDuration = _getSnappedDragDuration();
-          final DateTimeRange finalClampedRange =
-              TimeClampingService.clampDateTimeRange(
-                  initialStartTime: finalSnappedStartTime,
-                  itemDuration: dynamicDuration,
-                  timelineStart: _timelineStart!,
-                  timelineEnd: _timelineEnd!,
-                  minAllowedDuration: ActivityConstants.kMinTimeLength);
-          final newAssignment = ActivityAssignmentModel(
-              activityId: a.id,
-              userInfo: draggedDataOnDrop.id!,
-              user: draggedDataOnDrop,
-              startTime: finalClampedRange.start,
-              endTime: finalClampedRange.end,
-              data: null,
-              places: [],
-              events: []);
-          setState(() {
-            _activityAssignments.putIfAbsent(a, () => []).add(newAssignment);
-            _hoveredActivityForPreview = null;
-            _previewStartTime = null;
-            _recalculateUserAssignedHours();
-            _recordStateChange();
-          });
         },
         builder: (ctx, candidateData, rejectedData) {
           bool isHighlighted = candidateData.isNotEmpty &&
               _hoveredActivityForPreview == a &&
-              !a.isHidden!;
+              !isHidden;
           Color activityHeaderBgColor;
           Color activityHeaderTextColor;
           Color activityContentBgColor;
           if (isDark) {
-            activityHeaderBgColor = a.isHidden!
+            activityHeaderBgColor = isHidden
                 ? Colors.grey.shade700.withOpacity(0.7)
                 : Colors.blueGrey.shade800.withOpacity(0.7);
             activityHeaderTextColor =
-                a.isHidden! ? Colors.white60 : Colors.white;
+                isHidden ? Colors.white60 : Colors.white;
             activityContentBgColor = isHighlighted
                 ? Theme.of(context).primaryColor.withAlpha(30)
                 : Colors.transparent;
           } else {
-            activityHeaderBgColor = a.isHidden!
+            activityHeaderBgColor = isHidden
                 ? Colors.grey.shade400.withOpacity(0.7)
                 : Colors.blueGrey.shade50.withOpacity(0.7);
             activityHeaderTextColor =
-                a.isHidden! ? Colors.white70 : Colors.black87;
+                isHidden ? Colors.white70 : Colors.black87;
             activityContentBgColor = isHighlighted
                 ? Colors.lightBlue.shade50.withOpacity(0.6)
                 : Colors.transparent;
           }
           List<Widget> activityContentChildren = [];
-          if (!a.isHidden!) {
-            if (userRowsAndPreviews.isNotEmpty) {
-              activityContentChildren.addAll(userRowsAndPreviews);
-            } else if ((_activityAssignments[a] == null ||
-                    _activityAssignments[a]!.isEmpty) &&
+          if (!isHidden) {
+            if (usesVirtualRows) {
+              activityContentChildren.add(ActivityVisibleRows(
+                activityId: a.id,
+                scroll: _activityScroll,
+                rowKeys: [for (final row in renderedRows) row.first.userInfo!],
+                buildRow: buildRow,
+                activeRow: _activeGestureRow,
+              ));
+            } else if (smallGroupRows.isNotEmpty) {
+              activityContentChildren.addAll(smallGroupRows);
+            } else if ((a.assignments?.isEmpty ?? true) &&
                 _globalTimelineFilter.isEmpty) {
               activityContentChildren.add(Padding(
                 padding: EdgeInsets.only(
@@ -2498,9 +1968,8 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                       fontStyle: FontStyle.italic),
                 ),
               ));
-            } else if (userRowsAndPreviews.isEmpty &&
-                _globalTimelineFilter.isNotEmpty &&
-                activityTitleMatchesFilter) {
+            } else if (_globalTimelineFilter.isNotEmpty &&
+                _projection.matchesTitle(a)) {
               activityContentChildren.add(Padding(
                 padding: const EdgeInsets.only(
                     left: ActivityConstants.kTimelineLabelWidth + 8.0,
@@ -2548,7 +2017,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                           child: Row(children: [
                             IconButton(
                               icon: Icon(
-                                  a.isHidden!
+                                  isHidden
                                       ? Icons.visibility_off_outlined
                                       : Icons.visibility_outlined,
                                   size: 13,
@@ -2558,20 +2027,25 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                               constraints:
                                   BoxConstraints(minWidth: 22, minHeight: 22),
                               splashRadius: 12,
-                              tooltip: a.isHidden!
+                              tooltip: isHidden
                                   ? ActivitiesComponentStrings
                                       .tooltipMarkVisible
                                   : ActivitiesComponentStrings
                                       .tooltipMarkHidden,
                               onPressed: () {
-                                setState(() {
-                                  a.isHidden = !a.isHidden!;
-                                  _recordStateChange();
-                                });
+                                if (!_canEdit) return;
+                                _session.edit((plan) => plan.toggleVisibility(a.id));
                               },
                             ),
                             Expanded(
-                                child: Padding(
+                                child: InkWell(
+                                  onTap: _canEdit ? () {
+                                    _timelineFocus.requestFocus();
+                                    setState(() {
+                                      if (!_selectedActivities.add(a.id)) _selectedActivities.remove(a.id);
+                                    });
+                                  } : null,
+                                  child: Padding(
                                     padding: const EdgeInsets.only(left: 1.0),
                                     child: Text(
                                         a.title ??
@@ -2580,8 +2054,9 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                                         style: TextStyle(
                                             fontSize: 11,
                                             fontWeight: FontWeight.bold,
+                                            decoration: _selectedActivities.contains(a.id) ? TextDecoration.underline : null,
                                             color: activityHeaderTextColor),
-                                        overflow: TextOverflow.ellipsis))),
+                                        overflow: TextOverflow.ellipsis)))),
                             PopupMenuButton<String>(
                               icon: Icon(Icons.more_vert,
                                   size: 15,
@@ -2598,6 +2073,16 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                                     height: 30,
                                     child: Text(
                                         ActivitiesComponentStrings.menuRename,
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            color: isDark
+                                                ? Colors.white
+                                                : Colors.black))),
+                                PopupMenuItem(
+                                    value: 'signupSettings',
+                                    height: 30,
+                                    child: Text(
+                                        'VolunteerSignup.edit'.tr(),
                                         style: TextStyle(
                                             fontSize: 12,
                                             color: isDark
@@ -2625,18 +2110,15 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                                                 : Colors.black))),
                               ],
                               onSelected: (v) {
+                                if (!_canEdit) return;
                                 _hideAssignmentDetailOverlay();
                                 if (v == 'delete') {
-                                  setState(() {
-                                    _bundle!.activities!.remove(a);
-                                    _activityAssignments.remove(a);
-                                    _selectedActivities.remove(a);
-                                    _updateFilteredActivities();
-                                    _recalculateUserAssignedHours();
-                                    _recordStateChange();
-                                  });
+                                  _selectedActivities.remove(a.id);
+                                  _session.edit((plan) => plan.removeActivities({a.id}));
                                 } else if (v == 'rename') {
                                   _showRenameDialog(a);
+                                } else if (v == 'signupSettings') {
+                                  _showSignupEditor(a);
                                 } else if (v == 'details') {
                                   showDialog(
                                     context: context,
@@ -2656,7 +2138,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                           ]))),
                   Expanded(
                       child: ValueListenableBuilder<double>(
-                          valueListenable: _currentPanOffsetNotifier,
+                          valueListenable: _viewport.offset,
                           builder: (context, currentPanOffsetValue, child) {
                             return ClipRect(
                                 child: Transform.translate(
@@ -2667,9 +2149,7 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                                         child: CustomPaint(
                                           foregroundPainter:
                                               VerticalGridLinesPainter(
-                                            start: _timelineStart!,
-                                            end: _timelineEnd!,
-                                            pps: _basePps * _scale,
+                                            geometry: _geometry,
                                             viewHeight: 24,
                                             isDarkMode: isDark,
                                           ),
@@ -2690,205 +2170,134 @@ class _ActivitiesContentState extends State<ActivitiesContent>
   }
 
   Widget _buildUserRow(ActivityModel activity, ActivityUserInfoModel userInfo,
-      List<ActivityAssignmentModel> assignments, double timelineWidth) {
-    if (assignments.isEmpty &&
-        (_copyDragPreview == null ||
-            _copyDragPreview?.userInfo != userInfo.id ||
-            _copyDragSource?.activityId != activity.id)) {
-      return const SizedBox.shrink();
-    }
+      List<ActivityAssignmentModel> assignments, double timelineWidth,
+      {ActivityAssignmentModel? dropPreview}) {
+    final copySource = _copyDragSource;
+    final copyPreview =
+        copySource?.activityId == activity.id && copySource?.userInfo == userInfo.id
+            ? _copyDragPreview
+            : null;
+    final isHidden = activity.isHidden == true;
     final isDark = ActivityConstants.isDarkMode(context);
-    final isHostingPreview =
-        assignments.any((u) => u.data?['isDragPreview'] == true);
     final color = ActivityConstants.darkUserColors[
         userInfo.hashCode % ActivityConstants.darkUserColors.length];
     final avatarTextColor = Colors.white;
-    final List<ActivityAssignmentModel> assignmentsToRender =
-        assignments.toList();
-    if (_copyDragPreview != null &&
-        _copyDragPreview?.userInfo == userInfo.id &&
-        _copyDragSource?.activityId == activity.id) {
-      assignmentsToRender.add(_copyDragPreview!);
-    }
+    final shifts = copyPreview == null ? assignments : [...assignments, copySource!];
 
-    // --- OPTIMIZATION START ---
-    // The expensive part of the row (the timeline with all assignment bars)
-    // is built here once and passed as a 'child' to the ValueListenableBuilder.
-    // This prevents it from being rebuilt on every pan update. It will only be
-    // rebuilt when the underlying data changes (e.g., on zoom, data edit, etc.).
+    // Keep block layout independent of horizontal pan updates.
     final Widget timelineContent = SizedBox(
       width: timelineWidth,
-      height: 26,
+      height: ActivityConstants.kTimelineRowHeight,
       child: RepaintBoundary(
         child: CustomPaint(
           painter: VerticalGridLinesPainter(
-              start: _timelineStart!,
-              end: _timelineEnd!,
-              pps: _basePps * _scale,
-              viewHeight: 26,
-              isDarkMode: isDark),
+            geometry: _geometry,
+            viewHeight: ActivityConstants.kTimelineRowHeight,
+            isDarkMode: isDark,
+          ),
           child: Stack(
-            children: assignmentsToRender.map((u) {
-              final bool isPreview = u.data?['isDragPreview'] == true;
+            children: shifts.indexed.map((entry) {
+              final (index, u) = entry;
+              final isCopyPreview = index == assignments.length;
+              final isPreview = isCopyPreview || identical(u, dropPreview);
+              final preview = isCopyPreview ? copyPreview : null;
               Color itemBarColor = isPreview ? color.withOpacity(0.6) : color;
-              if (activity.isHidden!) {
+              if (isHidden) {
                 itemBarColor =
                     (isDark ? Colors.grey.shade600 : Colors.grey.shade500)
                         .withOpacity(isPreview ? 0.5 : 0.7);
               }
-              final bool isDraggable = !isPreview && !activity.isHidden!;
+              final isDraggable = _canEdit && !isPreview && !isHidden;
+              final gestureEpoch = _gestureEpoch;
               Widget timelineRowWidget = TimelineRow(
-                key: ValueKey(
-                    "assign_${u.id}_${u.startTime?.millisecondsSinceEpoch}_${u.endTime?.millisecondsSinceEpoch}_${u.places.length}_${u.events.length}_${isPreview}_${activity.isHidden!}"),
-                start: _timelineStart!,
-                end: _timelineEnd!,
-                itemStart: u.startTime!,
-                itemEnd: u.endTime!,
+                key: ValueKey(isCopyPreview ? 'preview-copy-${u.id}' : u.id),
+                geometry: _geometry,
+                pan: _viewport.offset,
+                gestureEpoch: gestureEpoch,
+                itemStart: preview?.start ?? u.startTime!,
+                itemEnd: preview?.end ?? u.endTime!,
+                isPreview: isPreview,
                 barColor: itemBarColor,
-                onTapBar: isPreview || activity.isHidden!
+                onTapBar: isPreview || isHidden
                     ? null
                     : (details) =>
                         _showAssignmentDetailOverlay(u, details.globalPosition),
-                onDragStart: _hideAssignmentDetailOverlay,
-                onDragEnd: isPreview || activity.isHidden!
+                onDragStart: () {
+                  _activeGestureRow.value = (activityId: activity.id, userId: userInfo.id!);
+                  _timelineFocus.requestFocus();
+                  _animationController.stop();
+                  _hideAssignmentDetailOverlay();
+                },
+                onDragCancel: () => _activeGestureRow.value = null,
+                onDragEnd: isPreview || isHidden
                     ? (ns, ne) {}
                     : (finalStart, finalEnd) {
-                        if (_timelineStart == null || _timelineEnd == null) {
-                          return;
-                        }
-                        final DateTimeRange finalClampedRange =
-                            TimeClampingService.clampDateTimeRange(
-                                initialStartTime: finalStart,
-                                itemDuration: finalEnd.difference(finalStart),
-                                timelineStart: _timelineStart!,
-                                timelineEnd: _timelineEnd!,
-                                minAllowedDuration:
-                                    ActivityConstants.kMinTimeLength);
-                        if (u.startTime != finalClampedRange.start ||
-                            u.endTime != finalClampedRange.end) {
-                          setState(() {
-                            u.startTime = finalClampedRange.start;
-                            u.endTime = finalClampedRange.end;
-                            _recalculateUserAssignedHours();
-                            _recordStateChange();
-                          });
-                        }
+                        _activeGestureRow.value = null;
+                        if (!_canEdit || gestureEpoch != _gestureEpoch) return;
+                        _session.edit((plan) =>
+                            plan.retime(activity.id, u.id, finalStart, finalEnd));
                       },
                 draggable: isDraggable &&
                     !_isModifierKeyPressedForScroll &&
                     _copyDragSource == null,
-                zoomScale: _scale,
-                onPlaceOrEventDropped: isPreview || activity.isHidden!
+                onPlaceOrEventDropped: isPreview || isHidden
                     ? null
                     : (droppedItemData) {
-                        _handlePlaceOrEventDropOnAssignment(u, droppedItemData);
+                        _changeAssignmentLink(u, droppedItemData, add: true);
                       },
                 assignment: u,
                 isDarkMode: isDark,
               );
-              if (isDraggable) {
+              if (!isPreview && !isHidden) {
                 return GestureDetector(
+                  key: ValueKey('copy-${u.id}'),
                   onHorizontalDragStart: (details) {
-                    if (!_isModifierKeyPressedForScroll) {
-                      return;
-                    }
+                    if (!_canEdit || !_isModifierKeyPressedForScroll) return;
+                    _timelineFocus.requestFocus();
                     _hideAssignmentDetailOverlay();
-                    _gestureDragStartX = details.globalPosition.dx;
+                    _animationController.stop();
+                    _copyStartX = details.globalPosition.dx - _viewport.offset.value;
+                    _activeGestureRow.value = (activityId: activity.id, userId: userInfo.id!);
                     setState(() {
                       _copyDragSource = u;
-                      _copyDragPreview = ActivityAssignmentModel(
-                        activityId: u.activityId,
-                        userInfo: u.userInfo,
-                        user: u.user,
-                        startTime: u.startTime,
-                        endTime: u.endTime,
-                        places: List.from(u.places),
-                        events: List.from(u.events),
-                        data: {'isDragPreview': true},
-                      );
+                      _copyDragPreview = (start: u.startTime!, end: u.endTime!);
                     });
                   },
                   onHorizontalDragUpdate: (details) {
                     if (_copyDragSource != u) return;
                     if (!_isModifierKeyPressedForScroll) {
                       setState(() {
+                        _activeGestureRow.value = null;
                         _copyDragSource = null;
                         _copyDragPreview = null;
                       });
                       return;
                     }
-                    final pps = _basePps * _scale;
-                    if (pps == 0) return;
-                    final double dragDeltaX =
-                        details.globalPosition.dx - _gestureDragStartX;
-                    final Duration timeDelta =
-                        Duration(seconds: (dragDeltaX / pps).round());
-                    final DateTime previewStartTime =
-                        _copyDragSource!.startTime!.add(timeDelta);
-                    final Duration originalDuration = _copyDragSource!.endTime!
-                        .difference(_copyDragSource!.startTime!);
-                    final Duration snapStep = _scale < 0.5
-                        ? ActivityConstants.kSnapStepCoarse
-                        : ActivityConstants.kSnapStepFine;
-                    DateTime snappedStartTime = previewStartTime;
-                    if (snapStep.inSeconds > 0) {
-                      final int numSnapSteps = (previewStartTime
-                                  .difference(_timelineStart!)
-                                  .inSeconds /
-                              snapStep.inSeconds)
-                          .round();
-                      snappedStartTime = _timelineStart!.add(
-                          Duration(seconds: numSnapSteps * snapStep.inSeconds));
-                    }
-                    final clampedRange = TimeClampingService.clampDateTimeRange(
-                        initialStartTime: snappedStartTime,
-                        itemDuration: originalDuration,
-                        timelineStart: _timelineStart!,
-                        timelineEnd: _timelineEnd!,
-                        minAllowedDuration: ActivityConstants.kMinTimeLength);
-                    if (_copyDragPreview?.startTime != clampedRange.start ||
-                        _copyDragPreview?.endTime != clampedRange.end) {
-                      setState(() {
-                        _copyDragPreview = ActivityAssignmentModel(
-                            activityId: _copyDragPreview!.activityId,
-                            userInfo: _copyDragPreview!.userInfo,
-                            user: _copyDragPreview!.user,
-                            startTime: clampedRange.start,
-                            endTime: clampedRange.end,
-                            places: _copyDragPreview!.places,
-                            events: _copyDragPreview!.events,
-                            data: _copyDragPreview!.data);
-                      });
+                    final delta = _geometry.deltaForPixels(
+                        details.globalPosition.dx - _viewport.offset.value - _copyStartX);
+                    final clampedRange = _geometry.project(ActivityGesture.move,
+                        (start: u.startTime!, end: u.endTime!), delta);
+                    if (_copyDragPreview != clampedRange) {
+                      setState(() => _copyDragPreview = clampedRange);
                     }
                   },
                   onHorizontalDragEnd: (details) {
+                    if (!_canEdit) return;
                     if (_copyDragSource != u || _copyDragPreview == null) {
                       return;
                     }
 
-                    final newAssignment = ActivityAssignmentModel(
-                      activityId: _copyDragSource!.activityId,
-                      userInfo: _copyDragSource!.userInfo,
-                      user: _copyDragSource!.user,
-                      startTime: _copyDragPreview!.startTime,
-                      endTime: _copyDragPreview!.endTime,
-                      places: List.from(_copyDragSource!.places),
-                      events: List.from(_copyDragSource!.events),
-                      data: null,
-                    );
-
-                    _activityAssignments
-                        .putIfAbsent(activity, () => [])
-                        .add(newAssignment);
+                    final preview = _copyDragPreview!;
+                    _activeGestureRow.value = null;
                     _copyDragSource = null;
                     _copyDragPreview = null;
-                    _recalculateUserAssignedHours();
-
-                    _recordStateChange();
+                    _session.edit((plan) => plan.copy(activity.id, u.id,
+                        start: preview.start, end: preview.end));
                   },
                   onHorizontalDragCancel: () {
                     if (_copyDragSource == u) {
                       setState(() {
+                        _activeGestureRow.value = null;
                         _copyDragSource = null;
                         _copyDragPreview = null;
                       });
@@ -2903,12 +2312,12 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         ),
       ),
     );
-    // --- OPTIMIZATION END ---
 
     return Container(
-        height: 26,
+        key: ValueKey('activity-${activity.id}-user-${userInfo.id}'),
+        height: ActivityConstants.kTimelineRowHeight,
         decoration: BoxDecoration(
-            color: isHostingPreview && !activity.isHidden!
+            color: dropPreview != null && !isHidden
                 ? color.withOpacity(0.1)
                 : Colors.transparent,
             border: Border(
@@ -2928,12 +2337,19 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                         color: color,
                         border: Border.all(
                             color: color.withOpacity(0.7), width: 1.0)),
-                    child: Center(
-                        child: Text(userInfo.getInitials(),
-                            style: TextStyle(
-                                fontSize: 9,
-                                color: avatarTextColor,
-                                fontWeight: FontWeight.bold)))),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        userInfo.getInitials(),
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontSize: 8,
+                          color: avatarTextColor,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    )),
                 const SizedBox(width: 3),
                 Expanded(
                     child: Text(userInfo.toFullNameString(),
@@ -2962,31 +2378,29 @@ class _ActivitiesContentState extends State<ActivitiesContent>
                                 color: isDark ? Colors.white : Colors.black))),
                   ],
                   onSelected: (v) {
+                    if (!_canEdit) return;
                     _hideAssignmentDetailOverlay();
                     if (v == 'delete_user_from_activity') {
-                      setState(() {
-                        _activityAssignments[activity]?.removeWhere((assign) =>
-                            assign.userInfo == userInfo.id &&
-                            assign.data?['isDragPreview'] != true);
-                        _recalculateUserAssignedHours();
-                        _recordStateChange();
-                      });
+                      _session.edit((plan) => plan.removeUser(activity.id, userInfo.id));
                     }
                   },
                 ),
               ])),
-          ValueListenableBuilder<double>(
-              valueListenable: _currentPanOffsetNotifier,
-              // By passing the pre-built 'timelineContent' as the child,
-              // the builder function only has to do a cheap transform,
-              // not rebuild the entire timeline row on pan.
-              child: timelineContent,
-              builder: (context, currentPanOffsetValue, child) {
-                return ClipRect(
-                    child: Transform.translate(
-                        offset: Offset(currentPanOffsetValue, 0),
-                        child: child));
-              }),
+          Expanded(
+            child: ClipRect(
+              child: OverflowBox(
+                alignment: Alignment.centerLeft,
+                minWidth: timelineWidth,
+                maxWidth: timelineWidth,
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _viewport.offset,
+                  child: timelineContent,
+                  builder: (context, offset, child) =>
+                      Transform.translate(offset: Offset(offset, 0), child: child),
+                ),
+              ),
+            ),
+          ),
         ]));
   }
 }

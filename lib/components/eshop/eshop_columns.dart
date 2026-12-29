@@ -1099,9 +1099,11 @@ class EshopColumns {
                 }
 
                 Widget action(bool refund) {
-                  final enabled =
-                      (refund ? ((operations?.canRefund ?? false) || (operations?.canViewHistory ?? false)) : operations?.canRecord) ==
-                      true;
+                  final enabled = refund
+                      ? operations?.canOpenRefund == true
+                      : operations?.canAddPayment == true;
+                  final historyOnly =
+                      refund && operations?.refundHistoryOnly == true;
                   return SizedBox(
                     width: 32,
                     child: IconButton(
@@ -1109,11 +1111,13 @@ class EshopColumns {
                       color: ctx.stateManager.style.cellTextStyle.color,
                       disabledColor: ctx.stateManager.style.cellTextStyle.color?.withValues(alpha: .38),
                       tooltip: refund
-                          ? PaymentOperationStrings.text('refund')
+                          ? PaymentOperationStrings.refundAction(historyOnly: historyOnly)
                           : OrdersStrings.addPayment,
                       onPressed: enabled ? () => open(refund) : null,
                       icon: Icon(
-                        refund
+                        historyOnly
+                            ? Icons.history
+                            : refund
                             ? Icons.remove_circle_outline
                             : Icons.add_circle_outline,
                         size: 18,

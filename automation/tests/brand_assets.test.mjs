@@ -77,3 +77,42 @@ test('opt-in PWA icon URLs follow the selected artwork and preserve app identity
     assert.deepEqual(await manifestContents(), [original, original]);
   } finally { await rm(root, {recursive: true, force: true}); }
 });
+
+test('AV branding requires its own icons and uses their content keys in both browser shells', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'festapp-av-brand-'));
+  const directory = 'assets/brand/absolventsky-velehrad/web-icons';
+  const product = 'assets/brand/vstupenky-online/web-icons';
+  const logo = 'assets/icons/absolventsky-velehrad.png';
+  const icons = ['favicon.ico', 'favicon-16x16.png', 'favicon-32x32.png',
+    'android-chrome-192x192.png', 'android-chrome-512x512.png', 'apple-touch-icon.png'];
+  const run = (...args) => spawnSync('python3', ['automation/configure_brand_assets.py', '--root', root,
+    '--logo', logo, '--dark-logo', logo, '--loading-style', 'spinner',
+    '--tenant-id', 'absolventskyvelehrad', ...args], {cwd: path.resolve(import.meta.dirname, '../..'), encoding: 'utf8'});
+  try {
+    for (const dir of ['web', 'web_client', 'assets/icons', directory, product]) {
+      await mkdir(path.join(root, dir), {recursive: true});
+    }
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=', 'base64');
+    await writeFile(path.join(root, logo), png);
+    for (const shell of ['web/index.html', 'web_client/index.html']) {
+      await writeFile(path.join(root, shell), '<link rel="shortcut icon" href="/favicon.ico">');
+    }
+    assert.match(run().stderr, /requires its own web icons/);
+    assert.match(run('--icon-dir', product).stderr, /requires its own web icons/);
+    assert.match(run('--icon-dir', directory, '--logo', 'assets/icons/fstappicon.png').stderr, /requires its own logo/);
+    assert.match(run('--icon-dir', directory).stderr, /Missing configured icon/);
+
+    for (const name of icons) await writeFile(path.join(root, directory, name), `AV ${name}`);
+    await writeFile(path.join(root, product, 'favicon.ico'), 'AV favicon.ico');
+    assert.match(run('--icon-dir', directory).stderr, /vstupenky-online icon/);
+
+    await writeFile(path.join(root, product, 'favicon.ico'), 'ticketing icon');
+    const result = run('--icon-dir', directory, '--version-pwa-icons');
+    assert.equal(result.status, 0, result.stderr);
+    const stamp = createHash('sha256').update('AV favicon.ico').digest('hex').slice(0, 12);
+    for (const shell of ['web/index.html', 'web_client/index.html']) {
+      assert.match(await readFile(path.join(root, shell), 'utf8'), new RegExp(`festapp-icon=${stamp}`));
+    }
+    assert.equal(await readFile(path.join(root, 'web_client/public/favicon.ico'), 'utf8'), 'AV favicon.ico');
+  } finally { await rm(root, {recursive: true, force: true}); }
+});

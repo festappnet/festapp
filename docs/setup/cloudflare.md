@@ -9,6 +9,9 @@ For a routine tenant web release, follow the
 [Pages deployment guide](../../automation/cloudflare/README.md).
 For the backend origin, follow [server deployment](server_deployment.md).
 
+See [self-hosted service requirements](self_hosted_services.md) for the
+complete setup order and dependencies across providers.
+
 ## Services and ownership
 
 | Service | Repository source | Purpose |

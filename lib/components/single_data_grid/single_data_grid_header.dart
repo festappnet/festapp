@@ -130,16 +130,26 @@ class _SingleDataGridHeaderState<T extends ITrinaRowModel>
         (a.afterRowCount ? rightActions : leftActions).add(
           AnimatedBuilder(
             animation: widget.stateManager,
-            builder: (context, _) => ElevatedButton(
-              onPressed: a.action == null ||
+            builder: (context, _) {
+              final onPressed =
+                  a.action == null ||
                       (a.requiresSelection &&
-                          !widget.stateManager.refRows.filterOrOriginalList
-                              .any((row) => row.checked == true)) ||
+                          !widget.stateManager.refRows.filterOrOriginalList.any(
+                            (row) => row.checked == true,
+                          )) ||
                       (a.isEnabled != null && !a.isEnabled!())
                   ? null
-                  : () => a.action!(controller, null),
-              child: Text(a.name ?? "---"),
-            ),
+                  : () => a.action!(controller, null);
+              final label = Text(a.name ?? "---");
+              final icon = a.icon;
+              return icon == null
+                  ? ElevatedButton(onPressed: onPressed, child: label)
+                  : ElevatedButton.icon(
+                      onPressed: onPressed,
+                      icon: Icon(icon),
+                      label: label,
+                    );
+            },
           ),
         );
       }

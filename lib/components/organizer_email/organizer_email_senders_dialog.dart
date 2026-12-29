@@ -204,10 +204,14 @@ class _OrganizerEmailSendersDialogState
                     padding: const EdgeInsets.only(bottom: 12),
                     child: Text(organizerSenderText('verificationRequired')),
                   ),
+                Text(
+                  organizerSenderText('orderDefault'),
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 8),
                 InputDecorator(
-                  decoration: InputDecoration(
-                    border: const OutlineInputBorder(),
-                    labelText: organizerSenderText('orderDefault'),
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
                   ),
                   child: DropdownButtonHideUnderline(
                     child: DropdownButton<String>(

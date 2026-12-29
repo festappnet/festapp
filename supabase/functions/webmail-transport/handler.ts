@@ -1,6 +1,6 @@
 const live = new Set([
   'webmail_resolve_recipient', 'webmail_register_upload', 'webmail_receive',
-  'webmail_reserve_classification', 'webmail_inbound_receipts', 'webmail_purge_batch', 'webmail_purge_ack',
+  'webmail_reserve_classification', 'webmail_inbound_receipts', 'webmail_inbound_inventory', 'webmail_export_worker', 'webmail_purge_batch', 'webmail_purge_ack',
 ]);
 const archive = new Set([
   'webmail_workspace_target', 'webmail_workspace_receipts', 'webmail_import_workspace',
@@ -56,5 +56,13 @@ export async function webmailTransport(req: Request, options: Options) {
     } else if (args.p_organization !== options.archiveOrganization) return reply({ error: 'archive_scope_mismatch' }, 403);
   }
   try { return reply(await options.invoke(name, args)); }
-  catch { return reply({ error: 'transport_failed' }, 503); }
+  catch (error) {
+    // Only explicit data-validation failures stop retries. Infrastructure,
+    // permission and unclassified SQL failures must remain recoverable.
+    if (name === 'webmail_receive' && error instanceof Error &&
+      ['webmail_invalid_delivery', 'webmail_invalid_route'].includes(error.message)) {
+      return reply({ error: 'invalid_payload' }, 422);
+    }
+    return reply({ error: 'transport_failed' }, 503);
+  }
 }

@@ -1,3 +1,4 @@
+import { createConfirmationReceipt } from "../_shared/confirmationReceipt.ts";
 import { orderEmailOverviewUrl } from '../_shared/orderEmailOverview.ts';
 import { executeConfirmedWaitlistOrder } from "./confirmedWaitlistOrder.ts";
 import { executeConfirmedFormOrder } from "./confirmedFormOrder.ts";
@@ -265,6 +266,9 @@ Deno.serve(async (req) => {
     if (waitlistAcceptance && !rpcResult.error) {
       acceptanceEnvelope = rpcResult.envelope;
     }
+    if (waitlistAcceptance && rpcResult.error?.code === "PT429") {
+      return Response.json(rpcResult.order, { headers: corsHeaders });
+    }
     if (waitlistAcceptance && rpcResult.error) {
       return new Response(
         JSON.stringify({ error: "waitlist_command_failed" }),
@@ -403,28 +407,10 @@ Deno.serve(async (req) => {
       } catch { /* A committed order remains successful; email can recover the link. */ }
     }
 
-    // Capability creation is an additive read feature; failure must not fail a committed order.
-    let deliveryReceipt: string | undefined;
-    try {
-      const capability = Array.from(
-        crypto.getRandomValues(new Uint8Array(32)),
-        (b) => b.toString(16).padStart(2, "0"),
-      ).join("");
-      const hash = Array.from(
-        new Uint8Array(
-          await crypto.subtle.digest(
-            "SHA-256",
-            new TextEncoder().encode(capability),
-          ),
-        ),
-        (b) => b.toString(16).padStart(2, "0"),
-      ).join("");
-      const { data, error } = await supabaseAdmin.rpc(
-        "create_email_confirmation_receipt",
-        { p_command: commandId, p_order: ticketOrder.order.id, p_hash: hash },
-      );
-      if (!error && data === true) deliveryReceipt = capability;
-    } catch { /* success and QR remain authoritative */ }
+    const deliveryReceipt = await createConfirmationReceipt(
+      commandId,
+      ticketOrder.order.id,
+    );
     return new Response(
       JSON.stringify(
         waitlistAcceptance

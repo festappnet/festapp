@@ -72,7 +72,7 @@ export class OrderResult {
             const email = resultData?.ticketOrder?.order?.data?.email;
             subtitle = isWaitlist ? `${WaitlistStrings.text('waitingStatus', tone)} ${WaitlistStrings.text('resultNextStep', tone)}` : PublicOrderStrings.confirmationInfo(tone, Boolean(resultData?.payment_qr), typeof email === 'string' ? email.trim() : '');
         } else if (resultData?.code === 429 && resultData.errorCode === 'ABUSE_LIMIT_EXCEEDED') {
-            title = PublicOrderStrings.text(hasTickets ? 'PublicOrder.capacityOrderTitle' : 'PublicOrder.capacityRegistrationTitle', tone);
+            title = PublicOrderStrings.text(hasTickets && !isWaitlist ? 'PublicOrder.capacityOrderTitle' : 'PublicOrder.capacityRegistrationTitle', tone);
             const reason = resultData.limitReason === 'email_recipient' ? 'emailRecipientLimit'
                 : resultData.limitReason === 'email_service' ? 'emailServiceLimit' : 'serviceLimit';
             subtitle = PublicOrderStrings.text(`PublicOrder.${reason}`, tone);
@@ -143,7 +143,7 @@ export class OrderResult {
                 </div>
                 <p class="result-occasion-title"></p>
                 <h2 class="result-title ${colorClass}"></h2>
-                <p class="result-subtitle"></p>
+                <p class="result-subtitle" aria-live="polite"></p>
                 <p class="result-order-symbol"></p>
                 <div class="result-payment-details"></div>
                 
@@ -254,11 +254,24 @@ export class OrderResult {
             renderPaymentDetails(paymentHost, paymentQr, { occasionTitle: formModel.occasionId?.title || formModel.title, orderSymbol });
         }
 
-        if (success && !isWaitlist && resultData?.delivery_receipt) {
+        if (success && resultData?.delivery_receipt) {
+            const wrapper = container.querySelector('.result-icon-wrapper');
+            const heading = container.querySelector('.result-title');
+            const description = container.querySelector('.result-subtitle');
             container._orderDeliveryObserver = observeOrderDelivery(resultData.delivery_receipt, state => {
                 if (!container.isConnected) { container._orderDeliveryObserver?.stop(); return; }
-                const email = resultData?.ticketOrder?.order?.data?.email;
-                container.querySelector('.result-subtitle').textContent = PublicOrderStrings.confirmationInfo(tone, Boolean(resultData?.payment_qr), typeof email === 'string' ? email.trim() : '', state);
+                const confirmed = ['accepted', 'delivered'].includes(state);
+                wrapper.classList.toggle('success-color', confirmed);
+                heading.classList.toggle('success-color', confirmed);
+                wrapper.querySelector('.result-icon').innerHTML = orderIcon(confirmed ? 'check_circle' : 'info');
+                if (state === 'deferred') {
+                    description.textContent = PublicOrderStrings.text('PublicOrder.confirmationDeferred', tone);
+                } else if (isWaitlist) {
+                    description.textContent = confirmed ? subtitle : PublicOrderStrings.text('PublicOrder.confirmationUnverified', tone);
+                } else {
+                    const email = resultData?.ticketOrder?.order?.data?.email;
+                    description.textContent = PublicOrderStrings.confirmationInfo(tone, Boolean(resultData?.payment_qr), typeof email === 'string' ? email.trim() : '', state);
+                }
             }, {alive: () => container.isConnected});
         }
 

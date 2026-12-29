@@ -98,10 +98,16 @@ BEGIN
     AND coalesce(b.supported_currencies,'{}'::text[]) @> ARRAY[trim(p.currency_code)]));
   RETURN jsonb_build_object('providerId','bank','configured',bank,'available',bank,'supportedSurfaces','[]'::jsonb);
  ELSIF p_operation='operation_capabilities' THEN
-  ready:=public.bank_refund_readiness_internal((p_args->>'orderId')::bigint);
+  -- The grid offers read-only bank instructions. Only detail/command
+  -- contexts need the legacy bank write readiness and its account checks.
+  IF p_args->'paymentGrid' IS DISTINCT FROM 'true'::jsonb THEN
+   ready:=public.bank_refund_readiness_internal((p_args->>'orderId')::bigint);
+  END IF;
   RETURN jsonb_build_object('id','bank','displayName','Bank transfer','record',false,
    'instructions',EXISTS(SELECT 1 FROM eshop.orders o JOIN eshop.payment_info pi ON pi.id=o.payment_info
-    WHERE o.id=(p_args->>'orderId')::bigint AND pi.payment_method='bank' AND public.can_read_orders(o.occasion)
+    WHERE o.id=(p_args->>'orderId')::bigint AND pi.payment_method='bank'
+    AND CASE WHEN p_args->'paymentGrid'='true'::jsonb THEN p_args->'canReadOrders'='true'::jsonb
+             ELSE public.can_read_orders(o.occasion) END
     AND ((trim(pi.currency_code)='CZK' AND pi.variable_symbol IS NOT NULL)
      OR (trim(pi.currency_code)='EUR' AND public.is_valid_creditor_reference(pi.creditor_reference)))),
    'refund',(CASE WHEN p_args ? 'permissions' THEN coalesce((p_args#>>'{permissions,can_refund_bank}')::boolean,false)

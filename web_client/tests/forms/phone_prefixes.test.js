@@ -12,6 +12,7 @@ const dom = new JSDOM('<!DOCTYPE html><html><body><div id="test-container"></div
 global.window = dom.window;
 global.document = dom.window.document;
 global.HTMLElement = dom.window.HTMLElement;
+global.Event = dom.window.Event;
 
 describe('TextFieldBuilder Phone Prefixes', () => {
     let container;
@@ -79,6 +80,28 @@ describe('TextFieldBuilder Phone Prefixes', () => {
         const chips = badgesContainer.querySelectorAll('.phone-badge-chip');
         assert.equal(chips.length, 2);
         assert.equal(chips[0].textContent, 'CZ +420');
+    });
+
+    it('keeps every digit when the selected country prefix is already present without a plus', () => {
+        TextFieldBuilder._attachPhoneLogic(input, container, null);
+        const chips = badgesContainer.querySelectorAll('.phone-badge-chip');
+        let observedValue;
+        container.addEventListener('input', event => { observedValue = event.target.value; });
+        for (const [prefix, chip] of [['420', chips[0]], ['421', chips[1]]]) {
+            input.value = `${prefix} 777 123 456`;
+            input.dispatchEvent(new window.Event('input'));
+            chip.click();
+            assert.equal(input.value, `+${prefix} 777 123 456`);
+            assert.equal(observedValue, input.value);
+            assert.equal(input.checkValidity(), true);
+        }
+        input.value = '420 777 123 456';
+        chips[1].click();
+        assert.equal(input.value, '+421 777 123 456');
+
+        input.value = '420 123 456';
+        chips[0].click();
+        assert.equal(input.value, '+420 420 123 456');
     });
 
     it('should apply selected prefix logic on click', () => {

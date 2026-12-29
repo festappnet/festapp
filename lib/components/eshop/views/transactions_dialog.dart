@@ -91,10 +91,9 @@ class _OrderPaymentsContentState extends State<OrderPaymentsContent> {
   }
 
   Future<void> _paymentOperation({bool refund = false}) async {
-    if (!(refund
-        ? (_operations.canRefund || _operations.canViewHistory)
-        : (_operations.canRecord || _actions.pairingAccountId != null)))
+    if (!(refund ? _operations.canOpenRefund : _operations.canAddPayment)) {
       return;
+    }
     final changed = await showOrderPaymentOperationDialog(
       context,
       orderId: widget.orderId,
@@ -178,9 +177,7 @@ class _OrderPaymentsContentState extends State<OrderPaymentsContent> {
                     runSpacing: 10,
                     children: [
                       ElevatedButton(
-                        onPressed:
-                            (_operations.canRecord ||
-                                _actions.pairingAccountId != null)
+                        onPressed: _operations.canAddPayment
                             ? () => _paymentOperation()
                             : null,
                         style: ElevatedButton.styleFrom(
@@ -195,9 +192,7 @@ class _OrderPaymentsContentState extends State<OrderPaymentsContent> {
                         child: Text(OrdersStrings.addPayment),
                       ),
                       ElevatedButton(
-                        onPressed:
-                            (_operations.canRefund ||
-                                _operations.canViewHistory)
+                        onPressed: _operations.canOpenRefund
                             ? () => _paymentOperation(refund: true)
                             : null,
                         style: ElevatedButton.styleFrom(
@@ -209,7 +204,11 @@ class _OrderPaymentsContentState extends State<OrderPaymentsContent> {
                             borderRadius: BorderRadius.circular(8),
                           ),
                         ),
-                        child: Text(PaymentOperationStrings.text('refund')),
+                        child: Text(
+                          PaymentOperationStrings.refundAction(
+                            historyOnly: _operations.refundHistoryOnly,
+                          ),
+                        ),
                       ),
                     ],
                   ),

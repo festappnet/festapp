@@ -17,7 +17,9 @@ export function createCustomerOrderChangesHandler(rpc: CustomerChangeRpc) {
     if (request.method !== "POST") return respond({ code: 405 }, 405);
     let action = "";
     try {
-      const input = await readCustomerChangeInput(request);
+      const input = await readCustomerChangeInput(request, (value) => {
+        action = value;
+      });
       action = input.action;
       const params = {
         p_token: input.token,
@@ -29,12 +31,21 @@ export function createCustomerOrderChangesHandler(rpc: CustomerChangeRpc) {
       };
       if (action === "challenge") {
         const context = await rpc({ ...params, p_action: "challenge_context" });
-        const delivery = await prepareCustomerChangeDelivery(
-          context,
-          input.token,
-          input.operation!,
-          input.payload ?? {},
-        );
+        if (context?.code === 202) return respond({ code: 202 }, 202);
+        let delivery;
+        try {
+          delivery = await prepareCustomerChangeDelivery(
+            context,
+            input.token,
+            input.operation!,
+            input.payload ?? {},
+          );
+        } catch {
+          if (input.commandId) {
+            await rpc({ ...params, p_action: "challenge_failed" });
+          }
+          return respond({ code: 202 }, 202);
+        }
         // The canonical gateway supplies this header. Browser input never supplies IP.
         const ip = request.headers.get("cf-connecting-ip") ??
           request.headers.get("x-real-ip") ?? "unavailable";
@@ -62,15 +73,23 @@ export function createCustomerOrderChangesHandler(rpc: CustomerChangeRpc) {
         });
         return respond({ code: 202 }, 202);
       }
-      if (action === "command" && input.operation === "transfer" && !input.payload?.withdrawTransferId) {
+      if (
+        action === "command" && input.operation === "transfer" &&
+        !input.payload?.withdrawTransferId
+      ) {
         const context = await rpc({ ...params, p_action: "resolve" });
         const source = await openCustomerChangeSource(
-          context.source, input.token, context.orderId,
+          context.source,
+          input.token,
+          context.orderId,
         );
         const delivery = await prepareTicketTransferInvitation(
-          context.transferDelivery, source.payload,
+          context.transferDelivery,
+          source.payload,
         );
-        return respond(await rpc({ ...params, p_action: action, p_delivery: delivery }));
+        return respond(
+          await rpc({ ...params, p_action: action, p_delivery: delivery }),
+        );
       }
       const data = await rpc({ ...params, p_action: action });
       if (action === "resolve") {
@@ -86,6 +105,9 @@ export function createCustomerOrderChangesHandler(rpc: CustomerChangeRpc) {
       return respond(data);
     } catch (error) {
       if (action === "challenge") return respond({ code: 202 }, 202);
+      if (action === "challenge_status") {
+        return respond({ code: 200, state: "unavailable" });
+      }
       const code = (error as { code?: string })?.code;
       const status = ["40001", "40P01", "55P03"].includes(code ?? "")
         ? 409

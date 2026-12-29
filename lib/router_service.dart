@@ -7,6 +7,7 @@ import 'package:fstapp/services/public_link_path.dart';
 import 'package:fstapp/services/last_administration_context.dart';
 import 'package:fstapp/components/navigation/retained_draft_guard.dart';
 import 'package:fstapp/components/navigation/root_route_navigation.dart';
+import 'package:fstapp/components/navigation/navigation_paths.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -88,10 +89,6 @@ class RouterService {
   static Future<T?> navigateOccasion<T extends Object?>(
       BuildContext context, String path) {
     return pushRootPath<T>(context.router.root, getCurrentLink() + path);
-  }
-
-  static Future<T?> navigateOccasionNoContext<T extends Object?>(String path) {
-    return pushRootPath<T>(router, getCurrentLink() + path);
   }
 
   static Future<T?> changeOnOccasion<T extends Object?>(
@@ -280,6 +277,39 @@ class RouterService {
     await RouterService.navigate(context, "unit/${unit.id!}/edit");
   }
 
+  @visibleForTesting
+  static String unitSwitchPath(int unitId, Uri current) {
+    final segments = current.pathSegments;
+    final isUnitAdmin =
+        segments.length >= 4 &&
+        segments[0] == 'unit' &&
+        int.tryParse(segments[1]) != null &&
+        segments[2] == 'edit';
+    const tabs = {
+      NavigationPaths.occasions,
+      NavigationPaths.users,
+      NavigationPaths.emailTemplates,
+      NavigationPaths.settings,
+      NavigationPaths.quotes,
+      NavigationPaths.bankAccounts,
+      NavigationPaths.cardPayments,
+    };
+    final tab = isUnitAdmin && tabs.contains(segments[3])
+        ? '/${segments[3]}'
+        : '';
+    return 'unit/$unitId/edit$tab';
+  }
+
+  static Future<void> switchUnitAdmin(
+    BuildContext context,
+    UnitModel unit,
+  ) async {
+    await navigate(
+      context,
+      unitSwitchPath(unit.id!, context.router.root.urlState.uri),
+    );
+  }
+
   /// Leave the deleted occasion before the destination reloads its unit.
   static Future<void> replaceWithUnitAdmin(
       BuildContext context, int unitId) async {
@@ -462,13 +492,17 @@ class RouterService {
         uri.hasAuthority ||
         !uri.path.startsWith('/')) return false;
     final segments = uri.pathSegments;
-    return (segments.length >= 2 &&
+    return _organizationSettingsPath.hasMatch(uri.path) ||
+        (segments.length >= 2 &&
             (segments[1] == 'admin' || segments[1] == 'reservations')) ||
         (segments.length >= 3 &&
             segments[0] == 'unit' &&
             int.tryParse(segments[1]) != null &&
             segments[2] == 'edit');
   }
+
+  static final _organizationSettingsPath =
+      RegExp(r'^/organizationEdit(?:/[1-9][0-9]*)?/?$');
 
   static bool isStripeConnectionReturnPath(String? path) =>
       path == '/stripe/connect/callback';
@@ -601,7 +635,7 @@ class RouterService {
             unitId: int.parse(target.pathSegments[1]),
             force: true,
             refreshOffline: false);
-      } else {
+      } else if (!_organizationSettingsPath.hasMatch(target.path)) {
         await RightsService.updateAppData(
             link: target.pathSegments.first,
             force: true,

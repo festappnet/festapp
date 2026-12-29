@@ -34,6 +34,7 @@ class OrganizationModel {
   bool? isRegistrationEnabled;
   bool? isGoogleLoginEnabled;
   bool? formMeasurementEnabled;
+  final bool? buyerEmailActivated;
   bool?
       isUnitCreationEnabled; // Not in user JSON request but kept as it was there
   bool? isAppSupported;
@@ -51,6 +52,7 @@ class OrganizationModel {
     this.isRegistrationEnabled,
     this.isGoogleLoginEnabled,
     this.formMeasurementEnabled,
+    this.buyerEmailActivated,
     this.isUnitCreationEnabled,
     this.isAppSupported,
     this.defaultUnit,
@@ -72,6 +74,10 @@ class OrganizationModel {
       isRegistrationEnabled: json['IS_REGISTRATION_ENABLED'] as bool?,
       isGoogleLoginEnabled: json['IS_GOOGLE_LOGIN_ENABLED'] as bool?,
       formMeasurementEnabled: json['FORM_MEASUREMENT_ENABLED'] == true,
+      buyerEmailActivated: switch (json['BUYER_EMAIL_ACTIVATED']) {
+        final bool active => active,
+        _ => null,
+      },
       isUnitCreationEnabled: json['IS_UNIT_CREATION_ENABLED'] as bool?,
       isAppSupported: json['IS_APP_SUPPORTED'] as bool?,
       defaultUnit: json['DEFAULT_UNIT'] as int?,

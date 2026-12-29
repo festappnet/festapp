@@ -1,4 +1,5 @@
 import '../cancellation/cancellation_flow.dart';
+import '../cancellation/cancellation_waitlist.dart';
 import '../cancellation/cancellation_history.dart';
 import 'package:fstapp/components/forms/form_strings.dart';
 import 'buyer_email_dialog.dart';
@@ -231,6 +232,17 @@ class _OrderDetailViewState extends State<OrderDetailView>
       /* persisted command remains confirmed */
     }
     if (!ok) throw StateError('Confirmed operation; refresh unavailable');
+  }
+
+  Future<void> _refreshAfterCancellation({CancellationWaitlist? waitlist}) async {
+    final detail = c;
+    final affected = waitlist ?? CancellationWaitlist.detail(detail.detail);
+    await _refresh(afterCancellation: true);
+    if (!mounted || !identical(c, detail) || !detail.validContext) return;
+    if (await affected.afterDetail(context, detail.detail) &&
+        mounted && identical(c, detail)) {
+      await ExceptionHandler.guardVoid(context, futureFunction: widget.onChanged);
+    }
   }
 
   String money(dynamic value) => value == null
@@ -482,7 +494,8 @@ class _OrderDetailViewState extends State<OrderDetailView>
   String? _admissionMessage(Map<String, dynamic> ticket) {
     if (_waitlistEntryStatus(ticket) != null) return null;
     final admission = ticket['admission'];
-    final multiple = (admission?['spotCount'] as int? ?? 0) > 1;
+    final multiple = admission?['registrationCombination'] != true &&
+        (admission?['spotCount'] as int? ?? 0) > 1;
     final reason = admission?['reason'] as String?;
     // In the worklist projection PRODUCT_MISMATCH means missing plan
     // coverage. A rejected seat assignment has its own command response.
@@ -771,9 +784,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
               .map((r) => Map<String, dynamic>.from(r as Map))
               .toList(),
           canWrite: d.canWrite,
-          onChanged: () async {
-            await c.load();
-          },
+          onChanged: _refreshAfterCancellation,
         ),
         for (final issue in issues.take(2))
           ListTile(
@@ -1180,6 +1191,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
     }
 
     if (_reviewingCancellation || !available()) return;
+    final waitlist = CancellationWaitlist.detail(detail.detail, ticketIds: tickets);
     _reviewingCancellation = true;
     try {
       final changed = await CancellationFlow().reviewOrder(
@@ -1200,7 +1212,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
         },
       );
       if (changed && mounted && identical(c, detail)) {
-        await _refresh(afterCancellation: true);
+        await _refreshAfterCancellation(waitlist: waitlist);
       }
     } finally {
       _reviewingCancellation = false;
@@ -1555,7 +1567,7 @@ class _OrderDetailViewState extends State<OrderDetailView>
                                           canOfferManual: d.model.allows('cancel'),
                                           orderCancelled: d.model.state == OrderModel.stornoState,
                                           canEdit: d.canWrite && !c.stale,
-                                          onChanged: _refresh,
+                                          onChanged: _refreshAfterCancellation,
                                         ),
                                       ],
                                     ),

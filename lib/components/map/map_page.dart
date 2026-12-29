@@ -4,7 +4,6 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:auto_route/auto_route.dart';
-import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +19,7 @@ import 'package:fstapp/components/map/map_locate_coordinator.dart';
 import 'package:fstapp/components/map/map_offscreen_location_indicator.dart';
 import 'package:fstapp/components/map/map_scene.dart';
 import 'package:fstapp/components/map/public_map_host.dart';
+import 'package:fstapp/components/map/public_map_catalog.dart';
 import 'package:fstapp/components/map/public_map_session.dart';
 import 'package:fstapp/components/map/map_viewport_controller.dart';
 import 'package:fstapp/components/map/map_renderer_host.dart';
@@ -231,7 +231,14 @@ class _MapPageState extends State<MapPage>
   bool isOnlyEditMode = false;
 
   LatLng? _mapCenter;
-  late final MapFeature _mapFeature;
+  late MapFeature _mapFeature;
+  int? _mapOccasionId;
+  MapCatalogScope? _publicCatalogScope;
+  int _catalogRequest = 0;
+  int _offlineStartupRequest = 0;
+  int _offlineStyleRequest = 0;
+  String? _installedManifestUrl;
+  bool _catalogRefreshPending = false;
   bool _dependenciesInitialized = false;
 
   bool _useOffline = false;
@@ -301,6 +308,9 @@ class _MapPageState extends State<MapPage>
     _useOffline = kIsWeb && ConnectivityService.isOfflineNotifier.value;
     _locateCoordinator = MapLocateCoordinator(viewport: _viewportController);
     ConnectivityService.isOfflineNotifier.addListener(_onConnectivityChanged);
+    ClientSyncRuntime.projectionEpoch.addListener(_onPublicProjectionChanged);
+    RightsService.occasionLinkModelNotifier
+        .addListener(_onOccasionContextChanged);
     _iconScrollController = ScrollController();
   }
 
@@ -308,6 +318,9 @@ class _MapPageState extends State<MapPage>
   void dispose() {
     ConnectivityService.isOfflineNotifier
         .removeListener(_onConnectivityChanged);
+    ClientSyncRuntime.projectionEpoch.removeListener(_onPublicProjectionChanged);
+    RightsService.occasionLinkModelNotifier
+        .removeListener(_onOccasionContextChanged);
     final session = _mapSession;
     session?.detachHost(this);
     if (_isDrawingPath) {
@@ -320,6 +333,59 @@ class _MapPageState extends State<MapPage>
     super.dispose();
   }
 
+  void _onOccasionContextChanged() {
+    if (!mounted || !_dependenciesInitialized) return;
+    final occasion = RightsService.currentOccasion();
+    final occasionId = occasion?.id;
+    if (occasionId == null ||
+        (_mapOccasionId != null && _mapOccasionId != occasionId)) {
+      return;
+    }
+
+    final gainedOccasion = _mapOccasionId == null;
+    final oldScope = _publicCatalogScope;
+    _mapOccasionId = occasionId;
+    _assignPublicCatalogScope();
+    final feature = FeatureService.getFeatureDetails(
+      FeatureConstants.map,
+      features: occasion!.features,
+    );
+    if (feature is MapFeature) {
+      final before = _offlineConfiguration;
+      final after = OfflineMapConfiguration.fromLayer(feature.offlineMapLayer);
+      final manifestChanged = before.selectedContract?.manifestUrl !=
+          after.selectedContract?.manifestUrl;
+      if (gainedOccasion || manifestChanged || before.forceOffline != after.forceOffline) {
+        setState(() {
+          _mapFeature = feature;
+          if (gainedOccasion && widget.place == null) {
+            _mapCenter = LatLng(feature.defaultMapLocation.lat, feature.defaultMapLocation.lng);
+          }
+          if (manifestChanged) _mapLibreStyle = null;
+        });
+        if (!kIsWeb) unawaited(_initOfflineMap());
+      }
+    }
+
+    if (_catalogRefreshPending || oldScope != _publicCatalogScope) {
+      _catalogRefreshPending = false;
+      unawaited(loadData(loadOtherGroups: _isShowingGroupsInEditMode));
+    }
+  }
+
+  void _onPublicProjectionChanged() {
+    if (mounted && _dependenciesInitialized && _publicCatalogScope != null &&
+        ClientSyncRuntime.isV1Selected) {
+      unawaited(loadData());
+    }
+  }
+
+  void _assignPublicCatalogScope() {
+    _publicCatalogScope = !_isDrawingPath && widget.place == null
+        ? publicMapCatalogScope(RightsService.currentOccasion(), AppConfig.organization)
+        : null;
+  }
+
   void _onConnectivityChanged() {
     if (!mounted || !_dependenciesInitialized) return;
     final isOffline = ConnectivityService.isOfflineNotifier.value;
@@ -328,13 +394,13 @@ class _MapPageState extends State<MapPage>
       // must not swap the online raster surface for an empty offline base;
       // network tiles fail naturally while cached places and paths stay usable.
       if (_useOffline) setState(() => _useOffline = false);
+      if (!isOffline && _publicCatalogScope != null) unawaited(loadData());
       return;
     }
-    if (isOffline) {
+    if (isOffline || _offlineConfiguration.shouldInitialize) {
       unawaited(_initOfflineMap());
-    } else if (!_offlineConfiguration.forceOffline) {
-      setState(() => _useOffline = false);
     }
+    if (!isOffline && _publicCatalogScope != null) unawaited(loadData());
   }
 
   @override
@@ -366,6 +432,8 @@ class _MapPageState extends State<MapPage>
     // so it must only start once for this page instance.
     if (_dependenciesInitialized) return;
     _dependenciesInitialized = true;
+    _mapOccasionId = RightsService.currentOccasionId();
+    _assignPublicCatalogScope();
 
     // Hide the occasion shell's bottom navigation bar while drawing a path.
     // Deferred to after the frame so we never notify listeners mid-build.
@@ -428,12 +496,13 @@ class _MapPageState extends State<MapPage>
   }
 
   Future<void> _initOfflineMap() async {
+    final request = ++_offlineStartupRequest;
     final configuration = _offlineConfiguration;
     final hasConnection = await _hasNetworkConnection();
     final startup = configuration.resolveStartup(
       hasConnection: hasConnection,
     );
-    if (!mounted) return;
+    if (!mounted || request != _offlineStartupRequest) return;
 
     late final MapLibreOfflineMapContract? contract;
     late final bool useOffline;
@@ -457,8 +526,13 @@ class _MapPageState extends State<MapPage>
       setState(() => _offlineMapError = null);
     }
 
-    setState(() => _useOffline = useOffline);
-    if (useOffline && contract != null) {
+    if (!useOffline) _offlineStyleRequest++;
+    setState(() {
+      _useOffline = useOffline;
+      if (!useOffline) _downloadState = const MapDownloadIdle();
+    });
+    if (useOffline && contract != null &&
+        (_mapLibreStyle == null || _installedManifestUrl != contract.manifestUrl)) {
       await _prepareOfflineMap(
         contract,
         allowDownload: hasConnection,
@@ -508,11 +582,8 @@ class _MapPageState extends State<MapPage>
     _userLocationSubscription = subscription;
   }
 
-  Future<bool> _hasNetworkConnection() async {
-    final connectivity = await Connectivity().checkConnectivity();
-    return connectivity.isNotEmpty &&
-        !connectivity.contains(ConnectivityResult.none);
-  }
+  Future<bool> _hasNetworkConnection() async =>
+      !await ConnectivityService.isOffline();
 
   Future<bool> _downloadOfflinePackage({bool forceRefresh = false}) async {
     if (!mounted) return false;
@@ -538,9 +609,11 @@ class _MapPageState extends State<MapPage>
           _offlineMapError = null;
           _mapLibreSurfaceGeneration++;
         });
-        final recovered = await _downloadOfflinePackage(forceRefresh: true);
+        final download = _downloadOfflinePackage(forceRefresh: true);
+        final request = _offlineStyleRequest;
+        final recovered = await download;
         _mapLibreRecovery.finishRecovery();
-        if (!mounted || recovered) return;
+        if (!mounted || recovered || request != _offlineStyleRequest) return;
         setState(() {
           _mapLibreStyle = null;
           _offlineMapError = MapStrings.mapLibreBundleDownloadFailed;
@@ -549,6 +622,12 @@ class _MapPageState extends State<MapPage>
   }
 
   Future<void> _retryMapLibreBundle() async {
+    if (_offlineConfiguration.selectedContract == null) {
+      setState(
+        () => _offlineMapError = MapStrings.mapLibreManifestNotConfigured,
+      );
+      return;
+    }
     _mapLibreRecovery.resetForManualRetry();
     setState(() => _mapLibreSurfaceGeneration++);
     await _downloadOfflinePackage(forceRefresh: true);
@@ -565,7 +644,23 @@ class _MapPageState extends State<MapPage>
         forceRefresh: forceRefresh,
       );
 
-  void _showOfflineDownloadComplete(MapDownloadCompleted completedState) {
+  Future<void> _showOfflineDownloadComplete(bool Function() isCurrent) async {
+    final scope = _publicCatalogScope;
+    if (scope != null) {
+      try {
+        if (ClientSyncRuntime.isV1Selected) {
+          if (await DbPlaces.readPublicCatalog(scope) == null) return;
+        } else {
+          await DbPlaces.publicCatalog.prepare(scope);
+        }
+      } catch (error) {
+        AppLogger.error('The base map is installed, but its catalog is unavailable: $error');
+        return;
+      }
+    }
+    if (!mounted || !isCurrent() || scope != _publicCatalogScope) return;
+    final completedState = MapDownloadCompleted();
+    setState(() => _downloadState = completedState);
     ToastHelper.Show(context, MapStrings.offlineMapReady);
     Timer(const Duration(seconds: 2), () {
       if (!mounted || !identical(_downloadState, completedState)) return;
@@ -585,6 +680,9 @@ class _MapPageState extends State<MapPage>
           () => _offlineMapError = MapStrings.mapLibreManifestNotConfigured);
       return false;
     }
+    final request = ++_offlineStyleRequest;
+    bool isCurrent() => mounted && request == _offlineStyleRequest &&
+        _offlineConfiguration.selectedContract?.manifestUrl == contract.manifestUrl;
     setState(() {
       _downloadState = const MapDownloadCheckingCache();
       _offlineMapError = null;
@@ -600,12 +698,12 @@ class _MapPageState extends State<MapPage>
           forceRefresh: forceRefresh,
           onDownloadRequired: () {
             downloadRequired = true;
-            if (mounted) {
+            if (isCurrent()) {
               setState(() => _downloadState = const MapDownloading(0));
             }
           },
           onProgress: (progress) {
-            if (mounted) {
+            if (isCurrent()) {
               setState(
                 () => _downloadState = MapDownloading(progress.fraction),
               );
@@ -623,7 +721,7 @@ class _MapPageState extends State<MapPage>
         );
       },
     );
-    if (!mounted) return false;
+    if (!isCurrent()) return false;
     if (assembledStyle == null) {
       setState(() {
         _downloadState = const MapDownloadIdle();
@@ -631,15 +729,13 @@ class _MapPageState extends State<MapPage>
       });
       return false;
     }
-    final completedState = downloadRequired ? MapDownloadCompleted() : null;
     setState(() {
+      _installedManifestUrl = contract.manifestUrl;
       _mapLibreStyle = assembledStyle;
-      _downloadState = completedState ?? const MapDownloadIdle();
+      _downloadState = const MapDownloadIdle();
       _useOffline = true;
     });
-    if (downloadRequired) {
-      _showOfflineDownloadComplete(completedState!);
-    }
+    if (downloadRequired) unawaited(_showOfflineDownloadComplete(isCurrent));
     return true;
   }
 
@@ -1605,35 +1701,46 @@ class _MapPageState extends State<MapPage>
   }
 
   Future<void> loadData({bool loadOtherGroups = false}) async {
+    final request = ++_catalogRequest;
+    final occasionId = _mapOccasionId;
+    final scope = _publicCatalogScope;
+    final useClientSync = ClientSyncRuntime.isV1Selected;
     _catalogFinal = false;
-    // Preserve selected marker's ID if in edit mode to potentially re-apply state later if needed,
-    // though current logic replaces _places list entirely.
-    // The selectedPlace instance itself in _selectedPlaces should persist.
 
-    var offlinePlaces = await OfflineDataService.getAllPlaces();
-    _icons = await OfflineDataService.getAllIcons();
-
-    // Load cached place types and pick the filter BEFORE the first render, so
-    // cached places don't flash unfiltered while the online types are still
-    // loading. The last selection is restored from offline storage; if there is
-    // none (or it is no longer valid), _initPlaceTypeSelection falls back to
-    // the default type.
-    _placeTypes = (await OfflineDataService.getAllPlaceTypes())
-        .where((t) => !(t.isHidden ?? false))
-        .toList();
-    if (!_placeTypeInitialized) {
-      final savedCode = await OfflineDataService.getSelectedPlaceType();
-      if (savedCode != null) {
-        _selectedPlaceTypeCode = savedCode;
-        _placeTypeInitialized = true;
+    bool isCurrent() => mounted && request == _catalogRequest;
+    bool hasMapContext() {
+      if (!isCurrent()) return false;
+      if (occasionId != null &&
+          RightsService.currentOccasionId() == occasionId &&
+          (scope == null || scope == _publicCatalogScope)) {
+        return true;
       }
+      _catalogRefreshPending = true;
+      return false;
     }
-    // The v1 map catalog is a closed aggregate: an empty placeTypes list is a
-    // resolved result, not a pending online read. Treat it as final so places
-    // without configured categories remain visible.
-    if (_placeTypes.isNotEmpty || ClientSyncRuntime.isV1Selected) {
-      _placeTypesResolved = true;
-    }
+
+    // The map host waits for its own occasion before reading anything.
+    // A retained host may keep the scene it already rendered during a refresh.
+    if (!hasMapContext()) return;
+    _catalogRefreshPending = false;
+
+    final catalog =
+        scope == null ? null : await DbPlaces.readPublicCatalog(scope);
+    final offlinePlaces = scope == null
+        ? await OfflineDataService.getAllPlaces()
+        : [...?catalog?.places];
+    final offlineIcons = scope == null
+        ? await OfflineDataService.getAllIcons()
+        : catalog?.icons ?? const <IconModel>[];
+    final offlineTypes = scope == null
+        ? await OfflineDataService.getAllPlaceTypes()
+        : catalog?.placeTypes ?? const <PlaceTypeModel>[];
+    final offlinePaths = scope == null
+        ? await OfflineDataService.getAllPathGroups()
+        : catalog?.paths ?? const <PathGroupsModel>[];
+    final savedCode = _placeTypeInitialized
+        ? null
+        : await OfflineDataService.getSelectedPlaceType();
 
     final privateProfileOccasionId = RightsService.currentOccasionId();
     final privateProfile = await OfflineDataService.getUserInfo();
@@ -1656,49 +1763,47 @@ class _MapPageState extends State<MapPage>
           currentOccasionId: RightsService.currentOccasionId(),
         );
     offlinePlaces.sortPlaces(false);
-    var offlineList =
-        loadOtherGroups ? offlinePlaces : visiblePlaces(offlinePlaces);
-    await addOfflineEventsToPlace(offlineList);
-    // Cache-first paint of the toilet colors, so they show without network;
-    // the online pass below overwrites them with the live statuses.
-    await _seedCleaningStatusFromCache();
+    final offlineList = loadOtherGroups ? offlinePlaces : visiblePlaces(offlinePlaces);
+    final offlineEvents = await OfflineDataService.getAllEvents();
+    final cachedCleaning = FeatureService.isFeatureEnabled(FeatureConstants.cleaning)
+        ? await _getCachedCleaningStatus()
+        : null;
+    final offlinePathGroups = offlinePaths.where((p) => !(p.isHidden ?? false)).toList();
+    final offlineGroupPaths = await MapPageHelper.loadGroupPaths(offlineList, offlinePathGroups);
+    if (!hasMapContext()) return;
+
+    _icons = offlineIcons;
+    _placeTypes = offlineTypes.where((type) => !(type.isHidden ?? false)).toList();
+    if (catalog != null || _placeTypes.isNotEmpty || useClientSync) {
+      _placeTypesResolved = true;
+    }
+    if (!_placeTypeInitialized && savedCode != null) {
+      _selectedPlaceTypeCode = savedCode;
+      _placeTypeInitialized = true;
+    }
+    _placeProgram = MapPageHelper.assignEventsToPlaces(offlineList, offlineEvents);
+    if (cachedCleaning != null) _cleaningByPlace = cachedCleaning;
+    _pathGroups = offlinePathGroups;
+    _allGroupPaths = offlineGroupPaths;
+    _updateVisiblePaths();
     addPlacesToMap(offlineList);
     _initPlaceTypeSelection();
     _publishCatalog(isFinal: false);
-
-    if (mounted) setState(() {});
-
-    _pathGroups = (await OfflineDataService.getAllPathGroups())
-        .where((p) => !(p.isHidden ?? false))
-        .toList();
-    _allGroupPaths = await MapPageHelper.loadGroupPaths(
-        offlineList, // Use offline list for initial polyline calculation if it's primary
-        _pathGroups);
-
-    // Update polylines based on current selection
-    if (_selectedGroupId == null) {
-      if (_showAllPathsWhenNoGroupSelected) {
-        _paths = _allGroupPaths.values.expand((list) => list).toList();
-      } else {
-        _paths = [];
-      }
-    } else {
-      _paths = _allGroupPaths[_selectedGroupId!] ?? [];
-    }
-
-    if (mounted) setState(() {});
+    setState(() {});
 
     // v1 readers consume the closed map_catalog aggregate above. Missing
     // places/types/paths/icons block publication; they are never side-loaded.
-    if (ClientSyncRuntime.isV1Selected) {
-      _publishCatalog(isFinal: true);
+    if (useClientSync) {
+      _publishCatalog(isFinal: scope == null || catalog != null);
       return;
     }
 
     // The cache-first scene above is a complete, usable map state. The
     // forceOfflineMap setting selects only the base-map renderer; live places,
     // paths and status data may still refresh whenever connectivity is present.
-    if (!await _hasNetworkConnection()) {
+    final hasNetworkConnection = await _hasNetworkConnection();
+    if (!isCurrent()) return;
+    if (!hasNetworkConnection) {
       _placeTypesResolved = true;
       if (_isDrawingPath) {
         _rebuildDrawOverlay();
@@ -1709,26 +1814,33 @@ class _MapPageState extends State<MapPage>
       return;
     }
 
-    if (!mounted) return;
+    if (!mounted || !hasMapContext()) {
+      if (mounted) _publishCatalog(isFinal: false);
+      return;
+    }
     await ExceptionHandler.guardVoid(
       context,
       futureFunction: () async {
-        // online part
-        final onlineIcons = await DbPlaces.getAllIcons();
-        var onlinePlaceTypes = _placeTypes;
-
-        try {
-          var placeTypesFromDb = await DbPlaceTypes.getPlaceTypes();
-          await OfflineDataService.saveAllPlaceTypes(placeTypesFromDb);
-          onlinePlaceTypes =
-              placeTypesFromDb.where((t) => !(t.isHidden ?? false)).toList();
-        } catch (e) {
-          AppLogger.error("Failed to load place types: $e");
+        final refreshed = scope == null ? null : await DbPlaces.publicCatalog.refresh(scope);
+        if (!hasMapContext()) return;
+        final onlineIcons = refreshed?.icons ?? await DbPlaces.getAllIcons();
+        if (!hasMapContext()) return;
+        var onlinePlaceTypes = refreshed?.placeTypes ?? _placeTypes;
+        if (scope == null) {
+          try {
+            final placeTypes = await DbPlaceTypes.getPlaceTypes();
+            if (!hasMapContext()) return;
+            await OfflineDataService.saveAllPlaceTypes(placeTypes);
+            onlinePlaceTypes = placeTypes.where((type) => !(type.isHidden ?? false)).toList();
+          } catch (e) {
+            AppLogger.error('Failed to load place types: $e');
+          }
         }
 
+        if (!hasMapContext()) return;
         List<PlaceModel> onlineList;
-        var placesFromDb = await DbPlaces.getAllPlaces();
-        await OfflineDataService.saveAllPlaces(placesFromDb);
+        final placesFromDb = refreshed?.places ?? await DbPlaces.getAllPlaces();
+        if (!hasMapContext()) return;
 
         if (loadOtherGroups) {
           var dbGroups = await DbGroups.getGroupsWithPlaces();
@@ -1740,9 +1852,12 @@ class _MapPageState extends State<MapPage>
         }
         onlineList.sortPlaces(false);
 
-        await addEventsToPlace(onlineList);
+        if (!hasMapContext()) return;
+        final onlineEvents = await DbEvents.getAllEvents(occasionId!, false);
+        if (!hasMapContext()) return;
         final onlineCleaningByPlace = await _getCleaningStatus();
-        final onlinePathGroups = (await DbPlaces.getAllPathGroups())
+        if (!hasMapContext()) return;
+        final onlinePathGroups = (refreshed?.paths ?? await DbPlaces.getAllPathGroups())
             .where((p) => !(p.isHidden ?? false))
             .toList();
         final onlineGroupPaths = await MapPageHelper.loadGroupPaths(
@@ -1753,27 +1868,18 @@ class _MapPageState extends State<MapPage>
         // Commit the refreshed scene only after every required online read and
         // path calculation succeeded. A failed refresh must leave the complete
         // cache-first scene intact.
-        if (!mounted) return;
+        if (!hasMapContext()) return;
         _icons = onlineIcons;
         _placeTypes = onlinePlaceTypes;
         _placeTypesResolved = true;
         _cleaningByPlace = onlineCleaningByPlace;
+        _placeProgram = MapPageHelper.assignEventsToPlaces(onlineList, onlineEvents);
+        _pathGroups = onlinePathGroups;
+        _allGroupPaths = onlineGroupPaths;
+        _updateVisiblePaths();
         addPlacesToMap(onlineList);
         _initPlaceTypeSelection();
         _publishCatalog(isFinal: false);
-        _pathGroups = onlinePathGroups;
-        _allGroupPaths = onlineGroupPaths;
-
-        // Update polylines based on current selection
-        if (_selectedGroupId == null) {
-          if (_showAllPathsWhenNoGroupSelected) {
-            _paths = _allGroupPaths.values.expand((list) => list).toList();
-          } else {
-            _paths = [];
-          }
-        } else {
-          _paths = _allGroupPaths[_selectedGroupId!] ?? [];
-        }
 
         // This setState call was inside addPlacesToMap, moved here for clarity after all data processing
         if (mounted) setState(() {});
@@ -1781,7 +1887,7 @@ class _MapPageState extends State<MapPage>
         if (_isDrawingPath) _rebuildDrawOverlay();
       },
     );
-    _publishCatalog(isFinal: true);
+    if (isCurrent()) _publishCatalog(isFinal: !_catalogRefreshPending);
   }
 
   void _publishCatalog({required bool isFinal}) {
@@ -1790,19 +1896,13 @@ class _MapPageState extends State<MapPage>
     _mapSession?.hostChanged();
   }
 
-  Future<void> addOfflineEventsToPlace(List<PlaceModel> places) async {
-    final events = await OfflineDataService.getAllEvents();
-    _placeProgram = MapPageHelper.assignEventsToPlaces(places, events);
-  }
-
-  Future<void> addEventsToPlace(List<PlaceModel> places) async {
-    if (ClientSyncRuntime.isV1Selected) {
-      await addOfflineEventsToPlace(places);
-      return;
-    }
-    final events =
-        await DbEvents.getAllEvents(RightsService.currentOccasionId()!, false);
-    _placeProgram = MapPageHelper.assignEventsToPlaces(places, events);
+  void _updateVisiblePaths() {
+    final groupId = _selectedGroupId;
+    _paths = groupId != null
+        ? _allGroupPaths[groupId] ?? []
+        : _showAllPathsWhenNoGroupSelected
+            ? _allGroupPaths.values.expand((paths) => paths).toList()
+            : [];
   }
 
   bool _shouldShowPlaceTitle(int? placeId, int? currentFocusedPlaceId,
@@ -1842,14 +1942,6 @@ class _MapPageState extends State<MapPage>
       // Offline / RPC failure: color the pins from the cached statuses.
       return await _getCachedCleaningStatus() ?? _cleaningByPlace;
     }
-  }
-
-  /// Seeds the toilet pin colors from the cached statuses so the offline
-  /// render shows the last known colors (feature-gated like the live load).
-  Future<void> _seedCleaningStatusFromCache() async {
-    if (!FeatureService.isFeatureEnabled(FeatureConstants.cleaning)) return;
-    final cached = await _getCachedCleaningStatus();
-    if (cached != null) _cleaningByPlace = cached;
   }
 
   Future<Map<int, CleaningPlaceStatus>?> _getCachedCleaningStatus() async {

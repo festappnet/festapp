@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addresses, blankDraft, namespacedEmail, replyDraft, replyRecipients, visibleBcc, type Mailbox, type Message } from './api';
+import { m } from './paraglide/messages.js';
+import { setLocale } from './paraglide/runtime.js';
+import { addresses, blankDraft, importedDraft, namespacedEmail, replyDelivery, replyDraft, replyRecipients, visibleBcc, MailApi, type Mailbox, type Message } from './api';
 
 test('login reuses the canonical organization-prefixed address', () => {
   const tenant = { id: 3, name: 'Tickets' };
@@ -31,14 +33,11 @@ test('reply all uses Reply-To and never reuses the source Bcc or own aliases', (
   assert.deepEqual(sent.bcc, []);
 });
 
-test('reader only shows blind copies for sent mail from an authorized address', () => {
-  const mailbox = { sendAs: ['team@local.org'] } as Mailbox;
-  const message = { from: 'TEAM@local.org', folder: 'sent', status: 'imported', bcc: ['private@test.org'] } as Message;
-  assert.deepEqual(visibleBcc(mailbox, message), message.bcc);
-  assert.deepEqual(visibleBcc(mailbox, { ...message, folder: 'inbox' }), []);
-  assert.deepEqual(visibleBcc(mailbox, { ...message, status: 'received' }), []);
-  assert.deepEqual(visibleBcc(mailbox, { ...message, from: 'external@test.org' }), []);
-  assert.deepEqual(visibleBcc({ ...mailbox, sendAs: [] }, message), []);
+test('reader shows the blind copies returned for a shared Sent message', () => {
+  const message = { from: 'external@test.org', folder: 'sent', status: 'imported', bcc: ['private@test.org'] } as Message;
+  assert.deepEqual(visibleBcc(message), message.bcc);
+  assert.deepEqual(visibleBcc({ ...message, folder: 'inbox' }), []);
+  assert.deepEqual(visibleBcc({ ...message, status: 'received' }), []);
 });
 
 test('new mail and replies insert the organization signature above the quote', () => {
@@ -62,4 +61,58 @@ test('new mail and replies insert the organization signature above the quote', (
   assert.equal(legacy.text, 'My signature\nSecond line');
   assert.equal(blankDraft({ ...mailbox, signature: legacy.text, signatureUseTemplate: true }).text, fresh.text);
   assert.equal(blankDraft({ ...mailbox, signatureHtml: '' }).html, '');
+});
+
+test('uses the personal default and only an authorized, verified envelope for a reply', () => {
+  const primary = 'team@example.org';
+  const alias = 'finance@example.org';
+  const mailbox = { id: 'm', address: primary, aliases: [alias], sendAs: [primary, alias],
+    effectiveSender: alias, replySenderMode: 'delivered', signature: '' } as Mailbox;
+  const incoming = { ...blankDraft(mailbox), status: 'received', from: 'sender@example.net', to: [alias] };
+  assert.equal(blankDraft(mailbox).from, alias);
+  assert.equal(importedDraft(mailbox, { ...incoming, from: 'old@example.org' }).from, alias);
+  assert.equal(replyDraft(mailbox, incoming, 'forward', { recipient: primary }).from, alias);
+  assert.equal(replyDraft(mailbox, incoming, 'all', { recipient: primary }).from, primary);
+  assert.equal(replyDraft(mailbox, incoming, 'reply').from, alias);
+  assert.equal(replyDraft(mailbox, { ...incoming, mailboxId: 'other' }, 'reply', { recipient: primary }).from, alias);
+  assert.equal(replyDraft(mailbox, { ...incoming, status: 'imported' }, 'reply').from, alias);
+  assert.equal(replyDraft({ ...mailbox, sendAs: [alias] }, incoming, 'reply', { recipient: primary }).from, alias);
+  assert.equal(replyDraft({ ...mailbox, effectiveSender: primary }, incoming, 'reply').from, primary);
+  assert.equal(blankDraft({ ...mailbox, effectiveSender: null, sendAs: [alias, primary] }).from, primary);
+});
+
+test('bounds delivery discovery and ignores a late result even when the lookup ignores abort', async () => {
+  let signal: AbortSignal | undefined;
+  let finish: (value: { recipient: string }) => void = () => {};
+  const delivery = await replyDelivery({ delivery(box, id, request) {
+    assert.equal(box, 'mailbox');
+    assert.equal(id, 'message');
+    signal = request;
+    return new Promise((resolve) => { finish = resolve; });
+  } }, 'mailbox', 'message', 10);
+  assert.equal(delivery, undefined);
+  assert.equal(signal?.aborted, true);
+  finish({ recipient: 'alias@example.org' });
+  assert.equal(await replyDelivery({ delivery: async () => { throw Error('unavailable'); } }, 'mailbox', 'message'), undefined);
+});
+
+test('sending reports a recipient limit with a localized retry time', async () => {
+  const error = {
+    code: 'PT429', message: 'abuse_limit_exceeded',
+    details: JSON.stringify({ ruleKey: 'email.webmail.recipient.burst', retryAfterSeconds: 72 }),
+  };
+  const client = { rpc: async () => ({ error }) } as unknown as ConstructorParameters<typeof MailApi>[0];
+  const api = new MailApi(client);
+  setLocale('cs', { reload: false });
+  await assert.rejects(api.call('send'), (reason: Error) => {
+    assert.ok(reason.message.startsWith(m.mailSendRecipientLimit()));
+    assert.match(reason.message, /Zkuste to znovu od .*\d{1,2}:\d{2}/);
+    return true;
+  });
+  setLocale('en', { reload: false });
+  error.details = '';
+  error.message = 'webmail_hourly_limit';
+  await assert.rejects(api.call('send'), {
+    message: m.mailSendRetryLater({ reason: m.mailSendMailboxLimit() }),
+  });
 });

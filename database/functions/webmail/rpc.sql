@@ -55,6 +55,9 @@ BEGIN
  IF p_action='search_mailboxes' THEN
   RETURN public.webmail_search_mailboxes_internal((p_data->>'organization')::bigint,who,p_data);
  END IF;
+ IF p_action IN ('alias_add','alias_remove') THEN
+  RETURN public.webmail_mutate_alias_internal(p_action,box,who,p_data->>'address',(p_data->>'organization')::bigint);
+ END IF;
  IF p_action IN ('admin','configure','domain','mailbox','member','organization_users','mail_admin_directory','user_mailboxes') THEN
   RETURN public.webmail_admin_internal(p_action,p_data);
  END IF;
@@ -98,7 +101,11 @@ BEGIN
  IF p_action NOT IN ('list','list_snapshot','unread_counts','get','thread','attachment_scope') THEN
   PERFORM 1 FROM mail.webmail_settings s JOIN mail.webmail_boxes x ON x.organization=s.organization
    WHERE x.id=box FOR SHARE OF s;
-  PERFORM 1 FROM mail.webmail_members WHERE mailbox=box AND actor=who FOR SHARE;
+  IF p_action='settings' THEN
+   PERFORM 1 FROM mail.webmail_members WHERE mailbox=box AND actor=who FOR UPDATE;
+  ELSE
+   PERFORM 1 FROM mail.webmail_members WHERE mailbox=box AND actor=who FOR SHARE;
+  END IF;
   IF NOT public.can_read_webmail(box,who) THEN RAISE EXCEPTION 'webmail_access_denied'; END IF;
  END IF;
  SELECT * INTO STRICT b FROM mail.webmail_boxes WHERE id=box;
@@ -106,6 +113,12 @@ BEGIN
   SELECT s.history_cutoff INTO history_boundary FROM mail.webmail_settings s WHERE s.organization=b.organization;
   IF p_action='unread_counts' THEN
    RETURN jsonb_build_object('inboxUnread',public.webmail_unread_counts_internal(b.organization,who,history_boundary));
+  END IF;
+  IF p_action='thread' AND p_data->'page'='true' THEN
+   SELECT public.webmail_thread_page_internal(box,(p_data->>'threadId')::uuid,who,p_data)
+    INTO result WHERE public.can_read_webmail(box,who);
+   IF NOT FOUND THEN RAISE EXCEPTION 'webmail_access_denied'; END IF;
+   RETURN result;
   END IF;
   -- Keep the page and exact total on one snapshot with the same predicates.
   -- Inline matches so the indexed page can stop early. Only projected page rows
@@ -130,7 +143,7 @@ BEGIN
       AND visible.folder='sent'
      WHEN new_folder='inbox' THEN x.folder IN ('inbox','archive') AND public.webmail_inbox_item(history_boundary,x)
      ELSE new_folder IS NULL OR visible.folder=new_folder END)
-    AND (nullif(p_data->>'query','') IS NULL OR strpos(lower((x.content-'html')::text),lower(p_data->>'query'))>0)
+    AND (nullif(p_data->>'query','') IS NULL OR strpos(lower((x.content-ARRAY['html','spamVerdict','bcc'])::text),lower(p_data->>'query'))>0)
     AND (p_data->>'after' IS NULL OR x.changed_at>=(p_data->>'after')::timestamptz)
     AND (p_data->>'before' IS NULL OR x.changed_at<(p_data->>'before')::timestamptz)
     AND (NOT coalesce((p_data->>'unread')::boolean,false) OR NOT coalesce(x.seen,(x.content->>'initialRead')::boolean,x.kind<>'received'))
@@ -151,12 +164,19 @@ BEGIN
     OFFSET greatest(0,(p_data->>'offset')::int)
   ), page AS MATERIALIZED (
    SELECT x.id,x.thread_id,p.activity_at,public.webmail_item_internal(x,who)||
-    CASE WHEN group_inbox THEN jsonb_build_object('conversationRead',p.conversation_read)
+    CASE WHEN group_inbox THEN jsonb_build_object('conversationRead',p.conversation_read,'threadSize',(
+      SELECT count(*) FROM mail.webmail_items member
+      WHERE member.mailbox=box AND member.thread_id=x.thread_id AND member.deleted_at IS NULL AND member.kind<>'draft'
+     ),'conversationSuspicious',EXISTS(
+      SELECT 1 FROM mail.webmail_items warned
+      WHERE warned.mailbox=box AND warned.thread_id=x.thread_id AND warned.deleted_at IS NULL
+       AND warned.folder IN ('inbox','archive') AND public.webmail_inbox_item(history_boundary,warned)
+       AND warned.content->>'spamVerdict'='suspicious'))
      ELSE '{}'::jsonb END AS item
    FROM (SELECT * FROM message_page UNION ALL SELECT * FROM conversation_page) p JOIN mail.webmail_items x ON x.mailbox=box AND x.id=p.id
   ), participants AS MATERIALIZED (
    SELECT t.thread_id,public.webmail_thread_participants_internal(box,t.thread_id,who) AS summary
-   FROM (SELECT DISTINCT thread_id FROM page WHERE p_action<>'thread' AND new_folder='inbox') t
+   FROM (SELECT DISTINCT thread_id FROM page WHERE p_action<>'thread' AND new_folder='inbox' AND p_data->'conversations' IS DISTINCT FROM 'false') t
   ), messages AS (
    SELECT coalesce(jsonb_agg(v.item||coalesce(p.summary,'{}'::jsonb) ORDER BY
     CASE WHEN p_action='thread' THEN v.activity_at END ASC,
@@ -189,6 +209,11 @@ BEGIN
   END IF;
   RETURN jsonb_build_object('ok',true,'count',expected);
  ELSIF p_action='settings' THEN
+  IF (p_data ? 'preferredSender' AND (
+    jsonb_typeof(p_data->'preferredSender') NOT IN ('string','null')
+    OR (p_data->>'preferredSender' IS NOT NULL AND NOT public.can_send_webmail(box,who,p_data->>'preferredSender'))))
+   OR (p_data ? 'replySenderMode' AND coalesce(p_data->>'replySenderMode','') NOT IN ('default','delivered'))
+  THEN RAISE invalid_parameter_value USING MESSAGE='webmail_invalid_sender_settings'; END IF;
   IF p_data ?| ARRAY['folders','labels','vacation','rules','absence'] THEN
    IF NOT public.can_manage_webmail(box,who) THEN RAISE EXCEPTION 'webmail_manage_denied'; END IF;
    IF EXISTS(SELECT 1 FROM jsonb_array_elements_text(p_data->'folders') WHERE value IN
@@ -245,7 +270,10 @@ BEGIN
       (jsonb_typeof(p_data->'signaturePhoto') NOT IN ('string','null') OR octet_length(p_data->>'signaturePhoto')>262180
         OR p_data->>'signaturePhoto' !~ '^data:image/(png|jpeg|gif);base64,[A-Za-z0-9+/]+={0,2}$'))
   THEN RAISE invalid_parameter_value USING MESSAGE='webmail_invalid_settings'; END IF;
-  UPDATE mail.webmail_members SET notify=coalesce((p_data->>'notify')::boolean,notify),
+  UPDATE mail.webmail_members SET
+   preferred_sender=CASE WHEN p_data ? 'preferredSender' THEN p_data->>'preferredSender' ELSE preferred_sender END,
+   reply_sender_mode=coalesce(p_data->>'replySenderMode',reply_sender_mode),
+   notify=coalesce((p_data->>'notify')::boolean,notify),
    extended_preview=coalesce((p_data->>'extendedPreview')::boolean,extended_preview),
    signature=coalesce(p_data->>'signature',signature),
    signature_html=CASE WHEN p_data ? 'signatureHtml' THEN p_data->>'signatureHtml'
@@ -266,7 +294,11 @@ BEGIN
   SELECT * INTO STRICT i FROM mail.webmail_items WHERE mailbox=box AND id=(p_data->>'messageId')::uuid AND deleted_at IS NULL;
   IF (p_data->>'raw')::boolean THEN
    IF i.kind<>'received' OR i.raw_key IS NULL THEN RAISE EXCEPTION 'webmail_original_missing'; END IF;
+   IF jsonb_array_length(coalesce(i.content->'bcc','[]'))>0
+    AND NOT public.webmail_sent_copy_internal(i)
+    THEN RAISE insufficient_privilege USING MESSAGE='webmail_original_denied'; END IF;
    RETURN jsonb_build_object('ok',true,'key',i.raw_key,'name',i.id||'.eml','type','message/rfc822',
+    'allowRawBcc',public.webmail_sent_copy_internal(i),
     'size',i.incoming_bytes-coalesce((SELECT sum((value->>'size')::bigint) FROM jsonb_array_elements(i.content->'attachments')),0));
   END IF;
   file_id:=(p_data->>'attachmentId')::uuid;
@@ -302,6 +334,17 @@ BEGIN
        OR (x.kind<>'draft' AND new_folder='drafts') OR (x.kind<>'outgoing' AND new_folder='sent')
        OR (x.kind='outgoing' AND public.webmail_item_internal(x,who)->>'folder'='outbox')))
    THEN RAISE EXCEPTION 'webmail_invalid_move'; END IF;
+   IF new_folder='inbox' OR (new_folder='spam' AND EXISTS(
+    SELECT 1 FROM mail.webmail_settings s WHERE s.organization=b.organization AND s.spam_enabled
+   )) THEN
+    INSERT INTO mail.webmail_spam_feedback(organization,fingerprint,spam,expires_at)
+    SELECT DISTINCT b.organization,x.spam_fingerprint,new_folder='spam',now()+interval '30 days'
+    FROM mail.webmail_items x WHERE x.mailbox=box AND x.id=ANY(ids) AND x.kind='received'
+     AND x.spam_fingerprint IS NOT NULL AND ((new_folder='spam' AND x.folder<>'spam')
+      OR (new_folder='inbox' AND x.folder='spam'))
+    ORDER BY x.spam_fingerprint
+    ON CONFLICT(organization,fingerprint) DO UPDATE SET spam=excluded.spam,expires_at=excluded.expires_at;
+   END IF;
    UPDATE mail.webmail_items SET folder=CASE WHEN kind='draft' AND new_folder='inbox' THEN 'drafts' ELSE coalesce(new_folder,folder) END,
     trashed_at=CASE WHEN new_folder IS NULL THEN trashed_at WHEN new_folder='trash' THEN coalesce(trashed_at,clock_timestamp()) END,
     spammed_at=CASE WHEN new_folder IS NULL OR (new_folder='spam' AND folder='spam') THEN spammed_at
@@ -317,7 +360,10 @@ BEGIN
  item_id:=(p_data->>'id')::uuid;
  IF p_action='get' THEN
   SELECT * INTO STRICT i FROM mail.webmail_items WHERE mailbox=box AND id=item_id AND deleted_at IS NULL;
-  RETURN public.webmail_item_internal(i,who);
+  RETURN public.webmail_item_internal(i,who) || CASE WHEN p_data->'includeThreadSize'='true' THEN
+   jsonb_build_object('threadSize',(SELECT count(*) FROM mail.webmail_items x
+    WHERE x.mailbox=box AND x.thread_id=i.thread_id AND x.deleted_at IS NULL AND (x.kind<>'draft' OR x.id=i.id)))
+   ELSE '{}'::jsonb END;
  END IF;
  IF p_action NOT IN ('save','send','cancel','discard_draft') OR item_id IS NULL THEN RAISE EXCEPTION 'webmail_invalid_action'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended(box::text||item_id,0));
@@ -381,7 +427,8 @@ BEGIN
   SELECT count(*) INTO expected FROM mail.webmail_deliveries WHERE mailbox=box AND item=item_id AND revision=i.revision;
   UPDATE public.email_messages q SET workflow_state='cancelled',last_error='webmail_cancelled'
    FROM mail.webmail_deliveries d WHERE d.mailbox=box AND d.item=item_id AND d.revision=i.revision
-   AND q.message_id=d.queue_id AND q.workflow_state IN ('pending','blocked','retry_wait');
+   AND q.message_id=d.queue_id AND (q.workflow_state IN ('pending','blocked','retry_wait')
+    OR (d.sender_revoked AND q.workflow_state='cancelled' AND q.last_error='intent_invalid' AND q.attempt_count=0));
   IF NOT FOUND OR expected<>(SELECT count(*) FROM mail.webmail_deliveries d JOIN public.email_messages q ON q.message_id=d.queue_id
    WHERE d.mailbox=box AND d.item=item_id AND d.revision=i.revision AND q.last_error='webmail_cancelled')
   THEN RAISE EXCEPTION 'webmail_already_claimed'; END IF;

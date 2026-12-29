@@ -1,0 +1,16 @@
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	@auth path /auth/v1/health /auth/v1/token /auth/v1/user
+	handle @auth {
+		uri strip_prefix /auth/v1
+		reverse_proxy auth:9999
+	}
+	handle_path /rest/v1/* {
+		reverse_proxy rest:3000
+	}
+	respond 404
+}

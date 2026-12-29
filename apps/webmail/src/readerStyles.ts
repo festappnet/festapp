@@ -18,6 +18,10 @@ const presentation = new Set([
 const spacing = /^(margin|padding)(-(top|right|bottom|left|inline|block)(-start|-end)?)?$/;
 const border = /^border(-(top|right|bottom|left))?-(color|style|width)$/;
 const radius = /^border(-(top|bottom)-(left|right))?-radius$/;
+// The frame grows to fit its content. A length or media query based on the
+// frame's height feeds that new height back into the next layout.
+const frameHeightUnit = /\d(?:[sld]?v(?:h|b|min|max))\b/i;
+const frameHeightFeature = /(?<![\w-])(?:(?:min-|max-)?(?:height|aspect-ratio)|orientation)(?![\w-])/i;
 const functions = new Set([
   'rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color', 'color-mix',
   'light-dark', 'calc', 'min', 'max', 'clamp', 'linear-gradient', 'radial-gradient',
@@ -28,7 +32,7 @@ const functions = new Set([
 // gradients and responsive lengths belong here. In particular no url() or var().
 export function allowsReaderDeclaration(property: string, value: string) {
   if (!presentation.has(property) && !spacing.test(property) && !border.test(property) && !radius.test(property)) return false;
-  if (/[\\<>]/.test(value)) return false;
+  if (/[\\<>]/.test(value) || frameHeightUnit.test(value)) return false;
   for (const match of value.matchAll(/([\w-]+)\(/g)) {
     if (!functions.has(match[1].toLowerCase())) return false;
   }
@@ -71,9 +75,11 @@ function readerRules(rules: CSSRuleList, scheme: ReaderScheme): ReaderStylesheet
       hasPalette ||= hasReaderPalette(rule.style);
       if (rule.style.length) result.push(`${rule.selectorText}{${rule.style.cssText}}`);
     } else if (rule instanceof CSSMediaRule) {
+      const queries = Array.from(rule.media).filter(query => !frameHeightFeature.test(query));
+      if (!queries.length) continue;
       const nested = readerRules(rule.cssRules, scheme);
       hasPalette ||= nested.hasPalette;
-      result.push(`@media ${readerMedia(rule.conditionText, scheme)}{${nested.css}}`);
+      result.push(`@media ${readerMedia(queries.join(', '), scheme)}{${nested.css}}`);
     }
   }
   return { css: result.join('\n'), hasPalette };

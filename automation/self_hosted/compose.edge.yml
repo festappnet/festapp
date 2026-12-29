@@ -1,0 +1,17 @@
+services:
+  functions:
+    image: ${PREVIEW_EDGE_IMAGE:?}
+    restart: unless-stopped
+    mem_limit: 2g
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    environment:
+      JWT_SECRET: ${PREVIEW_JWT_SECRET:?}
+      SUPABASE_URL: http://gateway:8080
+      SUPABASE_ANON_KEY: ${PREVIEW_EDGE_ANON:?}
+      SUPABASE_SERVICE_ROLE_KEY: ${PREVIEW_EDGE_SERVICE_ROLE:?}
+      VERIFY_JWT: "true"
+      DENO_TLS_CA_STORE: system,mozilla

@@ -13,6 +13,13 @@ class AccountPasskeyPanel extends StatefulWidget {
     required this.identity,
     required this.recovery,
     this.organizationScope = false,
+    this.requiredElsewhere = false,
+    this.previewImpact,
+    this.unavailableMessage,
+    this.showReason = true,
+    this.configuration,
+    this.previewLabel,
+    this.previewEnabled = true,
     required this.assign,
     required this.change,
     super.key,
@@ -22,7 +29,14 @@ class AccountPasskeyPanel extends StatefulWidget {
   final String identity;
   final WidgetBuilder? recovery;
   final bool organizationScope;
+  final bool requiredElsewhere;
   final bool assign;
+  final String Function()? previewImpact;
+  final String? unavailableMessage;
+  final bool showReason;
+  final Widget? configuration;
+  final String? previewLabel;
+  final bool previewEnabled;
   final Future<String> Function(bool preview, String reason)? change;
 
   @override
@@ -89,6 +103,9 @@ class _PasskeyPanelState extends State<AccountPasskeyPanel> {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               Text(widget.scopeLabel),
+              if (widget.requiredElsewhere) Text(_text('requiredElsewhere')),
+              if (!confirming && widget.configuration != null)
+                IgnorePointer(ignoring: busy, child: widget.configuration!),
               if (!confirming && widget.recovery != null)
                 IgnorePointer(
                   ignoring: busy,
@@ -96,11 +113,14 @@ class _PasskeyPanelState extends State<AccountPasskeyPanel> {
                 ),
               if (confirming)
                 Text(
-                  widget.organizationScope && !widget.assign
-                      ? 'OrganizationPasskeys.impactRemove'.tr()
-                      : _text(widget.assign ? 'impactAdd' : 'impactRemove'),
+                  widget.previewImpact?.call() ??
+                      (widget.organizationScope && !widget.assign
+                          ? 'OrganizationPasskeys.impactRemove'.tr()
+                          : _text(
+                              widget.assign ? 'impactAdd' : 'impactRemove',
+                            )),
                 ),
-              if (confirming || widget.organizationScope)
+              if (confirming && widget.showReason)
                 TextField(
                   autofocus: true,
                   enabled: !busy,
@@ -110,21 +130,21 @@ class _PasskeyPanelState extends State<AccountPasskeyPanel> {
                 ),
               if (error != null)
                 Text(
-                  _text(error!),
+                  error == 'unavailable'
+                      ? widget.unavailableMessage ?? _text('unavailable')
+                      : _text(error!),
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               if (widget.change != null)
                 FilledButton(
-                  onPressed:
-                      busy ||
-                          ((confirming || widget.organizationScope) &&
-                              reason.isEmpty)
+                  onPressed: busy || (!confirming && !widget.previewEnabled)
                       ? null
                       : _submit,
                   child: Text(
                     confirming
                         ? CommonStrings.confirm
-                        : _text(widget.assign ? 'add' : 'remove'),
+                        : widget.previewLabel ??
+                              _text(widget.assign ? 'add' : 'remove'),
                   ),
                 ),
               TextButton(

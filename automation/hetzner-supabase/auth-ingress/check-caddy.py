@@ -12,9 +12,9 @@ from uuid import uuid4
 
 
 BASE = Path(__file__).resolve().parent
-PRODUCTION_CADDY = 'caddy:2.11.4@sha256:1172d4213087d3fc30bafc7ff2c2896180eb0c41ff7f75f315568fb36cabdcba'
+PRODUCTION_CADDY = 'caddy:2.11.9@sha256:9ee998103a2bc0d4392bbe9738b4069da1562d6920b3cd8088cfd098a8270120'
 # The immutable release index includes the production arm64 manifest and the CI amd64 sibling.
-CADDY = 'caddy:2.11.4@sha256:0c994536bddb66445885237f1a5dcc1916bccea922661c76b4e9fc24061f9b52'
+CADDY = 'caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7'
 PUBLIC_PORT = 18081
 BROKER_PORT = 18082
 

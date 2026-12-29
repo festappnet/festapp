@@ -131,7 +131,10 @@ export class McpConnectionPage {
                         this.state = this.mfaFactor ? 'mfaLogin' : 'mfaUnsupported';
                     } else if (['passkey_required', 'passkey_enrollment_required'].includes(error.message)) {
                         this.state = 'login';
-                    } else throw error;
+                    } else if (error.message !== 'connection_unavailable' || !await this.recoverCompletion(generation)) {
+                        throw error;
+                    }
+                    if (generation !== this.generation) return;
                     this.render();
                     return;
                 }
@@ -167,6 +170,44 @@ export class McpConnectionPage {
             }
         } catch { if (generation !== this.generation) return; this.state = 'error'; }
         this.render();
+    }
+
+    async observeCompletion(generation, callback, status) {
+        for (let attempt = 0; attempt < 60; attempt++) {
+            status ??= await this.call('status');
+            if (generation !== this.generation) {
+                callback?.close();
+                return;
+            }
+            if (status.status === 'connected') {
+                try { callback?.close(); } catch { /* The issuer already confirmed completion. */ }
+                this.state = 'connected';
+                return;
+            }
+            if (status.status !== 'pending') break;
+            await this.pause();
+            if (generation !== this.generation) {
+                callback?.close();
+                return;
+            }
+            status = null;
+        }
+        this.state = 'completionUnknown';
+    }
+
+    async recoverCompletion(generation) {
+        const status = await this.call('status').catch(() => null);
+        if (generation !== this.generation || !['pending', 'connected'].includes(status?.status)) return false;
+        if (status.status === 'pending') {
+            this.state = 'waitingForClient';
+            this.render();
+        }
+        try {
+            await this.observeCompletion(generation, null, status);
+        } catch {
+            if (generation === this.generation) this.state = 'completionUnknown';
+        }
+        return true;
     }
 
     async finish(operation, mfa) {
@@ -208,27 +249,22 @@ export class McpConnectionPage {
             dispatched = true;
             this.state = 'waitingForClient';
             this.render();
-            for (let attempt = 0; attempt < 60; attempt++) {
-                const status = await this.call('status');
-                if (generation !== this.generation) { callback?.close(); return; }
-                if (status.status === 'connected') {
-                    try { callback.close(); } catch { /* Verified completion already owns the result. */ }
-                    this.state = 'connected';
-                    this.busy = false;
-                    this.render();
-                    return;
-                }
-                if (status.status !== 'pending') break;
-                await this.pause();
-            }
-            this.state = 'completionUnknown';
-        } catch {
+            await this.observeCompletion(generation, callback);
+        } catch (error) {
             if (passkeyLease) await this.call('abandonPasskey', undefined, { lease: passkeyLease }).catch(() => {});
             if (generation !== this.generation) { callback?.close(); return; }
-            if (!dispatched) callback?.close();
-            // Losing observation after dispatch must never offer another approval.
-            this.state = dispatched ? 'completionUnknown' : 'error';
+            if (dispatched) {
+                this.state = 'completionUnknown';
+            } else {
+                callback?.close();
+                const recoverable = operation === 'approve' && this.details?.applicationType === 'native' &&
+                    !passkeyLease && error.message === 'connection_unavailable';
+                if (!recoverable || !await this.recoverCompletion(generation)) {
+                    if (generation === this.generation) this.state = 'error';
+                }
+            }
         }
+        if (generation !== this.generation) return;
         this.passkeyPrompt = null;
         this.busy = false;
         this.render();

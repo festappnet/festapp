@@ -140,7 +140,7 @@ export function sesBody(
 }
 export async function sesRequest(
   config: SesCredentials,
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PUT",
   path: string,
   payload: unknown,
   sendFetch: typeof fetch = fetch,
@@ -155,7 +155,7 @@ export async function sesRequest(
       : `email.${config.region}.amazonaws.com`,
     body = identity
       ? "Action=GetCallerIdentity&Version=2011-06-15"
-      : method === "POST"
+      : method !== "GET"
       ? JSON.stringify(payload)
       : "";
   const amzDate = new Date().toISOString().replace(/[-:]/g, "").replace(
@@ -213,12 +213,16 @@ export async function sesRequest(
     res = await sendFetch(`https://${host}${path}`, {
       method,
       headers: hdr,
-      ...(method === "POST" ? { body } : {}),
+      ...(method !== "GET" ? { body } : {}),
       redirect: "error",
       signal: AbortSignal.timeout(10_000),
     });
   } catch {
     throw new SesFailure("unknown", "transport_ambiguous");
+  }
+  // SES CreateEmailIdentityPolicy acknowledges a successful write without a body.
+  if (!identity && method === "POST" && /\/policies\/[a-zA-Z0-9_-]+$/.test(path) && res.ok) {
+    return {};
   }
   let result: Record<string, any> = {};
   try {

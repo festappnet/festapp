@@ -49,6 +49,11 @@ Deno.test("signed push loads canonical content and reuses the existing log UUID 
     for (const payload of calls) {
       assertEquals(payload.idempotency_key,notification);
       assertEquals(payload.contents,{en:"Canonical message"});
+      assertEquals(payload.data, {
+        kind: "occasion_navigation",
+        occasion: "canonical-event",
+        path: "news",
+      });
       assertEquals(payload.include_aliases,{external_id:["canonical-user"]});
     }
   });

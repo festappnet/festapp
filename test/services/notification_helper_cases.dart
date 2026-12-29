@@ -1,4 +1,10 @@
+import 'package:auto_route/auto_route.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fstapp/app_router.dart';
+import 'package:fstapp/services/notification_navigation.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:onesignal_flutter/onesignal_flutter.dart';
 import 'package:fstapp/services/notification_helper.dart';
 
 class _FakeAudienceClient implements NotificationAudienceClient {
@@ -27,6 +33,119 @@ class _FakeAudienceClient implements NotificationAudienceClient {
 }
 
 void main() {
+  testWidgets(
+    'cold and warm notification clicks render the selected occasion page',
+    (tester) async {
+      final navigation = NotificationHelper.navigation;
+      addTearDown(navigation.detach);
+      var currentOccasion = 'old-event';
+      final loads = <String>[];
+      final router = RootStackRouter.build(
+        routes: [
+          for (final section in ['event', 'cleaning', 'news'])
+            NamedRouteDef(
+              name: section,
+              path: '/:occasion/$section',
+              builder: (_, data) =>
+                  Text('$section for ${data.pathParams.getString('occasion')}'),
+            ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      NotificationHelper.handleNativeClick(OSNotificationClickEvent({
+        'notification': {
+          'notificationId': 'fixture-notification',
+          'additionalData': {
+            'kind': 'occasion_navigation',
+            'occasion': 'notified-event',
+            'path': 'cleaning',
+          },
+        },
+        'result': <String, dynamic>{},
+      }));
+      expect(loads, isEmpty);
+
+      await tester.pumpWidget(
+        MaterialApp.router(
+          routerConfig: router.config(
+            deepLinkBuilder: (_) => const DeepLink.path('/old-event/event'),
+            navigatorObservers: () => [
+              RoutingObserver(
+                onFirstRoute: () {
+                  navigation.attach((destination) async {
+                    await openOccasionNotification(
+                      router,
+                      destination as OccasionPushDestination,
+                      currentOccasion: currentOccasion,
+                      loadOccasion: (requested) async {
+                        loads.add(requested);
+                        return currentOccasion = 'canonical-event';
+                      },
+                    );
+                  });
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(loads, ['notified-event']);
+      expect(router.currentPath, '/canonical-event/cleaning');
+      expect(find.text('cleaning for canonical-event'), findsOneWidget);
+      expect(find.text('event for old-event'), findsNothing);
+
+      navigation.capture(null);
+      await tester.pumpAndSettle();
+      expect(loads, ['notified-event']);
+      expect(router.currentPath, '/canonical-event/news');
+      expect(find.text('news for canonical-event'), findsOneWidget);
+    },
+    variant: TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS}),
+  );
+
+  test('the same notification entry preserves the webmail reply intent', () {
+    final navigation = NotificationNavigation();
+    final selected = <NotificationDestination>[];
+    navigation.capture({
+      'kind': 'webmail_incoming',
+      'organization': 5,
+      'recipient': '10000000-0000-4000-8000-000000000001',
+      'mailbox': '10000000-0000-4000-8000-000000000002',
+      'message': '10000000-0000-4000-8000-000000000003',
+    }, actionId: 'webmail_reply');
+    expect(selected, isEmpty);
+    navigation.attach((destination) async => selected.add(destination));
+    expect(
+      selected.single,
+      isA<WebmailPushDestination>().having(
+        (destination) => destination.reply,
+        'reply',
+        true,
+      ),
+    );
+  });
+
+  test('invalid or unrelated notification data never opens a route', () async {
+    final navigation = NotificationNavigation();
+    final selected = <NotificationDestination>[];
+    navigation.attach((destination) async => selected.add(destination));
+    navigation.capture({
+      'kind': 'occasion_navigation',
+      'occasion': '../unit',
+      'path': 'news',
+    });
+    navigation.capture({
+      'kind': 'occasion_navigation',
+      'occasion': 'other-event',
+      'path': 'admin',
+    });
+    navigation.capture({'kind': 'webmail_incoming'});
+    await Future<void>.delayed(Duration.zero);
+    expect(selected, isEmpty);
+  });
+
   late _FakeAudienceClient client;
   late bool supported;
   late bool permitted;

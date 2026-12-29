@@ -25,7 +25,12 @@ void main() {
     () => environment,
     'payment grid actions inherit the cell foreground and authorized cash capability',
     (tester) async {
-      for (final allowed in [true, false]) {
+      for (final scenario in [
+        (cash: true, pairing: false, refund: true, history: false),
+        (cash: false, pairing: false, refund: false, history: false),
+        (cash: false, pairing: true, refund: false, history: true),
+        (cash: false, pairing: false, refund: true, history: false),
+      ]) {
         const foreground = Color(0xffa5a9b1);
         final order = OrderModel(id: 9, paymentInfo: 12);
         order.paymentInfoModel = PaymentInfoModel(
@@ -34,12 +39,16 @@ void main() {
             net: '1000',
             available: '1000',
             currency: 'CZK',
+            pairingAccountId: scenario.pairing ? 42 : null,
+            requests: scenario.history
+                ? const [{'status': 'succeeded'}]
+                : const [],
             methods: [
               PaymentOperationMethod(
                 id: 'cash',
                 displayName: 'Cash',
-                record: allowed,
-                refund: allowed,
+                record: scenario.cash,
+                refund: scenario.refund,
               ),
             ],
           ),
@@ -61,7 +70,7 @@ void main() {
                 final builders = EshopColumns.columnBuilders(context);
                 return Scaffold(
                   body: TrinaGrid(
-                    key: ValueKey(allowed),
+                    key: ValueKey(scenario),
                     columns: [
                       TrinaColumn(
                         title: 'Order',
@@ -95,16 +104,23 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        for (final icon in [
-          Icons.add_circle_outline,
-          Icons.remove_circle_outline,
-        ]) {
+        final expectedActions = {
+          Icons.add_circle_outline: scenario.cash || scenario.pairing,
+          if (scenario.history)
+            Icons.history: true
+          else
+            Icons.remove_circle_outline: scenario.refund,
+        };
+        for (final action in expectedActions.entries) {
           final button = tester.widget<IconButton>(
-            find.widgetWithIcon(IconButton, icon),
+            find.widgetWithIcon(IconButton, action.key),
           );
           expect(button.color, foreground);
           expect(button.disabledColor, foreground.withValues(alpha: .38));
-          expect(button.onPressed != null, allowed);
+          expect(button.onPressed != null, action.value);
+          if (action.key == Icons.history) {
+            expect(button.tooltip, 'Historie vratek');
+          }
         }
       }
     },

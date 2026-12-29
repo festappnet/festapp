@@ -74,8 +74,10 @@ SQL connections to prove the transaction races.
   `supabase/migrations/`.
 - Covered historical SQL is recovered from checksum-pinned fixture objects rather
   than kept in the active migration directory. Its versions remain in the ledger.
-- The bootstrap uses `automation/baseline.py upgrade-local` to materialize a
-  complete temporary migration history for Supabase CLI and apply active forwards.
+- Fresh databases restore the checked-in baseline. If newer forwards exist,
+  the bootstrap applies them with `automation/baseline.py upgrade-local`.
+- Populated local databases use the same command to replay missing original SQL
+  from the verified archive in migration order.
 - Pre-Supabase `0.x.sql` upgrade fragments live in
   `database/migrations_legacy/`; they are historical records and are not active
   migrations.

@@ -7,54 +7,9 @@ import 'package:fstapp/components/navigation/retained_draft_guard.dart';
 import 'package:fstapp/components/organization/organization_webmail_copy.g.dart';
 import 'package:fstapp/components/organization/views/mobile_webmail_page.dart';
 import 'package:fstapp/router_service.dart';
+import 'package:fstapp/services/notification_navigation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-class WebmailPushDestination {
-  const WebmailPushDestination(
-    this.organization,
-    this.recipient,
-    this.mailbox,
-    this.message, {
-    required this.reply,
-  });
-
-  final int organization;
-  final String recipient;
-  final String mailbox;
-  final String message;
-  final bool reply;
-
-  static final _id = RegExp(r'^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$');
-
-  static WebmailPushDestination? parse(
-    Map<String, dynamic> data, {
-    String? actionId,
-  }) {
-    final organization = data['organization'];
-    final recipient = data['recipient'];
-    final mailbox = data['mailbox'];
-    final message = data['message'];
-    if (data['kind'] != 'webmail_incoming' ||
-        organization is! int ||
-        organization <= 0 ||
-        recipient is! String ||
-        !_id.hasMatch(recipient) ||
-        mailbox is! String ||
-        !_id.hasMatch(mailbox) ||
-        message is! String ||
-        !_id.hasMatch(message)) {
-      return null;
-    }
-    return WebmailPushDestination(
-      organization,
-      recipient,
-      mailbox,
-      message,
-      reply: actionId == 'webmail_reply',
-    );
-  }
-}
 
 class WebmailPushNavigation {
   static ({WebmailPushDestination destination, DateTime expires})? _pending;
@@ -82,10 +37,8 @@ class WebmailPushNavigation {
     _pending = null;
   }
 
-  static void capture(Map<String, dynamic> data, {String? actionId}) {
-    final destination = WebmailPushDestination.parse(data, actionId: actionId);
-    if (destination == null ||
-        !AppConfig.webmailEnabled ||
+  static void open(WebmailPushDestination destination) {
+    if (!AppConfig.webmailEnabled ||
         destination.organization !=
             AppConfig.backendActivationCanonicalOrganizationId) {
       return;
