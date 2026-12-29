@@ -41,7 +41,9 @@ class PublicMapCatalog {
     List<T> decode<T>(String key, T Function(Map<String, dynamic>) read) =>
         (json[key] as List).cast<Map<String, dynamic>>().map(read).toList();
     return PublicMapCatalog(
-      places: decode('places', PlaceModel.fromJson),
+      places: decode('places', PlaceModel.fromJson)
+          .where((place) => !place.isHidden && place.type != PlaceModel.groupType)
+          .toList(),
       paths: decode('paths', PathGroupsModel.fromJson),
       icons: decode('icons', IconModel.fromJson),
       placeTypes: decode('placeTypes', PlaceTypeModel.fromJson),
@@ -70,6 +72,9 @@ class PublicMapCatalogStore {
   final Future<String?> Function(String) _read;
   final Future<void> Function(String, String) _write;
   final _refreshes = <MapCatalogScope, Future<PublicMapCatalog>>{};
+  int _revision = 0;
+
+  int get revision => _revision;
 
   static String _key(MapCatalogScope scope) =>
       'public_map_catalog/${scope.organization}/${scope.occasion}';
@@ -95,6 +100,7 @@ class PublicMapCatalogStore {
         try {
           final catalog = await Future.sync(() => _fetch(scope));
           await _write(_key(scope), jsonEncode(catalog));
+          _revision++;
           return catalog;
         } finally {
           _refreshes.remove(scope);
