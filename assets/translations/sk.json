@@ -1,5 +1,10 @@
 {
   "VolunteerSignup": {
+    "pointsHelpTitle": "Ako fungujú body",
+    "pointsHelpDifficulty": "Obtiažnosť nastavuje organizátor podľa náročnosti aktivity. Ľahká aktivita je za 1 bod, ťažká za 2 body.",
+    "pointsHelpGoal": "Organizátor môže pre podujatie nastaviť bodový cieľ. Body z vašich potvrdených prihlášok sa sčítajú a ukazujú, koľko vám do cieľa chýba. Napríklad 4 body získate za jednu ťažkú a dve ľahké aktivity.",
+    "pointsHelpSignup": "Bodový cieľ vám pomáha s výberom aktivít. Prihlásiť sa môžete aj skôr, než ho splníte.",
+    "pointsHelpClose": "Zavrieť",
     "loading": "Načítavam aktivity…",
     "saving": "Ukladám…",
     "unconfirmed": "Zmenu sa nepodarilo overiť. Skúste to znova.",

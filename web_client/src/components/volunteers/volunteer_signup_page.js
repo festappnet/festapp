@@ -102,6 +102,7 @@ export async function mountVolunteerSignup(host, link) {
     let generation = 0;
     let storageKey;
     let reloadTimer;
+    let pointsHelp;
 
     async function reload() {
         const requested = ++generation;
@@ -190,6 +191,21 @@ export async function mountVolunteerSignup(host, link) {
 
     function openAccountLogin() {
         if (!document.querySelector('login-modal')) document.body.appendChild(document.createElement('login-modal'));
+    }
+
+    function showPointsHelp() {
+        if (!pointsHelp) {
+            pointsHelp = element('dialog', undefined, 'volunteer-points-help');
+            pointsHelp.setAttribute('aria-labelledby', 'volunteer-points-help-title');
+            const heading = element('h2', label('pointsHelpTitle'));
+            heading.id = 'volunteer-points-help-title';
+            const close = button(label('pointsHelpClose'), () => pointsHelp.close(), 'close-points-help');
+            close.autofocus = true;
+            pointsHelp.append(heading, element('p', label('pointsHelpDifficulty')),
+                element('p', label('pointsHelpGoal')), element('p', label('pointsHelpSignup')), close);
+            host.append(pointsHelp);
+        }
+        pointsHelp.showModal();
     }
 
     function render(state) {
@@ -319,8 +335,16 @@ export async function mountVolunteerSignup(host, link) {
         card.setAttribute('aria-labelledby', name.id);
         info.append(name);
         const meta = [shift.place, shift.type, label(shift.difficulty)];
-        if (shift.points) meta.push(label(shift.points === 1 ? 'onePoint' : 'twoPoints'));
-        info.append(element('p', meta.filter(Boolean).join(' · '), 'signup-meta'));
+        const details = element('p', meta.filter(Boolean).join(' · '), 'signup-meta');
+        if (shift.points) {
+            const points = element('span', label(shift.points === 1 ? 'onePoint' : 'twoPoints'), 'signup-points');
+            const help = button('ⓘ', showPointsHelp, 'points-help-' + shift.id, 'signup-points-info');
+            help.setAttribute('aria-label', label('pointsHelpTitle'));
+            help.setAttribute('aria-haspopup', 'dialog');
+            points.append(help);
+            details.append(' · ', points);
+        }
+        info.append(details);
         if (shift.description) info.append(element('p', shift.description, 'volunteer-signup-description'));
         const capacity = shift.available > 0 ? row.free : label('full');
         const status = element('strong', shift.mine ? label('joined') : shift.started
@@ -377,6 +401,7 @@ export async function mountVolunteerSignup(host, link) {
         disposed = true;
         clearTimeout(reloadTimer);
         subscription?.unsubscribe();
+        pointsHelp?.remove();
         surface.remove();
         announcement.remove();
     };

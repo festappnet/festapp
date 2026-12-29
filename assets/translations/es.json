@@ -1,5 +1,10 @@
 {
   "VolunteerSignup": {
+    "pointsHelpTitle": "Cómo funcionan los puntos",
+    "pointsHelpDifficulty": "La organización indica la dificultad según lo exigente que sea cada actividad. Una actividad fácil vale 1 punto y una difícil vale 2 puntos.",
+    "pointsHelpGoal": "La organización puede fijar un objetivo de puntos para el evento. Los puntos de tus inscripciones confirmadas se suman para alcanzar ese objetivo. Por ejemplo, consigues 4 puntos con una actividad difícil y dos fáciles.",
+    "pointsHelpSignup": "El objetivo de puntos te ayuda a elegir actividades. Puedes inscribirte antes de alcanzarlo.",
+    "pointsHelpClose": "Cerrar",
     "loading": "Cargando actividades…",
     "saving": "Guardando…",
     "unconfirmed": "No se pudo confirmar el cambio. Inténtalo de nuevo.",

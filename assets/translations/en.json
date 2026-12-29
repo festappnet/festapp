@@ -1,5 +1,10 @@
 {
   "VolunteerSignup": {
+    "pointsHelpTitle": "How points work",
+    "pointsHelpDifficulty": "The organizer sets the difficulty based on how demanding the activity is. An easy activity is worth 1 point and a hard activity is worth 2 points.",
+    "pointsHelpGoal": "The organizer can set a points goal for the event. Points from your confirmed signups add up toward that goal. For example, one hard activity and two easy activities earn you 4 points.",
+    "pointsHelpSignup": "The points goal helps you choose activities. You can sign up before you reach it.",
+    "pointsHelpClose": "Close",
     "loading": "Loading activities…",
     "saving": "Saving…",
     "unconfirmed": "We could not confirm the change. Try again.",

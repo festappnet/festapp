@@ -51,6 +51,19 @@ try {
     assert.equal(await action.count(), 0);
     assert.equal(await page.getByRole('combobox').count(), 0);
     assert.equal(await page.getByText('Body: 0', { exact: true }).count(), 0);
+    const pointsHelp = page.getByRole('article').getByRole('button', { name: 'Jak fungují body' });
+    const explanation = page.getByRole('dialog', { name: 'Jak fungují body' });
+    await pointsHelp.press('Enter');
+    await explanation.getByText(/Lehká aktivita je za 1 bod, těžká za 2 body/).waitFor();
+    await explanation.getByText(/4 body získáte za jednu těžkou a dvě lehké/).waitFor();
+    const dialogBox = await explanation.boundingBox();
+    assert.ok(dialogBox.x >= 0 && dialogBox.x + dialogBox.width <= 320);
+    await page.keyboard.press('Escape');
+    await explanation.waitFor({ state: 'hidden' });
+    assert.equal(await pointsHelp.evaluate(button => button === document.activeElement), true);
+    await pointsHelp.click();
+    await explanation.getByRole('button', { name: 'Zavřít' }).click();
+    await explanation.waitFor({ state: 'hidden' });
     const cardLogin = page.getByRole('article').getByRole('button', { name: 'Přihlásit se k účtu' });
     assert.ok((await cardLogin.boundingBox()).height >= 44);
     // Representative AV palette. The generated tenant stylesheet supplies these seeds in production.
