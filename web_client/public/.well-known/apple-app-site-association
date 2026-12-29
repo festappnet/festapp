@@ -18,6 +18,14 @@
             "exclude": true
           },
           {
+            "/": "/activities/*",
+            "exclude": true
+          },
+          {
+            "/": "/shifts/*",
+            "exclude": true
+          },
+          {
             "/": "/payments/*"
           },
           {
