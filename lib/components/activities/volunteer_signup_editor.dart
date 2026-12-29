@@ -199,12 +199,20 @@ class _DifficultyField extends StatelessWidget {
   Widget build(BuildContext context) =>
       DropdownButtonFormField<VolunteerDifficulty>(
         initialValue: value,
+        isExpanded: true,
         decoration: InputDecoration(
           labelText: 'VolunteerSignup.difficulty'.tr(),
         ),
         items: [
           for (final choice in VolunteerDifficulty.values)
-            DropdownMenuItem(value: choice, child: Text(choice.label)),
+            DropdownMenuItem(
+              value: choice,
+              child: Text(
+                choice.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
         ],
         onChanged: (value) {
           if (value != null) onChanged(value);

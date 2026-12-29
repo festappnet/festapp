@@ -290,7 +290,7 @@ class _VolunteerSignupAdminState extends State<VolunteerSignupAdmin> {
           },
       };
       final blocked = shifts[widget.blockedShiftId];
-      return Column(
+      final content = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
@@ -437,6 +437,7 @@ class _VolunteerSignupAdminState extends State<VolunteerSignupAdmin> {
           ),
         ],
       );
+      return VolunteerTableContent(child: content);
     },
   );
 }

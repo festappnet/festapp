@@ -1201,6 +1201,41 @@ class _ActivitiesContentState extends State<ActivitiesContent>
         publishTooltip = ActivitiesComponentStrings.textEverythingIsPublished;
       }
 
+      final textScale = MediaQuery.textScalerOf(context);
+      final compactTable =
+          _showActivityTable && vpWidth < textScale.scale(540);
+      Widget tableWidth(Widget child) =>
+          _showActivityTable ? VolunteerTableContent(child: child) : child;
+      Widget header(List<Widget> children) => compactTable
+          ? Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 4,
+              runSpacing: 4,
+              children: children,
+            )
+          : Row(children: children);
+      Widget searchBar(Widget search, List<Widget> actions) {
+        final controls = Wrap(children: actions);
+        return compactTable
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  search,
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: controls,
+                  ),
+                ],
+              )
+            : Row(
+                children: [
+                  Expanded(child: search),
+                  const SizedBox(width: 10),
+                  controls,
+                ],
+              );
+      }
+
       return GestureDetector(
         onTap: _hideAssignmentDetailOverlay,
         behavior: HitTestBehavior.opaque,
@@ -1247,295 +1282,299 @@ class _ActivitiesContentState extends State<ActivitiesContent>
             }
           },
           child: Column(children: [
-            Padding(
+            tableWidth(Padding(
               padding: const EdgeInsets.only(
                   left: 16.0, right: 16.0, top: 8.0, bottom: 4.0),
-              child: Row(
-                children: [
-                  if (!_isTimelineFullscreen)
-                    IconButton(
-                      icon: const Icon(Icons.add_circle_outline),
-                      color: isDark ? Colors.white70 : Colors.black54,
+              child: header([
+                if (!_isTimelineFullscreen)
+                  IconButton(
+                    icon: const Icon(Icons.add_circle_outline),
+                    color: isDark ? Colors.white70 : Colors.black54,
+                    iconSize: 20,
+                    padding: EdgeInsets.zero,
+                    constraints: BoxConstraints(minWidth: 36, minHeight: 36),
+                    tooltip: ActivitiesComponentStrings.tooltipAddNewActivity,
+                    onPressed: _onAddNewActivity,
+                  ),
+                if (!_isTimelineFullscreen) ...[
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.textScalerOf(context).scale(205),
+                    ),
+                    child: SegmentedButton<bool>(
+                      style: const ButtonStyle(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity(horizontal: -2, vertical: -3),
+                        padding: WidgetStatePropertyAll(
+                          EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        ),
+                        textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12)),
+                      ),
+                      showSelectedIcon: false,
+                      segments: [
+                        for (final (isTable, icon, key) in const [
+                          (false, Icons.timeline, 'VolunteerSignup.timeline'),
+                          (true, Icons.table_rows_outlined, 'VolunteerSignup.table'),
+                        ])
+                          ButtonSegment(
+                            value: isTable,
+                            tooltip: key.tr(),
+                            label: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(icon, size: 14),
+                                if (vpWidth >= 540 && !compactTable) ...[
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      key.tr(),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                      ],
+                      selected: {_showActivityTable},
+                      onSelectionChanged: (value) {
+                        _hideAssignmentDetailOverlay();
+                        _animationController.stop();
+                        setState(() {
+                          _clearTimelineGesture();
+                          _showActivityTable = value.single;
+                        });
+                      },
+                    ),
+                  ),
+                  if (!compactTable) const Spacer(),
+                ] else if (compactTable)
+                  Text('VolunteerSignup.table'.tr())
+                else
+                  Expanded(
+                    child: Text(
+                      _showActivityTable
+                          ? 'VolunteerSignup.table'.tr()
+                          : ActivitiesComponentStrings.titleActivitiesTimeline,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w500,
+                        color: isDark ? Colors.white : Colors.black87,
+                      ),
+                    ),
+                  ),
+                AnimatedOpacity(
+                  opacity: _session.isSaved ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 500),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Tooltip(
+                          message: _session.isSaved && vpWidth < 540
+                              ? ActivitiesComponentStrings.textAutosaved
+                              : '',
+                          child: const Icon(Icons.check_circle_outline,
+                              size: 12, color: Colors.green),
+                        ),
+                        if (vpWidth >= 540 && !compactTable) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            ActivitiesComponentStrings.textAutosaved,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontStyle: FontStyle.italic,
+                              color: isDark ? Colors.white54 : Colors.black54,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                if (_session.needsRead)
+                  TextButton(
+                    onPressed: _session.phase == ActivityEditorPhase.editing
+                        ? _session.retryRead
+                        : null,
+                    child: Text(CommonStrings.refresh),
+                  ),
+                if (_session.hasPendingWrite ||
+                    (_session.draftSaveFailed && !_session.needsRead))
+                  TextButton(
+                    onPressed: _session.phase == ActivityEditorPhase.editing
+                        ? _session.retry
+                        : null,
+                    child: Text(_session.hasPendingPublish
+                        ? ActivitiesComponentStrings.buttonRetryPublish
+                        : CommonStrings.retry),
+                  ),
+                if (!_isTimelineFullscreen)
+                  Tooltip(
+                    message: publishTooltip,
+                    child: ElevatedButton.icon(
+                      icon: _isPublishing
+                          ? SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color:
+                                      isDark ? Colors.black : Colors.white))
+                          : Icon(Icons.publish_outlined, size: 14),
+                      label: Text(ActivitiesComponentStrings.buttonPublish,
+                          style: TextStyle(fontSize: 11)),
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: Theme.of(context).primaryColor,
+                          foregroundColor:
+                              ActivityConstants.isDarkMode(context)
+                                  ? Colors.black
+                                  : Colors.white,
+                          padding: EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 6),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          minimumSize: Size(60, 30)),
+                      onPressed: canPublish
+                          ? () => _session.publish(() => confirmHtmlUploadRetry(
+                                context,
+                                _htmlSave.media,
+                              ))
+                          : null,
+                    ),
+                  ),
+              ]),
+            )),
+            tableWidth(Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: searchBar(
+                TextField(
+                  controller: _globalFilterController,
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: isDark ? Colors.white : Colors.black),
+                  decoration: InputDecoration(
+                    hintText: ActivitiesComponentStrings.hintGlobalFilter,
+                    hintStyle: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.white54 : Colors.black54),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                        vertical: 6.0, horizontal: 8.0),
+                    prefixIcon: Icon(Icons.search,
+                        size: 14,
+                        color: isDark ? Colors.white54 : Colors.black54),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(
+                          color: isDark
+                              ? Colors.grey.shade700
+                              : Colors.grey.shade400,
+                          width: 0.5),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(
+                          color: isDark
+                              ? Colors.grey.shade700
+                              : Colors.grey.shade400,
+                          width: 0.5),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(
+                          color: Theme.of(context).primaryColor, width: 1),
+                    ),
+                    suffixIcon: _globalTimelineFilter.isNotEmpty
+                        ? IconButton(
+                            icon: Icon(Icons.clear,
+                                size: 14,
+                                color:
+                                    isDark ? Colors.white54 : Colors.black54),
+                            padding: EdgeInsets.zero,
+                            constraints: BoxConstraints(),
+                            onPressed: () {
+                              _globalFilterController.clear();
+                            },
+                          )
+                        : null,
+                  ),
+                ),
+                [
+                  IconButton(
+                    icon: Icon(_isTimelineFullscreen
+                        ? Icons.fullscreen_exit
+                        : Icons.fullscreen),
+                    iconSize: 20,
+                    splashRadius: 20,
+                    padding: EdgeInsets.zero,
+                    constraints: BoxConstraints(minWidth: 36, minHeight: 36),
+                    tooltip: _isTimelineFullscreen
+                        ? ActivitiesComponentStrings.tooltipExitFullscreen
+                        : ActivitiesComponentStrings.tooltipEnterFullscreen,
+                    color: isDark ? Colors.white70 : Colors.black54,
+                    onPressed: () {
+                      setState(() {
+                        _isTimelineFullscreen = !_isTimelineFullscreen;
+                        if (!_isTimelineFullscreen &&
+                            _mainController.areas.first.size != 160) {
+                          _mainController.areas.first.size = 160;
+                        }
+                      });
+                    },
+                  ),
+                  IconButton(
+                      icon: const Icon(Icons.history),
+                      tooltip: ActivitiesComponentStrings.tooltipVersionHistory,
+                      splashRadius: 20,
                       iconSize: 20,
                       padding: EdgeInsets.zero,
                       constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                      tooltip: ActivitiesComponentStrings.tooltipAddNewActivity,
-                      onPressed: _onAddNewActivity,
-                    ),
-                  if (!_isTimelineFullscreen) ...[
-                    const SizedBox(width: 8),
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: MediaQuery.textScalerOf(context).scale(205),
-                      ),
-                      child: SegmentedButton<bool>(
-                        style: const ButtonStyle(
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          visualDensity: VisualDensity(horizontal: -2, vertical: -3),
-                          padding: WidgetStatePropertyAll(
-                            EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          ),
-                          textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12)),
-                        ),
-                        showSelectedIcon: false,
-                        segments: [
-                          for (final (isTable, icon, key) in const [
-                            (false, Icons.timeline, 'VolunteerSignup.timeline'),
-                            (true, Icons.table_rows_outlined, 'VolunteerSignup.table'),
-                          ])
-                            ButtonSegment(
-                              value: isTable,
-                              tooltip: key.tr(),
-                              label: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(icon, size: 14),
-                                  if (vpWidth >= 540) ...[
-                                    const SizedBox(width: 5),
-                                    Flexible(
-                                      child: Text(
-                                        key.tr(),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                        ],
-                        selected: {_showActivityTable},
-                        onSelectionChanged: (value) {
-                          _hideAssignmentDetailOverlay();
-                          _animationController.stop();
-                          setState(() {
-                            _clearTimelineGesture();
-                            _showActivityTable = value.single;
-                          });
-                        },
-                      ),
-                    ),
-                    const Spacer(),
-                  ] else
-                    Expanded(
-                      child: Text(
-                        ActivitiesComponentStrings.titleActivitiesTimeline,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w500,
-                          color: isDark ? Colors.white : Colors.black87,
-                        ),
-                      ),
-                    ),
-                  AnimatedOpacity(
-                    opacity: _session.isSaved ? 1.0 : 0.0,
-                    duration: const Duration(milliseconds: 500),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8.0),
-                      child: Row(
-                        children: [
-                          Tooltip(
-                            message: _session.isSaved && vpWidth < 540
-                                ? ActivitiesComponentStrings.textAutosaved
-                                : '',
-                            child: const Icon(Icons.check_circle_outline,
-                                size: 12, color: Colors.green),
-                          ),
-                          if (vpWidth >= 540) ...[
-                            const SizedBox(width: 6),
-                            Text(
-                              ActivitiesComponentStrings.textAutosaved,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontStyle: FontStyle.italic,
-                                color: isDark ? Colors.white54 : Colors.black54,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (_session.needsRead)
-                    TextButton(
-                      onPressed: _session.phase == ActivityEditorPhase.editing
-                          ? _session.retryRead
-                          : null,
-                      child: Text(CommonStrings.refresh),
-                    ),
-                  if (_session.hasPendingWrite ||
-                      (_session.draftSaveFailed && !_session.needsRead))
-                    TextButton(
-                      onPressed: _session.phase == ActivityEditorPhase.editing
-                          ? _session.retry
-                          : null,
-                      child: Text(_session.hasPendingPublish
-                          ? ActivitiesComponentStrings.buttonRetryPublish
-                          : CommonStrings.retry),
-                    ),
-                  if (!_isTimelineFullscreen)
-                    Tooltip(
-                      message: publishTooltip,
-                      child: ElevatedButton.icon(
-                        icon: _isPublishing
-                            ? SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color:
-                                        isDark ? Colors.black : Colors.white))
-                            : Icon(Icons.publish_outlined, size: 14),
-                        label: Text(ActivitiesComponentStrings.buttonPublish,
-                            style: TextStyle(fontSize: 11)),
-                        style: ElevatedButton.styleFrom(
-                            backgroundColor: Theme.of(context).primaryColor,
-                            foregroundColor:
-                                ActivityConstants.isDarkMode(context)
-                                    ? Colors.black
-                                    : Colors.white,
-                            padding: EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 6),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            minimumSize: Size(60, 30)),
-                        onPressed: canPublish
-                            ? () => _session.publish(() => confirmHtmlUploadRetry(
-                                  context,
-                                  _htmlSave.media,
-                                ))
-                            : null,
-                      ),
-                    ),
+                      onPressed: _showHistoryDialog,
+                      color: isDark ? Colors.white70 : Colors.black54),
+                  IconButton(
+                      icon: const Icon(Icons.undo),
+                      tooltip: ActivitiesComponentStrings.tooltipUndo,
+                      splashRadius: 20,
+                      iconSize: 20,
+                      padding: EdgeInsets.zero,
+                      constraints: BoxConstraints(minWidth: 36, minHeight: 36),
+                      onPressed: _session.canUndo ? _undo : null,
+                      color: isDark ? Colors.white70 : Colors.black54),
+                  IconButton(
+                      icon: const Icon(Icons.redo),
+                      tooltip: ActivitiesComponentStrings.tooltipRedo,
+                      splashRadius: 20,
+                      iconSize: 20,
+                      padding: EdgeInsets.zero,
+                      constraints: BoxConstraints(minWidth: 36, minHeight: 36),
+                      onPressed: _session.canRedo ? _redo : null,
+                      color: isDark ? Colors.white70 : Colors.black54),
+                  if (!_showActivityTable)
+                    IconButton(
+                      icon: const Icon(Icons.zoom_in),
+                      tooltip: ActivitiesComponentStrings.tooltipZoomIn,
+                      splashRadius: 20,
+                      iconSize: 20,
+                      padding: EdgeInsets.zero,
+                      constraints: BoxConstraints(minWidth: 36, minHeight: 36),
+                      onPressed: () => _zoom(ActivityConstants.kScaleFactor, vpWidth),
+                      color: isDark ? Colors.white70 : Colors.black54),
+                  if (!_showActivityTable)
+                    IconButton(
+                      icon: const Icon(Icons.zoom_out),
+                      tooltip: ActivitiesComponentStrings.tooltipZoomOut,
+                      splashRadius: 20,
+                      iconSize: 20,
+                      padding: EdgeInsets.zero,
+                      constraints: BoxConstraints(minWidth: 36, minHeight: 36),
+                      onPressed: () => _zoom(1 / ActivityConstants.kScaleFactor, vpWidth),
+                      color: isDark ? Colors.white70 : Colors.black54),
                 ],
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Row(children: [
-                Expanded(
-                  child: TextField(
-                    controller: _globalFilterController,
-                    style: TextStyle(
-                        fontSize: 12,
-                        color: isDark ? Colors.white : Colors.black),
-                    decoration: InputDecoration(
-                      hintText: ActivitiesComponentStrings.hintGlobalFilter,
-                      hintStyle: TextStyle(
-                          fontSize: 12,
-                          color: isDark ? Colors.white54 : Colors.black54),
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                          vertical: 6.0, horizontal: 8.0),
-                      prefixIcon: Icon(Icons.search,
-                          size: 14,
-                          color: isDark ? Colors.white54 : Colors.black54),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(
-                            color: isDark
-                                ? Colors.grey.shade700
-                                : Colors.grey.shade400,
-                            width: 0.5),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(
-                            color: isDark
-                                ? Colors.grey.shade700
-                                : Colors.grey.shade400,
-                            width: 0.5),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(
-                            color: Theme.of(context).primaryColor, width: 1),
-                      ),
-                      suffixIcon: _globalTimelineFilter.isNotEmpty
-                          ? IconButton(
-                              icon: Icon(Icons.clear,
-                                  size: 14,
-                                  color:
-                                      isDark ? Colors.white54 : Colors.black54),
-                              padding: EdgeInsets.zero,
-                              constraints: BoxConstraints(),
-                              onPressed: () {
-                                _globalFilterController.clear();
-                              },
-                            )
-                          : null,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                IconButton(
-                  icon: Icon(_isTimelineFullscreen
-                      ? Icons.fullscreen_exit
-                      : Icons.fullscreen),
-                  iconSize: 20,
-                  splashRadius: 20,
-                  padding: EdgeInsets.zero,
-                  constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                  tooltip: _isTimelineFullscreen
-                      ? ActivitiesComponentStrings.tooltipExitFullscreen
-                      : ActivitiesComponentStrings.tooltipEnterFullscreen,
-                  color: isDark ? Colors.white70 : Colors.black54,
-                  onPressed: () {
-                    setState(() {
-                      _isTimelineFullscreen = !_isTimelineFullscreen;
-                      if (!_isTimelineFullscreen &&
-                          _mainController.areas.first.size != 160) {
-                        _mainController.areas.first.size = 160;
-                      }
-                    });
-                  },
-                ),
-                IconButton(
-                    icon: const Icon(Icons.history),
-                    tooltip: ActivitiesComponentStrings.tooltipVersionHistory,
-                    splashRadius: 20,
-                    iconSize: 20,
-                    padding: EdgeInsets.zero,
-                    constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                    onPressed: _showHistoryDialog,
-                    color: isDark ? Colors.white70 : Colors.black54),
-                IconButton(
-                    icon: const Icon(Icons.undo),
-                    tooltip: ActivitiesComponentStrings.tooltipUndo,
-                    splashRadius: 20,
-                    iconSize: 20,
-                    padding: EdgeInsets.zero,
-                    constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                    onPressed: _session.canUndo ? _undo : null,
-                    color: isDark ? Colors.white70 : Colors.black54),
-                IconButton(
-                    icon: const Icon(Icons.redo),
-                    tooltip: ActivitiesComponentStrings.tooltipRedo,
-                    splashRadius: 20,
-                    iconSize: 20,
-                    padding: EdgeInsets.zero,
-                    constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                    onPressed: _session.canRedo ? _redo : null,
-                    color: isDark ? Colors.white70 : Colors.black54),
-                IconButton(
-                    icon: const Icon(Icons.zoom_in),
-                    tooltip: ActivitiesComponentStrings.tooltipZoomIn,
-                    splashRadius: 20,
-                    iconSize: 20,
-                    padding: EdgeInsets.zero,
-                    constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                    onPressed: _showActivityTable ? null : () => _zoom(ActivityConstants.kScaleFactor, vpWidth),
-                    color: isDark ? Colors.white70 : Colors.black54),
-                IconButton(
-                    icon: const Icon(Icons.zoom_out),
-                    tooltip: ActivitiesComponentStrings.tooltipZoomOut,
-                    splashRadius: 20,
-                    iconSize: 20,
-                    padding: EdgeInsets.zero,
-                    constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                    onPressed: _showActivityTable ? null : () => _zoom(1 / ActivityConstants.kScaleFactor, vpWidth),
-                    color: isDark ? Colors.white70 : Colors.black54),
-              ]),
-            ),
+            )),
             if (_showActivityTable)
               Expanded(
                 child: widget.createSession != null

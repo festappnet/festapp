@@ -51,6 +51,9 @@ void main() {
           'removeParticipant': 'Odebrat účastníka',
           'cancel': 'Zrušit přihlášku',
           'light': 'Lehká',
+          'hard': 'Těžká',
+          'difficulty': 'Obtížnost',
+          'place': 'Místo konání',
           'points': 'Body: {count}',
           'differentTimes': 'Různé časy',
           'assignedParticipant': 'Přiřazení organizátorem',
@@ -1221,6 +1224,83 @@ void main() {
       await tester.tap(within(find.text('Uložit')));
       await tester.pumpAndSettle();
       expect(editor.activities.first.type, 'Organizace');
+    },
+  );
+
+  testWidgetsWithEnvironment(
+    () => environment,
+    'volunteer table adapts filters and actions to wide and narrow viewports',
+    (tester) async {
+      final editor = await _pumpEditor(
+        tester,
+        environment,
+        _Server(extraUsers: 2),
+      );
+      await tester.tap(find.text('Tabulka'));
+      await tester.pumpAndSettle();
+      final activity = editor.activities.first;
+      editor.edit(
+        (plan) => plan.configureSignup(
+          activity.id,
+          'Noční služba',
+          'Příprava prostor a odbavení návštěvníků před večerním programem',
+          const VolunteerSignup(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final table = find.byKey(const ValueKey('volunteer-activity-table'));
+      final row = find.byKey(const ValueKey('activity-table-night'));
+      final addOffer = find.descendant(
+        of: row,
+        matching: find.byTooltip('Přidat termín k přihlášení'),
+      );
+
+      tester.view.physicalSize = const Size(2200, 1000);
+      await tester.pumpAndSettle();
+      final wide = tester.getRect(table);
+      expect(wide.width, lessThan(1600));
+      expect(wide.center.dx, closeTo(1100, 2));
+      expect(
+        find.descendant(
+          of: row,
+          matching: find.text('Přidat termín k přihlášení'),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+
+      tester.view.physicalSize = const Size(320, 900);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(table).width, lessThanOrEqualTo(320));
+      expect(addOffer, findsOneWidget);
+      expect(
+        find.byTooltip(ActivitiesComponentStrings.tooltipZoomIn),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(
+        find.descendant(of: row, matching: find.text('Noční služba')),
+      );
+      await tester.pumpAndSettle();
+      final term = find.descendant(
+        of: row,
+        matching: find.textContaining('1:00'),
+      );
+      await tester.ensureVisible(term);
+      await tester.pumpAndSettle();
+      await tester.tap(term);
+      await tester.pumpAndSettle();
+      expect(find.byType(InputChip), findsWidgets);
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(addOffer);
+      await tester.pumpAndSettle();
+      await tester.tap(addOffer);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 
