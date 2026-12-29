@@ -160,5 +160,36 @@ test('Workspace apply checks all archive counts and destinations before writing'
     const merged = JSON.parse(await readFile(recorded, 'utf8'));
     assert.deepEqual(merged.gmailLabels, ['Inbox', 'Unread', 'Starred', 'Program', label]);
     assert.deepEqual([merged.folder, merged.read, merged.starred], ['inbox', false, true]);
+
+    const larkOriginal = 'X-Gmail-Labels: Sent,Spam\r\n' + pending;
+    const larkHash = createHash('sha256').update(larkOriginal).digest('hex');
+    await writeFile(join(tmp, 'lark.mbox'), 'From archive@example.org Sun Dec 13 10:00:00 +0000 2026\n' + larkOriginal);
+    const larkMetadata = { sourceId: 'original-123', folder: 'inbox', sentCopy: false, spam: false,
+      date: '2026-12-13T10:00:00Z', labels: ['Lark/Program'] };
+    const writeLark = (metadata: unknown) => writeFile(manifest, JSON.stringify({
+      workspaceDomain: 'example.org',
+      mailboxes: [{ source: 'first@example.org', recipient: 'first@example.org', mbox: ['lark.mbox'],
+        larkMessagesBySha256: { [larkHash]: metadata }, expectedCount: 1 }],
+    }));
+    await writeFile(calls, '');
+    for (const invalid of [{ ...larkMetadata, spam: true }, { ...larkMetadata, folder: 'spam' },
+      { ...larkMetadata, date: undefined }]) {
+      await writeLark(invalid);
+      const rejected = apply();
+      assert.equal(rejected.status, 1, rejected.stderr);
+    }
+    assert.equal(await readFile(calls, 'utf8'), '');
+    await writeLark(larkMetadata);
+    const lark = apply();
+    assert.equal(lark.status, 0, lark.stderr);
+    const larkRecord = JSON.parse(await readFile(recorded, 'utf8'));
+    assert.equal(larkRecord.archiveProvider, 'lark');
+    assert.equal(larkRecord.archiveSentCopy, false);
+    assert.deepEqual(larkRecord.archiveLabels, ['Lark/Program']);
+    assert.deepEqual(larkRecord.gmailLabels, []);
+    assert.deepEqual([larkRecord.folder, larkRecord.date, larkRecord.sourceThread],
+      ['inbox', '2026-12-13T10:00:00.000Z', undefined]);
+    assert.equal(larkRecord.rawSha256, larkHash);
+    assert.deepEqual(await readFile(uploaded), Buffer.from(larkOriginal));
   } finally { await rm(tmp, { recursive: true, force: true }); }
 });

@@ -61,6 +61,7 @@ DECLARE
  archived_at timestamptz:=(p_data->>'date')::timestamptz; destination text:=p_data->>'folder';
  entry uuid:=gen_random_uuid(); parent uuid; parent_item uuid; header_thread uuid; existing mail.webmail_workspace_imports;
  files jsonb:=coalesce(p_data->'attachments','[]'); labels_in text[]; body jsonb; storage_bytes bigint;
+ archive_provider text:=p_data->>'archiveProvider';
 BEGIN
  PERFORM public.require_service_role();
  -- Lock in the same order used by configuration, mailbox writes and garbage collection.
@@ -77,6 +78,13 @@ BEGIN
   OR jsonb_typeof(files)<>'array' OR EXISTS(SELECT 1 FROM jsonb_array_elements(files) f
    WHERE (f->>'id')::uuid IS NULL OR coalesce((f->>'size')::bigint,-1) NOT BETWEEN 0 AND 268435456)
  THEN RAISE EXCEPTION 'webmail_invalid_source'; END IF;
+ IF archive_provider IS NOT NULL AND (
+  archive_provider<>'lark' OR p_data->'archiveSpam' IS DISTINCT FROM 'false'::jsonb OR destination='spam'
+  OR jsonb_typeof(p_data->'archiveSentCopy') IS DISTINCT FROM 'boolean'
+  OR (destination='sent' AND p_data->'archiveSentCopy'<>'true'::jsonb)
+  OR (destination='drafts' AND p_data->'archiveSentCopy'<>'false'::jsonb)
+  OR jsonb_typeof(p_data->'archiveLabels') IS DISTINCT FROM 'array'
+ ) THEN RAISE EXCEPTION 'webmail_invalid_source'; END IF;
  SELECT * INTO existing FROM mail.webmail_workspace_imports WHERE mailbox=box AND source_key=source_id;
  IF FOUND THEN
   IF existing.source_digest<>fingerprint OR existing.raw_size<>raw_size_bytes
@@ -89,13 +97,25 @@ BEGIN
  END IF;
  IF EXISTS(SELECT 1 FROM mail.webmail_items WHERE raw_key=raw) THEN RAISE EXCEPTION 'webmail_object_in_use'; END IF;
  SELECT coalesce(jsonb_agg(value-'key'),'[]') INTO files FROM jsonb_array_elements(files);
- labels_in:=ARRAY(SELECT jsonb_array_elements_text(p_data->'gmailLabels'));
+ IF archive_provider='lark' THEN
+  labels_in:=ARRAY(SELECT jsonb_array_elements_text(p_data->'archiveLabels'));
+  IF cardinality(labels_in)>100 OR EXISTS(SELECT 1 FROM unnest(labels_in) label
+    WHERE label IS NULL OR label NOT LIKE 'Lark/%' OR length(label)>120 OR label~'[[:cntrl:]]')
+  THEN RAISE EXCEPTION 'webmail_invalid_source'; END IF;
+ ELSE
+  labels_in:=ARRAY(SELECT jsonb_array_elements_text(p_data->'gmailLabels'));
+ END IF;
  body:=public.webmail_reference_data_internal(p_data)||jsonb_build_object('from',coalesce(p_data->>'from',''),'to',coalesce(p_data->'to','[]'),
   'replyTo',coalesce(p_data->'replyTo','[]'),'cc',coalesce(p_data->'cc','[]'),'bcc',coalesce(p_data->'bcc','[]'),
   'subject',coalesce(p_data->>'subject',''),'html',coalesce(p_data->>'html',''),'text',coalesce(p_data->>'text',''),
   'attachments',files,'archivedSource',true,'sourceKey',source_id,'sourceThread',source_conversation,
-  'gmailLabels',labels_in,'initialRead',coalesce((p_data->>'read')::boolean,true),
+  'initialRead',coalesce((p_data->>'read')::boolean,true),
   'initialStarred',coalesce((p_data->>'starred')::boolean,false));
+ IF archive_provider='lark' THEN
+  body:=body||jsonb_build_object('archiveProvider',archive_provider,'archivedSentCopy',p_data->'archiveSentCopy');
+ ELSE
+  body:=body||jsonb_build_object('gmailLabels',labels_in);
+ END IF;
  storage_bytes:=raw_size_bytes+coalesce((SELECT sum((value->>'size')::bigint) FROM jsonb_array_elements(files)),0);
  IF NOT public.webmail_space_internal(box,storage_bytes+octet_length(body::text))
   OR EXISTS(SELECT 1 FROM mail.webmail_purge_jobs j WHERE j.object_key=raw) THEN
@@ -114,7 +134,7 @@ BEGIN
  END IF;
  -- Use received storage semantics even for historical Sent/Drafts. An archive
  -- item can never satisfy webmail_submit_internal's live draft condition.
- -- Gmail Trash is historical placement. Only a later local move starts
+ -- Archived Trash is historical placement. Only a later local move starts
  -- retention; explicitly emptying Trash still sets deleted_at.
  INSERT INTO mail.webmail_items(mailbox,id,thread_id,reply_to_id,kind,changed_at,folder,labels,raw_key,internet_id,from_name,content,incoming_bytes,spammed_at)
  VALUES(box,entry,coalesce(parent,entry),parent_item,'received',archived_at,destination,labels_in,raw,
