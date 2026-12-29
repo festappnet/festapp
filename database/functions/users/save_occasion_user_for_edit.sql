@@ -16,6 +16,8 @@ DECLARE
     v_existing_services jsonb;
     v_code text;
     v_global_before jsonb;
+    v_membership_before jsonb;
+    v_membership_after jsonb;
 BEGIN
     SELECT o.unit,
            CASE WHEN jsonb_typeof(o.services) = 'object'
@@ -91,6 +93,9 @@ BEGIN
 
     PERFORM public.publish_user_profile_change_internal_v1(v_user,v_occasion,v_global_before);
 
+    SELECT to_jsonb(m) INTO v_membership_before FROM public.occasion_users m
+     WHERE m.occasion=v_occasion AND m."user"=v_user FOR UPDATE;
+
     IF EXISTS(SELECT 1 FROM public.occasion_users m WHERE m.occasion=v_occasion AND m."user"=v_user
      AND EXISTS(SELECT 1 FROM jsonb_each(to_jsonb(m)) r WHERE r.key IN ('is_manager','is_editor','is_editor_view','is_editor_order','is_editor_order_view','is_receptionist','is_approver','is_cleaning_crew') AND r.value='true' AND input_data->r.key='false')) THEN
       PERFORM public.invalidate_member_access_invitations_internal_v1(v_unit,v_occasion,v_user);
@@ -112,7 +117,11 @@ BEGIN
            is_approver = COALESCE((input_data->>'is_approver')::boolean, is_approver),
            is_approved = COALESCE((input_data->>'is_approved')::boolean, is_approved),
            is_manager = COALESCE((input_data->>'is_manager')::boolean, is_manager)
-     WHERE occasion = v_occasion AND "user" = v_user;
+     WHERE occasion = v_occasion AND "user" = v_user
+     RETURNING to_jsonb(occasion_users) INTO v_membership_after;
+
+    PERFORM public.security_monitoring_membership_internal(v_unit,v_occasion,v_user,
+      v_membership_before,v_membership_after,'occasion_edit');
 
     RETURN jsonb_build_object('code', 200, 'message', 'Occasion user updated');
 EXCEPTION WHEN OTHERS THEN

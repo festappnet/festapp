@@ -5429,6 +5429,23 @@
           "public.cancel_online_order_admission_internal(bigint,text)"
         ]
       }
+    },
+    {
+      "migration": "20261229130000_security_monitoring.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Security monitoring is opt-in and has no default scope or API grants.",
+      "sources": [
+        "security_monitoring/outbox.sql",
+        "security_monitoring/observe.sql",
+        "security_monitoring/auth.sql",
+        "authoring/exports.sql",
+        "groups/remove_occasion_user_domain.sql",
+        "people/access_invitations.sql",
+        "users/save_occasion_user_for_edit.sql",
+        "users/unit_access_deletion.sql",
+        "users/update_unit_user.sql"
+      ]
     }
   ]
 }

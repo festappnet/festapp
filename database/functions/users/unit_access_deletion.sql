@@ -7,20 +7,26 @@ CREATE OR REPLACE FUNCTION public.delete_unit_user_internal_v1(usr uuid, unit_id
  SECURITY DEFINER
  SET search_path TO 'public', 'extensions'
 AS $function$
+DECLARE v_before jsonb; v_member record; v_after jsonb;
 BEGIN
     IF NOT public.can_manage_unit_users(unit_id) THEN
       RAISE insufficient_privilege USING MESSAGE='unit manager required';
     END IF;
     PERFORM public.invalidate_member_access_invitations_internal_v1(unit_id,NULL,usr);
     DELETE FROM unit_users
-    WHERE "user" = usr AND unit = unit_id;
+    WHERE "user" = usr AND unit = unit_id RETURNING to_jsonb(unit_users) INTO v_before;
 
-    UPDATE occasion_users
-    SET is_editor = false,
-        is_manager = false,
-        is_editor_view = false
-    WHERE "user" = usr
-      AND occasion IN (SELECT id FROM occasions WHERE unit = unit_id);
+    PERFORM public.security_monitoring_membership_internal(unit_id,NULL,usr,v_before,NULL,'unit_remove');
+
+    FOR v_member IN SELECT m.occasion,to_jsonb(m) AS snapshot
+      FROM public.occasion_users m JOIN public.occasions o ON m.occasion=o.id
+      WHERE m."user"=usr AND o.unit=unit_id ORDER BY m.occasion FOR UPDATE OF m
+    LOOP
+      UPDATE public.occasion_users SET is_editor=false,is_manager=false,is_editor_view=false
+      WHERE "user"=usr AND occasion=v_member.occasion RETURNING to_jsonb(occasion_users) INTO v_after;
+      PERFORM public.security_monitoring_membership_internal(unit_id,v_member.occasion,usr,
+        v_member.snapshot,v_after,'unit_remove');
+    END LOOP;
 
     RETURN jsonb_build_object('code', 200);
 END;

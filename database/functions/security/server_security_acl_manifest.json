@@ -4719,6 +4719,31 @@
       "anon": false,
       "authenticated": false,
       "service_role": false
+    },
+    "public.security_monitoring_claim(integer)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.security_monitoring_finish(uuid,uuid,text)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.security_monitoring_source_health()": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.security_monitoring_auth_claim()": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
+    },
+    "public.security_monitoring_auth_finish(uuid)": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": false
     }
   },
   "extension_client_execute": {
@@ -4835,7 +4860,9 @@
     "database/functions/user_permissions/account_passkey_recovery.sql",
     "database/functions/user_permissions/organization_passkeys.sql",
     "database/functions/user_permissions/manager_passkey_policies.sql",
-    "database/functions/activities/volunteer_signup.sql"
+    "database/functions/activities/volunteer_signup.sql",
+    "database/functions/security_monitoring/outbox.sql",
+    "database/functions/security_monitoring/auth.sql"
   ],
   "monitor": "public.get_festapp_monitoring_health_v1(text)",
   "monitor_credential_table": "public.festapp_monitoring_credentials",

@@ -17,6 +17,7 @@ DECLARE actor uuid; recipient uuid; org bigint; un bigint; oc bigint; scope text
  request jsonb; result jsonb; inv uuid; initial_password text; accepted jsonb; merged uuid; successor uuid; other_org bigint;
 BEGIN
  INSERT INTO public.organizations(title,data) VALUES('Access invitation contracts','{"DEFAULT_URL":"https://example.invalid","APP_NAME":"Festapp"}') RETURNING id INTO org;
+ INSERT INTO security_monitoring.source_scope(organization,permissions) VALUES(org,true);
  actor:=public.create_user_in_organization_with_data_pure(org,'actor@example.invalid','original-password','{}');
  recipient:=public.create_user_in_organization_with_data_pure(org,'member@example.invalid','original-password','{}');
  INSERT INTO public.units(title,organization) VALUES('Access contracts',org) RETURNING id INTO un;
@@ -49,6 +50,9 @@ BEGIN
   ELSE accepted:=public.accept_access_invitation(token); END IF;
   ASSERT accepted->>'accepted'='true','token must accept';
   ASSERT public.accept_access_invitation(token)->>'accepted'='true','accept retry must be safe';
+  ASSERT (SELECT count(*)=1 FROM security_monitoring.outbox audit WHERE audit.organization=org AND audit.correlation=inv
+          AND audit.actor=recipient AND audit.subject=recipient AND audit.context @> '{"path":"invitation","before":[],"after":["is_editor","is_editor_view"]}'),
+          'acceptance records one effective grant, including legacy facade and replay';
   ASSERT (SELECT encrypted_password FROM auth.users WHERE auth.users.id=recipient)=initial_password,'team invitation must not change password';
   PERFORM set_config('request.jwt.claim.sub',actor::text,true);
   ASSERT public.revoke_access_invitation(inv)->>'accepted'='true','revoking accepted offer must not delete access';

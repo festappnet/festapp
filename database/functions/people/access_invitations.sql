@@ -37,7 +37,7 @@ GRANT EXECUTE ON FUNCTION public.get_access_invitation(text) TO anon,authenticat
 CREATE OR REPLACE FUNCTION public.accept_access_invitation(p_token text,p_password text DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,extensions AS $$
 DECLARE invitation public.access_invitations; recipient uuid; fresh boolean:=false; roles jsonb; un bigint;
- identity_match jsonb; before_row jsonb; ver bigint; commit_row public.client_commits; projection jsonb;
+ identity_match jsonb; before_row jsonb; after_row jsonb; ver bigint; commit_row public.client_commits; projection jsonb;
 BEGIN
  IF p_token IS NULL OR p_token !~ '^[0-9a-f]{64}$' THEN RAISE invalid_parameter_value USING MESSAGE='invalid_invitation'; END IF;
  SELECT unit INTO un FROM public.access_invitations WHERE token_hash=encode(extensions.digest(p_token,'sha256'),'hex');
@@ -102,7 +102,8 @@ BEGIN
   VALUES(un,recipient,coalesce((roles->>'is_manager')::boolean,false),coalesce((roles->>'is_editor')::boolean,false),coalesce((roles->>'is_editor_view')::boolean,false))
   ON CONFLICT(unit,"user") DO UPDATE SET is_manager=coalesce(public.unit_users.is_manager,false) OR excluded.is_manager,
    is_editor=coalesce(public.unit_users.is_editor,false) OR excluded.is_editor,
-   is_editor_view=coalesce(public.unit_users.is_editor_view,false) OR excluded.is_editor_view;
+   is_editor_view=coalesce(public.unit_users.is_editor_view,false) OR excluded.is_editor_view
+  RETURNING to_jsonb(unit_users) INTO after_row;
  ELSE
   SELECT to_jsonb(m) INTO before_row FROM public.occasion_users m WHERE occasion=invitation.occasion AND "user"=recipient FOR UPDATE;
   INSERT INTO public.occasion_users(occasion,"user",data) SELECT invitation.occasion,recipient,
@@ -118,8 +119,11 @@ BEGIN
    is_approver=coalesce(is_approver,false) OR coalesce((roles->>'is_approver')::boolean,false),
    is_cleaning_crew=coalesce(is_cleaning_crew,false) OR coalesce((roles->>'is_cleaning_crew')::boolean,false),
    is_cleaning_blocked=coalesce(is_cleaning_blocked,false) OR coalesce((roles->>'is_cleaning_blocked')::boolean,false)
-  WHERE occasion=invitation.occasion AND "user"=recipient;
+  WHERE occasion=invitation.occasion AND "user"=recipient
+  RETURNING to_jsonb(occasion_users) INTO after_row;
  END IF;
+ PERFORM public.security_monitoring_membership_internal(un,invitation.occasion,recipient,
+  before_row,after_row,'invitation',invitation.id);
  UPDATE public.access_invitations SET recipient_user=recipient,accepted_by=recipient,accepted_at=clock_timestamp() WHERE id=invitation.id;
  INSERT INTO public.client_aggregate_versions(aggregate_type,scope_type,scope_id,aggregate_id,version)
  VALUES(CASE WHEN invitation.scope_type='unit' THEN 'unit_user' ELSE 'occasion_user' END,invitation.scope_type,
