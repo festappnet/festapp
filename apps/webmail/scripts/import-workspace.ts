@@ -29,6 +29,11 @@ type Manifest = { workspaceDomain: string; relatedSources?: string[]; mailboxes:
 type Receipt = { sourceKey: string; rawSha256: string; id: string; mailboxId: string; purged?: boolean };
 const digest = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
 
+function archiveObjectId(identity: string) {
+  const hash = digest(identity);
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+}
+
 class Destination {
   constructor(readonly origin: URL, readonly token: string) {}
   async send<T>(action: string, value: object | Buffer, query = new URLSearchParams()) {
@@ -166,13 +171,16 @@ async function writeMessage(destination: Destination, recipient: string, mailbox
   const state = lark ? { folder: lark.folder, read: lark.read ?? true, starred: lark.starred ?? false } : gmailState(labels);
   const { attachments, digest: _digest, autoReplyAllowed: _auto, ...mail } = await parseInbound(bytes, parsed.from?.address || '', recipient);
   const transportDigest = digest(`workspace:${sourceKey}`);
-  const prefix = `mail/${mailboxId}/incoming/${transportDigest}/${randomUUID()}`;
+  // Retry a Lark receipt against the same immutable objects if the process
+  // stopped after uploading but before recording. Include the verified raw
+  // hash so different originals cannot share a partial upload.
+  const prefix = `mail/${mailboxId}/incoming/${transportDigest}/${lark ? archiveObjectId(rawSha256) : randomUUID()}`;
   const rawKey = `${prefix}/original.eml`;
   await destination.file(recipient, rawKey, raw, rawSha256);
   const files = [];
-  for (const attachment of attachments) {
+  for (const [index, attachment] of attachments.entries()) {
     const { content, digest: sha256, ...fields } = attachment;
-    const id = randomUUID();
+    const id = lark ? archiveObjectId(`${prefix}/${index}/${sha256}`) : randomUUID();
     const key = `${prefix}/attachments/${id}`;
     await destination.file(recipient, key, Buffer.from(content), sha256);
     files.push({ ...fields, id, key, sha256 });

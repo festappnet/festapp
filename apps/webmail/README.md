@@ -307,6 +307,11 @@ Undocumented flags default to read and unstarred and remain an explicit
 coverage limitation. Check the batch with `--inventory` before applying and
 keep the manifest and original checksums in protected storage.
 
+After an interrupted Lark import, check receipts with `--check` and resume
+with the same importer revision, manifest and originals. The original and
+attachment keys are stable across retries. The Worker verifies the stored
+bytes before accepting the receipt.
+
 ## Reply threading
 
 For newly received and imported messages, the internal record stores up to the last 100 IDs from `References`. If that header is missing, the parser accepts exactly one standalone ID in `In-Reply-To` as a fallback. When sending a reply, the queue validates ID syntax, preserves the order of ancestor IDs, and adds the parent's known `Message-ID` to the end of `References` and to `In-Reply-To`. Bcc recipients remain only in the SMTP envelope.
