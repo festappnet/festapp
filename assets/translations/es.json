@@ -1,5 +1,16 @@
 {
   "VolunteerSignup": {
+    "invalidateLinkHint": "El enlace anterior dejará de funcionar. Las reservas existentes se conservan.",
+    "noPersonalLinkVolunteers": "Todavía no hay voluntarios aprobados que puedan recibir un enlace personal.",
+    "personalLinks": "Enlaces personales",
+    "personalLink": "Enlace personal",
+    "createLink": "Crear enlace personal",
+    "replaceLink": "Reemplazar enlace personal",
+    "revokeLink": "Revocar enlace personal",
+    "personalOnly": "Inscripción privada en actividades",
+    "personalLinksHelp": "Envía a cada voluntario aprobado su propio enlace. Al reemplazarlo, se invalida el anterior.",
+    "personalLinkInvalid": "Este enlace personal ya no es válido. Pide uno nuevo a la organización.",
+    "personalLinkRequired": "Para ver las actividades, abre tu enlace personal o inicia sesión como voluntario aprobado.",
     "emptyActivity": "Aún no hay horarios.",
     "emptyRoster": "Aún no hay participantes.",
     "removeParticipant": "Quitar participante",

@@ -1,5 +1,16 @@
 {
   "VolunteerSignup": {
+    "invalidateLinkHint": "The previous link will stop working. Existing bookings will stay on the schedule.",
+    "noPersonalLinkVolunteers": "No approved volunteers can receive a personal link yet.",
+    "personalLinks": "Personal links",
+    "personalLink": "Personal link",
+    "createLink": "Create personal link",
+    "replaceLink": "Replace personal link",
+    "revokeLink": "Revoke personal link",
+    "personalOnly": "Private activity signup",
+    "personalLinksHelp": "Send each approved volunteer their own link. Replacing a link invalidates the previous one.",
+    "personalLinkInvalid": "This personal link is no longer valid. Ask the organizer for a new one.",
+    "personalLinkRequired": "To see the activities, open your personal link from the organizer or sign in as an approved volunteer.",
     "emptyActivity": "No times scheduled yet.",
     "emptyRoster": "No participants yet.",
     "removeParticipant": "Remove participant",

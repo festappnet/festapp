@@ -35,5 +35,16 @@ const client = {
     },
 };
 SupabaseService.getClient = () => client;
+SupabaseService.getGuestClient = () => ({
+    async rpc(name, args) {
+        if (args.p_token !== 'ab'.repeat(32)) return { data: null };
+        if (name === 'get_volunteer_signup_by_link') {
+            const result = await client.rpc('get_public_volunteer_signup', args);
+            return { data: { ...result.data, linkId: 'invited-volunteer' } };
+        }
+        if (name !== 'change_volunteer_signup_by_link') throw new Error('Unexpected guest RPC');
+        return client.rpc('change_volunteer_signup', args);
+    },
+});
 await RouterService.handleInitialLoad();
 RouterService.initPopStateListener();
