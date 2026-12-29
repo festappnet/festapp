@@ -109,6 +109,7 @@ void main() {
     List<Map<String, dynamic>>? productsOverride,
     String? customerNote,
     String ticketState = 'ordered',
+    List<String>? ticketLifecycles,
     String? admissionReason,
     int? formBlueprint,
     bool hasTicketSnapshot = true,
@@ -197,6 +198,8 @@ void main() {
                       ? 'T-${100 + i}'
                       : null,
                   'state': ticketState,
+                  if (ticketLifecycles != null)
+                    'waitlistLifecycle': ticketLifecycles[i],
                   if (soldProducts != null)
                     'items': [
                       for (final product in soldProducts())
@@ -407,6 +410,74 @@ void main() {
       }
     });
   }
+
+  for (final tab in ['overview', 'tickets']) {
+    testWidgets('declined waitlist entry shows the offer outcome on $tab', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        language: 'cs',
+        tab: tab,
+        ticketsEnabled: false,
+        maximum: 1,
+        orderState: 'waitlisted',
+        ticketState: 'waitlisted',
+        waitlistCounts: {'offer_declined': 1},
+        hasTicketSnapshot: false,
+      );
+
+      expect(find.text('Čeká na místo'), findsNothing);
+      expect(find.text('Nabídka odmítnuta'), findsNWidgets(2));
+    });
+  }
+
+  testWidgets('mixed waitlist entries show their individual outcomes', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      language: 'cs',
+      tab: 'tickets',
+      ticketsEnabled: false,
+      count: 2,
+      orderState: 'waitlisted',
+      ticketState: 'waitlisted',
+      ticketLifecycles: ['offer_declined', 'waiting'],
+      waitlistCounts: {'offer_declined': 1, 'waiting': 1},
+      hasTicketSnapshot: false,
+    );
+
+    for (final (id, status) in [
+      (100, 'Nabídka odmítnuta'),
+      (101, 'Čeká na místo'),
+    ]) {
+      final tile = find.ancestor(
+        of: find.text('Přihláška $id'),
+        matching: find.byType(ListTile),
+      );
+      expect(find.descendant(of: tile, matching: find.text(status)), findsOneWidget);
+    }
+  });
+
+  testWidgets('mixed waitlist entries without individual states stay unknown', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      language: 'cs',
+      tab: 'tickets',
+      ticketsEnabled: false,
+      count: 2,
+      orderState: 'waitlisted',
+      ticketState: 'waitlisted',
+      waitlistCounts: {'offer_declined': 1, 'waiting': 1},
+      hasTicketSnapshot: false,
+    );
+
+    expect(find.text('Čeká na místo'), findsNothing);
+    expect(find.text('Stav přihlášky není dostupný'), findsNWidgets(2));
+  });
 
   testWidgets('product correction retries the same command and refreshes a conflict', (tester) async {
     var revision = 'rev-1';

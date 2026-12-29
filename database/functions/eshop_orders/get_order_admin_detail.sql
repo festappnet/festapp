@@ -122,6 +122,14 @@ BEGIN
   RETURN jsonb_build_object('code',404,'message','Order unavailable'); END IF;
  placement:=public.order_admin_placement_internal(o.id);
  places:=placement->'places';tickets:=placement->'tickets';plans:=placement->'plans';
+ -- Offer outcomes belong to individual waitlist entries. Keep them out of
+ -- the shared seating fingerprint, since an offer can expire without a write.
+ IF o.state='waitlisted' THEN
+  SELECT coalesce(jsonb_agg(ticket || CASE WHEN ticket->>'state'='waitlisted' THEN
+    jsonb_build_object('waitlistLifecycle',public.get_effective_waitlist_ticket_lifecycle_internal((ticket->>'id')::bigint))
+    ELSE '{}'::jsonb END ORDER BY ordinal),'[]') INTO tickets
+  FROM jsonb_array_elements(tickets) WITH ORDINALITY AS entries(ticket,ordinal);
+ END IF;
  actions:=public.get_order_allowed_actions_internal_v1(o.id);
  RETURN jsonb_build_object('code',200,'data',jsonb_build_object(
   'orderRevision',public.operator_order_revision_internal_v1(o.id),'order',jsonb_build_object('id',o.id,'occasion',o.occasion,'form_id',o.form,'order_symbol',o.order_symbol,'order_sequence',o.order_sequence,

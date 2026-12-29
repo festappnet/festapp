@@ -5471,7 +5471,26 @@
       }
     },
     {
-      "migration": "20261229150000_security_monitoring.sql",
+      "migration": "20261229150000_order_detail_waitlist_outcomes.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Show effective offer outcomes per application in the organizer order detail.\nSET LOCAL lock_timeout='2s';",
+      "sources": [
+        "eshop_orders/get_order_admin_detail.sql"
+      ],
+      "selectors": {
+        "eshop_orders/get_order_admin_detail.sql": [
+          "get_order_admin_detail"
+        ]
+      },
+      "privilegeSelectors": {
+        "eshop_orders/get_order_admin_detail.sql": [
+          "public.get_order_admin_detail(bigint,bigint)"
+        ]
+      }
+    },
+    {
+      "migration": "20261229160000_security_monitoring.sql",
       "active": true,
       "checkSources": true,
       "header": "-- Security monitoring is opt-in and has no default scope or API grants.\nSET LOCAL lock_timeout='2s';",
