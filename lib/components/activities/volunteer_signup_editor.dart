@@ -199,12 +199,20 @@ class _DifficultyField extends StatelessWidget {
   Widget build(BuildContext context) =>
       DropdownButtonFormField<VolunteerDifficulty>(
         initialValue: value,
+        isExpanded: true,
         decoration: InputDecoration(
           labelText: 'VolunteerSignup.difficulty'.tr(),
         ),
         items: [
           for (final choice in VolunteerDifficulty.values)
-            DropdownMenuItem(value: choice, child: Text(choice.label)),
+            DropdownMenuItem(
+              value: choice,
+              child: Text(
+                choice.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
         ],
         onChanged: (value) {
           if (value != null) onChanged(value);
@@ -376,7 +384,6 @@ class _ShiftEditorState extends State<_ShiftEditor> {
 Future<VolunteerParticipantTime?> showVolunteerAssignmentTime(
   BuildContext context,
   VolunteerParticipantTime initial,
-  int people,
 ) {
   var value = initial;
   return showDialog<VolunteerParticipantTime>(
@@ -385,19 +392,9 @@ Future<VolunteerParticipantTime?> showVolunteerAssignmentTime(
       builder: (context, update) => AppAlertDialog(
         title: Text('VolunteerSignup.editAssignmentTime'.tr()),
         scrollable: true,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'VolunteerSignup.participantCount'.tr(
-                namedArgs: {'count': '$people'},
-              ),
-            ),
-            _VolunteerTimeFields(
-              value: value,
-              onChanged: (next) => update(() => value = next),
-            ),
-          ],
+        content: _VolunteerTimeFields(
+          value: value,
+          onChanged: (next) => update(() => value = next),
         ),
         actions: [
           FilledButton(

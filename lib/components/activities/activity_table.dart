@@ -7,6 +7,20 @@ import 'activity_projection.dart';
 import 'constants.dart';
 import 'volunteer_signup.dart';
 
+class VolunteerTableContent extends StatelessWidget {
+  const VolunteerTableContent({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 1440),
+      child: child,
+    ),
+  );
+}
+
 const _compactAction = ButtonStyle(
   minimumSize: WidgetStatePropertyAll(Size(28, 28)),
   padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
@@ -72,7 +86,10 @@ class _ActivityTableState extends State<ActivityTable> {
   bool? hidden;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      VolunteerTableContent(child: _buildTable(context));
+
+  Widget _buildTable(BuildContext context) {
     final names = {for (final place in widget.places) place.id: place.title};
     final date = DateFormat.MMMEd(context.locale.toString()).add_Hm();
     final time = DateFormat.Hm(context.locale.toString());
@@ -130,14 +147,26 @@ class _ActivityTableState extends State<ActivityTable> {
       String? selected,
       ValueChanged<String?> onChanged,
     ) {
+      final label = 'VolunteerSignup.$key'.tr();
       return DropdownButton<String>(
         isDense: true,
+        isExpanded: true,
         value: selected,
-        hint: Text('VolunteerSignup.$key'.tr()),
+        hint: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
         items: [
-          DropdownMenuItem(child: Text('VolunteerSignup.$key'.tr())),
+          DropdownMenuItem(child: Text(label)),
           for (final option in options)
-            DropdownMenuItem(value: option, child: Text(option)),
+            DropdownMenuItem(
+              value: option,
+              child: Tooltip(
+                message: option,
+                child: Text(
+                  option,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
         ],
         onChanged: onChanged,
       );
@@ -148,53 +177,76 @@ class _ActivityTableState extends State<ActivityTable> {
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Wrap(
-            spacing: 16,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              filter(
-                'day',
-                days,
-                activeDay,
-                (value) => setState(() {
-                  day = value;
-                  if (day != null) noTerms = false;
-                }),
-              ),
-              filter(
-                'type',
-                types,
-                activeType,
-                (value) => setState(() => type = value),
-              ),
-              DropdownButton<bool>(
-                isDense: true,
-                value: hidden,
-                hint: Text('VolunteerSignup.status'.tr()),
-                items: [
-                  DropdownMenuItem(child: Text('VolunteerSignup.status'.tr())),
-                  DropdownMenuItem(
-                    value: false,
-                    child: Text('VolunteerSignup.visible'.tr()),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const gap = 12.0;
+              final width = constraints.maxWidth;
+              final textScale = MediaQuery.textScalerOf(context);
+              final preferred = textScale.scale(184).clamp(184.0, 248.0);
+              final filterWidth = width < textScale.scale(264)
+                  ? width
+                  : ((width - gap) / 2).clamp(0.0, preferred).toDouble();
+              Widget control(Widget child) =>
+                  SizedBox(width: filterWidth, child: child);
+              return Wrap(
+                spacing: gap,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  control(
+                    filter(
+                      'day',
+                      days,
+                      activeDay,
+                      (value) => setState(() {
+                        day = value;
+                        if (day != null) noTerms = false;
+                      }),
+                    ),
                   ),
-                  DropdownMenuItem(
-                    value: true,
-                    child: Text('VolunteerSignup.hidden'.tr()),
+                  control(
+                    filter(
+                      'type',
+                      types,
+                      activeType,
+                      (value) => setState(() => type = value),
+                    ),
+                  ),
+                  control(
+                    DropdownButton<bool>(
+                      isDense: true,
+                      isExpanded: true,
+                      value: hidden,
+                      hint: Text('VolunteerSignup.status'.tr()),
+                      items: [
+                        DropdownMenuItem(
+                          child: Text('VolunteerSignup.status'.tr()),
+                        ),
+                        DropdownMenuItem(
+                          value: false,
+                          child: Text('VolunteerSignup.visible'.tr()),
+                        ),
+                        DropdownMenuItem(
+                          value: true,
+                          child: Text('VolunteerSignup.hidden'.tr()),
+                        ),
+                      ],
+                      onChanged: (value) => setState(() => hidden = value),
+                    ),
+                  ),
+                  FilterChip(
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    label: Text('VolunteerSignup.noShifts'.tr()),
+                    selected: noTerms,
+                    onSelected: (value) => setState(() {
+                      noTerms = value;
+                      if (value) day = null;
+                    }),
                   ),
                 ],
-                onChanged: (value) => setState(() => hidden = value),
-              ),
-              FilterChip(
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                label: Text('VolunteerSignup.noShifts'.tr()),
-                selected: noTerms,
-                onSelected: (value) => setState(() {
-                  noTerms = value;
-                  if (value) day = null;
-                }),
-              ),
-            ],
+              );
+            },
           ),
         ),
         Expanded(
@@ -442,25 +494,36 @@ class _ActivityTableState extends State<ActivityTable> {
                       dense: true,
                       visualDensity: VisualDensity.compact,
                       minTileHeight: 40,
-                      title: Row(
-                        children: [
-                          Expanded(child: Text(title)),
-                          if (canAddOffer)
-                            if (MediaQuery.sizeOf(context).width >= 600)
-                              TextButton.icon(
-                                style: _compactAction,
-                                onPressed: () => widget.onAddOffer!(activity),
-                                icon: const Icon(Icons.add, size: 16),
-                                label: Text(addLabel),
-                              )
-                            else
-                              IconButton(
-                                tooltip: addLabel,
-                                style: _compactAction,
-                                onPressed: () => widget.onAddOffer!(activity),
-                                icon: const Icon(Icons.add, size: 16),
-                              ),
-                        ],
+                      shape: const Border(),
+                      collapsedShape: const Border(),
+                      title: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final showLabel =
+                              constraints.maxWidth >=
+                              MediaQuery.textScalerOf(context).scale(480);
+                          return Row(
+                            children: [
+                              Expanded(child: Text(title)),
+                              if (canAddOffer)
+                                if (showLabel)
+                                  TextButton.icon(
+                                    style: _compactAction,
+                                    onPressed: () =>
+                                        widget.onAddOffer!(activity),
+                                    icon: const Icon(Icons.add, size: 16),
+                                    label: Text(addLabel),
+                                  )
+                                else
+                                  IconButton(
+                                    tooltip: addLabel,
+                                    style: _compactAction,
+                                    onPressed: () =>
+                                        widget.onAddOffer!(activity),
+                                    icon: const Icon(Icons.add, size: 16),
+                                  ),
+                            ],
+                          );
+                        },
                       ),
                       subtitle: Text(summary),
                       leading: IconButton(
@@ -474,8 +537,10 @@ class _ActivityTableState extends State<ActivityTable> {
                       children: [
                         if (orderedTerms.isEmpty)
                           _RosterMessage('VolunteerSignup.emptyActivity'.tr()),
-                        for (final term in orderedTerms)
+                        for (final (index, term) in orderedTerms.indexed) ...[
+                          if (index > 0) const Divider(height: 1, indent: 16),
                           termRow(term, rosters[term]!),
+                        ],
                       ],
                     );
                   },
@@ -552,12 +617,8 @@ class _TermRoster extends StatelessWidget {
         dense: true,
         visualDensity: VisualDensity.compact,
         minTileHeight: 40,
-        shape: Border(
-          bottom: BorderSide(color: theme.colorScheme.outlineVariant),
-        ),
-        collapsedShape: Border(
-          bottom: BorderSide(color: theme.colorScheme.outlineVariant),
-        ),
+        shape: const Border(),
+        collapsedShape: const Border(),
         title: Text(title, style: theme.textTheme.titleSmall),
         subtitle: Wrap(
           spacing: 10,
