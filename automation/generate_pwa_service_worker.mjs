@@ -4,7 +4,7 @@ import {helpActionWorkerSource} from './lib/help_action_worker_source.mjs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { collectPwaShellManifest } from './lib/pwa_shell_manifest.mjs';
-import { isPublicOccasionAppPath, unsupportedOccasionAppRedirect } from '../web_client/src/services/public_occasion_routes.js';
+import { isPublicOccasionAppPath, unsupportedOccasionAppRedirect, volunteerSignupLink } from '../web_client/src/services/public_occasion_routes.js';
 import { resolveScannerRoute } from '../web_client/src/services/scanner_routes.js';
 
 const buildDir = path.resolve(process.argv[2] || 'build/web');
@@ -52,6 +52,7 @@ const ORGANIZER_HOMEPAGE = ${JSON.stringify(manifest.organizerHomepage)};
 const MARKETING_ROUTES = ${JSON.stringify(manifest.marketingRoutes)};
 ${isPublicOccasionAppPath.toString()}
 ${unsupportedOccasionAppRedirect.toString()}
+${volunteerSignupLink.toString()}
 ${resolveScannerRoute.toString()}
 const FORCED_OCCASION_PATH = ${JSON.stringify(isAppSupported && forcedOccasionLink ? `/${forcedOccasionLink}/event` : null)};
 const STANDALONE_DOCUMENT_PATHS = new Set(${JSON.stringify(standaloneDocuments, null, 2)});
@@ -614,8 +615,9 @@ async function recoverCurrentExecutable(request, cache, allowNewerBootstrap) {
   }
 }
 
-function isOnlineAccountDocument(pathname) {
-  return isWebLoginDocument(pathname) || ['/google-auth', '/app/google-auth', '/app/web-google-auth', '/settings/mcp-connect',
+function isOnlineWebDocument(pathname) {
+  return isWebLoginDocument(pathname) || volunteerSignupLink(pathname) !== null ||
+    ['/google-auth', '/app/google-auth', '/app/web-google-auth', '/settings/mcp-connect',
     '/settings/connections', '/wallet', '/wallet/', '/resetPassword', '/resetPassword/',
     '/reset-password', '/reset-password/'].includes(pathname);
 }
@@ -717,9 +719,9 @@ self.addEventListener('fetch', (event) => {
     }
   }
 
-  // Account handoffs are online proofs. Never cache them or substitute a
-  // different platform's shell, even when an older shell is available offline.
-  if (isOnlineAccountDocument(url.pathname) ||
+  // These web documents need the live deployment. Never substitute the
+  // cached Flutter shell or keep an outdated sign-up document offline.
+  if (isOnlineWebDocument(url.pathname) ||
       new RegExp('^/(?:app/)?payments/[a-z][a-z0-9_-]{0,31}/(?:pay|return)$').test(url.pathname) ||
       ['/stripe/connect/callback','/app/stripe/connect/callback','/stripe/pay','/app/stripe/pay','/stripe/return','/app/stripe/return'].includes(url.pathname)) {
     const callbackClient = event.resultingClientId || event.clientId;
@@ -764,13 +766,13 @@ self.addEventListener('fetch', (event) => {
       const client = await self.clients.get(event.clientId);
       const page = client ? new URL(client.url) : null;
       const helpPage = publicHelpRootFromPath(page?.pathname);
-      const onlineAccountPage = isOnlineAccountDocument(page?.pathname);
+      const onlineWebPage = isOnlineWebDocument(page?.pathname);
       const homePage = ORGANIZER_HOMEPAGE && (page?.pathname === '/' || Boolean(MARKETING_ROUTES[page?.pathname?.replace(/\\/$/, '')])) &&
         !page.searchParams.has('q') && !page.searchParams.has('create') && !page.hash.startsWith('#/');
-      if (page?.origin === self.location.origin && (helpPage || homePage || onlineAccountPage)) {
+      if (page?.origin === self.location.origin && (helpPage || homePage || onlineWebPage)) {
         try { return await fetch(request); }
         catch (_) {
-          if (helpPage || onlineAccountPage) return Response.error();
+          if (helpPage || onlineWebPage) return Response.error();
           // Offline / falls back to this worker's cached catalogue document.
           const cache = await caches.open(CACHE_NAME);
           return (await cache.match(request, { ignoreSearch: true })) || Response.error();

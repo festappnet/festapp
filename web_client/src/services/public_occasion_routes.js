@@ -1,11 +1,15 @@
 // Self-contained so generated workers use this exact policy as the web client.
+export function volunteerSignupLink(pathname) {
+    return /^\/(?:activities|shifts)\/([a-z0-9][a-z0-9_-]*)\/?$/i.exec(pathname)?.[1] ?? null;
+}
+
 export function isPublicOccasionAppPath(pathname) {
     let path;
     try { path = decodeURIComponent(pathname); } catch { return false; }
     const segments = path.split('/').filter(Boolean);
     if (segments.length === 0) return false;
     const reservedRoots = new Set([
-        'form', 'order', 'wallet', 'shifts', 'login', 'login-qr', 'admin', 'transfer', 'organizationEdit', 'unit', 'signup',
+        'form', 'order', 'wallet', 'activities', 'shifts', 'login', 'login-qr', 'admin', 'transfer', 'organizationEdit', 'unit', 'signup',
         'settings', 'install', 'instanceInstall', 'scan', 'check', 'map-editor',
         'resetPassword', 'forgotPassword', 'reset-password', 'forgot-password',
         'google-auth', 'team-invitation', 'app', 'privacy', 'terms', 'support', 'delete-account',

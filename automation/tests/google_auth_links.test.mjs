@@ -18,10 +18,11 @@ test('selected tenant verified links are generated idempotently with exact HTTPS
   for(const path of ['/stripe/pay','/stripe/return','/app/stripe/pay','/app/stripe/return']) assert.ok(first.includes(`android:path="${path}"`));
   const aasa=JSON.parse(readFileSync(join(root,'web/.well-known/apple-app-site-association')));
   assert.deepEqual(aasa.applinks.details[0].appIDs,['TEAM.tenant']);
-  assert.deepEqual(aasa.applinks.details[0].components.slice(0, 2), [
+  assert.deepEqual(aasa.applinks.details[0].components.slice(0, 4), [
    {'/':'/google-auth',exclude:true}, {'/':'/app/web-google-auth',exclude:true},
+   {'/':'/activities/*',exclude:true}, {'/':'/shifts/*',exclude:true},
   ]);
-  assert.deepEqual(aasa.applinks.details[1].paths.slice(0, 2), ['NOT /google-auth','NOT /app/web-google-auth']);
+  assert.deepEqual(aasa.applinks.details[1].paths.slice(0, 4), ['NOT /google-auth','NOT /app/web-google-auth','NOT /activities/*','NOT /shifts/*']);
   assert.ok(!first.includes('/app/web-google-auth'));
   assert.ok(aasa.applinks.details[0].components.some(c=>c['/']==='/occasion/*'));
   for(const path of ['/stripe/pay','/stripe/return','/app/stripe/pay','/app/stripe/return']) {

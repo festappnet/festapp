@@ -29,6 +29,27 @@ test('real generated hosting router chooses the correct callback adapter and dis
  const aasa=await worker.fetch(new Request('https://tenant.invalid/.well-known/apple-app-site-association'),env);assert.equal(aasa.headers.get('content-type'),'application/json');
 });
 
+test('volunteer signup deep links reach the web client and redirect legacy links', async () => {
+ const requests = [];
+ const env = {ASSETS: {fetch: async request => {
+  requests.push(new URL(request.url).pathname);
+  return new Response('signup web shell');
+ }}};
+ const base = 'https://tenant.invalid';
+ for (const path of ['/shifts/podzimni_slavnosti', '/activities/podzimni_slavnosti/']) {
+  const response = await worker.fetch(new Request(base + path + '?preview=1'), env);
+  assert.equal(response.status, 308);
+  assert.equal(response.headers.get('location'), base + '/activities/podzimni_slavnosti?preview=1');
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+ }
+ const response = await worker.fetch(new Request(base + '/activities/podzimni_slavnosti?preview=1'), env);
+ assert.equal(response.status, 200);
+ assert.equal(await response.text(), 'signup web shell');
+ assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+ assert.ok(response.headers.get('cache-control').includes('no-store'));
+ assert.deepEqual(requests, ['/webclient']);
+});
+
 test('Stripe private deep links reach Flutter before occasion lookup in both tenant modes', async t => {
  let lookups = 0;
  t.mock.method(globalThis, 'fetch', async () => {
