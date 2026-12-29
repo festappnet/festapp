@@ -103,12 +103,14 @@ $$;
 REVOKE ALL ON FUNCTION public.webmail_delivery_internal(uuid,uuid,integer,timestamptz,text)
  FROM PUBLIC,anon,authenticated,service_role;
 
--- Sent copies belong to the shared mailbox. Imported Gmail Sent is stored
--- using received-message storage semantics and keeps its source label.
+-- Sent copies belong to the shared mailbox. Lark archives have explicit
+-- provenance, independent of later folder moves and legacy Gmail labels.
 CREATE OR REPLACE FUNCTION public.webmail_sent_copy_internal(i mail.webmail_items)
 RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path=public,extensions AS $$
- SELECT i.kind='outgoing' OR coalesce(i.content->'archivedSource'='true' AND
-  (i.folder='sent' OR i.content->'gmailLabels' ? 'Sent'),false);
+ SELECT i.kind='outgoing' OR coalesce(i.content->'archivedSource'='true' AND CASE
+  WHEN i.content->>'archiveProvider'='lark' THEN i.content->'archivedSentCopy'='true'
+  ELSE i.folder='sent' OR i.content->'gmailLabels' ? 'Sent'
+ END,false);
 $$;
 REVOKE ALL ON FUNCTION public.webmail_sent_copy_internal(mail.webmail_items) FROM PUBLIC,anon,authenticated,service_role;
 

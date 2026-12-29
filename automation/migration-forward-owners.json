@@ -5343,6 +5343,29 @@
           "public.event_webhook_worker_v1(text,text,jsonb)"
         ]
       }
+    },
+    {
+      "migration": "20261229100000_webmail_lark_archive.sql",
+      "active": true,
+      "checkSources": true,
+      "header": "-- Preserve explicit Lark archive provenance and restrict original-message access.",
+      "sources": [
+        "webmail/projections.sql",
+        "webmail/workspace.sql"
+      ],
+      "selectors": {
+        "webmail/projections.sql": [
+          "webmail_sent_copy_internal"
+        ],
+        "webmail/workspace.sql": [
+          "webmail_import_workspace"
+        ]
+      },
+      "privilegeSelectors": {
+        "webmail/projections.sql": [
+          "public.webmail_sent_copy_internal(mail.webmail_items)"
+        ]
+      }
     }
   ]
 }

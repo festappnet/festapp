@@ -5,16 +5,34 @@ import PostalMime, { decodeWords } from 'postal-mime';
 import { gmailLabels, gmailState, readArchiveMessages, type ArchiveFiles } from './mbox';
 import { parseInbound, UUID } from '../worker/mail';
 
+type LarkMessageMetadata = {
+  sourceId?: string;
+  sourceThread?: string;
+  folder: 'inbox' | 'sent' | 'archive' | 'trash' | 'drafts';
+  spam: false;
+  sentCopy: boolean;
+  labels?: string[];
+  read?: boolean;
+  starred?: boolean;
+  date?: string;
+};
+
 type Source = ArchiveFiles & {
   source: string;
   recipient: string;
   expectedCount?: number;
   archiveLabels?: string[];
   emlLabelsBySha256?: Record<string, string[]>;
+  larkMessagesBySha256?: Record<string, LarkMessageMetadata>;
 };
 type Manifest = { workspaceDomain: string; relatedSources?: string[]; mailboxes: Source[] };
 type Receipt = { sourceKey: string; rawSha256: string; id: string; mailboxId: string; purged?: boolean };
 const digest = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
+
+function archiveObjectId(identity: string) {
+  const hash = digest(identity);
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+}
 
 class Destination {
   constructor(readonly origin: URL, readonly token: string) {}
@@ -48,18 +66,29 @@ type ArchiveMessage = {
   labels: string[];
   sourceThread?: string;
   sourceAccount: string;
+  lark?: LarkMessageMetadata & { date: string };
 };
 
 async function* readSourceMessages(base: string, source: Source, mailbox: number): AsyncGenerator<ArchiveMessage> {
   const keys = new Map<string, string>();
   const unmatchedEmlLabels = new Set(Object.keys(source.emlLabelsBySha256 ?? {}));
+  const unmatchedLarkMessages = new Set(Object.keys(source.larkMessagesBySha256 ?? {}));
   const sourceAddress = source.source.trim().toLowerCase();
-  for await (const raw of readArchiveMessages(base, source)) {
+  for await (const raw of readArchiveMessages(base, source, source.larkMessagesBySha256 ? 'lark' : 'workspace')) {
     const rawSha256 = digest(raw);
     const bytes = Uint8Array.from(raw).buffer;
     const parsed = await PostalMime.parse(bytes, { maxHeadersSize: 128 * 1024, maxNestingDepth: 20 });
     const header = (name: string) => parsed.headers.find((item) => item.key === name)?.value;
-    const metadataId = header('x-gm-msgid') || header('x-gmail-message-id');
+    let lark: ArchiveMessage['lark'];
+    if (source.larkMessagesBySha256) {
+      const metadata = source.larkMessagesBySha256[rawSha256];
+      if (!metadata) throw new Error(`Export Larku schránky ${mailbox} nemá ověřená metadata každé zprávy.`);
+      const timestamp = Date.parse(metadata.date ?? parsed.date ?? '');
+      if (!Number.isFinite(timestamp)) throw new Error(`Zpráva Larku ve schránce ${mailbox} nemá ověřené datum.`);
+      lark = { ...metadata, date: new Date(timestamp).toISOString() };
+      unmatchedLarkMessages.delete(rawSha256);
+    }
+    const metadataId = lark ? `lark\n${lark.sourceId ?? rawSha256}` : header('x-gm-msgid') || header('x-gmail-message-id');
     const exportedLabels = header('x-gmail-labels');
     const verifiedEmlLabels = source.emlLabelsBySha256?.[rawSha256];
     if (verifiedEmlLabels) {
@@ -78,12 +107,14 @@ async function* readSourceMessages(base: string, source: Source, mailbox: number
       bytes,
       parsed,
       sourceKey,
-      sourceAccount: digest(sourceAddress),
+      sourceAccount: digest(lark ? `lark\n${sourceAddress}` : sourceAddress),
       rawSha256,
-      labels: verifiedEmlLabels ?? gmailLabels(decodeWords(exportedLabels ?? '')),
-      sourceThread: header('x-gm-thrid') || header('x-gmail-thread-id'),
+      labels: lark ? [] : verifiedEmlLabels ?? gmailLabels(decodeWords(exportedLabels ?? '')),
+      sourceThread: lark ? lark.sourceThread : header('x-gm-thrid') || header('x-gmail-thread-id'),
+      lark,
     };
   }
+  if (unmatchedLarkMessages.size) throw new Error(`Metadata Larku schránky ${mailbox} nemají odpovídající originály.`);
   if (unmatchedEmlLabels.size) throw new Error(`Zdrojové štítky schránky ${mailbox} nemají odpovídající EML.`);
 }
 
@@ -116,18 +147,40 @@ function isArchiveLabel(value: unknown) {
   return state.folder === 'archive' && state.read && !state.starred;
 }
 
+const larkFolders = new Set(['inbox', 'sent', 'archive', 'trash', 'drafts']);
+
+function validLarkMetadata(value: LarkMessageMetadata) {
+  function validId(id: string | undefined) {
+    return id === undefined || (typeof id === 'string' && id.trim() === id && id.length > 0 && id.length <= 512
+      && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(id));
+  }
+  return value && typeof value === 'object' && larkFolders.has(value.folder) && value.spam === false
+    && typeof value.sentCopy === 'boolean' && (value.folder !== 'sent' || value.sentCopy)
+    && (value.folder !== 'drafts' || !value.sentCopy)
+    && (value.read === undefined || typeof value.read === 'boolean')
+    && (value.starred === undefined || typeof value.starred === 'boolean')
+    && (value.date === undefined || (typeof value.date === 'string' && Number.isFinite(Date.parse(value.date))))
+    && validId(value.sourceId) && validId(value.sourceThread)
+    && (value.labels === undefined || (Array.isArray(value.labels) && value.labels.length <= 100
+      && value.labels.every((label) => validLabel(label) && label.startsWith('Lark/'))));
+}
+
 async function writeMessage(destination: Destination, recipient: string, mailboxId: string, message: ArchiveMessage, archiveLabels: string[] = []) {
   const { raw, bytes, parsed, labels, sourceKey, rawSha256, sourceThread, sourceAccount } = message;
-  const state = gmailState(labels);
+  const lark = message.lark;
+  const state = lark ? { folder: lark.folder, read: lark.read ?? true, starred: lark.starred ?? false } : gmailState(labels);
   const { attachments, digest: _digest, autoReplyAllowed: _auto, ...mail } = await parseInbound(bytes, parsed.from?.address || '', recipient);
   const transportDigest = digest(`workspace:${sourceKey}`);
-  const prefix = `mail/${mailboxId}/incoming/${transportDigest}/${randomUUID()}`;
+  // Retry a Lark receipt against the same immutable objects if the process
+  // stopped after uploading but before recording. Include the verified raw
+  // hash so different originals cannot share a partial upload.
+  const prefix = `mail/${mailboxId}/incoming/${transportDigest}/${lark ? archiveObjectId(rawSha256) : randomUUID()}`;
   const rawKey = `${prefix}/original.eml`;
   await destination.file(recipient, rawKey, raw, rawSha256);
   const files = [];
-  for (const attachment of attachments) {
+  for (const [index, attachment] of attachments.entries()) {
     const { content, digest: sha256, ...fields } = attachment;
-    const id = randomUUID();
+    const id = lark ? archiveObjectId(`${prefix}/${index}/${sha256}`) : randomUUID();
     const key = `${prefix}/attachments/${id}`;
     await destination.file(recipient, key, Buffer.from(content), sha256);
     files.push({ ...fields, id, key, sha256 });
@@ -135,7 +188,9 @@ async function writeMessage(destination: Destination, recipient: string, mailbox
   return destination.send<{ id?: string; duplicate?: boolean; quotaExceeded?: boolean }>('record', { ...mail, ...state, mailboxId,
     bcc: parsed.bcc?.flatMap((address) => address.address ? [address.address] : []) ?? [],
     recipient, rawKey, rawSize: raw.length, rawSha256, digest: transportDigest, sourceKey,
-    sourceThread, sourceAccount, gmailLabels: [...new Set([...labels, ...archiveLabels])], attachments: files });
+    sourceThread, sourceAccount, gmailLabels: [...new Set([...labels, ...archiveLabels])], attachments: files,
+    ...(lark && { date: lark.date, archiveProvider: 'lark', archiveSpam: false, archiveSentCopy: lark.sentCopy, archiveLabels: lark.labels ?? [] }),
+  });
 }
 
 async function run() {
@@ -163,6 +218,12 @@ async function run() {
     if (files.some((paths) => !Array.isArray(paths) || paths.some((path) => typeof path !== 'string' || !path.trim()))
       || files.every((paths) => paths.length === 0)) throw new Error('Schránka vyžaduje seznam souborů MBOX nebo EML.');
     const emlLabels = source.emlLabelsBySha256;
+    const lark = source.larkMessagesBySha256;
+    if (lark !== undefined && (!lark || typeof lark !== 'object' || Array.isArray(lark)
+      || emlLabels !== undefined || source.archiveLabels !== undefined
+      || Object.entries(lark).some(([hash, metadata]) => !/^[0-9a-f]{64}$/.test(hash) || !validLarkMetadata(metadata)))) {
+      throw new Error('Neplatná nebo smíšená metadata exportu Lark.');
+    }
     if (emlLabels !== undefined && (!emlLabels || typeof emlLabels !== 'object' || Array.isArray(emlLabels) || files[0].length > 0 ||
       Object.entries(emlLabels).some(([hash, labels]) => !/^[0-9a-f]{64}$/.test(hash) || !Array.isArray(labels) ||
         labels.length > 100 || !labels.every(validLabel)))) throw new Error('Neplatné zdrojové štítky EML.');
@@ -182,7 +243,7 @@ async function run() {
     let attachmentBytes = 0;
     for await (const item of readSourceMessages(base, source, mailbox)) {
       keys.set(item.sourceKey, item.rawSha256);
-      const { folder } = gmailState(item.labels);
+      const folder = item.lark?.folder ?? gmailState(item.labels).folder;
       folders[folder] = (folders[folder] || 0) + 1;
       rawBytes += item.raw.length;
       attachmentBytes += item.parsed.attachments.reduce((sum, attachment) => sum + (attachment.content as ArrayBuffer).byteLength, 0);

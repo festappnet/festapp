@@ -1399,6 +1399,29 @@ BEGIN
    RAISE EXCEPTION 'attachment overview allowed an inaccessible mailbox';
   EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'webmail_access_denied' THEN RAISE; END IF; END;
  END;
+ -- A Lark archive never gains or loses Sent provenance through local movement.
+ payload:=archive_data||jsonb_build_object('archiveProvider','lark','archiveSpam',false,
+  'archiveLabels',jsonb_build_array('Lark/Program'),'archiveSentCopy',false,'sourceKey','lark:received','folder','inbox',
+  'digest',repeat('7',64),'rawKey','mail/'||box||'/incoming/'||repeat('7',64)||'/'||gen_random_uuid()||'/original.eml');
+ BEGIN
+  PERFORM public.webmail_import_workspace(payload||'{"archiveSpam":true}');
+  RAISE EXCEPTION 'spam in a Lark archive was accepted';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'webmail_invalid_source' THEN RAISE; END IF; END;
+ archived:=public.webmail_import_workspace(payload);
+ UPDATE mail.webmail_items SET folder='sent' WHERE mailbox=box AND id=(archived->>'id')::uuid;
+ IF public.webmail('get',archived)->'bcc' IS DISTINCT FROM '[]'::jsonb
+  OR public.webmail('get',archived)->'labels' IS DISTINCT FROM '["Lark/Program"]'::jsonb
+  THEN RAISE EXCEPTION 'local Sent position changed Lark provenance or labels'; END IF;
+ BEGIN
+  PERFORM public.webmail('attachment_scope',params||jsonb_build_object('messageId',archived->>'id','raw',true));
+  RAISE EXCEPTION 'Lark incoming original exposed after a folder move';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'webmail_original_denied' THEN RAISE; END IF; END;
+ next_item:=public.webmail_import_workspace(payload||jsonb_build_object('archiveSentCopy',true,'sourceKey','lark:sent',
+  'folder','sent','digest',repeat('8',64),'rawKey','mail/'||box||'/incoming/'||repeat('8',64)||'/'||gen_random_uuid()||'/original.eml'));
+ UPDATE mail.webmail_items SET folder='archive' WHERE mailbox=box AND id=(next_item->>'id')::uuid;
+ IF public.webmail('get',next_item)->'bcc' IS DISTINCT FROM '["private@test.invalid"]'::jsonb
+  OR public.webmail('attachment_scope',params||jsonb_build_object('messageId',next_item->>'id','raw',true))->'allowRawBcc'
+   IS DISTINCT FROM 'true'::jsonb THEN RAISE EXCEPTION 'verified Lark Sent provenance lost after a folder move'; END IF;
  PERFORM public.webmail('member',params||jsonb_build_object('userId',person,'remove',true));
  IF public.webmail_intent_valid_internal(stored) OR public.get_webmail_render_context(stored.message_id,attempt) IS NOT NULL
   THEN RAISE EXCEPTION 'revoked send allowed'; END IF;
