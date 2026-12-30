@@ -743,6 +743,8 @@ form.mailbox-settings {
   border: 1px solid var(--control-line); border-radius: 6px; font: 16px/1.5 ui-monospace, monospace;
 }
 .compose-html-source textarea:focus-visible { outline-offset: -2px; }
+.compose-html-preview { min-width: 0; border-top: 1px solid var(--line); padding-top: 8px; }
+.compose-html-preview .mail-body { margin: 8px 0 0; }
 .toolbar { display: flex; flex-wrap: wrap; background: var(--secondary-surface); padding: 4px; border-bottom: 1px solid var(--line); }
 .toolbar[hidden] { display: none; }
 .toolbar button { font-size: 12px; border-color: transparent; background: transparent; padding: 5px; }
@@ -1024,8 +1026,12 @@ form.mailbox-settings {
 .mailbox-notice { display: grid; gap: 10px; }
 .mailbox-notice iframe { background: var(--surface); width: 100%; min-height: 340px; border: 1px solid var(--line); border-radius: 8px; }
 
-.signature-editor .tiptap, .signature-preview.tiptap { min-height: 72px; }
-.signature-preview { border: 1px solid var(--control-line); border-radius: 8px; }
+.signature-editor .tiptap { min-height: 72px; }
+.signature-preview {
+  border: 1px solid var(--control-line); border-radius: 8px; min-width: 0;
+  overflow: auto; max-height: 50dvh; contain: paint;
+}
+.signature-preview .mail-body { margin: 0; }
 
 .absence-banner {
   display: flex; align-items: center; gap: 10px; margin: 10px 12px 0; padding: 8px 12px;

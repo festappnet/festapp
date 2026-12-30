@@ -8,6 +8,7 @@ import { m } from './paraglide/messages.js';
 import { getLocale } from './paraglide/runtime.js';
 import { Image } from '@tiptap/extension-image';
 import { useEditor } from '@tiptap/react';
+import { richPaste } from './richPaste';
 import { RichTextEditor } from './RichTextEditor';
 import StarterKit from '@tiptap/starter-kit';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
@@ -93,6 +94,8 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const [htmlSource, setHtmlSource] = useState<string | null>(() => needsHtmlSource(parts.body.html) ? parts.body.html : null);
   const editingHtml = htmlSource !== null;
   const [htmlModeNotice, setHtmlModeNotice] = useState(false);
+  // Preview the draft that will be saved, keeping editable source and quotes separate.
+  const previewBody = editingHtml ? splitReply(draft).body : null;
   const htmlInput = useRef<HTMLTextAreaElement>(null);
   const latest = useRef(draft);
   const revision = useRef(draft.revision);
@@ -130,7 +133,10 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const dirty = useRef(Boolean(restored) || initialWork);
   const uploadInProgress = useRef(false);
   const uploadAction = useRef<(files: File[], placement: UploadPlacement, position?: number) => Promise<void>>(async () => {});
-  const imagePreviews = useRef(new Map<string, string>());
+  const [imagePreviews, setImagePreviews] = useState(() => new Map<string, string>());
+  function rememberImage(cid: string, src: string) {
+    setImagePreviews((images) => new Map(images).set(cid, src));
+  }
   const fileInput = useRef<HTMLInputElement>(null);
   const localHeadingId = useId();
   const headingId = modalTitleId ?? localHeadingId;
@@ -292,9 +298,22 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [StarterKit.configure({ link: { openOnClick: false } }), LocalImage.configure({ allowBase64: true })],
-    content: htmlSource !== null ? '' : parts.body.html ? draftMarkup(parts.body.html, imagePreviews.current) : textMarkup(parts.body.text),
+    content: htmlSource !== null ? '' : parts.body.html ? draftMarkup(parts.body.html, imagePreviews) : textMarkup(parts.body.text),
     editorProps: {
       attributes: { 'aria-label': m.messageBody() },
+      // The visual fallback also parses clipboard HTML. Resolve only known
+      // inline attachments there, never remote image sources.
+      transformPastedHTML: (html) => draftMarkup(html, imagePreviews),
+      handleDOMEvents: {
+        paste(view, event) {
+          const pasted = richPaste(view, event);
+          if (pasted === null) return false;
+          setHtmlSource(editHtmlSource(pasted));
+          setHtmlModeNotice(true);
+          requestAnimationFrame(() => htmlInput.current?.focus());
+          return true;
+        },
+      },
       handlePaste(_view, event) {
         const images = Array.from(event.clipboardData?.files ?? []).filter((file) => file.type.startsWith('image/'));
         if (!images.length) return false;
@@ -320,7 +339,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
       htmlInput.current?.focus();
       return;
     }
-    const rich = body.html ? draftMarkup(body.html, imagePreviews.current) : textMarkup(body.text);
+    const rich = body.html ? draftMarkup(body.html, imagePreviews) : textMarkup(body.text);
     if (rich !== editor.getHTML()) editor.commands.setContent(rich, { emitUpdate: false });
     setHtmlSource(null);
     setHtmlModeNotice(false);
@@ -338,13 +357,14 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
   }, [editor, fieldsDisabled, editingHtml]);
 
   useEffect(() => {
-    if (!editor || editingHtml) return;
+    if (!editor) return;
     let active = true;
     for (const { id, cid } of draft.attachments) {
-      if (!cid || imagePreviews.current.has(cid)) continue;
+      if (!cid || imagePreviews.has(cid)) continue;
       void api.attachment(mailbox.id, draft.id, id, true).then(asDataUrl).then((src) => {
         if (!active || editor.isDestroyed) return;
-        imagePreviews.current.set(cid, src);
+        rememberImage(cid, src);
+        if (editingHtml) return;
         const transaction = editor.state.tr;
         editor.state.doc.descendants((node, pos) => {
           if (node.type.name === 'image' && node.attrs.attachmentId === id) {
@@ -380,6 +400,9 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
           if (!isActive()) return;
           const attachment = await api.upload(mailbox.id, file, inline);
           if (!isActive()) return;
+          const url = inline && attachment.cid ? await asDataUrl(file.slice(0, file.size, attachment.type)) : undefined;
+          if (!isActive()) return;
+          if (url && attachment.cid) rememberImage(attachment.cid, url);
           if (inline && nextSource !== null && attachment.cid) {
             const image = htmlSourceImage(attachment);
             nextSource = nextSource.slice(0, sourcePosition) + image + nextSource.slice(sourcePosition);
@@ -388,9 +411,6 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
             editHtmlSource(nextSource, [...latest.current.attachments, attachment]);
             continue;
           }
-          const url = inline && attachment.cid ? await asDataUrl(file.slice(0, file.size, attachment.type)) : undefined;
-          if (!isActive()) return;
-          if (url && attachment.cid) imagePreviews.current.set(attachment.cid, url);
           update({ attachments: [...latest.current.attachments, attachment] });
           if (url && editor && !editor.isDestroyed) {
             const at = editor.state.doc === insertionDocument ? nextPosition ?? editor.state.selection.to : editor.state.selection.to;
@@ -480,7 +500,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
     const attachment = await api.upload(mailbox.id, signatureFile(signature.data, signature.alt), true);
     if (!isActive()) return;
     if (!attachment.cid) throw new MailError(m.uploadFailed);
-    imagePreviews.current.set(attachment.cid, signature.src);
+    rememberImage(attachment.cid, signature.src);
     if (htmlSource !== null) {
       const { body } = splitReply(latest.current);
       const html = bindHtmlSourceSignature(body.html, attachment);
@@ -580,7 +600,7 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
         const useHtml = htmlSource !== null || needsHtmlSource(server.body.html);
         setHtmlSource(useHtml ? server.body.html || textMarkup(server.body.text) : null);
         setHtmlModeNotice(false);
-        if (!useHtml) editor?.commands.setContent(server.body.html ? draftMarkup(server.body.html, imagePreviews.current) : textMarkup(server.body.text), { emitUpdate: false });
+        if (!useHtml) editor?.commands.setContent(server.body.html ? draftMarkup(server.body.html, imagePreviews) : textMarkup(server.body.text), { emitUpdate: false });
         setStatus(m.saved);
       }
       setError();
@@ -822,6 +842,10 @@ export function Composer({ inlineSlot, draftTray, api, mailbox, initial, userId,
               editHtmlSource(source);
             }} />
           {htmlModeNotice && <p role="status">{m.mailHtmlRichUnavailable()}</p>}
+          {previewBody && <section className="compose-html-preview" aria-label={m.mailHtmlPreview()}>
+            <p>{m.mailHtmlPreview()}</p>
+            <MessageFrame html={previewBody.html} text={previewBody.text} images={imagePreviews} previewRemoteImages />
+          </section>}
         </div> : undefined}>
         {!editingHtml && <>
           <button type="button" onClick={() => editor?.chain().focus().toggleBold().run()}><strong>{m.bold()}</strong></button>

@@ -156,7 +156,11 @@ Mailbox managers can add and remove aliases under **Mailbox settings > Aliases**
 
 Under **Mailbox settings > My settings > Sending**, choose your **Default sender address** from the addresses you can send from. For replies, you can use the verified delivery address, including when you received a blind copy or forwarded mail. Mail falls back to your default when it cannot verify the address or you lack sending permission. In a draft, check **From** and choose another address for that message. If a draft’s address becomes unavailable, choose an available address before sending. In a browser, you can close the editor and reopen unsynced changes from Drafts on the same device. In the Festapp mobile app, those changes are available while Mail is open. When sending permission is removed, waiting messages are held. Return a held message to Drafts to confirm sending again.
 
-Under **Mailbox settings > My settings > Signature**, format your text and add one PNG, JPEG, or GIF image up to 192 KB. Check it with **Signature preview**, then save. Festapp Mail adds the signature below your message and above forwarded or quoted content.
+Under **Mailbox settings > My settings > Signature**, paste a formatted signature or select **HTML** and paste the source code. Check **Signature preview**, then save. Links to HTTPS images are preserved in HTML signatures and messages. Select **Show images** to load them in the preview. Recipients’ mail apps control when to load linked images. To embed an image, place the cursor in the HTML and use **Image** to upload one PNG, JPEG, or GIF file up to 192 KB. Festapp Mail adds the signature below your message and above forwarded or quoted content.
+
+Pasting tables or custom styles into the visual signature or message editor switches it to HTML mode to preserve the layout. You can edit and send the message in HTML mode.
+
+Forwarding includes the original message content and attachments, with the original sender, date, subject and visible recipients in the quoted text.
 
 An organization administrator can select **Classic** or **Portrait** under **Mail administration > Mail service > Organization signature**. These templates use the name from your Festapp profile, the organization name, and the mailbox address. The Portrait template lets you add a personal photo in mailbox settings. Existing custom signatures take precedence. Choose **Organization signature** in the mailbox to use the current template.
 

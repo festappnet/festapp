@@ -70,8 +70,10 @@ export function webmailMimeBytes(message: WebmailMimeMessage & { newsletter?: un
   ) {
     throw new Error("invalid_webmail_headers");
   }
-  const mixed = "mixed-" + crypto.randomUUID();
-  const related = "related-" + crypto.randomUUID();
+  const mixed = message.attachments.some((file) => !file.contentId)
+    ? "mixed-" + crypto.randomUUID() : null;
+  const related = message.attachments.some((file) => file.contentId)
+    ? "related-" + crypto.randomUUID() : null;
   const alternative = "alt-" + crypto.randomUUID();
   const lines = [
     "From: " + message.from,
@@ -97,7 +99,9 @@ export function webmailMimeBytes(message: WebmailMimeMessage & { newsletter?: un
   if (chain.size) lines.push(idHeader("References", [...chain]));
   const multipart = (kind: string, boundary: string) =>
     lines.push(
-      "Content-Type: multipart/" + kind + '; boundary="' + boundary + '"',
+      "Content-Type: multipart/" + kind +
+        (kind === "related" ? '; type="text/html"' : "") + ";",
+      ' boundary="' + boundary + '"',
       "",
     );
   const body = (type: string, value: string) =>
@@ -105,7 +109,7 @@ export function webmailMimeBytes(message: WebmailMimeMessage & { newsletter?: un
       "Content-Type: text/" + type + "; charset=UTF-8",
       "Content-Transfer-Encoding: base64",
       "",
-      folded(encodeAttachment(value, "binary")),
+      folded(encodeAttachment(value.replace(/\r\n?|\n/g, "\r\n"), "binary")),
     );
   const files = (boundary: string, inline: boolean) => {
     for (const a of message.attachments) {
@@ -131,19 +135,30 @@ export function webmailMimeBytes(message: WebmailMimeMessage & { newsletter?: un
       );
     }
   };
-  multipart("mixed", mixed);
-  lines.push("--" + mixed);
+  if (mixed) {
+    multipart("mixed", mixed);
+    lines.push("--" + mixed);
+  }
   multipart("alternative", alternative);
   lines.push("--" + alternative);
   body("plain", message.text ?? "");
   lines.push("--" + alternative);
-  multipart("related", related);
-  lines.push("--" + related);
+  // RFC 2387: HTML is the first (root) part, followed by its CID resources.
+  if (related) {
+    multipart("related", related);
+    lines.push("--" + related);
+  }
   body("html", message.html);
-  files(related, true);
-  lines.push("--" + related + "--", "--" + alternative + "--");
-  files(mixed, false);
-  lines.push("--" + mixed + "--", "");
+  if (related) {
+    files(related, true);
+    lines.push("--" + related + "--");
+  }
+  lines.push("--" + alternative + "--");
+  if (mixed) {
+    files(mixed, false);
+    lines.push("--" + mixed + "--");
+  }
+  lines.push("");
   const raw = lines.join("\r\n");
   if (
     lines.some((line) => line.length > 998 && !line.includes("\r\n")) ||
