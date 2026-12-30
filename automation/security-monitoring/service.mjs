@@ -6,6 +6,7 @@ import { database } from "./db.mjs";
 import { createDenialRelay } from "./db-log.mjs";
 import { acknowledge,deliver,readIncident } from "./delivery.mjs";
 import { createEvaluator } from "./evaluator.mjs";
+import { listenRelayBroker,relayDatabase } from "./relay-broker.mjs";
 import { sendAuth,sendOutbox } from "./sender.mjs";
 import { inspectCollector } from "./watchdog.mjs";
 
@@ -59,21 +60,30 @@ let shutdown = false;
 let timer;
 let unblock;
 let server;
+let closeBroker;
 function stop() {
   shutdown = true;
   if (timer) clearTimeout(timer);
   unblock?.();
   server?.close();
+  closeBroker?.();
 }
 process.once("SIGTERM",stop);
 process.once("SIGINT",stop);
 
 async function main() {
-  requireValue(["collector","relay","watchdog","denial-relay"].includes(mode) && configPath);
+  requireValue(["collector","relay","relay-broker","watchdog","denial-relay"].includes(mode) && configPath);
   const metadata = await stat(configPath);
   requireValue(metadata.isFile() && (metadata.mode & 0o077) === 0);
   const config = JSON.parse(await readFile(configPath,"utf8"));
-  const db = mode==="denial-relay" ? null : database(config.database);
+  if (mode==="relay-broker") {
+    closeBroker = await listenRelayBroker(config.identities);
+    if (shutdown) await closeBroker();
+    return;
+  }
+  if (mode==="relay") requireValue(Boolean(config.socket)!==Boolean(config.database));
+  const db = mode==="denial-relay" ? null : mode==="relay" && config.socket
+    ? relayDatabase(config.socket) : database(config.database);
   requireValue(Number.isInteger(config.intervalMs) && config.intervalMs >= 1000 && config.intervalMs <= 60_000);
   let jobs;
   if (mode === "denial-relay") {
