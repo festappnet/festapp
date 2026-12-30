@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { contentId, readerImage } from './readerImages';
+import { contentIdHeader, readerImage } from './readerImages';
 
 const png = 'data:image/png;base64,iVBORw0KGgo=';
-const images = new Map([[contentId('<logo@example.test>'), png]]);
+const images = new Map([
+  [contentIdHeader('<logo@example.test>'), png],
+  [contentIdHeader('<logo%40event@example.test>'), png],
+]);
 
 test('embedded raster images and encoded CID references resolve locally', () => {
-  for (const source of [png, 'CID:<logo@example.test>', 'cid:logo%40example.test']) {
+  for (const source of [png, 'CID:<logo@example.test>', 'cid:logo%40example.test', 'cid:logo%2540event%40example.test']) {
     assert.deepEqual(readerImage(source, images), { local: png });
   }
 });

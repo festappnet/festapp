@@ -67,3 +67,42 @@ assert list(messages[1].iter_attachments())[0].get_payload(decode=True) == bytes
 `, mailbox, zip]);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test('serializes plain and HTML alternatives with only the required MIME wrappers', async () => {
+  for (const inline of [false, true]) for (const regular of [false, true]) {
+    const prepared = await prepareWebmailMime({
+      mailboxId: '00000000-0000-0000-0000-000000000001', from: 'sender@example.org', subject: 'Test',
+      text: 'Hello\nWorld', html: '<p>Hello\r\nWorld</p>' + (inline ? '<img src="cid:logo@example.org">' : ''),
+      to: ['reader@example.org'], cc: [],
+      attachments: [
+        ...(inline ? [{ id: 'logo', name: 'logo.png', type: 'image/png', size: 2, cid: 'logo@example.org' }] : []),
+        ...(regular ? [{ id: 'doc', name: 'doc.txt', type: 'text/plain', size: 2 }] : []),
+      ],
+    }, 'reader@example.org', async () => Uint8Array.of(10, 11));
+    const delivery = webmailMimeBytes(prepared, 1_000_000);
+    assert.doesNotMatch(new TextDecoder().decode(delivery), /^Bcc:/im);
+    const archive = webmailMimeBytes(prepared, 1_000_000, ['private@example.org']);
+    execFileSync('python3', ['-c', `
+import email.policy, sys
+inline, regular = [v == 'true' for v in sys.argv[1:]]
+msg = email.message_from_binary_file(sys.stdin.buffer, policy=email.policy.default)
+assert not any(part.defects for part in msg.walk())
+assert msg['Bcc'] == 'private@example.org'
+if regular:
+    assert msg.get_content_type() == 'multipart/mixed'
+    msg, doc = msg.iter_parts()
+    assert doc.get_content_disposition() == 'attachment' and doc.get_filename() == 'doc.txt'
+    assert doc.get_payload(decode=True) == bytes([10, 11])
+assert msg.get_content_type() == 'multipart/alternative'
+plain, rich = msg.iter_parts()
+assert plain.get_content_type() == 'text/plain' and plain.get_content() == 'Hello\\r\\nWorld'
+if inline:
+    assert rich.get_content_type() == 'multipart/related' and rich.get_param('type') == 'text/html'
+    rich, logo = rich.iter_parts()
+    assert logo.get_content_disposition() == 'inline' and logo['Content-ID'] == '<logo@example.org>'
+    assert logo.get_payload(decode=True) == bytes([10, 11])
+assert rich.get_content_type() == 'text/html'
+assert rich.get_content() == '<p>Hello\\r\\nWorld</p>' + ('<img src="cid:logo@example.org">' if inline else '')
+`, String(inline), String(regular)], { input: archive });
+  }
+});

@@ -38,10 +38,16 @@ Prázdnou novou zprávu zavřete ikonou koše bez potvrzení. Pokud už zpráva 
 
 Otevřete **Formátování zprávy** a v liště nad textem vyberte **HTML**.
 Tím přejdete k úpravě zdrojového kódu zprávy. Pošta ukládá podporované
-formátování, tabulky, vybrané styly a vložené obrázky připojené k této zprávě.
+formátování, tabulky, vybrané styly, připojené obrázky a odkazy na obrázky přes HTTPS.
 Stejným tlačítkem se vrátíte do vizuálního editoru, pokud umí formátování
 zachovat. Koncept s tabulkou nebo styly můžete otevřít a odeslat přímo
 v režimu HTML.
+
+V **Nastavení schránky → Moje nastavení → Podpis** vložte formátovaný podpis nebo jeho zdrojový kód přes tlačítko **HTML**.
+V náhledu podpisu nebo zprávy načtete obrázky z odkazů tlačítkem **Zobrazit obrázky**.
+O načtení u příjemce rozhoduje jeho poštovní aplikace. Obrázek můžete také vložit jako soubor tlačítkem **Obrázek**.
+
+Při přeposlání se do nové zprávy vloží obsah původního e-mailu, jeho přílohy a viditelné údaje o odesílateli a příjemcích.
 
 V e-mailu i newsletteru můžete přetáhnout obrázek přímo na místo v textu.
 Tlačítko **+ Obrázek** otevře plochu, na kterou můžete soubory přetáhnout

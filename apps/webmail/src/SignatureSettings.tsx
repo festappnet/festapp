@@ -4,8 +4,10 @@ import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { useId, useRef, useState } from 'react';
 import { type Mailbox } from './api';
-import { asDataUrl, signatureMarkup, templateSignature, textMarkup } from './markup';
+import { richPaste } from './richPaste';
+import { asDataUrl, needsHtmlSource, signatureContent, signatureMarkup, templateSignature, textMarkup } from './markup';
 import { MailError, useNotice } from './notice';
+import { MessageFrame } from './MessageFrame';
 import { m } from './paraglide/messages.js';
 import { imageContentType } from './raster';
 import { SIGNATURE_IMAGE_ACCEPT, SIGNATURE_IMAGE_BYTES } from './signature';
@@ -38,21 +40,51 @@ async function readSignatureImage(file: File, portrait = false) {
 
 function SignatureEditor({ value, change }: { value: SignatureDraft; change: (value: Partial<SignatureDraft>) => void }) {
   const input = useRef<HTMLInputElement>(null);
-  const [preview, setPreview] = useState(false);
+  const sourceInput = useRef<HTMLTextAreaElement>(null);
+  const [source, setSource] = useState(() => value.html && needsHtmlSource(value.html) ? signatureMarkup(value.html) : null);
+  const [preview, setPreview] = useState(source !== null);
+  function editSource(html: string) {
+    setSource(html);
+    change({ custom: true, ...signatureContent(html) });
+  }
   const [reading, setReading] = useState(false);
   const [status, setStatus, reportStatus] = useNotice();
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [StarterKit.configure({ link: { openOnClick: false } }), Image.configure({ allowBase64: true })],
-    content: value.html != null ? signatureMarkup(value.html) : value.text ? textMarkup(value.text) : '',
+    content: source !== null ? '' : value.html != null ? signatureMarkup(value.html) : value.text ? textMarkup(value.text) : '',
     editorProps: {
       attributes: { role: 'textbox', 'aria-label': m.signature(), 'aria-multiline': 'true' },
       transformPastedHTML: signatureMarkup,
+      handleDOMEvents: {
+        paste(view, event) {
+          const pasted = richPaste(view, event);
+          if (pasted === null) return false;
+          editSource(signatureMarkup(pasted));
+          setPreview(true);
+          requestAnimationFrame(() => sourceInput.current?.focus());
+          return true;
+        },
+      },
     },
     onUpdate({ editor: body }) {
       change({ custom: true, html: body.getHTML(), text: body.getText().trim() });
     },
   });
+  function toggleSource() {
+    if (!editor) return;
+    if (source === null) {
+      setSource(signatureMarkup(editor.getHTML()));
+      setPreview(true);
+      requestAnimationFrame(() => sourceInput.current?.focus());
+    } else {
+      const html = signatureMarkup(source);
+      if (needsHtmlSource(html)) return;
+      editor.commands.setContent(html, { emitUpdate: false });
+      setSource(null);
+      requestAnimationFrame(() => editor.commands.focus());
+    }
+  }
   async function insert(file: File) {
     if (!editor || reading) return;
     setReading(true);
@@ -60,30 +92,59 @@ function SignatureEditor({ value, change }: { value: SignatureDraft; change: (va
     try {
       const { src, width } = await readSignatureImage(file);
       if (editor.isDestroyed) return;
+      const alt = file.name.replace(/\.[^.]+$/, '');
+      if (source !== null) {
+        const image = document.createElement('img');
+        image.src = src;
+        image.alt = alt;
+        if (width) image.width = width;
+        const template = document.createElement('template');
+        template.innerHTML = signatureMarkup(source);
+        const previous = template.content.querySelector('img');
+        if (previous) {
+          previous.replaceWith(image);
+          editSource(template.innerHTML);
+        } else {
+          const start = sourceInput.current?.selectionStart ?? source.length;
+          editSource(source.slice(0, start) + image.outerHTML + source.slice(sourceInput.current?.selectionEnd ?? start));
+        }
+        setPreview(true);
+        return;
+      }
       const previous: number[] = [];
       editor.state.doc.descendants((node, pos) => { if (node.type.name === 'image') previous.push(pos); });
       const transaction = editor.state.tr;
       for (const pos of previous.reverse()) transaction.delete(pos, pos + 1);
       editor.view.dispatch(transaction);
-      editor.chain().focus('end').setImage({ src, width, alt: file.name.replace(/\.[^.]+$/, '') }).run();
+      editor.chain().focus('end').setImage({ src, width, alt }).run();
     } catch (reason) { reportStatus(reason); }
     finally { setReading(false); }
   }
   return <>
+    {source === null && <p className="help">{m.signaturePasteHint()}</p>}
     <div className="editor-shell signature-editor">
       <div className="toolbar" role="group" aria-label={m.formatting()}>
-        <button type="button" onClick={() => editor?.chain().focus().toggleBold().run()}><strong>{m.bold()}</strong></button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleItalic().run()}><em>{m.italic()}</em></button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleUnderline().run()}><u>{m.underline()}</u></button>
-        <button type="button" onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}>{m.heading()}</button>
-        <button type="button" onClick={() => {
-          const href = window.prompt(m.linkAddress());
-          if (href && /^(https?:\/\/|mailto:)/i.test(href)) editor?.chain().focus().extendMarkRange('link').setLink({ href }).run();
-        }}>{m.link()}</button>
+        {source === null && <>
+          <button type="button" onClick={() => editor?.chain().focus().toggleBold().run()}><strong>{m.bold()}</strong></button>
+          <button type="button" onClick={() => editor?.chain().focus().toggleItalic().run()}><em>{m.italic()}</em></button>
+          <button type="button" onClick={() => editor?.chain().focus().toggleUnderline().run()}><u>{m.underline()}</u></button>
+          <button type="button" onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}>{m.heading()}</button>
+          <button type="button" onClick={() => {
+            const href = window.prompt(m.linkAddress());
+            if (href && /^(https?:\/\/|mailto:)/i.test(href)) editor?.chain().focus().extendMarkRange('link').setLink({ href }).run();
+          }}>{m.link()}</button>
+        </>}
+        <button type="button" className="compose-html-toggle" aria-pressed={source !== null}
+          disabled={!editor || reading || (source !== null && needsHtmlSource(value.html ?? ''))} onClick={toggleSource}>HTML</button>
         <button type="button" disabled={reading} onClick={() => input.current?.click()}>{m.image()}</button>
         <button type="button" aria-pressed={preview} onClick={() => setPreview(!preview)}>{m.signaturePreview()}</button>
       </div>
-      <EditorContent editor={editor} />
+      {source === null ? <EditorContent editor={editor} /> : <div className="compose-html-source">
+        <p>{m.signatureHtmlHint()}</p>
+        <textarea aria-label={m.signatureHtmlSource()} ref={sourceInput} spellCheck={false} autoCapitalize="off"
+          dir="ltr" readOnly={reading} value={source} onChange={(event) => editSource(event.currentTarget.value)} />
+        {needsHtmlSource(value.html ?? '') && <p role="status">{m.signatureHtmlRequired()}</p>}
+      </div>}
     </div>
     <input ref={input} hidden type="file" accept={SIGNATURE_IMAGE_ACCEPT} onChange={(event) => {
       const file = event.currentTarget.files?.[0];
@@ -96,8 +157,9 @@ function SignatureEditor({ value, change }: { value: SignatureDraft; change: (va
 }
 
 function SignaturePreview({ html }: { html: string }) {
-  return <div className="signature-preview tiptap" role="region" aria-label={m.signaturePreview()}
-    dangerouslySetInnerHTML={{ __html: signatureMarkup(html) }} />;
+  return <div className="signature-preview" role="region" aria-label={m.signaturePreview()}>
+    <MessageFrame html={signatureMarkup(html)} text="" previewRemoteImages />
+  </div>;
 }
 
 export function SignatureSettings({ mailbox, value, change }: {
