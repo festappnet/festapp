@@ -84,7 +84,7 @@ function monitoringHealthJob(config) {
   return createMonitoringHeartbeat(configured,monitoring);
 }
 
-const [mode,configPath] = process.argv.slice(2);
+const [mode,configPath,execution] = process.argv.slice(2);
 let shutdown = false;
 let timer;
 let unblock;
@@ -102,6 +102,8 @@ process.once("SIGINT",stop);
 
 async function main() {
   requireValue(["collector","relay","relay-broker","watchdog","denial-relay"].includes(mode) && configPath);
+  const oneShot = execution==="--once" && mode==="relay";
+  requireValue(execution===undefined || oneShot);
   const metadata = await stat(configPath);
   requireValue(metadata.isFile() && (metadata.mode & 0o077) === 0);
   const config = JSON.parse(await readFile(configPath,"utf8"));
@@ -113,13 +115,15 @@ async function main() {
   if (mode==="relay") requireValue(Boolean(config.socket)!==Boolean(config.database));
   const db = mode==="denial-relay" ? null : mode==="relay" && config.socket
     ? relayDatabase(config.socket) : database(config.database);
-  requireValue(Number.isInteger(config.intervalMs) && config.intervalMs >= 1000 && config.intervalMs <= 60_000);
+  requireValue(oneShot || Number.isInteger(config.intervalMs) && config.intervalMs>=1000 && config.intervalMs<=60_000);
   let jobs;
   if (mode === "denial-relay") {
     endpoint(config.origin);
     requireValue(/^[0-9a-f]{64}$/.test(config.signatureKey) && config.container==="supabase-db"
       && typeof config.cursor==="string" && config.cursor.startsWith("/")
       && Number.isFinite(Date.parse(config.startAt)) && Array.isArray(config.scopes) && config.scopes.length);
+    requireValue(config.logReader===undefined || typeof config.logReader==="string"
+      && /^\/opt\/festapp-security-monitoring\/releases\/[a-f0-9]{40}\/automation\/security-monitoring\/export-denial-logs\.py$/.test(config.logReader));
     const organizations = new Set();
     for (const entry of config.scopes) {
       requireValue(scope(entry.organization) && validToken(entry.token) && !organizations.has(entry.organization));
@@ -165,9 +169,14 @@ async function main() {
   let lastError = 0;
   while (!shutdown) {
     const results = await Promise.allSettled(jobs.map((job) => job()));
-    if (results.some((result) => result.status === "rejected") && Date.now()-lastError>=60_000) {
+    const failed = results.some((result) => result.status === "rejected");
+    if (failed && Date.now()-lastError>=60_000) {
       console.error(JSON.stringify({ event:"security_monitoring_tick_failed",mode }));
       lastError=Date.now();
+    }
+    if (oneShot) {
+      process.exitCode = failed ? 1 : 0;
+      return;
     }
     if (!shutdown) await new Promise((resolve) => {
       unblock=resolve;

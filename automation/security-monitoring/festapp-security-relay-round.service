@@ -1,0 +1,15 @@
+[Unit]
+Description=Run a bounded round of isolated Festapp security audit relays
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/festapp-security-monitoring/current/automation/security-monitoring/relay-round.sh
+TimeoutStartSec=6min
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+UMask=0077

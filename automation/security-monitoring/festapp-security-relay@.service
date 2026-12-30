@@ -1,0 +1,22 @@
+[Unit]
+Description=Festapp security audit relay for organization %i
+After=festapp-security-relay-broker.service festapp-security-collector.service
+Requires=festapp-security-relay-broker.service festapp-security-collector.service
+
+[Service]
+Type=oneshot
+User=fsec-relay-%i
+Group=fsec-relay-%i
+ExecStart=/usr/bin/env node /opt/festapp-security-monitoring/current/automation/security-monitoring/service.mjs relay /etc/festapp-security-monitoring/relays/%i.json --once
+TimeoutStartSec=45s
+TimeoutStopSec=15s
+MemoryMax=128M
+TasksMax=24
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+UMask=0077
