@@ -8,7 +8,7 @@ import { acknowledge,deliver,readIncident } from "./delivery.mjs";
 import { createEvaluator } from "./evaluator.mjs";
 import { listenRelayBroker,relayDatabase } from "./relay-broker.mjs";
 import { sendAuth,sendOutbox } from "./sender.mjs";
-import { inspectCollector } from "./watchdog.mjs";
+import { createMonitoringHeartbeat,inspectCollector } from "./watchdog.mjs";
 
 const permittedKinds = ["permission_changed","export_authorized","export_denied","export_page","auth","webmail_export"];
 function validToken(token) {
@@ -46,13 +46,42 @@ function validateCredentials(config) {
 }
 function validateDelivery(targets) {
   const monitoring = endpoint(targets.monitoring.origin);
+  endpoint(targets.evidence);
+  if (targets.viaMonitoring===true) {
+    const destinations = [targets.critical,...(targets.escalation ? [targets.escalation] : [])];
+    const identities = [targets.monitoring,...destinations];
+    requireValue(identities.every((identity) => endpoint(identity.origin).origin===monitoring.origin
+      && label(identity.service) && label(identity.release)));
+    const tokens = [...identities.map(({ token }) => token),...destinations.map(({ readerToken }) => readerToken)];
+    requireValue(tokens.every(validToken) && new Set(tokens).size===tokens.length);
+    return;
+  }
+  requireValue(targets.viaMonitoring===undefined || targets.viaMonitoring===false);
   const critical = endpoint(targets.critical.url,false);
   const escalation = endpoint(targets.escalation.url,false);
-  endpoint(targets.evidence);
   requireValue(monitoring.origin !== critical.origin && monitoring.origin !== escalation.origin
     && critical.href !== escalation.href && label(targets.monitoring.service) && label(targets.monitoring.release));
   const tokens = [targets.monitoring.token,targets.critical.token,targets.escalation.token];
   requireValue(tokens.every(validToken) && new Set(tokens).size === tokens.length);
+}
+function monitoringHealthJob(config) {
+  const { monitoring,targets } = config.monitoringHealth;
+  endpoint(monitoring.origin);
+  requireValue(label(monitoring.service) && label(monitoring.release) && validToken(monitoring.token)
+    && Array.isArray(targets) && targets.length>0 && targets.length<=50);
+  const checks = new Set();
+  const configured = targets.map((target) => {
+    scopeConfig(target);
+    const observer = config.observers.find((entry) => entry.environment===target.environment
+      && entry.organization===target.organization);
+    const checkId = `security-collection-${target.organization}`;
+    requireValue(observer && !checks.has(checkId) && Number.isInteger(target.grace)
+      && target.grace>=60 && target.grace<=3600 && Array.isArray(target.sources)
+      && target.sources.length>0 && target.sources.every(label));
+    checks.add(checkId);
+    return { ...target,checkId,token:observer.token,origin:`http://127.0.0.1:${config.port}` };
+  });
+  return createMonitoringHeartbeat(configured,monitoring);
 }
 
 const [mode,configPath] = process.argv.slice(2);
@@ -117,7 +146,10 @@ async function main() {
       server.listen(config.port,"127.0.0.1",resolve);
     });
     jobs = config.delivery ? [() => deliver(db,config.delivery)] : [];
-    if (mode === "collector") jobs.unshift(createEvaluator(db));
+    if (mode === "collector") {
+      jobs.unshift(createEvaluator(db));
+      if (config.monitoringHealth) jobs.push(monitoringHealthJob(config));
+    }
     if (mode === "watchdog") {
       requireValue(Array.isArray(config.targets) && config.targets.length);
       for (const target of config.targets) {

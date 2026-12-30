@@ -16,7 +16,7 @@ import { database } from "../../../automation/security-monitoring/db.mjs";
 import { acknowledge,deliver,readIncident } from "../../../automation/security-monitoring/delivery.mjs";
 import { listenRelayBroker,relayDatabase } from "../../../automation/security-monitoring/relay-broker.mjs";
 import { post,sendAuth,sendOutbox,sourceStatements } from "../../../automation/security-monitoring/sender.mjs";
-import { inspectCollector } from "../../../automation/security-monitoring/watchdog.mjs";
+import { createMonitoringHeartbeat,inspectCollector } from "../../../automation/security-monitoring/watchdog.mjs";
 
 const sqlDir = new URL("../../../automation/security-monitoring/",import.meta.url);
 const fixtureEnvironment = "fixture";
@@ -297,6 +297,72 @@ test("isolated collector persists replay, rules, incidents, critical receipts, r
   assert.equal(await db(value("SELECT count(*) FROM security.incidents WHERE rule='privileged_data_release'")),3,
     "one login may support independent episodes in two occasions");
 
+});
+
+test("shared Monitoring confirms critical delivery using the exact incident receipt",async (t) => {
+  const db = setupStore(createDatabase(t,"shared_monitoring"));
+  await db("INSERT INTO security.policies VALUES('fixture',11,'privileged_data_release','alert',1,NULL,NULL);");
+  const id = await db("SELECT to_jsonb(security.open_incident('fixture',11,'privileged_data_release','episode','critical','synthetic',now()));");
+  const target = { origin:"https://monitoring.test",service:"security",release:"fixture",token:"write",readerToken:"read" };
+  const primary = { evidence:"https://evidence.test",viaMonitoring:true,monitoring:target,critical:target };
+  const escalation = await db(value("SELECT event_id FROM security.delivery WHERE channel='escalation'"));
+  const posted = new Set();
+  let delivered = false;
+  const fetcher = async (url,options) => {
+    if (url.pathname==="/v1/observations") {
+      const { events:[event] } = JSON.parse(options.body);
+      assert.ok([id,escalation].includes(event.event_id));
+      assert.equal(event.kind,"error");
+      posted.add(event.event_id);
+      return Response.json({ results:[{ eventId:event.event_id,recorded:true,incidentId:event.event_id }] },{ status:202 });
+    }
+    const receipt = url.pathname.split("/").at(-1);
+    assert.ok([id,escalation].includes(receipt));
+    assert.equal(options.headers.Authorization,"Bearer read");
+    return Response.json({ incidentId:delivered ? receipt : randomUUID(),delivered:true });
+  };
+  await deliver(db,primary,{ fetcher });
+  assert.equal(await db(value("SELECT count(*) FROM security.delivery WHERE submitted_at IS NOT NULL")),2);
+  assert.equal(await acknowledge(db,operator,id),null,"another incident cannot prove delivery");
+  assert.equal(posted.size,1,"critical and observation jobs share one incident");
+  delivered = true;
+  await db("UPDATE security.delivery SET first_due_at=now(),next_attempt=now() WHERE channel IN ('critical','escalation');");
+  await deliver(db,primary,{ fetcher });
+  assert.equal((await acknowledge(db,operator,id)).operator,operator.operator);
+  assert.deepEqual([...posted],[id,escalation],"reminder uses the same destination");
+});
+
+test("shared Monitoring receives bounded collector health and recovery heartbeats",async () => {
+  let time = Date.now();
+  let stale = false;
+  const events = [];
+  const target = { origin:"http://127.0.0.1:8123",token:"observer",environment:"fixture",
+    organization:"11",checkId:"security-collection-11",grace:180,sources:["outbox"] };
+  const monitor = { origin:"https://monitoring.test",token:"write",service:"security",release:"fixture" };
+  const reporter = createMonitoringHeartbeat([target],monitor,{ now:() => time,fetcher:async (url,options) => {
+    if (url.pathname==="/v1/health") {
+      assert.equal(options.headers.Authorization,"Bearer observer");
+      return Response.json({ evaluation:[],deliveryOldestSeconds:0,sources:[{
+        environment:"fixture",organization:"11",source:"outbox",observedAt:new Date(time-(stale ? 181_000 : 0)),
+        health:{ pending:0,lost:"0",quarantined:0,oldestSeconds:0,cursorStalled:false,remainingPriority:100,remainingStandard:100 },
+      }] });
+    }
+    assert.equal(url.pathname,"/v1/heartbeats");
+    const { events:batch } = JSON.parse(options.body);
+    events.push(...batch);
+    return Response.json({ results:batch.map((event) => ({ eventId:event.event_id,recorded:true })) },{ status:202 });
+  } });
+  await reporter();
+  await reporter();
+  stale = true;
+  time+=60_000;
+  await reporter();
+  stale = false;
+  time+=60_000;
+  await reporter();
+  assert.deepEqual(events.map(({ sequence,outcome,context }) => [sequence,outcome,context.reason]),
+    [[1,"success","healthy"],[2,"failure","source_receipt_missing"],[3,"success","healthy"]]);
+  assert.equal(new Set(events.map(({ instance }) => instance)).size,1);
 });
 
 test("relays fence concurrent claims, survive lost ACKs, preserve late commits and scan GoTrue safely",async (t) => {
