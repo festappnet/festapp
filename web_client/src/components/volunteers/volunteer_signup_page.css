@@ -35,18 +35,8 @@ body.dark-mode .volunteer-signup {
 
 .volunteer-signup :is(h1, h2, h3, p) { margin: 0; }
 .volunteer-signup-title p {
-    display: flex;
-    align-items: center;
-    gap: .625rem;
     font-weight: 500;
     color: var(--accent);
-}
-.volunteer-signup-title p::before {
-    content: "";
-    width: 1.5rem;
-    height: .2rem;
-    background: currentColor;
-    border-radius: 1rem;
 }
 .volunteer-signup h1 {
     margin-block-start: .25rem;
