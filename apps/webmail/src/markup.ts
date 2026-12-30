@@ -2,7 +2,7 @@ import DOMPurify from 'dompurify';
 import { decodeHTMLStrict } from 'entities/decode';
 import { webmailPreviewText } from '../../../supabase/functions/_shared/webmailPreviewText';
 import type { Attachment } from './api';
-import { contentId, readerImage } from './readerImages';
+import { contentId, contentIdHeader, readerImage, remoteImageUrl } from './readerImages';
 import { signatureImage, signatureImageAttribute, type SignatureProfile, type SignatureTemplate } from './signature';
 import { filterReaderStyle, hasReaderPalette, readerMedia, readerStylesheet, type ReaderScheme } from './readerStyles';
 
@@ -85,7 +85,8 @@ const draftAllow = {
 };
 
 function fragmentMarkup(fragment: DocumentFragment) {
-  const root = document.createElement('div');
+  // Even a detached element in the live document can start image requests.
+  const root = document.implementation.createHTMLDocument('').createElement('div');
   root.append(fragment);
   return root.innerHTML;
 }
@@ -95,11 +96,28 @@ function checkImageWidth(image: HTMLImageElement) {
   if (!Number.isInteger(width) || width < 1 || width > 320) image.removeAttribute('width');
 }
 
-export function signatureMarkup(html: string) {
-  const fragment = DOMPurify.sanitize(inertBody(html), { ...draftAllow, RETURN_DOM_FRAGMENT: true });
-  if (!fragment) return '';
+// Only presentation attributes go here. URL-bearing attributes continue through
+// the link and image checks, including on clipboard and reopened draft content.
+const sourceLayout = ['align', 'valign', 'bgcolor', 'border', 'cellpadding', 'cellspacing', 'height', 'nowrap', 'dir'];
+const sourceAllow = {
+  ...draftAllow,
+  ADD_ATTR: [...draftAllow.ADD_ATTR, 'style', ...sourceLayout],
+  ADD_URI_SAFE_ATTR: [...draftAllow.ADD_URI_SAFE_ATTR, ...sourceLayout],
+};
+
+function sourceFragment(html: string) {
+  const fragment = DOMPurify.sanitize(inertBody(html), { ...sourceAllow, RETURN_DOM_FRAGMENT: true })
+    || document.createDocumentFragment();
+  filterInlineStyles(fragment);
+  return fragment;
+}
+
+export function signatureContent(html: string) {
+  const fragment = sourceFragment(html);
+  for (const element of fragment.querySelectorAll('[data-attachment-id]')) element.removeAttribute('data-attachment-id');
   let hasImage = false;
   for (const image of fragment.querySelectorAll('img')) {
+    if (keepLinkedImage(image)) continue;
     if (hasImage || !signatureImage(image.getAttribute('src') ?? '')) {
       image.remove();
       continue;
@@ -109,7 +127,21 @@ export function signatureMarkup(html: string) {
     checkImageWidth(image);
   }
   secureLinks(fragment);
-  return fragmentMarkup(fragment);
+  const text = sourcePlainText(fragment);
+  return { html: fragmentMarkup(fragment), text };
+}
+
+function keepLinkedImage(image: HTMLImageElement) {
+  const url = remoteImageUrl(image.getAttribute('src') ?? '');
+  if (!url) return false;
+  image.setAttribute('src', url);
+  image.removeAttribute(signatureImageAttribute);
+  image.removeAttribute('data-attachment-id');
+  return true;
+}
+
+export function signatureMarkup(html: string) {
+  return signatureContent(html).html;
 }
 
 function keepDraftSignatureImage(image: HTMLImageElement) {
@@ -154,7 +186,7 @@ function resolveResources(fragment: ParentNode, imageUrls: ReadonlyMap<string, s
   for (const image of fragment.querySelectorAll('img')) {
     if (keepSignature && keepDraftSignatureImage(image)) continue;
     const cid = image.getAttribute('src')?.match(/^cid:(.+)$/i)?.[1];
-    const url = cid && imageUrls.get(cid.replace(/^<|>$/g, ''));
+    const url = cid && imageUrls.get(contentId(cid));
     if (url) image.setAttribute('src', url);
     else if (removeMissing) image.remove();
     else if (cid && image.hasAttribute('data-attachment-id')) image.setAttribute('src', pendingImage);
@@ -301,16 +333,15 @@ function filterInlineStyles(fragment: DocumentFragment) {
 }
 
 function composedFragment(html: string, attachments: Attachment[], source = false) {
-  const fragment = DOMPurify.sanitize(inertBody(html), {
-    ...draftAllow, ADD_ATTR: source ? [...draftAllow.ADD_ATTR, 'style'] : draftAllow.ADD_ATTR, RETURN_DOM_FRAGMENT: true,
-  });
+  const fragment = source ? sourceFragment(html)
+    : DOMPurify.sanitize(inertBody(html), { ...draftAllow, RETURN_DOM_FRAGMENT: true });
   if (!fragment) return document.createDocumentFragment();
-  if (source) filterInlineStyles(fragment);
   let hasSignatureImage = false;
   for (const image of fragment.querySelectorAll('img')) {
-    checkImageWidth(image);
+    if (source && keepLinkedImage(image)) continue;
     if (!hasSignatureImage && keepDraftSignatureImage(image)) {
       hasSignatureImage = true;
+      checkImageWidth(image);
       continue;
     }
     image.removeAttribute(signatureImageAttribute);
@@ -358,7 +389,23 @@ function sourcePlainText(root: ParentNode) {
       if (block) separator = '\n';
       if (node.matches('pre')) append(node.textContent ?? '');
       else if (node.matches('tr')) append(Array.from(node.children, sourcePlainText).join('\t'));
-      else node.childNodes.forEach(visit);
+      else if (node.matches('img')) {
+        const alt = node.getAttribute('alt')?.trim();
+        if (alt) {
+          separator ||= ' ';
+          append(alt);
+          separator = ' ';
+        }
+      } else if (node.matches('a[href]')) {
+        const label = sourcePlainText(node);
+        const href = node.getAttribute('href') ?? '';
+        const destination = /^(https?:\/\/|mailto:)/i.test(href) ? href.replace(/^mailto:/i, '') : '';
+        append(label);
+        if (destination && !label.includes(destination)) {
+          if (label) separator = ' ';
+          append(label ? `(${destination})` : destination);
+        }
+      } else node.childNodes.forEach(visit);
       if (block) separator = '\n';
     }
   }
@@ -374,7 +421,10 @@ export function htmlSourceImage(attachment: Attachment) {
 }
 
 export function needsHtmlSource(html: string) {
-  return Boolean(html && inertBody(html).querySelector('table, [style], [title]:not(img)'));
+  return Boolean(html && inertBody(html).querySelector(
+    ['table', 'img[src^="https://" i]', '[style]', '[title]:not(img)', '[width]:not(img)',
+      ...sourceLayout.map(name => `[${name}]`)].join(','),
+  ));
 }
 
 export function hasHtmlSourceContent(html: string) {
@@ -391,23 +441,22 @@ export function bindHtmlSourceSignature(html: string, attachment: Attachment) {
   return body.innerHTML;
 }
 
-export function copyMailMarkup(html: string, originals: Attachment[], copies: ReadonlyMap<string, Attachment>) {
-  const fragment = DOMPurify.sanitize(inertBody(html), { ...allow, ADD_ATTR: ['style'], RETURN_DOM_FRAGMENT: true });
-  if (!fragment) return '';
-  filterInlineStyles(fragment);
-  const byCid = new Map(originals.filter((file) => file.cid).map((file) => [file.cid, copies.get(file.id)]));
+export function copyMailContent(html: string, originals: Attachment[], copies: ReadonlyMap<string, Attachment>) {
+  const fragment = sourceFragment(html);
+  for (const element of fragment.querySelectorAll(`[${signatureImageAttribute}]`)) element.removeAttribute(signatureImageAttribute);
+  const byCid = new Map(originals.flatMap((file) => file.cid ? [[contentIdHeader(file.cid), copies.get(file.id)] as const] : []));
   for (const image of fragment.querySelectorAll('img')) {
-    const cid = image.getAttribute('src')?.match(/^cid:(.+)$/i)?.[1]?.replace(/^<|>$/g, '');
-    const copy = cid && byCid.get(cid);
+    if (keepLinkedImage(image)) continue;
+    const cid = image.getAttribute('src')?.match(/^cid:(.+)$/i)?.[1];
+    const copy = cid && byCid.get(contentId(cid));
     if (!copy || !copy.cid) image.remove();
     else {
       image.setAttribute('src', `cid:${copy.cid}`);
       image.setAttribute('data-attachment-id', copy.id);
     }
   }
-  const root = document.createElement('div');
-  root.append(fragment);
-  return root.innerHTML;
+  const text = sourcePlainText(fragment);
+  return { html: fragmentMarkup(fragment), text };
 }
 
 export function asDataUrl(blob: Blob): Promise<string> {

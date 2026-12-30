@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { normalize } from "node:path";
 
 // SQL source is fixed. Untrusted values travel as a single encoded JSON
 // parameter. Keep DSNs and customer data out of argv and diagnostics.
@@ -16,10 +17,20 @@ export function database(dsn, { fixtureDiagnostics } = {}) {
     PGSSLMODE:"verify-full",
   });
   const loopback = ["127.0.0.1","localhost","[::1]"].includes(url.hostname);
+  const socket = url.searchParams.get("socket");
+  if (socket!==null) {
+    if (!loopback || !/^\/[A-Za-z0-9._/-]+$/.test(socket) || normalize(socket)!==socket
+      || url.searchParams.getAll("socket").length!==1 || url.searchParams.has("sslrootcert")
+      || url.searchParams.has("sslmode") && url.searchParams.get("sslmode")!=="disable") {
+      throw new Error("invalid_database_socket");
+    }
+    env.PGHOST = socket;
+    env.PGSSLMODE = "disable";
+  }
   for (const [key,value] of url.searchParams) {
     if (key === "sslmode" && (value === "verify-full" || (loopback && value === "disable"))) env.PGSSLMODE = value;
     else if (key === "sslrootcert") env.PGSSLROOTCERT = value;
-    else throw new Error("invalid_database_option");
+    else if (key!=="socket") throw new Error("invalid_database_option");
   }
   return (statement, input = {}) => new Promise((resolve, reject) => {
     const encoded = Buffer.from(JSON.stringify(input)).toString("base64");

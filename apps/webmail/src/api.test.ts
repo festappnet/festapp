@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { replyContent, splitReply } from './markup';
+import { signatureImage, SIGNATURE_IMAGE_BYTES } from './signature';
 import { m } from './paraglide/messages.js';
 import { setLocale } from './paraglide/runtime.js';
 import { addresses, blankDraft, importedDraft, namespacedEmail, replyDelivery, replyDraft, replyRecipients, visibleBcc, MailApi, type Mailbox, type Message } from './api';
@@ -61,6 +63,31 @@ test('new mail and replies insert the organization signature above the quote', (
   assert.equal(legacy.text, 'My signature\nSecond line');
   assert.equal(blankDraft({ ...mailbox, signature: legacy.text, signatureUseTemplate: true }).text, fresh.text);
   assert.equal(blankDraft({ ...mailbox, signatureHtml: '' }).html, '');
+});
+
+test('rich signatures stay above the quote when a reply draft is reopened', () => {
+  const mailbox = { id: 'm', address: 'team@example.org', sendAs: ['team@example.org'] } as Mailbox;
+  const signature = {
+    text: 'Jana Nováková\tKontakt',
+    html: '<table><tbody><tr><td style="padding: 8px;">Jana Nováková</td>' +
+      '<td><table><tbody><tr><td><a href="mailto:jana@example.org">Kontakt</a></td></tr></tbody></table></td></tr></tbody></table>',
+  };
+  const draft = blankDraft(mailbox, signature);
+  const reply = replyContent(signature, 'Původní zpráva', { text: 'Dotaz', html: '' });
+  const reopened = splitReply({ ...reply, replyToId: 'original' });
+  assert.equal(draft.html, '<p></p>' + signature.html);
+  assert.deepEqual(reopened.body, { html: draft.html, text: signature.text });
+  assert.match(reopened.quote!.html, /^<blockquote type="cite">.*Dotaz/);
+  assert.doesNotMatch(reopened.quote!.html, /Jana/);
+});
+
+test('signature images accept only matching local raster data within the size limit', () => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  const data = (bytes: Buffer) => 'data:image/png;base64,' + bytes.toString('base64');
+  assert.equal(signatureImage(data(png))?.type, 'image/png');
+  assert.equal(signatureImage(data(png).replace('image/png', 'image/jpeg')), null);
+  assert.equal(signatureImage('https://example.org/logo.png'), null);
+  assert.equal(signatureImage(data(Buffer.concat([png, Buffer.alloc(SIGNATURE_IMAGE_BYTES)]))), null);
 });
 
 test('uses the personal default and only an authorized, verified envelope for a reply', () => {

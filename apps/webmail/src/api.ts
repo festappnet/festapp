@@ -283,6 +283,24 @@ export function replyRecipients(mailbox: Mailbox, message: Message) {
   return { to, cc };
 }
 
+function forwardContent(signature: { html: string; text: string }, original: Message) {
+  const name = original.fromName?.trim();
+  const sender = name && name !== original.from ? `${name} <${original.from}>` : original.from;
+  const date = original.date ? new Date(original.date) : null;
+  const sent = date && Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat(getLocale(), {
+    year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+  }).format(date) : '';
+  const headers = [m.forwardAttribution(), `${m.from()}: ${sender}`,
+    ...(sent ? [`${m.forwardDate()}: ${sent}`] : []), `${m.subject()}: ${original.subject}`,
+    ...(original.to.length ? [`${m.to()}: ${original.to.join(', ')}`] : []),
+    ...(original.cc.length ? [`${m.cc()}: ${original.cc.join(', ')}`] : []),
+  ].join('\n');
+  return {
+    html: `<p></p>${signature.html}<blockquote>${textMarkup(headers)}${original.html || textMarkup(original.text)}</blockquote>`,
+    text: [signature.text, headers, original.text].filter(Boolean).join('\n\n'),
+  };
+}
+
 export function replyDraft(mailbox: Mailbox, message: Message, mode: 'reply' | 'all' | 'forward', delivery?: Delivery): Message {
   const signature = mailboxSignature(mailbox);
   const draft = blankDraft(mailbox, signature);
@@ -290,11 +308,10 @@ export function replyDraft(mailbox: Mailbox, message: Message, mode: 'reply' | '
   const to = mode === 'forward' ? [] : targets.to;
   const cc = mode === 'all' ? targets.cc : [];
   const prefix = mode === 'forward' ? 'Fwd' : 'Re';
-  const attribution = mode === 'forward' ? m.forwardAttribution({ sender: message.from }) : m.replyAttribution({ sender: message.from });
   return { ...draft, from: mode === 'forward' ? draft.from : replySender(mailbox, message, delivery), to, cc, subject: new RegExp(`^${prefix}:`, 'i').test(message.subject) ? message.subject : `${prefix}: ${message.subject}`,
     replyToId: mode === 'forward' ? undefined : message.id, threadId: mode === 'forward' ? undefined : message.threadId,
     ...(mode === 'forward'
-      ? { text: `${signature.text}\n\n${attribution}\n${message.text || ''}` }
-      : replyContent(signature, attribution, message)),
+      ? forwardContent(signature, message)
+      : replyContent(signature, m.replyAttribution({ sender: message.from }), message)),
   };
 }

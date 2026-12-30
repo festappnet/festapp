@@ -13,19 +13,19 @@ export function authorize(header, credentials) {
   }) ?? null;
 }
 
-async function bodyOf(request) {
+export async function bodyOf(request,maximum = maxBody) {
   if (request.headers["content-type"] !== "application/json") throw new Error("content_type");
   const parts = [];
   let size = 0;
   for await (const part of request.iterator({ destroyOnReturn: false })) {
     size += part.length;
-    if (size > maxBody) throw new Error("size");
+    if (size > maximum) throw new Error("size");
     parts.push(part);
   }
   return JSON.parse(Buffer.concat(parts).toString("utf8"));
 }
 
-function reply(response, status, value) {
+export function reply(response, status, value) {
   response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store",
     "Connection": "close" });
   response.end(JSON.stringify(value));

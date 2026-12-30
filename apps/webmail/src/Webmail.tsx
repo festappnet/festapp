@@ -16,10 +16,10 @@ import { blankDraft, connect, importedDraft, isEditableDraft, MailApi, MissingMa
 import { clearRecoveries, Composer, readDraftRecovery, recoveries } from './Composer';
 import { takeGoogleCallback, type GoogleCallback } from './googleSignIn';
 import { Login, PasskeyEnrollment, PasskeyVerification, Verification } from './Login';
-import { asDataUrl, copyMailMarkup, messagePreview, textMarkup } from './markup';
+import { asDataUrl, copyMailContent, messagePreview, textMarkup } from './markup';
 import { MailIcon } from './MailIcon';
 import { initials, MessageHeader, ReaderToolbar, ReplyActions, senderDetails, senderLabel } from './ReaderActions';
-import { contentId } from './readerImages';
+import { contentIdHeader } from './readerImages';
 import { useMailImagePreferences, type MailImageSettings } from './mailImagePreferences';
 import { MessageFrame } from './MessageFrame';
 import { festappSession, FestappSessionDenied, initialLoginPlatform, mailAccountPlatform, tokenIdentity } from './festappSession';
@@ -105,7 +105,7 @@ function MessageBody({ api, mail, imageSettings }: { api: MailApi; mail: Message
     let live = true;
     Promise.all(attachments.filter((item) => item.cid && item.type.startsWith('image/')).map(async (item) => {
       try {
-        return [contentId(item.cid!), await asDataUrl(await api.attachment(mailboxId, id, item.id, true))] as const;
+        return [contentIdHeader(item.cid!), await asDataUrl(await api.attachment(mailboxId, id, item.id, true))] as const;
       } catch { return null; }
     })).then((entries) => { if (live) setImages(new Map(entries.filter((entry) => entry !== null))); });
     return () => { live = false; };
@@ -862,13 +862,12 @@ function Desk({ api, connection, userId, signOut, organizationId, configuredOrga
     setCopying(true);
     setError();
     try {
-      const next = forward ? replyDraft(mailbox, source, 'forward') : importedDraft(mailbox, source);
       const copies = await api.copyAttachments(source);
-      const body = source.html ? copyMailMarkup(source.html, source.attachments, copies) : textMarkup(source.text);
-      const html = forward
-        ? `${next.html || '<p></p>'}<blockquote>${textMarkup(m.forwardAttribution({ sender: source.from }))}${body}</blockquote>`
-        : body;
-      const saved = await api.call<Message | { conflict: true }>('save', { ...next, html, attachments: [...copies.values()] });
+      const body = source.html ? copyMailContent(source.html, source.attachments, copies)
+        : { html: textMarkup(source.text), text: source.text };
+      const original = { ...source, html: body.html, text: source.text?.trim() ? source.text : body.text };
+      const next = forward ? replyDraft(mailbox, original, 'forward') : importedDraft(mailbox, original);
+      const saved = await api.call<Message | { conflict: true }>('save', { ...next, attachments: [...copies.values()] });
       if ('conflict' in saved) throw new MailError(m.copyFailed);
       listCache.clear();
       if (currentNavigation.current !== navigation || request !== openSequence.current) return;
