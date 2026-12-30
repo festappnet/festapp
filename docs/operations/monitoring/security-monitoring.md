@@ -148,8 +148,12 @@ ze šifrovaných dávek do samostatné DB, neuvolňujte produkční notifikace
 a deduplikujte podle prostředí, zdroje a ID události. Ověřte také retenci
 a zákaz přepsání dříve přijaté dávky. [Cloudflare R2 bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/)
 
-Roli pro čtení kontejnerového logu zajistěte prostřednictvím omezené provozní
-jednotky. Klíč vložte jednou do `security_monitoring.log_signing_key` a
+Provozní jednotku pro odběr logu spusťte jako vyhrazeného uživatele bez
+členství ve skupině Docker. Nastavte `logReader` na absolutní cestu
+`export-denial-logs.py` v připnuté revizi a přes `sudoers` povolte tomuto
+uživateli bez interaktivního ověření pouze tento rootem vlastněný příkaz.
+Příkaz kontroluje časové okno a kontejner a předává jen podepsané obálky.
+Klíč vložte jednou do `security_monitoring.log_signing_key` a
 uložte jej v chráněné konfiguraci deníkového relaye. Jeho kurzor vyžaduje
 vlastní trvalý adresář. Když rotace odstraní nepotvrzený časový úsek,
 zaznamenejte mezeru a dohrajte ji ze schváleného šifrovaného archivu

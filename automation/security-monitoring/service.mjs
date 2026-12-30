@@ -122,6 +122,8 @@ async function main() {
     requireValue(/^[0-9a-f]{64}$/.test(config.signatureKey) && config.container==="supabase-db"
       && typeof config.cursor==="string" && config.cursor.startsWith("/")
       && Number.isFinite(Date.parse(config.startAt)) && Array.isArray(config.scopes) && config.scopes.length);
+    requireValue(config.logReader===undefined || typeof config.logReader==="string"
+      && /^\/opt\/festapp-security-monitoring\/releases\/[a-f0-9]{40}\/automation\/security-monitoring\/export-denial-logs\.py$/.test(config.logReader));
     const organizations = new Set();
     for (const entry of config.scopes) {
       requireValue(scope(entry.organization) && validToken(entry.token) && !organizations.has(entry.organization));
