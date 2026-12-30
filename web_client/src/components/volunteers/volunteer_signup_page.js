@@ -46,11 +46,7 @@ function schedule(page) {
     }).sort((a, b) => a.startsAt - b.startsAt);
     const days = [...new Set(rows.map(row => row.heading))];
     const types = [...new Set(rows.map(row => row.shift.type).filter(Boolean))].sort((a, b) => a.localeCompare(b, locale));
-    const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const zone = rows.length > 0 && localZone !== day.resolvedOptions().timeZone
-        ? date({ timeZoneName: 'longGeneric' }).formatToParts(new Date(rows[0].shift.start))
-            .find(part => part.type === 'timeZoneName')?.value : null;
-    return { rows, days, types, zone };
+    return { rows, days, types };
 }
 
 function toggle(key, active, onChange) {
@@ -239,7 +235,7 @@ export async function mountVolunteerSignup(host, link) {
         }
 
         if (!saving && !refreshing) announcement.textContent = '';
-        const { rows, days, types, zone } = agenda;
+        const { rows, days, types } = agenda;
         const owned = rows.filter(row => row.shift.mine);
         const eligible = !preview && actor && page.eligible;
         const summary = element('section', undefined, 'volunteer-signup-summary');
@@ -247,7 +243,6 @@ export async function mountVolunteerSignup(host, link) {
         if (preview) summary.append(element('p', label('preview')));
         if (!page.open) summary.append(element('p', label('closed')));
         else if (!preview && actor && !page.eligible) summary.append(element('p', label('ineligible')));
-        if (zone) summary.append(element('p', zone));
         if (eligible && page.target) {
             const points = owned.reduce((sum, row) => sum + row.shift.points, 0);
             const goal = element('div', undefined, 'signup-goal');
