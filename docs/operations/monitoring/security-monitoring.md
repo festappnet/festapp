@@ -19,13 +19,16 @@ patří do chráněné evidence. Matice uvádí zdroj, test a hranici signálu.
    toky, náklady, poskytovatele kritické služby a zástup. Ověřte dostupnost,
    limity a zpoždění každého zdroje v pilotu a samostatný odběr provozních
    chyb PostgreSQL. Teprve schválené hodnoty použijte níže.
-2. Zřiďte PostgreSQL pro sběrač a samostatný proces watchdogu. Primární
+2. Zřiďte PostgreSQL pro sběrač a nezávislý watchdog. Primární
    PostgreSQL může být při přímém produkčním nasazení na kanonickém hostu,
    pokud schválený nezávislý watchdog zůstává mimo jeho poruchovou doménu
    a každý ACK zapisovači čeká na ověřený šifrovaný zápis mimo host.
    Pro obě
    databáze použijte v pořadí soubory v `automation/security-monitoring/`
    `store.sql`, `rules.sql`, `watchdog.sql`, `maintenance.sql`.
+   Pro provoz přes sdílený Festapp Monitoring registrujte vzdálené heartbeat
+   kontroly pro každou schválenou organizaci. Časový limit hlídá Monitoring i
+   při úplném výpadku hostu. Pro tento režim má PostgreSQL jen sběrač.
    Pomocí `psql -X -v ON_ERROR_STOP=1 -v runtime=ROLE -v retention=ROLE
    -f automation/security-monitoring/runtime-grants.sql` omezte identity
    provozního procesu a údržby. Vlastníka databáze a přístup ke správě
@@ -51,6 +54,9 @@ patří do chráněné evidence. Matice uvádí zdroj, test a hranici signálu.
    sítě a souběh. Příjem zápisu, původ watchdogu a zdrojové SQL účty mají
    oddělené přístupy a ověřené negativní testy. Pro vzdálené DB vyžaduje
    konektor `sslmode=verify-full` a odpovídající důvěryhodnou CA.
+   Pro místní PostgreSQL bez hostitelského portu lze v DSN s hostem
+   `localhost` předat `socket` s absolutní cestou k adresáři unixového
+   socketu. Přístup k adresáři omezte na příslušnou provozní identitu.
 5. Zapněte zapisovače pro schválenou organizaci přidáním řádku do
    `security_monitoring.source_scope`. `sender` je přihlašovací databázová
    role a SQL ji ověřuje přes `session_user`. `permissions`, `exports`,
@@ -66,7 +72,8 @@ patří do chráněné evidence. Matice uvádí zdroj, test a hranici signálu.
    deduplikace při ztraceném ACK. Než změníte režim, restartujte schválené
    instance s ověřenou konfigurací `delivery` a zkontrolujte stáří čekajících
    instrukcí přes nezávislý watchdog. Pro kritický kanál ověřte stabilní
-   idempotenci, doručení, eskalaci k zástupu a lidské převzetí. Potom
+   idempotenci, doručení, připomínku nebo eskalaci podle schváleného okruhu
+   příjemců a lidské převzetí. Potom
    přepněte schválená pravidla do `alert`. Syntetický scénář musí projít
    i při vyčerpaném sdíleném e-mailovém limitu. Tímto runbookem se přímá
    aplikační e-mailová cesta nezřizuje.
@@ -80,6 +87,25 @@ patří do chráněné evidence. Matice uvádí zdroj, test a hranici signálu.
 | Collector | `database` pro jeho PostgreSQL, `port`, `intervalMs`, pole `writers`, `observers`, `operators`, pro produkční zápis `archive`, v režimu upozornění `delivery` |
 | Denial relay | `origin`, `container: "supabase-db"`, `signatureKey`, absolutní `cursor`, časový `startAt`, `intervalMs` a pole `scopes` s `organization` a tokenem pouze pro `export_denied` |
 | Watchdog | Stejné schéma konfigurace služby se samostatnou DB a portem, `writers: []`, pole `targets` s `origin`, `token`, `environment`, `organization`, očekávanými `sources` a `grace` v sekundách |
+
+Pro watchdog ve Festapp Monitoringu přidejte do sběrače `monitoringHealth`.
+Obsahuje `monitoring` s dedikovaným heartbeat tokenem, `origin`, `service`,
+`release` a `targets` s přesným `environment`, `organization`, `sources`
+a `grace`. Každý schválený rozsah vyžaduje místní observer a registrovanou
+kontrolu `security-collection-<organization>` s kadencí 60 sekund. V režimu
+záznamu proveďte napřed test zdravé série, chybějícího pulzu a obnovy. Pro
+živé sledování použijte jeden watchdog pro daný rozsah.
+
+Pro doručení přes Festapp Monitoring nastavte `delivery.viaMonitoring: true`.
+`monitoring`, `critical` i volitelný `escalation` míří na jednu službu a používají
+vlastní zapisovací tokeny, `service` a `release`. Kritická a eskalační větev
+mají navíc vlastní `readerToken` s právem `deliveries:read` pro jejich
+dedikovaný projekt a službu. Primární pozorování i potvrzení odeslání míří
+na totožný incident. Převzetí vyžaduje kladnou potvrzenku od poštovního
+poskytovatele a následný zápis operátora. Pro objednání nové pošty se používá
+stávající Monitoring. Pro schválený provoz s jediným příjemcem vynechte
+`escalation` a ověřte, že nepotvrzený incident připomene stejnému příjemci.
+Nastavte a ověřte samostatnou kritickou kvótu příjemce a živé potvrzení přijetí.
 
 Každá schopnost má samostatný náhodný token a pevnou kombinaci `environment`
 a `organization` jako textové ID. Zapisovač navíc stanoví jedinečný `source`

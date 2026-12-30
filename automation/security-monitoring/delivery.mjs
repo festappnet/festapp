@@ -15,7 +15,7 @@ const claim = `WITH due AS (
 )
 SELECT coalesce(jsonb_agg(jsonb_build_object('id',i.id,'severity',i.severity,'rule',i.rule,
  'observedAt',i.observed_at,'openedAt',i.opened_at,'organization',i.organization::text,
- 'environment',i.environment,'eventId',d.event_id,'channel',d.channel,'lease',d.lease)), '[]')
+ 'environment',i.environment,'eventId',d.event_id,'channel',d.channel,'lease',d.lease,'receipt',d.receipt)), '[]')
 FROM claimed d JOIN security.incidents i ON i.id=d.incident;`;
 
 const complete = `WITH v AS (SELECT $input j)
@@ -60,13 +60,51 @@ async function notify(job, target, evidence, transmit) {
   return { receipt:result.receipt, delivered:result.status === "delivered" };
 }
 
+async function monitoringCritical(job,target,fetcher,checkDelivery) {
+  const expected = job.channel==="escalation" ? job.eventId : job.id;
+  let incidentId = job.receipt;
+  if (!incidentId) {
+    const response = await fetcher(new URL("/v1/observations",target.origin),{
+      method:"POST",redirect:"error",signal:AbortSignal.timeout(6000),
+      headers:{ Authorization:`Bearer ${target.token}`,"Content-Type":"application/json" },
+      body:JSON.stringify({ major:1,events:[{
+        event_id:expected,observed_at:Date.parse(job.openedAt),service:target.service,
+        release:target.release,kind:"error",outcome:"failure",operation:`security-${job.rule}`,
+        error_code:job.rule,severity:"critical",stack_signature:expected.replaceAll("-",""),
+        context:{ stage:`org.${job.organization}`,reason:job.id },
+      }] }),
+    });
+    if (![202,409].includes(response.status)) throw new Error("monitoring_unavailable");
+    const { results } = await response.json();
+    incidentId = results?.find((item) => item.eventId===expected && item.recorded===true)?.incidentId;
+  }
+  if (incidentId!==expected) throw new Error("monitoring_incident_receipt_invalid");
+  if (!checkDelivery) return { receipt:incidentId,delivered:false };
+  let delivered = false;
+  try {
+    const response = await fetcher(new URL(`/v1/deliveries/${incidentId}`,target.origin),{
+      headers:{ Authorization:`Bearer ${target.readerToken}` },redirect:"error",signal:AbortSignal.timeout(6000),
+    });
+    if (response.ok) {
+      const readback = await response.json();
+      delivered = readback.incidentId===incidentId && readback.delivered===true;
+    }
+  } catch { /* The receipt survives; retry provider readback with the same incident ID. */ }
+  return { receipt:incidentId,delivered };
+}
+
 export async function deliver(db, targets, { fetcher=fetch, transmit=post } = {}) {
   const jobs = await db(claim);
   await Promise.all(jobs.map(async (job) => {
     let outcome = { receipt:null, delivered:false };
     try {
-      outcome = job.channel === "monitoring" ? await reportMonitoring(job,targets.monitoring,fetcher)
-        : await notify(job,targets[job.channel],targets.evidence,transmit);
+      if (targets.viaMonitoring && job.severity==="critical") {
+        const target = job.channel==="escalation" ? targets.escalation ?? targets.critical : targets.critical;
+        outcome = await monitoringCritical(job,target,fetcher,job.channel!=="monitoring");
+      } else {
+        outcome = job.channel==="monitoring" ? await reportMonitoring(job,targets.monitoring,fetcher)
+          : await notify(job,targets[job.channel],targets.evidence,transmit);
+      }
     } catch { /* No receipt. A fenced retry keeps the original event ID. */ }
     if (!await db(complete,{ eventId:job.eventId,lease:job.lease,...outcome })) {
       throw new Error("stale_or_conflicting_delivery_receipt");
