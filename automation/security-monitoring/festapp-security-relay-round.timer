@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule Festapp security audit relay rounds
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

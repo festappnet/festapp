@@ -126,6 +126,17 @@ dvojici operací pro audit GoTrue. Ověřte skutečným účtem relaye odmítnut
 cizího socketu, libovolného SQL a změny organizace v požadavku. Omezte také
 síťový přístup relaye ke zdrojové databázi.
 
+Na sdíleném hostu pro plošné nasazení používejte jednotky
+`festapp-security-relay@.service` a `festapp-security-relay-round.{service,timer}`.
+Vlastník nasazení připne `/opt/festapp-security-monitoring/current` na ověřenou
+revizi, do root-only souboru `relay-scopes` v konfiguračním adresáři zapíše
+schválené ID organizací po jednom na řádek a zřídí účty `fsec-relay-<ID>`
+s konfiguračními soubory `relays/<ID>.json` režimu 0600. Každý účet má jediný
+socket a vlastní zapisovací tokeny. Jednotka běží s parametrem `--once` a
+začíná nejvýše čtyři relaye současně. Časovač další kolo spouští po dokončení
+předchozího. V produkci ověřte, že běžné časy kola, stav front a rezerva hostu
+splňují toleranci watchdogu.
+
 Produkční `archive` vyžaduje dedikovaný privátní R2 bucket s pravidlem
 uzamčení na dobu schválené retence a samostatnou objektovou identitou bez
 oprávnění měnit pravidlo zámku. Konfigurujte `remote` ve tvaru

@@ -458,7 +458,17 @@ test("relays fence concurrent claims, survive lost ACKs, preserve late commits a
   assert.equal(await remote(value("SELECT count(*) FROM security.events")),4);
   psql(sourceURL,[],`UPDATE security_monitoring.outbox SET next_attempt=now();
     UPDATE security_monitoring.source_scope SET exports=false,permissions=false WHERE organization=${organization};`);
-  await sendOutbox(brokeredRelay,origin,credentials[0].token);
+  const relayConfig = join(socketDirectory,"relay.json");
+  await writeFile(relayConfig,JSON.stringify({ socket,origin,token:credentials[0].token }),{ mode:0o600 });
+  const serviceFile = new URL("service.mjs",sqlDir).pathname;
+  const relayExit = await new Promise((resolve,reject) => {
+    const child = spawn(process.execPath,[serviceFile,"relay",relayConfig,"--once"],{
+      stdio:["ignore","ignore","inherit"],signal:AbortSignal.timeout(30_000),
+    });
+    child.once("error",reject);
+    child.once("close",resolve);
+  });
+  assert.equal(relayExit,0);
   await sendOutbox(otherRelay,origin,credentials[1].token);
   assert.equal((await relay("SELECT public.security_monitoring_source_health();")).pending,0);
   assert.equal(await remote(value("SELECT count(*) FROM security.events")),5);
