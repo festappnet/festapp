@@ -36,14 +36,15 @@ patří do chráněné evidence. Matice uvádí zdroj, test a hranici signálu.
 3. Na schváleném kanonickém backendu nainstalujte standardním postupem
    `20261229160000_security_monitoring.sql`. Migrace nemá aktivní rozsah.
    Zřiďte dedikovaný login pro jedinou organizaci bez dalších členství.
-   Udělte pouze `relay-grants.sql` s `-v relay=ROLE`. Pro GoTrue na
+   Udělte pouze `relay-grants.sql` s `-v relay=ROLE`. Přihlašovací údaje
+   zdrojové databáze smí číst jen prostředník `relay-broker`. Pro GoTrue na
    schváleném zdroji nejdřív ověřte pin, dostupnost logu, retenci, indexový
    plán a objem. Potom aplikujte `auth-scan-index.sql` samostatným příkazem
    mimo transakci. Ověřte `indisvalid` před povolením zdroje. Přístup relaye
    vede vnitřní sítí a Postgres zůstává neveřejný.
 4. Instalujte `service.mjs` s Node 22 nebo novějším a `psql` pod samostatné
    účty jako spravované procesy s automatickým restartem. Příkaz je
-   `node automation/security-monitoring/service.mjs collector|relay|denial-relay|watchdog /cesta/ke/config.json`,
+   `node automation/security-monitoring/service.mjs collector|relay|relay-broker|denial-relay|watchdog /cesta/ke/config.json`,
    kde první argument je právě jeden režim. Uložte konfiguraci v adresáři
    s omezeným přístupem a souboru 0600. Příjem poslouchá na loopbacku.
    Schválený TLS ingress zpřístupní pouze nezbytné trasy a omezí rychlost,
@@ -74,7 +75,8 @@ patří do chráněné evidence. Matice uvádí zdroj, test a hranici signálu.
 
 | Proces | Povinné hodnoty |
 | --- | --- |
-| Relay | `database` DSN zdrojové role, `origin` kolektoru, `token` pro outbox, volitelný oddělený `authToken`, `intervalMs` |
+| Relay | `socket` pro prostředníka, `origin` kolektoru, `token` pro outbox, volitelný oddělený `authToken`, `intervalMs`. Izolovaná laboratoř může místo socketu použít `database` s DSN testovací role. |
+| Relay broker | Pole `identities` se záznamy `path` (absolutní Unix socket), `gid` (vyhrazená skupina organizace) a `dsn` (login téže organizace) |
 | Collector | `database` pro jeho PostgreSQL, `port`, `intervalMs`, pole `writers`, `observers`, `operators`, pro produkční zápis `archive`, v režimu upozornění `delivery` |
 | Denial relay | `origin`, `container: "supabase-db"`, `signatureKey`, absolutní `cursor`, časový `startAt`, `intervalMs` a pole `scopes` s `organization` a tokenem pouze pro `export_denied` |
 | Watchdog | Stejné schéma konfigurace služby se samostatnou DB a portem, `writers: []`, pole `targets` s `origin`, `token`, `environment`, `organization`, očekávanými `sources` a `grace` v sekundách |
@@ -86,6 +88,17 @@ nastavte opakování podle požadované kapacity, typicky po 2-5 sekundách, a
 watchdogu sondu každou minutu. Výchozí pilotní tolerance je 180 sekund.
 Tělo HTTP nesmí dodat identitu organizace nebo zdroje. Evidenční a zdravotní
 trasy mají vlastní tokeny bez přístupu zákulisního role relaye.
+
+Produkční relay spouštějte bez zdrojového DSN pod účtem se skupinou právě pro
+jeho organizaci. Pro každý rozsah ověřte shodu skupiny, socketu a zdrojové role
+v `source_scope`. Prostředník má samostatný účet a pouze on má přístup k DSN
+a členství ve všech těchto skupinách. Adresář socketů vlastní prostředník,
+skupiny relaye do něj nesmějí zapisovat a socket patří jen odpovídající
+skupině. Provozní jednotka spravuje životní cyklus tohoto adresáře.
+Prostředník nemá TCP rozhraní. Přijímá jen claim, potvrzení, stav zdroje a
+dvojici operací pro audit GoTrue. Ověřte skutečným účtem relaye odmítnutí
+cizího socketu, libovolného SQL a změny organizace v požadavku. Omezte také
+síťový přístup relaye ke zdrojové databázi.
 
 Produkční `archive` vyžaduje dedikovaný privátní R2 bucket s pravidlem
 uzamčení na dobu schválené retence a samostatnou objektovou identitou bez
