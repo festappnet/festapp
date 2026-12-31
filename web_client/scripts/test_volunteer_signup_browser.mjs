@@ -146,8 +146,15 @@ try {
     assert.equal(await fitsViewport(), true);
 
     await page.setViewportSize({ width: 390, height: 844 });
+    const timezone = await context.newCDPSession(page);
+    await timezone.send('Emulation.setTimezoneOverride', { timezoneId: 'UTC' });
     await page.goto(origin + '/shifts/podzimni_slavnosti?preview=1');
-    await page.getByRole('heading', { name: 'Podzimní slavnosti' }).waitFor();
+    await title.waitFor();
+    const summary = main.locator('.volunteer-signup-summary');
+    assert.equal(await summary.innerText(), 'Veřejný náhled');
+    assert.match(await main.getByRole('article').innerText(), /10:00\s*[–-]\s*12:00/);
+    const eyebrow = main.getByText('Dobrovolnické aktivity', { exact: true });
+    assert.equal(await eyebrow.evaluate(node => getComputedStyle(node, '::before').content), 'none');
     assert.equal(await page.getByRole('button', { name: 'Přihlásit se na aktivitu' }).count(), 0);
     await page.goto(origin + '/activities/podzimni_slavnosti');
     await page.getByRole('heading', { name: 'Podzimní slavnosti' }).waitFor();

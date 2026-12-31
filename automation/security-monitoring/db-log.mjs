@@ -21,10 +21,10 @@ export function authenticatedDenial(line,key) {
   return decoded;
 }
 
-function readBoundedDockerLogs(container,from,to) {
+function readBoundedDockerLogs(container,from,to,reader) {
   return new Promise((resolve,reject) => {
-    const child = spawn("docker",["logs","--since",new Date(from).toISOString(),
-      "--until",new Date(to).toISOString(),container],{
+    const args = ["logs","--since",new Date(from).toISOString(),"--until",new Date(to).toISOString(),container];
+    const child = spawn(reader ? "/usr/bin/sudo" : "docker",reader ? ["-n",reader,...args] : args,{
       stdio:["ignore","pipe","pipe"],signal:AbortSignal.timeout(10_000),
     });
     let count = 0;
@@ -38,7 +38,7 @@ function readBoundedDockerLogs(container,from,to) {
     child.stderr.on("data",consume);
     child.on("error",() => reject(new Error("postgres_logs_unavailable")));
     child.on("close",(status) => {
-      if (count>maxOutputBytes) reject(new Error("postgres_logs_window_too_large"));
+      if (count>maxOutputBytes || reader && status===75) reject(new Error("postgres_logs_window_too_large"));
       else if (status!==0) reject(new Error("postgres_logs_unavailable"));
       else resolve(Buffer.concat(chunks).toString("utf8"));
     });
@@ -59,7 +59,7 @@ async function checkpoint(path,last) {
   } finally { await unlink(temporary).catch((error) => { if (error.code!=="ENOENT") throw error; }); }
 }
 
-export function createDenialRelay(config,{ read=readBoundedDockerLogs,transmit=post,now=Date.now } = {}) {
+export function createDenialRelay(config,{ read,transmit=post,now=Date.now } = {}) {
   const key = Buffer.from(config.signatureKey,"hex");
   let batchWindow = window;
   return async () => {
@@ -72,7 +72,7 @@ export function createDenialRelay(config,{ read=readBoundedDockerLogs,transmit=p
     const until = Math.min(now()-3000,from+batchWindow);
     if (until<=from) return;
     let lines;
-    try { lines=await read(config.container,from-overlap,until); }
+    try { lines=await (read ?? readBoundedDockerLogs)(config.container,from-overlap,until,config.logReader); }
     catch (error) {
       if (error.message==="postgres_logs_window_too_large") batchWindow=Math.max(1000,batchWindow/2);
       throw error;

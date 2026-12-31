@@ -966,6 +966,8 @@ Deno.test("webmail keeps the alias From and separates the SES envelope from visi
   assert(!/^Reply-To:/m.test(mime));
   assert(!mime.includes("private@example.invalid") && !mime.includes("Bcc:"));
   assert(mime.includes("To: visible@example.invalid\r\nCc: copy@example.invalid"));
+  assert(!mime.includes("multipart/mixed"));
+  assert(mime.includes('Content-Type: multipart/related; type="text/html";'));
   assert(mime.includes("Content-ID: <test@inline>"));
   assert(mime.includes("In-Reply-To: <incoming@example.invalid>"));
   assert(mime.includes("Auto-Submitted: auto-replied"));

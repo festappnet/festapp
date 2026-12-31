@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync,spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { createServer } from "node:http";
-import { mkdtemp,readFile,rm,writeFile } from "node:fs/promises";
+import { createServer,request } from "node:http";
+import { mkdtemp,readFile,realpath,rm,stat,writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -14,8 +14,9 @@ import { collector } from "../../../automation/security-monitoring/collector.mjs
 import { authenticatedDenial,createDenialRelay } from "../../../automation/security-monitoring/db-log.mjs";
 import { database } from "../../../automation/security-monitoring/db.mjs";
 import { acknowledge,deliver,readIncident } from "../../../automation/security-monitoring/delivery.mjs";
-import { post,sendAuth,sendOutbox } from "../../../automation/security-monitoring/sender.mjs";
-import { inspectCollector } from "../../../automation/security-monitoring/watchdog.mjs";
+import { listenRelayBroker,relayDatabase } from "../../../automation/security-monitoring/relay-broker.mjs";
+import { post,sendAuth,sendOutbox,sourceStatements } from "../../../automation/security-monitoring/sender.mjs";
+import { createMonitoringHeartbeat,inspectCollector } from "../../../automation/security-monitoring/watchdog.mjs";
 
 const sqlDir = new URL("../../../automation/security-monitoring/",import.meta.url);
 const fixtureEnvironment = "fixture";
@@ -298,6 +299,72 @@ test("isolated collector persists replay, rules, incidents, critical receipts, r
 
 });
 
+test("shared Monitoring confirms critical delivery using the exact incident receipt",async (t) => {
+  const db = setupStore(createDatabase(t,"shared_monitoring"));
+  await db("INSERT INTO security.policies VALUES('fixture',11,'privileged_data_release','alert',1,NULL,NULL);");
+  const id = await db("SELECT to_jsonb(security.open_incident('fixture',11,'privileged_data_release','episode','critical','synthetic',now()));");
+  const target = { origin:"https://monitoring.test",service:"security",release:"fixture",token:"write",readerToken:"read" };
+  const primary = { evidence:"https://evidence.test",viaMonitoring:true,monitoring:target,critical:target };
+  const escalation = await db(value("SELECT event_id FROM security.delivery WHERE channel='escalation'"));
+  const posted = new Set();
+  let delivered = false;
+  const fetcher = async (url,options) => {
+    if (url.pathname==="/v1/observations") {
+      const { events:[event] } = JSON.parse(options.body);
+      assert.ok([id,escalation].includes(event.event_id));
+      assert.equal(event.kind,"error");
+      posted.add(event.event_id);
+      return Response.json({ results:[{ eventId:event.event_id,recorded:true,incidentId:event.event_id }] },{ status:202 });
+    }
+    const receipt = url.pathname.split("/").at(-1);
+    assert.ok([id,escalation].includes(receipt));
+    assert.equal(options.headers.Authorization,"Bearer read");
+    return Response.json({ incidentId:delivered ? receipt : randomUUID(),delivered:true });
+  };
+  await deliver(db,primary,{ fetcher });
+  assert.equal(await db(value("SELECT count(*) FROM security.delivery WHERE submitted_at IS NOT NULL")),2);
+  assert.equal(await acknowledge(db,operator,id),null,"another incident cannot prove delivery");
+  assert.equal(posted.size,1,"critical and observation jobs share one incident");
+  delivered = true;
+  await db("UPDATE security.delivery SET first_due_at=now(),next_attempt=now() WHERE channel IN ('critical','escalation');");
+  await deliver(db,primary,{ fetcher });
+  assert.equal((await acknowledge(db,operator,id)).operator,operator.operator);
+  assert.deepEqual([...posted],[id,escalation],"reminder uses the same destination");
+});
+
+test("shared Monitoring receives bounded collector health and recovery heartbeats",async () => {
+  let time = Date.now();
+  let stale = false;
+  const events = [];
+  const target = { origin:"http://127.0.0.1:8123",token:"observer",environment:"fixture",
+    organization:"11",checkId:"security-collection-11",grace:180,sources:["outbox"] };
+  const monitor = { origin:"https://monitoring.test",token:"write",service:"security",release:"fixture" };
+  const reporter = createMonitoringHeartbeat([target],monitor,{ now:() => time,fetcher:async (url,options) => {
+    if (url.pathname==="/v1/health") {
+      assert.equal(options.headers.Authorization,"Bearer observer");
+      return Response.json({ evaluation:[],deliveryOldestSeconds:0,sources:[{
+        environment:"fixture",organization:"11",source:"outbox",observedAt:new Date(time-(stale ? 181_000 : 0)),
+        health:{ pending:0,lost:"0",quarantined:0,oldestSeconds:0,cursorStalled:false,remainingPriority:100,remainingStandard:100 },
+      }] });
+    }
+    assert.equal(url.pathname,"/v1/heartbeats");
+    const { events:batch } = JSON.parse(options.body);
+    events.push(...batch);
+    return Response.json({ results:batch.map((event) => ({ eventId:event.event_id,recorded:true })) },{ status:202 });
+  } });
+  await reporter();
+  await reporter();
+  stale = true;
+  time+=60_000;
+  await reporter();
+  stale = false;
+  time+=60_000;
+  await reporter();
+  assert.deepEqual(events.map(({ sequence,outcome,context }) => [sequence,outcome,context.reason]),
+    [[1,"success","healthy"],[2,"failure","source_receipt_missing"],[3,"success","healthy"]]);
+  assert.equal(new Set(events.map(({ instance }) => instance)).size,1);
+});
+
 test("relays fence concurrent claims, survive lost ACKs, preserve late commits and scan GoTrue safely",async (t) => {
   proveOwnership();
   const outboxDb = database(sourceURL,{ fixtureDiagnostics:(data) => process.stderr.write(data) });
@@ -331,6 +398,26 @@ test("relays fence concurrent claims, survive lost ACKs, preserve late commits a
   const relay = database(relayConnection(appRole));
   const otherRelay = database(relayConnection(otherRole),{ fixtureDiagnostics:(data) => process.stderr.write(data) });
   await assert.rejects(() => relay(value("SELECT count(*) FROM security_monitoring.outbox")),/database_operation_failed/);
+  const socketDirectory = await realpath(await mkdtemp(join(tmpdir(),"fr-")));
+  const socket = join(socketDirectory,"db");
+  t.after(() => rm(socketDirectory,{ recursive:true,force:true }));
+  const closeBroker = await listenRelayBroker([{ path:socket,gid:process.getgid(),dsn:relayConnection(appRole) }]);
+  t.after(closeBroker);
+  const brokeredRelay = relayDatabase(socket);
+  assert.equal((await stat(socket)).mode&0o777,0o660);
+  await assert.rejects(() => brokeredRelay(value("SELECT 1")),/invalid_source_operation/);
+  const status = (path,input) => new Promise((resolve,reject) => {
+    const req = request({ socketPath:socket,path,method:"POST",
+      headers:{ "Content-Type":"application/json" } },(response) => {
+      response.resume();
+      resolve(response.statusCode);
+    });
+    req.on("error",reject);
+    req.end(JSON.stringify(input));
+  });
+  assert.equal(await status("/query",{ sql:"SELECT 1" }),404);
+  assert.equal(await status("/claim",{ organization:"22" }),422);
+  assert.equal(await status("/auth-finish",{ lease:"invalid" }),422);
   const actor = randomUUID();
   const subject = randomUUID();
   const seed = await outboxDb(`WITH q AS (
@@ -366,12 +453,22 @@ test("relays fence concurrent claims, survive lost ACKs, preserve late commits a
     if (url.pathname==="/v1/events") throw new Error("synthetic_lost_ack");
     return response;
   };
-  await sendOutbox(relay,origin,credentials[0].token,{ transmit:lostAcknowledgement });
-  assert.equal((await relay("SELECT public.security_monitoring_source_health();")).pending,4);
+  await sendOutbox(brokeredRelay,origin,credentials[0].token,{ transmit:lostAcknowledgement });
+  assert.equal((await brokeredRelay(sourceStatements.health)).pending,4);
   assert.equal(await remote(value("SELECT count(*) FROM security.events")),4);
   psql(sourceURL,[],`UPDATE security_monitoring.outbox SET next_attempt=now();
     UPDATE security_monitoring.source_scope SET exports=false,permissions=false WHERE organization=${organization};`);
-  await sendOutbox(relay,origin,credentials[0].token);
+  const relayConfig = join(socketDirectory,"relay.json");
+  await writeFile(relayConfig,JSON.stringify({ socket,origin,token:credentials[0].token }),{ mode:0o600 });
+  const serviceFile = new URL("service.mjs",sqlDir).pathname;
+  const relayExit = await new Promise((resolve,reject) => {
+    const child = spawn(process.execPath,[serviceFile,"relay",relayConfig,"--once"],{
+      stdio:["ignore","ignore","inherit"],signal:AbortSignal.timeout(30_000),
+    });
+    child.once("error",reject);
+    child.once("close",resolve);
+  });
+  assert.equal(relayExit,0);
   await sendOutbox(otherRelay,origin,credentials[1].token);
   assert.equal((await relay("SELECT public.security_monitoring_source_health();")).pending,0);
   assert.equal(await remote(value("SELECT count(*) FROM security.events")),5);
@@ -407,8 +504,8 @@ test("relays fence concurrent claims, survive lost ACKs, preserve late commits a
      json_build_object('actor_id','${authId}','action',action,'actor_username','${organization}+auth-snapshot@example.invalid','traits',json_build_object('factor_status','verified')),'192.0.2.3'
    FROM unnest(ARRAY['login','token_refreshed','factor_in_progress','factor_unenrolled']) action RETURNING id,payload
   ) SELECT jsonb_object_agg(payload->>'action',id) FROM inserted;`);
-  assert.equal(await sendAuth(relay,origin,authWriter.token),3);
-  assert.equal(await sendAuth(relay,origin,authWriter.token),0);
+  assert.equal(await sendAuth(brokeredRelay,origin,authWriter.token),3);
+  assert.equal(await sendAuth(brokeredRelay,origin,authWriter.token),0);
   const observations = await remote(`SELECT jsonb_object_agg(id,body) FROM security.events WHERE source='gotrue-fixture';`);
   assert.equal(Object.keys(observations).length,3);
   assert.equal(observations[eventIds.login].context.privilege,null);

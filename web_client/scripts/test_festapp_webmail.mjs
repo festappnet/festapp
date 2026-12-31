@@ -290,6 +290,7 @@ const server = createServer(async (request, response) => {
       response.writeHead(200, {
         'content-type': 'text/html',
         'content-security-policy': "default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; sandbox allow-same-origin",
+        'referrer-policy': 'no-referrer',
       });
       return response.end('<!doctype html><html><head></head><body></body></html>');
     }
@@ -1394,6 +1395,13 @@ try {
     await reconnect;
     await arrivingRow.waitFor({ timeout: 3000 });
     newMail = [];
+    const originalForward = openedMail;
+    const inlineOriginal = { ...incoming.attachments.at(-1), type: 'image/jpeg', cid: 'mapa%40sal@example.org' };
+    openedMail = { ...openedMail, text: '', bcc: ['private@example.org'],
+      attachments: [...incoming.attachments.slice(0, -1), inlineOriginal], html: '<!-- poznámka šablony -->' +
+      '<table cellspacing="0"><tr><td style="padding: 8px"><strong>Důležité informace</strong></td></tr></table>' +
+      '<img src="https://images.example.org/forwarded-banner.png" alt="Pozvánka pořadatele">' +
+      '<img src="cid:mapa%2540sal%40example.org" alt="Mapa sálu">' };
     await page.getByRole('button', { name: /Podklady k programu/ }).click();
     await pdfCard.scrollIntoViewIfNeeded();
     await pdfCard.locator('.attachment-thumbnail-page').waitFor();
@@ -1412,7 +1420,17 @@ try {
     if (!desktop) await backToMessages.click();
     await chooseMailbox(first);
     releaseFile.resolve();
-    await forwardSaved;
+    const forwarded = await (await forwardSaved).json();
+    assert.match(forwarded.text, /Důležité informace/);
+    assert.match(forwarded.text, /Od: Jana z programu <jana@example\.org>\nDatum: .+\nPředmět: Podklady k programu\nKomu: prednasky@example\.org\nKopie: koordinace@example\.org/);
+    assert.match(forwarded.text, /Pozvánka pořadatele Mapa sálu/);
+    assert.match(forwarded.html, /<table cellspacing="0">[\s\S]*forwarded-banner\.png/);
+    const inlineCopy = forwarded.attachments.find((file) => file.name === inlineOriginal.name);
+    assert.ok(inlineCopy?.cid);
+    assert.ok(forwarded.html.includes(`src="cid:${inlineCopy.cid}"`));
+    assert.doesNotMatch(forwarded.text + forwarded.html, /private@example\.org/);
+    assert.doesNotMatch(forwarded.html, /poznámka šablony/);
+    openedMail = originalForward;
     await page.getByText('Tady zatím žádné zprávy nejsou.').waitFor();
     assert.equal(await page.getByRole('button', { name: /Podklady k programu/ }).count(), 0);
     await chooseMailbox(second);
@@ -1913,7 +1931,8 @@ try {
     const savedSource = await htmlEditor.inputValue();
     assert.match(savedSource, /<table>.*Začátek.*14\.00.*<\/table>/s);
     assert.match(savedSource, /colspan="2".*rowspan="2"/s);
-    assert.doesNotMatch(savedSource, /position: fixed|unknown-property|nepripojeno\.png/);
+    assert.doesNotMatch(savedSource, /position: fixed|unknown-property/);
+    assert.match(savedSource, /src="https:\/\/example\.org\/nepripojeno\.png"/);
     await page.getByRole('button', { name: 'Odeslat', exact: true }).click();
     await activeEditor.waitFor({ state: 'hidden' });
     assert.equal(sends.at(-1).from, second.address);
@@ -1924,6 +1943,7 @@ try {
     assert.match(sends.at(-1).html, /<strong>/);
     assert.match(sends.at(-1).html, /Aktualizace/);
     assert.match(sends.at(-1).html, /color: rgb\(18, 69, 120\)/);
+    assert.match(sends.at(-1).html, /src="https:\/\/example\.org\/nepripojeno\.png"/);
     assert.match(sends.at(-1).text, /Začátek\t14\.00/);
     assert.match(sends.at(-1).text, /Program dne\nPodrobnosti/);
     assert.doesNotMatch(sends.at(-1).text, /Nezobrazovat/);
@@ -2060,7 +2080,8 @@ try {
     });
     await signatureEditor.locator('img').waitFor();
     await personal.getByRole('button', { name: 'Náhled podpisu' }).click();
-    const signaturePreview = personal.getByRole('region', { name: 'Náhled podpisu' });
+    const signaturePreviewRegion = personal.getByRole('region', { name: 'Náhled podpisu' });
+    const signaturePreview = signaturePreviewRegion.locator('iframe').contentFrame();
     await signaturePreview.locator('img[src^="data:image/png"]').waitFor();
     await signaturePreview.locator('strong').getByText('Jana').waitFor();
     await personal.getByLabel('Delší úryvek').check();
@@ -2119,6 +2140,95 @@ try {
     assert.ok(signed.html.includes(`cid:${signed.attachments[0].cid}`));
     assert.match(signed.text, /Dobrý den,[\s\S]*Jana/);
     drafts.delete(signed.id);
+
+    const formattedSignature = '<table style="border-collapse:collapse"><tr><td style="padding:8px">' +
+      '<strong>Jana z programu</strong></td><td><table><tr><td><a href="mailto:jana@example.org">' +
+      'Napište Janě</a></td></tr></table></td></tr></table>';
+    const pasteSignature = (editor) => editor.evaluate((element, html) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/html', html);
+      element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+    }, formattedSignature);
+    await page.getByRole('button', { name: 'Napsat zprávu' }).click();
+    await body.fill('Dobrý den. Děkuji za odpověď.');
+    await body.evaluate((element) => {
+      const text = element.querySelector('p').firstChild;
+      getSelection().collapse(text, 'Dobrý den. '.length);
+    });
+    await pasteSignature(body);
+    await htmlEditor.waitFor();
+    assert.match(await htmlEditor.inputValue(), /Dobrý den\.[\s\S]*<table[\s\S]*Jana z programu[\s\S]*<\/table>[\s\S]*Děkuji za odpověď/);
+    const composePreview = activeEditor.getByRole('region', { name: 'Náhled zprávy' })
+      .locator('iframe').contentFrame();
+    await composePreview.locator('table table').getByRole('link', { name: 'Napište Janě' }).waitFor();
+    await activeEditor.getByRole('button', { name: 'Zahodit koncept', exact: true }).click();
+    await activeEditor.getByRole('group', { name: /Zahodit koncept/ })
+      .getByRole('button', { name: 'Zahodit koncept', exact: true }).click();
+    await activeEditor.waitFor({ state: 'hidden' });
+
+    if (!desktop) await page.getByRole('button', { name: 'Složky', exact: true }).click();
+    await page.getByRole('button', { name: 'Nastavení schránky', exact: true }).click();
+    await signatureEditor.press('ControlOrMeta+a');
+    await pasteSignature(signatureEditor);
+    const signatureSource = personal.getByRole('textbox', { name: 'HTML podpisu', exact: true });
+    await signatureSource.waitFor();
+    await signaturePreview.locator('table table').getByRole('link', { name: 'Napište Janě' }).waitFor();
+    const loadedSignatureImages = [];
+    await page.route('https://images.example.org/signature-*', async (route) => {
+      const request = route.request();
+      loadedSignatureImages.push({ url: request.url(), frame: new URL(request.frame().url()).pathname, referer: request.headers().referer });
+      await route.fulfill({ contentType: 'image/png', body: Buffer.from(preview, 'base64') });
+    });
+    const bannerUrl = 'https://images.example.org/signature-banner.png';
+    const iconUrl = 'https://images.example.org/signature-icon.png';
+    await signatureSource.fill(formattedSignature.replace('<strong>Jana z programu</strong>',
+      `<!-- interní popis šablony --><strong>Jana Nováková</strong><br>` +
+      `<img src="data:image/png;base64,${preview}" alt="Značka pořadatele" width="48">` +
+      `<!--[if mso]><img src="https://images.example.org/signature-mso.png" alt="Varianta pro Outlook"><![endif]-->` +
+      `<!--[if !mso]><!--><img src="${bannerUrl}" alt="Novoroční přání" width="440"><!--<![endif]-->` +
+      `<img src="${iconUrl}" alt="Odkaz na program">`));
+    await signaturePreview.getByText('Jana Nováková', { exact: true }).waitFor();
+    await signaturePreview.getByAltText('Značka pořadatele').waitFor();
+    const signatureShowImages = signaturePreviewRegion.getByRole('button', { name: 'Zobrazit obrázky', exact: true });
+    await signatureShowImages.waitFor();
+    assert.deepEqual(loadedSignatureImages, []);
+    assert.equal(await signaturePreview.getByText('interní popis šablony').count(), 0);
+    await signatureShowImages.click();
+    await signaturePreview.getByAltText('Novoroční přání').evaluate((image) => image.decode());
+    await signaturePreview.getByAltText('Odkaz na program').evaluate((image) => image.decode());
+    assert.deepEqual(loadedSignatureImages.sort((left, right) => left.url.localeCompare(right.url)), [bannerUrl, iconUrl]
+      .map((url) => ({ url, frame: '/mail-api/image-frame', referer: undefined })));
+    await personal.getByRole('button', { name: 'Uložit nastavení' }).click();
+    await personal.getByText(/Nastavení je uložené/).waitFor();
+    assert.match(writes.at(-1).data.signatureHtml, /padding:\s*8px/);
+    assert.match(writes.at(-1).data.signatureHtml, /mailto:jana@example\.org/);
+    assert.ok(writes.at(-1).data.signatureHtml.includes(bannerUrl));
+    assert.ok(writes.at(-1).data.signatureHtml.includes(iconUrl));
+    assert.doesNotMatch(writes.at(-1).data.signatureHtml, /interní popis šablony|signature-mso\.png/);
+    if (!desktop) await page.getByRole('button', { name: 'Složky', exact: true }).click();
+    await page.getByRole('button', { name: 'Napsat zprávu' }).click();
+    assert.match(await htmlEditor.inputValue(), /<table[\s\S]*Jana Nováková[\s\S]*<table/);
+    await composePreview.getByAltText('Značka pořadatele').waitFor();
+    assert.equal(await composePreview.getByAltText('Novoroční přání').count(), 0);
+    await to.fill('jana@example.org');
+    await to.press('Enter');
+    await activeEditor.getByLabel('Předmět').fill('Kontakty na pořadatele');
+    await activeEditor.getByRole('button', { name: 'Odeslat', exact: true }).click();
+    await activeEditor.waitFor({ state: 'hidden' });
+    const signedWithTable = sends.at(-1);
+    assert.equal(signedWithTable.subject, 'Kontakty na pořadatele');
+    assert.match(signedWithTable.html, /<table[\s\S]*padding:\s*8px[\s\S]*<table[\s\S]*mailto:jana@example\.org/);
+    assert.match(signedWithTable.text, /Jana Nováková[\s\S]*Napište Janě/);
+    assert.match(signedWithTable.text, /Novoroční přání Odkaz na program[\s\S]*Napište Janě \(jana@example\.org\)/);
+    assert.ok(signedWithTable.html.includes(bannerUrl));
+    assert.ok(signedWithTable.html.includes(iconUrl));
+    assert.match(signedWithTable.html, /<img[^>]*signature-banner\.png[^>]*width="440"/);
+    assert.equal(signedWithTable.attachments.length, 1);
+    assert.ok(signedWithTable.html.includes(`cid:${signedWithTable.attachments[0].cid}`));
+    await pendingToast.waitFor();
+    drafts.set(signedWithTable.id, { ...drafts.get(signedWithTable.id), folder: 'sent', status: 'sent' });
+    await sentToast.waitFor();
+    drafts.delete(signedWithTable.id);
     contextMailboxes = [first, second];
 
     if (!desktop) await page.getByRole('button', { name: 'Složky', exact: true }).click();
