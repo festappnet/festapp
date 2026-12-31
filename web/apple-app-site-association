@@ -11,6 +11,8 @@
         "paths": [
           "NOT /google-auth",
           "NOT /app/web-google-auth",
+          "NOT /activities/*",
+          "NOT /shifts/*",
           "/app/google-auth",
           "/stripe/pay",
           "/stripe/return",
@@ -27,6 +29,14 @@
           },
           {
             "/": "/app/web-google-auth",
+            "exclude": true
+          },
+          {
+            "/": "/activities/*",
+            "exclude": true
+          },
+          {
+            "/": "/shifts/*",
             "exclude": true
           },
           {
