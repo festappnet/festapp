@@ -894,8 +894,8 @@ packages:
     engines: {node: '>=14.17'}
     hasBin: true
 
-  js-yaml@3.15.2:
-    resolution: {integrity: sha512-6EuL879VkRA+1Cz578mKMiKvjPNEuk6+r1JaFzoSWejZmtf7xWbIyw1e3KkxlkzTIt9Taw6JBhEppG7utc1P+w==}
+  js-yaml@3.15.3:
+    resolution: {integrity: sha512-QsPdBRWuIiRWy9ig+QjZEKaDTc89F1q8fvfiT2ZKPEm0iZbIxsL3zeivFQY0qyGNIartbFz2UEm8RGgMU5mVBQ==}
     hasBin: true
 
   json-buffer@3.0.1:
@@ -1835,7 +1835,7 @@ snapshots:
       cross-spawn: 7.1.2
       docker-compose: 0.24.8
       got: 11.8.6
-      js-yaml: 3.15.2
+      js-yaml: 3.15.3
       ora: 4.1.1
       rimraf: 5.0.10
       simple-git: 4.0.2(supports-color@7.2.0)
@@ -2411,7 +2411,7 @@ snapshots:
       sha.js: 2.4.12
       simple-get: 4.0.1
 
-  js-yaml@3.15.2:
+  js-yaml@3.15.3:
     dependencies:
       argparse: 1.0.10
       esprima: 4.0.1
